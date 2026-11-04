@@ -3,7 +3,7 @@
 <!-- covers: LR 1 -->
 *Human mode. Source of truth: the LR; each note cites the section that states the rule.*
 
-> Preview: property tests (LR 14) arrive in v0.2. Newtypes and mixins (LR 6.9, LR 9.6) are in v0.1.
+> Property tests over the program's own types, shrinking and replay (LR 14) ship in v0.2. Newtypes and mixins (LR 6.9, LR 9.6) are in v0.1.
 
 Python checks a program while it runs; Fortis checks it before anything runs. Every binding has a type the checker
 knows, every function states the types it takes and returns, and a program the checker rejects never starts

@@ -3,7 +3,7 @@
 <!-- covers: LR 15 -->
 *Human mode. Agent mode: [Core runtime inventory, by rule](../agent/15-runtime.md). Source of truth: LR 15.*
 
-> Preview: the core runtime inventory (LR 15) arrives in v0.4.
+> Preview: the core runtime inventory (LR 15) arrives in v0.8.
 
 Fortis is not only a compiler. A conforming implementation ships a small runtime with it, so that a program that
 imports no kit at all can still start, run tasks, read files, print, fail cleanly and report what happened.

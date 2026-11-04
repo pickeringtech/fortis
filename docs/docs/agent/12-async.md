@@ -3,7 +3,12 @@
 <!-- covers: LR 12 -->
 *Agent mode. Human mode: [Cleanup, async and concurrency](../guide/12-async.md). Source of truth: LR 12.*
 
-> Preview: async, cancellation, scopes and sharing (LR 12.3, 12.4, 12.5, 12.6 and 12.7) arrive in v0.3. `defer` and destruction order (LR 12.1, 12.2) are in v0.0.1.
+> Preview: async, cancellation, scopes and sharing (LR 12.3, 12.4, 12.5, 12.6 and 12.7) arrive in v0.7. `defer` and destruction order (LR 12.1, 12.2) are in v0.0.1.
+
+The v0.2 checker already checks deferred future effects and contract-supplied `async`. Creating a static future
+charges its arguments now; polling and destruction carry their own effects through bindings, joins and returns.
+See [Effects and contracts](11-effects.md) for the checked examples (LR 11.3, LR 11.5, X-760, X-764). This does
+not bring the wider concurrency release forward.
 
 ## Rules
 
@@ -43,7 +48,12 @@ At every block exit, including cancellation and `or fail`:
   starts at the first `await` or at `launch`.
 - `await e`: only directly in an `async` body (not in a non-async lambda, not in `defer`).
 - `Future[T]` is linear: `await`, launch, or `discard`. `discard` only for a never-polled future whose environment
-  holds no linear value and no exclusive loan; it emits a `not_started` record.
+  holds no linear value and no exclusive loan, straight from a direct async call (not one a non-async function, a
+  generic call or a lambda returns: X-877, D-987); it emits a `not_started` record.
+- A value whose destruction may block (its `cleanup`, or a field's, has `block`) cannot become `dynamic I`, at any
+  position (inside an optional, a tuple element, a record field too): `E-EFF-020` (LR 9.5, X-875; D-970). Nor can a
+  closure whose environment's destruction may block become a `dynamic fn` (LR 11.3, X-881). Destroy it in
+  synchronous code, or keep the concrete type. So an `async` function may own any `dynamic I` or `dynamic fn`.
 - A future holds its arguments' loans (LR 7.3).
 - Cancellation points: `await` (cooperative); `await` and `checkpoint()` (parallel and blocking pools). Cancellation
   is not a failure: not catchable, recoverable or matchable.
@@ -437,3 +447,34 @@ async func main() {
 - `Shared[T]` gives read access only; mutation goes through `Mutex[T]` or an atomic (LR 7.8, LR 12.7).
 - No cross-backend agreement is claimed for interleaving timing; write output after `await`s in a fixed order
   (LR 12.7).
+
+## Output from tasks (LR 15, X-813, X-814)
+
+- `Console.print` and runtime output on standard error never block an executor thread. One ordered queue, written
+  from another thread, carries both streams; every exit drains it before the exit status is set.
+- `Console` keeps `io` and `alloc` and gains no `block`. Do not wrap a print in `launchBlocking`, and do not add
+  `await`s to make it safe.
+- An explicit `record` allocates its encoded bytes: in a `noalloc` function it is `E-EFF-001` (LR 11.1). Remove `noalloc`
+  from the function, or move the `record` to a caller that may allocate.
+
+```fortis
+// reject: E-EFF-001
+observation Event { n: Int required: none }
+
+noalloc func work() {
+  record Event(n: 1)           // reject: E-EFF-001
+}
+```
+
+```fortis
+// accept
+observation Event { n: Int required: none }
+
+func work() {
+  record Event(n: 1)
+}
+
+func main() {
+  work()
+}
+```

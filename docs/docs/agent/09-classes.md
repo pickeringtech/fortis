@@ -65,7 +65,13 @@
   interface is `E-TYP-172` wherever the type is written (associated functions and constants do not count).
   Conversion to `dynamic I` only from an implementing type (with the written arguments), a type parameter whose
   bound grants `I`, or a `dynamic J` that is or requires `I`; anything else is `E-TYP-040`. An `async` method
-  through `dynamic` allocates its future (rejected in `noalloc`; LR 9.5).
+  through `dynamic` allocates its future (rejected in `noalloc`; LR 9.5). A value whose destruction may block is
+  `E-EFF-020` (X-875); a linear value is `E-OBL-003` (X-880). Every position gets the same checks: the value, inside
+  an optional, a tuple element, a record field. `List[C]` is not `List[dynamic I]` (`E-TYP-040`): make each element
+  `dynamic` where it is added (D-970). The same holds at any depth inside a type argument or a callable's result:
+  `List[(C, Int)]` is not `List[(dynamic I, Int)]`, `fn() C?` is not `fn() dynamic I?` (`E-TYP-040`, X-882). A
+  closure whose environment's destruction may block cannot become a `dynamic fn` (`E-EFF-020`, X-881). A loan is
+  not a conversion: a value lent to a read or `editable` `dynamic` parameter gets only the interface check (X-883).
 - Mixin: `requires` method signatures only, never an interface (`requires Displayable` is `E-SYN-000`, X-526),
   never fields; adds no fields, constructors or `cleanup`. A requirement is compared as an implementation with
   an interface member (receiver, modifiers and claims, parameters, result), or the application is `E-TYP-080`;
@@ -86,6 +92,8 @@
   `is Error(…) [as n]`, `Name(field: p, …)` (consuming only, every field named or `_` for non-linear, no
   `cleanup`), `(p1, p2)`, `{ f: p }`, range patterns (`a..b`, `a..<b`, one-sided `a..`, `..<b`; integer
   scrutinees only, a malformed one is `E-MAT-005`), `otherwise` (open types only: integers, strings, `Failure`).
+  In an owning `match` (fresh value or `match move`) or a destructuring `let`, a `_` or bare `otherwise` that
+  matches a linear value or part (not a `Failure`) is `E-OBL-001`: bind it and consume it (LR 9.8, X-869; D-976).
   Guards `when b`; guarded arms do not count for exhaustiveness. Over a refined integer scrutinee the unguarded
   arms' intervals count for exhaustiveness (`E-MAT-001` names the intervals left uncovered) and narrow the arm's
   scrutinee; no `x @ p` (LR 9.8).
@@ -388,3 +396,10 @@ test "relabel" {
   expect relabel() == "p1"
 }
 ```
+
+
+## Contextual comparisons (LR 5.6, LR 9.7)
+
+Either typed operand of `==` or `!=` supplies the enum for a bare variant: `size == Large` and `Large != size`
+use the same resolved identity. A collision with a type declaration remains ambiguous; qualify that variant.
+Qualified forms stay accepted, and the formatter shortens them only when resolution is unchanged (X-781).

@@ -3,7 +3,7 @@
 <!-- covers: LR 4 -->
 *Human mode. Agent mode: [Modules and packages, by rule](../agent/04-modules.md). Source of truth: LR 4.*
 
-> Preview: dependencies and lock files (LR 4.1) arrive in v0.2. An async entry point (LR 4.6, LR 12.3) arrives in v0.3. One package, its modules, imports, visibility and the ordinary entry point (LR 4.1, 4.2, 4.3, 4.4, 4.5 and 4.6) are in v0.0.1.
+> Preview: dependencies and lock files (LR 4.1) arrive in v0.6. An async entry point (LR 4.6, LR 12.3) arrives in v0.7. One package, its modules, imports, visibility and the ordinary entry point (LR 4.1, 4.2, 4.3, 4.4, 4.5 and 4.6) are in v0.0.1.
 
 A Fortis program is a set of packages; a package is a set of modules; a module is one file (LR 1). This chapter
 covers how those three fit together: the manifest that names a package, how a file's path becomes its module's
@@ -49,12 +49,56 @@ A few more checks guard the edges of a build (LR 4.1):
 
 None of these is a crash: a failure inside the toolchain is always a record (LR 4.1).
 
+### Lint settings
+
+A team can record its lint policy once, in the manifest's `lint:` section, instead of on every command
+(Platform 9.1, R27). Here `level: strict` turns an unused import into an error, and `enable` switches on the
+opt-in `no-local-mutation` lint, which warns about `let mut`:
+
+```yaml
+# file: guide.tidy/project.yaml
+schema: fortis.project/v1
+name: guide.tidy
+version: 1.0.0
+exports: [count]
+dependencies:
+  fortis: "1.0"
+lint:
+  level: strict
+  enable: [no-local-mutation]
+```
+
+```fortis
+// reject: E-NAM-007
+// file: guide.tidy/src/count.ft
+import fortis.host { Clock }   // reject: E-NAM-007
+
+export pure func size(values: List[Int]) Int => values.count()
+```
+
+`fortis check guide.tidy` reports `error E-NAM-007` for the unused import `Clock`, and the check fails (LR 4.3).
+Without the `lint:` section, or with `--lint-level baseline`, the same record is a warning. What the settings do:
+
+- `level` is `baseline` (the default) or `strict`. `enable` lists opt-in lints; v0.2 has one,
+  `no-local-mutation`. An unknown key or lint name, or a value of the wrong type, refuses the manifest with
+  `E-NAM-001`, naming the setting (Platform 9.1).
+- `check`, `test`, `run` and `build`, in both `fortis` and `fortisc`, and the editor use the settings for every
+  module of the package, including its `tests/`. Each dependency keeps its own settings. There are no
+  per-module settings in v0.2 (X-826).
+- A flag overrides the file for one run and leaves it unchanged: `--lint-level baseline` replaces the level, and
+  `--lint NAME` replaces the whole `enable` list (X-825).
+- The editor reads the settings when it opens the package; reopen the package after you change them.
+
 ## Modules
 
 A **module** is one source file under `src/`. Its name is its path relative to `src/`, with `/` replaced by `.`
 and the extension dropped: `src/orders.ft` is `orders` and `src/pricing/tax.ft` is `pricing.tax`. A directory is
 not itself a module, and a module has no header line declaring its name (LR 4.2). Other packages import it as the
 package name followed by the module path: `guide.shop.pricing.tax`.
+
+A package may also have a `tests/` folder beside `src/`. Its files are test-only modules: `tests/price.ft` in
+`guide.shop` is `guide.shop.tests.price`. They are checked, formatted and tested with the package and left out of
+every build. [Testing](14-tests.md#tests-in-their-own-files) shows how to write them (LR 4.2).
 
 A module contains only declarations and `const` bindings whose initialisers are compile-time constants (LR 4.2).
 There is no module initialisation code, so importing a module never runs anything, and the order in which modules
@@ -168,8 +212,9 @@ import fortis.text                // reject: E-SYN-000
 A name imported into a module must not collide with a declaration of that module (LR 4.3). The LR names no
 code for this yet, so read the record's message (X-152).
 
-The LR also says that importing the same name twice is an error, and that an unused import is a warning under the
-baseline lint level and an error under the strict one (LR 4.3).
+Importing the same name twice is an error. Each unused explicit import binding receives E-NAM-007: a warning
+at the baseline lint level and an error under `--lint-level strict`. Both checkers count resolved uses in types,
+expressions, contracts and interpolation, without confusing unrelated names (LR 4.3, X-809).
 
 ### A package's root module
 
@@ -438,9 +483,8 @@ may move one, for example into a `Shared` that several owners hold (LR 4.6, LR 7
 that form is still accepted, and `fortis fmt` rewrites it to this one.
 
 Any of the four may also carry `recovers`, written like any function whose summary has that effect: a `main` that
-reaches a function that recovers a failure writes `try recovers func main` (LR 4.6, LR 11.2). Today's
-checkers refuse `recovers` on the `main` of a package, though they accept it in a single file (D-52); until that is
-fixed, a package's `main` can report the failures it would recover instead.
+reaches a function that recovers a failure writes `try recovers func main`. This works in a package
+as well as a single file (LR 4.6, LR 11.2).
 
 `main` gets I/O authority through its capability parameters, and no other function receives capabilities from
 the runtime or creates them, which is why every function that does I/O through a capability must be handed one;

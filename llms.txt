@@ -2,17 +2,19 @@
 
 > !The Fortis emblem: a fortress tower set in a shield
 
-Latest: Model a domain (v0.1.0). Developed by Pickering Technologies Ltd. MIT licence.
+Latest: Trust effects and test properly (v0.2.0). Developed by Pickering Technologies Ltd. MIT licence.
 Markdown of every page is published beside its HTML; the full agent-mode documentation is concatenated in /llms-full.txt.
 
 ## Agent documentation
 - [Fortis for agents](/docs/docs/agent/README.md): Fortis is a statically checked, compiled, library-first language built so that code written mostly by agents can be reviewed and trusted by people: every ownership operation, mutation permission, fail
-- [Known limitations of v0.1.0](/docs/docs/agent/known-limitations.md): Open, non-blocking defects in v0.1.0's scope, plus loud refusals (X-343): a checked program, a non-zero exit, another backend correct.
+- [Known limitations of v0.2.0](/docs/docs/agent/known-limitations.md): Open, non-blocking defects in v0.2.0's scope, plus loud refusals (X-343): a checked program, a non-zero exit, another backend correct.
+- [Test declarations (LR 14)](/docs/docs/agent/14-tests.md): The shared options are --test NAME, --case NAME, --seed S, --cases N, --shrink-budget N, --fuzz [--budget N] [--corpus DIR], --replay FILE and --update-snapshots (write each snapshot assertion's value
+- [Effects and contracts (LR 11)](/docs/docs/agent/11-effects.md): The effect and contract rules of LR 11 by rule ID: claims, capabilities and noalloc, with codes and corrections.
 - [Records](/docs/docs/agent/records.md): Every finding, runtime failure report, test result and observation the toolchain produces is a record first: a JSON object of a known kind, from which the text a person sees is rendered.
 - [Diagnostic codes](/docs/docs/agent/codes.md): Every diagnostic code the Language Reference names, grouped by class.
+- [Modules and packages (LR 4)](/docs/docs/agent/04-modules.md): LR 4.3 and 4.6 state some rules without naming a code: an import of an undeclared package or of a module the exporting package does not list, an import that collides with a local declaration, and a mi
 - [Overview: design invariants and notation (LR 1, LR 2)](/docs/docs/agent/01-overview.md): LR 1 and LR 2 state no numbered rules; they fix the invariants every later rule serves.
 - [Lexical structure (LR 3)](/docs/docs/agent/03-lexical.md): The lexical rules of LR 3 by rule ID: names, keywords, literals, strings and comments, with codes and corrections.
-- [Modules and packages (LR 4)](/docs/docs/agent/04-modules.md): LR 4.3 and 4.6 state some rules without naming a code: an import of an undeclared package or of a module the exporting package does not list, an import that collides with a local declaration, and a mi
 - [Statements and expressions (LR 5)](/docs/docs/agent/05-statements.md): The statement and expression rules of LR 5 by rule ID, with codes and corrections.
 - [Types (LR 6)](/docs/docs/agent/06-types.md): Void Never Bool; Int8 Int16 Int32 Int64 UInt8 UInt16 UInt32 UInt64 (Int = Int64, UInt = UInt64, Byte = UInt8); Float32 Float; Decimal BigInt; String StringView Bytes BytesView; Duration Instant Timest
 - [Proofs for arithmetic and indexing (LR 6.3, 6.4, 6.7)](/docs/docs/agent/06-proofs.md): Language 1.0's interval domain is exactly the rules below; nothing else is inferred (LANG-06-02, LR 6.3).
@@ -20,10 +22,8 @@ Markdown of every page is published beside its HTML; the full agent-mode documen
 - [Functions and closures (LR 8)](/docs/docs/agent/08-functions.md): Modifiers appear in exactly the order of LR 8.1; any other order is a canonicalisation error that the formatter fixes (LR 8.1).
 - [Classes, interfaces, mixins and enums (LR 9)](/docs/docs/agent/09-classes.md): The class, interface, mixin and enum rules of LR 9 by rule ID, with codes and corrections.
 - [Outcomes and failures (LR 10)](/docs/docs/agent/10-outcomes.md): The outcome and failure rules of LR 10 by rule ID: declared errors, obligations and recovery, with codes and corrections.
-- [Effects and contracts (LR 11)](/docs/docs/agent/11-effects.md): The effect and contract rules of LR 11 by rule ID: claims, capabilities and noalloc, with codes and corrections.
 - [Cleanup, async and concurrency (LR 12)](/docs/docs/agent/12-async.md): The cleanup, async and concurrency rules of LR 12 by rule ID, with codes and corrections.
 - [Observation schemas and statements (LR 13)](/docs/docs/agent/13-observation.md): Effects: observation does not change a function's effect summary; records go to the diagnostic plane, which feeds nothing back (LR 11.7).
-- [Test declarations (LR 14)](/docs/docs/agent/14-tests.md): Records (JSON lines with --format json or on a pipe): test-result (test, case, status, evidence), property-failure (seed, original, minimal, shrinks, replay), and a final test-summary (passed, failed)
 - [Core runtime inventory (LR 15)](/docs/docs/agent/15-runtime.md): LR 15 has no rule table of its own; its components are bound by rules elsewhere: LANG-04-06 (LR 4.6), LANG-11-07 (LR 11.6), LANG-12-04 (LR 12.5), LANG-13-01 (LR 13).
 - [Reserved declaration heads for kits (LR 16)](/docs/docs/agent/16-kits.md): LR 16 has no rule table; the rule that binds it is LANG-03-04 (LR 3.4): every reserved word, head words included, is rejected in declaration and binding positions and admitted as a member or method na
 - [Embedded languages (LR 16)](/docs/docs/agent/embedded-languages.md)
@@ -71,15 +71,15 @@ Markdown of every page is published beside its HTML; the full agent-mode documen
 - [Notes for readers coming from TypeScript](/docs/docs/guide/from-typescript.md): TypeScript adds static types to a dynamic language and leaves the runtime alone.
 - [Notes for readers coming from Python](/docs/docs/guide/from-python.md): Python checks a program while it runs; Fortis checks it before anything runs.
 - [Glossary](/docs/docs/guide/glossary.md): The words this guide uses with a precise meaning, each with the section that defines it.
-- [Known limitations of v0.1.0](/docs/docs/guide/known-limitations.md): v0.1.0 is a subset of the language (the ladder in the delivery plan).
+- [Known limitations of v0.2.0](/docs/docs/guide/known-limitations.md): v0.2.0 is a subset of the language (the ladder in the delivery plan).
 - [The core library](/docs/docs/guide/library.md): This is the reference for the standard library that ships with the compiler: every type and function of the core package fortis, with its signature, what it promises and the effects it has.
 
 ## Release
-- [Latest: Model a domain (v0.1.0)](/docs/docs/releases/v0.1.0.md): The v0.1.0 release: domain modelling, conversions, collections and text.
+- [Latest: Trust effects and test properly (v0.2.0)](/docs/docs/releases/v0.2.0.md): The v0.2.0 release: checked effects and capabilities, property, snapshot and mutation tests.
 - [v0.0.2 release notes](/docs/docs/releases/v0.0.2.md): The v0.0.2 release notes: the reading release's seventeen changes, the decisions for review, the defects fixed and how to migrate with fortis fmt.
 - [v0.0.1 release notes](/docs/docs/releases/v0.0.1.md): The v0.0.1 release notes: what the release ships, how it was checked and reviewed, and what happens next.
-- [Known limitations (human guide)](/docs/docs/guide/known-limitations.md): v0.1.0 is a subset of the language (the ladder in the delivery plan).
-- [Known limitations (agent mode)](/docs/docs/agent/known-limitations.md): Open, non-blocking defects in v0.1.0's scope, plus loud refusals (X-343): a checked program, a non-zero exit, another backend correct.
+- [Known limitations (human guide)](/docs/docs/guide/known-limitations.md): v0.2.0 is a subset of the language (the ladder in the delivery plan).
+- [Known limitations (agent mode)](/docs/docs/agent/known-limitations.md): Open, non-blocking defects in v0.2.0's scope, plus loud refusals (X-343): a checked program, a non-zero exit, another backend correct.
 
 ## Examples
 - [Examples (JSON)](/examples.json): the four example programs with their review notes, line mappings and expected output.

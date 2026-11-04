@@ -4,7 +4,7 @@
 *Human mode. Agent mode: [Types, by rule](../agent/06-types.md). Source of truth: LR 6.*
 
 > Preview: normalisation, Unicode case mapping and the collections `OrderedMap`, `FixedList`, `FixedMap` and
-> `VariantMap` beyond their syntax (LR 6.6, LR 6.7) arrive in v0.4. Refinements (LR 6.3), newtypes (LR 6.9),
+> `VariantMap` beyond their syntax (LR 6.6, LR 6.7) arrive in v0.8. Refinements (LR 6.3), newtypes (LR 6.9),
 > generics (LR 6.10) and conversions (LR 6.13) are in v0.1; `derive Default` (LR 6.10) is in v0.0.2.
 
 Fortis is nominally typed: two types are the same only when they are the same declaration, whatever their
@@ -493,8 +493,8 @@ than allocating (LR 6.7).
 
 Iterating a `Map` gives each entry as a `(key, value)` tuple, read through `entry.0` and `entry.1`; a `for`
 header binds one name, not a pattern (LR 5.3), so to take an entry apart, match it: `match entry { (name, age)
-=> … }` (LR 9.8). Neither `Map` nor `Set` has an `iterate()` method or a cursor type of its own in v0.1
-(LR 6.7, D-58, D-535). Today's grammar does not accept a tuple element after a marker, so `copy entry.0` is
+=> … }` (LR 9.8). `Map` and `Set` provide `for` and `each`, with no public `iterate()` method or cursor type
+(LR 6.7, X-782). Today's grammar does not accept a tuple element after a marker, so `copy entry.0` is
 refused although LR 6.9 calls `t.0` a field (X-153); copy through the match's bindings instead.
 
 A list takes its element type from its elements: `List.of("pear", "apple")` would infer
@@ -726,6 +726,40 @@ func main(console: Console) {
 8 bumped
 ```
 
+### Reading a collection summary
+
+`List` and `ListView` offer five short ways to state a calculation (LR 6.7, X-782):
+
+| Member | Result |
+|---|---|
+| `sumOf(project)` | checked sum of projected integers; overflow is a failure |
+| `countBy(predicate)` | number of elements for which the predicate is true |
+| `minBy(key)`, `maxBy(key)` | optional owned copy of an element; first element wins equal keys |
+| `toSet()` | a set using the existing checked equality and hash identity |
+
+The projection and predicate callbacks are pure. An empty sum or count is zero; an empty extremum is absent.
+Extrema require copyable elements, and `toSet` requires the collection's key and copyability bounds.
+Callbacks and copies still contribute their declared effects (LR 6.7, LR 11.3).
+
+```fortis
+// accept
+import fortis.host { Console }
+
+try func main(console: Console) {
+  let numbers = List.of(3, 1, 3)
+  let total = numbers.sumOf(fn(n) => n) or fail
+  let large = numbers.countBy(fn(n) => n > 2)
+  let low = numbers.minBy(fn(n) => n) ?? 0
+  let high = numbers.maxBy(fn(n) => n) ?? 0
+  let distinct = numbers.toSet()
+  console.print("${total} ${large} ${low} ${high} ${distinct.count()}")
+}
+```
+
+```output
+7 2 1 3 2
+```
+
 ## Keys of maps and sets
 
 Every written or inferred `Set[T]` and `Map[K, V]` requires its element or key type to implement both `Hashable`
@@ -846,6 +880,24 @@ An optional is never an error and never a Boolean: `if maybe { … }` is `E-TYP-
 and failure are three different things in Fortis, with three different operators: `??`, `||` and `or`
 (LR 6.8, LR 1).
 
+### Each optional layer says something different
+
+`(Int?)?` can be absent, present with an absent `Int?`, or present with an integer. `present(null)` keeps that
+middle case. A null test proves one layer at a time; `??`, optional `map` and optional `or fail Error()` consume
+their own layer. Equality distinguishes the layers, including when a collection lookup adds its own optional
+around an optional element (LR 6.8, X-800, X-801).
+
+```fortis
+// accept
+test "an absent element differs from no element" {
+  let inner: Int? = null
+  let outer: (Int?)? = present(null)
+  expect outer != null
+  let value: Int? = outer ?? 7
+  expect value == inner
+}
+```
+
 ## Tuples, records, variant maps and newtypes
 
 A tuple `(A, B)` is read with `.0` and `.1`; an anonymous record `{ name: A, other: B }` has named fields; a
@@ -894,7 +946,9 @@ is the only meaning `type` has: there are no transparent aliases in Language 1.0
 A newtype value is made in three ways (LR 6.9, LR 6.13):
 
 - `raw as Name`, the conversion: pure, and fallible, an outcome failing with `refinement.out_of_range`, unless
-  the checker proves the representation's range, in which case it gives a `Name` directly.
+  the checker proves the representation's range, in which case it gives a `Name` directly. `raw` has the
+  representation's base type: text becomes a `type OrderId = Int<1..999999>` in two steps,
+  `let n = text as Int<1..999999> or fail` and then `OrderId(n)` (`text as OrderId` is `E-TYP-180`, LR 6.13).
 - `Name(x)`, judged as a call of `func Name(value: Representation) Name` (LR 6.9): `x` is a literal the checker proves
   in range (`Name(42)`), a value of the representation type, or a value whose interval the proof rules show
   within the representation's refinement. A literal or value the rules do not prove is `E-REF-001` (`Percent(140)`
@@ -1170,6 +1224,29 @@ checks each argument against them: `let p: Pair[Int, String] = Pair(a: 1, b: "x"
 
 A generic function is compiled once per type it is used at. Higher-kinded types, recursive associated types and
 overloading are not in Language 1.0 (LR 6.10).
+
+### A generic body must work for every permitted type
+
+An unconstrained `T` is not an `Int`, even if the current callers happen to pass integers. A bound grants
+the named interface's operations; it does not make `T` equal to that interface or a concrete implementation.
+The rule applies inside containers and function signatures as well as to a direct value (LR 6.10, X-750).
+
+```fortis
+// reject: E-TYP-040
+func pretend[T](value: owned T) Int {
+  return move value                 // reject: E-TYP-040
+}
+```
+
+Keep the result parametric, stating the ownership that the function actually transfers (LR 6.10, LR 7.5):
+
+```fortis
+// accept
+func identity[T](value: owned T) T => move value
+test "identity keeps its type" {
+  expect identity(7) == 7
+}
+```
 
 ## The built-in interfaces and `derive`
 
@@ -1651,6 +1728,44 @@ its rewrite keeps the outcome: `Outcome.success(x as T)` when the newtype conver
 opt-in for a borrowed field-wise conversion.
 A field needing a fallible or consuming conversion makes that derivation `E-TYP-090`; write an explicit
 conversion body to handle it (LR 6.13).
+
+### Text in context and one-step parsing
+
+A literal becomes an owned `String` wherever that type is expected, including arguments, fields, returns,
+optionals and a `??` fallback. That conversion allocates and remains subject to `noalloc`. An arbitrary
+`StringView` still needs an explicit conversion. A cast that fixes an otherwise inferred generic type also
+stays explicit (LR 6.6, LR 6.13, X-780, X-795).
+
+`splitOnce` splits at the first delimiter into two owned strings. Absence takes the `or fail` branch, which
+constructs its error only then. An empty delimiter splits at the start. Text can parse straight to a refined
+integer, keeping the existing parse and range failure identities; the bound must be a compile-time constant
+(LR 6.6, LR 6.8, LR 6.13, X-783, X-784).
+
+```fortis
+// accept
+import fortis.host { Console }
+error BadLine {
+  code: "orders.separator"
+}
+const maxQuantity = 20
+
+try func describe(line: StringView) String {
+  let (name, text) = line.splitOnce(",") or fail BadLine()
+  let quantity = text as Int<1..maxQuantity> or fail
+  return "${name}:${quantity}"
+}
+
+try func main(console: Console) {
+  let missing: String? = null
+  console.print(missing ?? "nobody")
+  console.print(describe("tea,2") or fail)
+}
+```
+
+```output
+nobody
+tea:2
+```
 
 ## Transform a present value
 

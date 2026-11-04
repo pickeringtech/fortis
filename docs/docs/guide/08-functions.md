@@ -376,6 +376,12 @@ lambdas passed to `filter` and `map` above needed no modifier (LR 8.2, LR 11.3).
 
 ### Closures in collections: `dynamic fn`
 
+Function values keep their `try` and `async` result types through arguments, returns, optional values and
+storage. A callable in an anonymous record can be called directly; a class field uses `(holder.callback)(x)`.
+Ordinary callable fields keep their concrete environment, and distinct return paths can keep an inline
+choice of environments. Write `dynamic fn` where an owned boxed callable is intended (LR 8.1, LR 8.4,
+X-790, X-791). This representation rule does not make a function value copyable.
+
 Each lambda has its own concrete type, which is what lets the backend compile it without boxing (LR 8.4). A list
 of different closures therefore needs one common type: `dynamic fn(…) …`, a boxed, owned closure that allocates
 when it is created (LR 8.4). Nothing is ever boxed unless you write `dynamic` (LR 8.4).

@@ -1,0 +1,83 @@
+// accept
+// covers: LANG-06-08, LANG-06-14, LANG-10-01, LANG-14-05
+import fortis.host { Console }
+
+const maxQuantity = 20
+enum Size derive Equatable, convert from String {
+  Small
+  Large
+}
+class Order {
+  export size: Size
+  export quantity: Int<1..maxQuantity>
+}
+error BadLine {
+  code: "orders.separator"
+}
+error Closed {
+  code: "orders.closed"
+}
+error SoldOut {
+  code: "orders.sold_out"
+}
+
+try func parse(line: StringView) Order {
+  let (size, text) = line.splitOnce(",") or fail BadLine()
+  return Order(size: size as Size or fail, quantity: text as Int<1..maxQuantity> or fail)
+}
+examples {
+  test "a readable order" {
+    let order = parse("large,2")
+    expect order.size == Large
+    expect order.quantity == 2
+  }
+  test "a missing separator fails" {
+    expect parse("large") fails BadLine
+  }
+  test "a quantity outside the domain fails" {
+    expect "21" as Int<1..maxQuantity> fails
+  }
+}
+
+pure func price(order: Order) Int {
+  let unitPrice = if order.size == Large { give 350 } else { give 250 }
+  return order.quantity * unitPrice
+}
+
+pure try func reserve(order: Order, open: Bool) Int fails Closed, SoldOut {
+  if !open { fail Closed() }
+  if order.quantity > 8 { fail SoldOut() }
+  return price(order)
+}
+
+pure recovers func quoted(order: Order, open: Bool) Int {
+  return reserve(order, open) catch problem {
+    recover match move problem {
+      is Closed => 0
+      is SoldOut => -1
+    }
+  }
+}
+
+func customer() String => "Ann"
+
+try recovers func main(console: Console) {
+  let order = parse("large,2") or fail
+  let orders = List.of(Order(size: Small, quantity: 1), Order(size: Large, quantity: 2))
+  let total = orders.sumOf(fn(item) => price(item)) or fail
+  let large = orders.countBy(fn(item) => item.size == Large)
+  let missing: String? = null
+  console.print("${customer()}: ${price(order)}p")
+  console.print("basket ${total}p, large ${large}, guest ${missing ?? "nobody"}")
+  console.print("closed ${quoted(order, false)}, open ${quoted(order, true)}")
+}
+
+property "domain orders have bounded prices" forall (order: Order) {
+  expect price(order) >= 250
+  expect price(order) <= 7000
+}
+
+test "each declared reservation failure is reachable" {
+  expect reserve(Order(size: Small, quantity: 1), false) fails Closed
+  expect reserve(Order(size: Large, quantity: 9), true) fails SoldOut
+}

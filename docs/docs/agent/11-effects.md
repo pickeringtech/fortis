@@ -3,7 +3,7 @@
 <!-- covers: LR 11 -->
 *Agent mode. Human mode: [Effects and contracts](../guide/11-effects.md). Source of truth: LR 11.*
 
-> Preview: effects, claims, noalloc and capabilities (LR 11.1, 11.2, 11.3, 11.4 and 11.6) arrive in v0.2. The observation plane and aspects (LR 11.7, 11.8) arrive in v0.5, except the diagnostic plane that `report` and the `log` statements write to (LR 11.7, LR 13), which is in v0.0.2. Contracts (LR 11.5) are in v0.1 over the modifiers already checked. `main`'s capability parameters (LR 4.6, 11.6) and the core aspect `@ignorable` (LR 5.5, 11.8) are in v0.0.2.
+> v0.2 checks effect claims and authority paths (LR 11.1 to 11.6). The observation plane and general aspects (LR 11.7, 11.8) remain previews for v0.5; diagnostic reporting, logging and `@ignorable` already ship.
 
 ## Rules
 
@@ -31,7 +31,38 @@
 
 Source: LR 11.2. Order in a head: `[export] [Contract …] [pure] [noalloc] [async] [try] [recovers] func` (LR 8.1).
 
+Both checker commands offer the same optional warnings (X-807):
+
+- `check --api-baseline OLD PATH`: E-EFF-040 for removing written `pure`/`noalloc` or adding
+  `async`/`try`/`recovers`; each version resolves its own named contracts (LR 11.3).
+- `check --lint-level strict PATH`: E-EFF-070 for each supported but unwritten exported `pure` or `noalloc`
+  claim. Bodyless, unknown and possible contributions are not inferred proof (LR 11.3).
+- `check --lint no-local-mutation PATH`: E-EFF-080 at every selected source `let mut`, including nested
+  bodies and tests. A package selection excludes its dependencies (LR 11.2).
+
+All three produce warning records, preserve typing and leave a successful check successful.
+
+Two commands read the summaries without changing typing (LR 11.3, R30), the same in `fortis` and `fortisc`:
+
+- `effects TARGET... [--format json]` (X-855): one row per function and method with a body, in source order.
+  JSON keys: `kind` (`"effects"`), `file`, `line`, `column` (the `func` token), `name` (`f`, `Type.m`), `exported`
+  (written `export`), `implements` (an interface member or a mixin requirement), `inferred` (the summary's effects
+  in the effect set's order), `written` (contracts, then modifiers), `could_be` (`written` with `adds` among them), `adds`
+  (`pure`/`noalloc` the body proves: the E-EFF-070 rule of LR 11.3; never `noalloc` under a core `@observe`, D-964). Not
+  rows: lambdas, tests, `convert` members, cleanups, mixin members. A rejected target prints its error records,
+  no rows, and exits 1; a missing one exits 2.
+- `fmt --claims[=all] [--check|--write] PATH...` (X-856): writes each eligible row's `adds` in canonical order
+  after any contract, and nothing else. Eligible: `adds` non-empty, `implements` false, `exported` false unless
+  `--claims=all`. `--check` prints `FILE:LINE:COL: NAME: add CLAIMS` and exits 1 when any; `--write` prints
+  `N claims added`. A claim with which the module would check differently (a `let mut` binding initialised from
+  the function and later given an unclaimed one) is left out and named on stderr (X-857). A rejected module: exit 1.
+
 ## Summary transfer rules (LR 11.3)
+
+Summaries grow to a least fixed point over effects, evidence, write footprints, authority requirements and
+parametric terms. Long call chains and recursion are independent of declaration order. Module and interface
+boundaries retain expanded written guarantees. Generic cleanup and bound operations are substituted and checked
+at actual calls, including specialised function values and contracts (LR 11.3, X-755 to X-757).
 
 - Call: imports the callee's summary at its actual type arguments and callback types.
 - `fail` is imported only when the failure leaves the function: kept by `or fail` and `fail f`; removed by
@@ -42,16 +73,64 @@ Source: LR 11.2. Order in a head: `[export] [Contract …] [pure] [noalloc] [asy
   parameter → joins the caller's footprint; otherwise (capture, `Mutex` guard, atomic) → `mutate`.
 - Fresh: a `let mut` initialised from a constructor, a literal or an owned call result. A binding holding a loan
   result is a path to the loan's owner.
-- `async` call: builds a future, imports only argument evaluation; `await` (or `launch` into the awaiting scope)
-  imports the future's summary; `launchParallel`/`launchBlocking` import the work's summary minus `block`.
+- Static `async` call: evaluates arguments now and carries the body's deferred effects in the future. `await`
+  imports polling effects. Bindings, annotations, optional and branch joins, returns and generic forwarding
+  retain the facts; joining with `null` does not erase present-value facts. A cold future's destruction charges
+  owned arguments and receiver, not the unpolled body. A `noalloc async` claim covers construction, polling,
+  completion and destruction (LR 11.3, LR 11.4, X-764).
+- `launchParallel`/`launchBlocking` remove `block` only from the work executed in the pool. Argument evaluation
+  remains in the caller. An async function's interface excludes `block` (LR 11.3, X-763).
 - Callback parameter: contributes what its function type permits, irrespective of the particular argument.
-  Non-`pure` permits `io`, `mutate`, `nondet`; lacking `noalloc` permits `alloc`, including `pure fn`.
+  Non-`pure` permits `io`, `mutate`, `nondet` and, for synchronous callbacks, `block`. `noalloc` alone does
+  not exclude blocking; lacking `noalloc` permits `alloc`, including `pure fn` (X-763).
   Thus `each`/`tryEach` prevent `pure`, and `map`/`fold`/`any` prevent `noalloc`; use a `for` loop when
   its body can meet the stronger claim (X-610, LR 11.3). A lambda with no `pure`-excluded effect has a `pure` type.
-- `cleanup` effects join every function that may drop the type.
-- `report` and `log.info`/`log.warn`/`log.error` are `io` but need no capability (LR 11.6, LR 13); a `pure`
-  function cannot report or log.
+- `cleanup` effects join every function that may drop the type, including owned fields and container elements;
+  a loan contributes none. Cleanup and bound operations of a type parameter remain parametric (X-757).
+  Check written claims at each instantiation, including specialised function values, generic interface
+  implementations and contracts. Generic callers carry the substituted terms and their claim obligations.
+  An incompatible actual type is E-EFF-001 at the instantiation, naming the type and effect. Use a type whose
+  operation has no such effect, or change the callee's claim as an explicit API decision.
+- An `owned` parameter or a body binding is charged its cleanup only where the function may drop it: at an exit
+  or unwind it may still own it at, or at any statement that may run code while it owns it (any call may reach
+  `checkpoint()` and unwind). Moved out on every path before any code runs (into `return`, `give`, a binding,
+  `present(...)` or a constructor that runs nothing else): not charged; the new owner is. Running no code: local
+  names, plain literals, `move`, `if`, `return`, `give`, simple `let`, such constructors. Code: calls, operators,
+  member access, interpolation, conversions, patterns, loops, lambdas, assignments, `fail`, `or fail`, `await`,
+  an exit-time cleanup, an applied aspect. Still charged where made: `owned self`, temporaries, pattern bindings,
+  lambda/defer/hook bindings. A fresh value that a destructuring `let`, `match` or `for` takes apart is charged
+  whole, and so is a fresh operand not yet handed on when its statement unwinds (X-835, D-879, D-880, D-881).
+  A future in a class field keeps opaque charges (LR 11.3, X-822, X-821, D-864).
+- `report` and `log.info`/`log.warn`/`log.error` are `io` and `alloc` under the current target, but need no
+  capability. Neither `pure` nor `noalloc` permits them (LR 11.6, LR 13, LR C.3, X-812).
 - Instrumentation (`capture`, `record`, completion records) does not change a summary (LR 11.7).
+
+## Callable creation and destruction (LR 11.3, LR C.3)
+
+- Creating a `dynamic fn` from a concrete callable allocates, whether at a binding, assignment, argument,
+  return or aggregate field. E-EFF-001 rejects `noalloc` there. Moving an already boxed callable adds no new
+  allocation. Merely mentioning a dynamic return type in a callback signature creates nothing (X-761).
+- Writing a reusable closure's owned captures, their fields or captured `self` is `mutate`, including writes
+  through helper calls. `pure` is E-EFF-001. An owned `fn once` capture belongs to one activation; an editable
+  capture still reaches external storage. Fresh locals inside a call remain fresh (X-762).
+- `pure noalloc fn` describes invocation. Owned environment cleanup has its own effects and authority. They
+  survive annotations, records, collections, optionals, returned values and generic wrappers. An owned callback
+  parameter transfers destruction; a read parameter does not. Invoking `fn once` also drops its environment
+  (X-811).
+- An opaque owned environment may allocate, block, perform I/O, mutate, be nondeterministic and use authority.
+  A known capture-free callable has an empty destruction summary. Local facts about a fresh class with no
+  cleanup are lost when writes, editable escapes or joins make its environment unknown (X-811, X-812).
+
+## Current target allocation charges (LR 11.1, LR 11.4, LR C.3)
+
+E-EFF-001 refuses `noalloc` on decimal literals, parsing, arithmetic and comparison, `Array.filled`, failure
+payload fields (bounded fields included), and operations that allocate a failure on an error path. This includes
+integer parsing, checked integer arithmetic and fallible text access. Diagnostic output allocates too. A source
+type's bound is insufficient evidence of inline storage. Use a suitable total operation or change the claim;
+do not silently change arithmetic semantics. Atomic reads contribute `nondet`, so `pure` refuses them (X-812).
+
+Core `@observe` needs an allocated frame even for an empty schema. A policy adding it to `noalloc`, including a
+method or dependency function, is E-EFF-030. Instrumentation is never silently removed (LR 11.4, X-764).
 
 ## Contract elements (LR 11.5)
 
@@ -71,6 +150,11 @@ An in-scope declaration is resolved by identity; an out-of-scope core capability
 is recognised from LR 11.6, but a kit authority needs its import (LR 11.5). The formatter keeps the name
 and prints the expansion after it: `export FastCalculation pure noalloc func square` (LR 11.5).
 
+An `async` or `try` clause changes the checked calling convention exactly as the written modifier does. This
+holds for named functions, methods, lambdas, imported contracts and specialised function values. Use `await`
+for the future, and consume or propagate the outcome. Treating an async contract's function as a synchronous
+function value is E-TYP-040 (LR 11.5, X-760).
+
 ## Authorities (LR 11.6)
 
 - Capabilities (process-wide; created once, only for the entry `main`, which declares the ones it needs as
@@ -84,6 +168,22 @@ and prints the expansion after it: `export FastCalculation pure noalloc func squ
   `let c = Shared.create(move out)`, then `c.retain()` per owner (no field stores a loan, LR 7.7).
 - Attenuation only narrows: `fs.subtree(path)`.
 - Clock reads are `nondet` and need `Clock`; a `pure` function takes time as a plain parameter.
+
+Authority paths use nominal identities. An unrelated authority parameter or an ordinary aggregate containing
+capabilities grants no permission. Direct authority fields of a receiver and source fields of a nominal
+authority parameter count; cleanup grants authority only to its own destruction (LR 11.6, X-804).
+
+A source adapter has a private, non-defaulted field of its source capability or `Shared` of it. Only its module
+mints it, through a function naming that source capability in its signature. Authority cannot be trivial,
+Copyable, Encodable, Decodable, Codec or Default, and a capability has no source constructor (E-EFF-010;
+an attempted copy is still E-OWN-002). `report` and `log` remain exempt (LR 11.6, X-803, X-804).
+
+Callbacks, wrappers and interface methods retain authority permissions. An unrestricted callback can use any
+authority; an exclusion must be written in the public contract, or `pure` must exclude its use. A known local
+body contributes only the authorities it uses. Opaque environments, foreign cleanup and signature-only imports
+are charged conservatively from public claims, including through generic consumers. A missing body is never
+evidence of an empty summary; imported declarations resolve their own contracts by identity (LR 11.3, LR 11.6,
+X-811, X-812).
 
 ## Aspect parts (LR 11.8)
 
@@ -113,6 +213,8 @@ function's non-linear result without `discard` (LR 5.5).
 | E-EFF-020 | `block` inside an `async` function (or anything it calls), such as `lockBlocking` | `await m.lock()`, or move the blocking work into `launchBlocking` | LR 11.1 |
 | E-EFF-030 | the application's telemetry policy attaches an allocating record to a `noalloc` function | change the policy at the reported site | LR 11.4 |
 | E-EFF-040 (warning) | `--api-baseline OLD`: an exported function lost a written `pure`/`noalloc` or gained `async`/`try`/`recovers` | intended: bump the API; otherwise restore the modifier | LR 11.3 |
+| E-EFF-070 (warning) | strict mode: exported body supports an unwritten claim | write it as an API guarantee, or keep it private | LR 11.3 |
+| E-EFF-080 (warning) | opted-in no-local-mutation: a let mut binding | use an immutable binding or disable this lint for the module | LR 11.2 |
 | E-TYP-150 | unknown aspect, arguments not matching the declaration, unmet or ambiguous `needs`, `...rest` outside an aspect's parameter list | fix the application or the target's parameters | LR 11.8 |
 | E-OBL-008 | an `after` hook that may fail on a linear result type | do not fail in `after`, or apply it to a non-linear result | LR 11.8 |
 | E-OBL-001 | elaborated path leaves a linear `owned` parameter unconsumed (a failing `before`) | consume it on that path, or take it by loan | LR 11.8 |
@@ -398,6 +500,164 @@ async try func main() {
   let v = await wait(m) or fail
 }
 ```
+
+### E-EFF-020: synchronous callback may block (LR 11.3)
+
+`noalloc` does not promise that a callback will return without blocking:
+
+```fortis
+// reject: E-EFF-020
+async func invoke(callback: noalloc fn() Int) Int => callback() // reject: E-EFF-020
+```
+
+Require a pure callback when that is the intended API. A particular pure argument cannot repair a weaker
+parameter type:
+
+```fortis
+// accept
+import fortis.host { Console }
+async func invoke(callback: pure fn() Int) Int => callback()
+async func main(console: Console) {
+  let result = await invoke(pure fn() Int => 7)
+  console.print("${result}")
+}
+```
+
+```output
+7
+```
+
+### E-EFF-001: creating a dynamic callable (LR 11.3, LR C.3)
+
+The callable's body can be `pure noalloc` while boxing it still allocates:
+
+```fortis
+// reject: E-EFF-001
+noalloc func make() dynamic pure noalloc fn(Int) Int => pure noalloc fn(x: Int) Int => x // reject: E-EFF-001
+```
+
+Keep a concrete function type when a common boxed representation is unnecessary:
+
+```fortis
+// accept
+noalloc func make() pure noalloc fn(Int) Int => pure noalloc fn(x: Int) Int => x
+
+test "concrete callable" {
+  let identity = make()
+  expect identity(7) == 7
+}
+```
+
+### E-EFF-001: the callback owns cleanup (LR 11.3)
+
+```fortis
+// reject: E-EFF-001
+class Resource {
+  cleanup(editable self) { discard String.from("cleanup") }
+}
+noalloc func consume(callback: owned pure noalloc fn() Void) {}
+func use() {
+  let item = Resource()
+  consume(pure noalloc fn[move item]() {}) // reject: E-EFF-001
+}
+```
+
+If only invocation is needed, borrow the callback; its owner remains responsible for destruction:
+
+```fortis
+// accept
+class Resource {
+  cleanup(editable self) { discard String.from("cleanup") }
+}
+pure noalloc func invoke(callback: pure noalloc fn() Void) { callback() }
+
+test "borrow a callable" {
+  let item = Resource()
+  let callback = pure noalloc fn[move item]() {}
+  invoke(callback)
+}
+```
+
+Do not remove an ownership requirement merely to suppress the diagnostic. A consumer that must own the value
+must allow its destruction effects. The same rule applies to `fn once` invocation (X-811).
+
+### E-EFF-001: code runs while an owned value is held (LR 11.3, X-822)
+
+```fortis
+// reject: E-EFF-001
+import fortis.host { Console }
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("closed ${self.label}") }
+}
+
+class Holder {
+  r: Resource
+  size: Int
+}
+
+pure func wrap(r: owned Resource) Holder {     // reject: E-EFF-001
+  let size = r.label.byteCount()
+  return Holder(r: move r, size: size)
+}
+```
+
+The member call may unwind while `r` is owned, so `r`'s `io` cleanup is charged to `wrap`. Move the value out
+before any code runs; its new owner is charged:
+
+```fortis
+// accept
+import fortis.host { Console }
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("closed ${self.label}") }
+}
+
+class Holder {
+  r: Resource
+}
+
+pure func wrap(r: owned Resource) Holder => Holder(r: move r)
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let held = wrap(Resource(label: "report", console: console.retain()))
+  console.print("wrapped")
+}
+```
+
+```output
+wrapped
+closed report
+```
+
+### E-EFF-001: authority hidden behind a wrapper (LR 11.3, LR 11.6)
+
+```fortis
+// reject: E-EFF-001
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+func wrap(callback: fn() Void) { callback() }
+NoConsole func invoke(callback: fn() Void) { wrap(callback) } // reject: E-EFF-001
+```
+
+Require a pure callback when authority is unnecessary:
+
+```fortis
+// accept
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+NoConsole func invoke(callback: pure fn() Void) { callback() }
+
+test "no authority through callback" { invoke(pure fn() {}) }
+```
+
+For an interface that may use other authority, put the specific exclusion on its method instead. Exclusions
+survive wrappers and generic calls; unrelated authority parameters grant no permission (X-812).
 
 ### E-TYP-150: unmet `needs` (LR 11.8)
 

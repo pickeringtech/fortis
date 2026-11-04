@@ -104,7 +104,7 @@ The example test checks the large-drink price. The `cases` table sends three bad
 and checks the small drink supplied by recovery. The type of `Drink.quantity` separately enforces the
 quantity range at construction. The property draws quantities from `Int<1..20>` and checks their prices are positive (LR 14).
 `expect` belongs in these test, property and cases bodies, never in the production conversion or price method.
-Property tests already run in today's tools; their full release scope, including shrinking, remains v0.2.
+Property tests use the shared generation, shrinking and replay protocol on all three backends (LR 14).
 
 ## The complete program
 
@@ -322,7 +322,7 @@ try recovers func main(console: Console) {
   queue.pushBack("Ann" as String)
   queue.pushBack("Bo" as String)
   queue.pushFront("Cy" as String)
-  let served = queue.popFront() ?? ("nobody" as String)
+  let served = queue.popFront() ?? ("nobody")
   console.print("served ${served}, next ${queue.peekFront() ?? "nobody"}, waiting ${queue.count()}")
   let sizes = SortedSet.fromList(basket.map(fn(d) => d.size))
   console.print("sizes from ${sizes.first() ?? Small} to ${sizes.last() ?? Large}")
@@ -369,7 +369,7 @@ test "lines that are not orders fail" cases {
     report e
     recover Drink(size: Small, quantity: 1)
   }
-  expect ok.size == Size.Small
+  expect ok.size == Small
 }
 
 property "every quantity in range prices above zero" forall (n: Int<1..20>) {

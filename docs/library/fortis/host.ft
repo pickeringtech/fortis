@@ -41,7 +41,7 @@ export class Clock implements Authority {
   export trusted func now(self) Timestamp
   // intrinsic: a clock whose now() is always instant (for tests and replay)
   export trusted func frozen(self, instant: Timestamp) Clock
-  // intrinsic: now() minus earlier; fails `clock.future` when earlier is after now()
+  // intrinsic: now() minus earlier; fails `clock.future` when earlier is after now(), or `numeric.overflow` when the elapsed count does not fit Duration (X-818, D-858)
   export trusted try func elapsedSince(self, earlier: Timestamp) Duration
 }
 export class Random implements Authority {
@@ -62,6 +62,8 @@ export class Supervisor implements Authority {}
 export class Console implements Authority {
   // intrinsic: writes text and a line feed to standard output
   export trusted func print(self, text: StringView)
+  // intrinsic: a snapshot of recorded lines; permitted only in test code (14, X-817)
+  export trusted func printed(self) List[String]
 }
 export class RawSql implements Authority {
   // intrinsic: runs one SQL statement and returns the affected row count. Development adapter: has no database; every statement fails `sql.unavailable`; blocks the calling thread (the `block` effect, 11.1)

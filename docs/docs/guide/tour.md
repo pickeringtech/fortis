@@ -115,7 +115,7 @@ A directory with a `project.yaml` is a package, and every command accepts it in 
 compiler `fortisc`, which `fortis build`, `view` and `fmt` run for you, also runs programs on the development VM:
 `fortisc vm FILE.ft` runs `main` there (it prints the program's output lines joined by `|`, in the form the
 conformance tools compare). Add `--stdout` for the exact console output, with harness metadata on
-standard error; `fortisc test FILE.ft` runs the tests there.
+standard error, and put the program's own arguments after `--`; `fortisc test FILE.ft` runs the tests there.
 
 `fortis build --emit-only FILE.ft` (or a package) stops once the compiler has generated the crate: it writes the
 generated Rust crate where a build would compile it (under `build/native-build/`), prints where it wrote it, and
@@ -144,10 +144,13 @@ hello, world
 ```
 
 Save it as `hello.ft` and run `fortis run hello.ft`, or `fortis build hello.ft --out hello` and then `./hello`.
-Words after the file are `main`'s arguments: `fortis run hello.ft one two` prints `2 arguments`. A program's
+Words after the file are `main`'s arguments: `fortis run hello.ft one two` prints `2 arguments`. An argument that
+looks like an option goes after `--`, which is not passed on: `fortis run hello.ft -- --help` (D-924). A program's
 files are read through the `FileSystem` capability, from a fresh empty directory for each run unless
-`FORTIS_DEV_ROOT` names one (relative to where you run the command); keep a program's input files in a
+`FORTIS_DEV_ROOT` names one (relative to where you run the command); a built executable reads the same variable.
+Keep a program's input files in a
 directory of their own and run it as `FORTIS_DEV_ROOT=data fortis run app` ([The core runtime](15-runtime.md)).
+On the development VM, words after `--` are the program's arguments: `fortisc vm --stdout app -- orders.txt`.
 While you iterate on tests, `fortisc test` on the development VM is much faster than the interpreter's
 `fortis test` ([Tests](14-tests.md)).
 Three things already show the language's character:

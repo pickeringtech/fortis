@@ -3,7 +3,7 @@
 <!-- covers: LR 11 -->
 *Human mode. Agent mode: [Effects and contracts, by rule](../agent/11-effects.md). Source of truth: LR 11.*
 
-> Preview: effects, claims, noalloc and capabilities (LR 11.1, 11.2, 11.3, 11.4 and 11.6) arrive in v0.2. The observation plane and aspects (LR 11.7, 11.8) arrive in v0.5, except the diagnostic plane that `report` and the `log` statements write to (LR 11.7, LR 13), which is in v0.0.2. Contracts (LR 11.5) are in v0.1 over the effect modifiers v0.0.1 already checks. `main`'s capability parameters (LR 4.6, 11.6) and the core aspect `@ignorable` (LR 5.5, 11.8) are in v0.0.2.
+> v0.2 checks effect claims and authority paths (LR 11.1 to 11.6). The observation plane and general aspects (LR 11.7, 11.8) remain previews for v0.5; diagnostic reporting, logging and `@ignorable` already ship.
 
 A reader of a Fortis function wants to know what it may do besides compute its result: allocate, touch the
 outside world, change something it was not handed, read the clock, wait, fail, or quietly swallow a failure. The
@@ -158,6 +158,96 @@ callee's summary, with two adjustments:
   was not reported (LR 11.3).
 - `mutate` is imported through the callee's **write footprint**, described next.
 
+The checker continues until effects, write footprints, authority requirements and generic obligations stop
+changing. A long call chain or mutual recursion therefore has the same answer in any declaration order.
+Across an interface or module boundary, callers rely on the expanded written guarantees, not a particular
+implementation's inferred purity (LR 11.3, X-755, X-756).
+
+An unbounded generic body may remain parametric: dropping an owned `T` contributes that type's cleanup,
+including its owned fields and container elements. At an actual call, the checker substitutes the concrete
+type and checks the caller's claims. A generic helper cannot hide an effect by placing it further down the
+call chain. Borrowing a value does not destroy it (LR 11.3, X-757).
+
+### Optional warnings for API claims and local mutation
+
+Both checker commands provide the same warning options (LR 11.2, LR 11.3, X-807):
+
+| Option | What it reports |
+|---|---|
+| `check --api-baseline OLD PATH` | E-EFF-040 when an existing exported function loses a written guarantee or gains a runtime modifier (LR 11.3) |
+| `check --lint-level strict PATH` | E-EFF-070 for supported but unwritten exported `pure` or `noalloc` claims (LR 11.3) |
+| `check --lint no-local-mutation PATH` | E-EFF-080 at selected source `let mut` bindings, including tests and nested bodies (LR 11.2) |
+
+A package can record `--lint-level` and `--lint` choices in its `project.yaml` instead
+([Lint settings](04-modules.md#lint-settings)); a flag then overrides the file for one run (X-825).
+
+These are warnings. They leave typing and a successful exit status unchanged. A baseline resolves each
+version's contracts in that version's package. Selecting a package lints its own modules, not its dependencies.
+The local-mutation lint is a team convention about bindings, not a new restriction on `editable` parameters
+or a different definition of `pure` (LR 11.2, LR 11.3).
+
+### Seeing what the checker inferred
+
+`fortis effects` shows each function's summary beside what its head claims (LR 11.3, X-855). Take this module:
+
+```fortis
+// accept
+import fortis.host { Console }
+
+export error BadLine {
+  code: "demo.bad_line"
+  payload { value: Int }
+}
+
+try func parseLine(n: Int) Int {
+  if n < 0 {
+    fail BadLine(value: n)
+  }
+  return n
+}
+
+func total(a: Int, b: Int) Int => Int.wrappingAdd(a, b)
+
+try func save(console: Console, n: Int) {
+  let v = parseLine(n) or fail
+  console.print("${v}")
+}
+
+try func main(console: Console) {
+  save(console, total(1, 2)) or fail
+}
+```
+
+```output
+3
+```
+
+`fortis effects model.ft` prints one row per function and method, in source order:
+
+```text
+parseLine   inferred {alloc, fail}       written try   could be: pure try
+total       inferred {}                  written -     could be: pure noalloc
+save        inferred {alloc, io, fail}   written try   (as written)
+main        inferred {alloc, io, fail}   written try   (as written)
+```
+
+`inferred` is the summary the checker computed; `written` is what the head says, contracts first; `could be` adds
+the `pure` and `noalloc` claims the body proves, by the rule the strict lint uses. `parseLine` builds its error
+value, so it allocates and cannot be `noalloc`, but nothing stops it being `pure`. `save` prints, so it can be
+neither. `--format json` gives one record per row, with its file, line and column; `fortisc effects` gives the
+same records. A module the checker rejects has no rows: its records are shown instead, and the command exits 1.
+
+`fortis fmt --claims --write model.ft` writes those claims, reporting `3 claims added` here, and changes nothing
+else (X-856). By default it writes only on functions and methods not written `export`, because a claim on an
+exported one is a promise to every caller; `--claims=all` includes those. It never writes on a method that
+implements an interface member or a mixin's requirement, whose callers rely on the interface's claims. It never
+adds or removes `try`, `async` or `recovers`. `--check` lists what it would add and exits 1 if there is anything.
+
+The formatter checks the result before it writes it: the module must check as before, with the same inferred
+effects in every row. One use can refuse a claim the body proves. A `let mut f = inc` binding takes the type of
+`inc`, so if `inc` became `pure`, a later `f = move other` with an impure `other` would no longer check. The
+formatter leaves such a claim out and names it on standard error (X-857).
+
 ### Write footprints
 
 A method with `editable self`, or a function with an `editable` parameter, writes through a loan its caller
@@ -244,6 +334,154 @@ func main(console: Console) {
 2
 ```
 
+### A callback may block
+
+Write `pure fn` when a callback must be safe to call from an `async` body. An ordinary synchronous `fn` may
+block, even if its type says `noalloc`: allocation and blocking are separate effects. The checker reports
+`E-EFF-020` at an async caller that invokes such a callback. Passing a particular pure lambda does not strengthen
+the parameter's declared type. Wrappers and interface methods keep the same restriction (LR 11.3, X-763).
+
+```fortis
+// reject: E-EFF-020
+async func apply(callback: noalloc fn() Int) Int => callback() // reject: E-EFF-020
+```
+
+```fortis
+// accept
+import fortis.host { Console }
+
+async func apply(callback: pure fn() Int) Int => callback()
+
+async func main(console: Console) {
+  let result = await apply(pure fn() Int => 7)
+  console.print("${result}")
+}
+```
+
+```output
+7
+```
+
+For work that really blocks, use a blocking pool as described in [Concurrency](12-async.md). Only work executed
+by the pool loses `block` from the caller's summary. Evaluating the arguments still happens in the caller
+(LR 11.3, LR 12.7). The wider concurrency API remains a v0.7 preview.
+
+### Captures outlive a call
+
+A reusable closure that updates an owned capture changes state kept for its next call. That is `mutate`, so
+claiming `pure` is rejected with `E-EFF-001`, even when the capture was moved into the closure. The same rule
+covers a capture's fields, helper calls that write through it, and captured `self` (LR 11.3, X-762).
+
+```fortis
+// reject: E-EFF-001
+func make() {
+  let mut count = 0
+  let update = pure noalloc fn mut[move count]() { count = 1 } // reject: E-EFF-001
+}
+```
+
+Remove the false `pure` claim when persistent state is intended. If the closure really runs only once, write
+`fn once`: its owned capture belongs to that one activation, like an owned parameter. An `editable` capture
+still reaches someone else's state and still contributes `mutate`. A fresh local created inside each call
+can be changed without `mutate` (LR 11.3).
+
+### Destroying a callable
+
+A `pure noalloc fn` promises that calling it is pure and allocation-free. Its owned captures may still do work
+when destroyed. Passing it to an `owned` parameter transfers that cleanup obligation; an ordinary read
+parameter only borrows it. The checker follows the obligation through returned values, optionals, collections
+and generic wrappers (LR 11.3, X-811).
+
+Here the closure's empty body meets its claim, but destroying its captured `Resource` allocates. The `noalloc`
+consumer is therefore refused with `E-EFF-001` when called with that closure (LR 11.1, LR 11.3):
+
+```fortis
+// reject: E-EFF-001
+class Resource {
+  cleanup(editable self) { discard String.from("cleanup") }
+}
+noalloc func consume(callback: owned pure noalloc fn() Void) {}
+func use() {
+  let item = Resource()
+  let callback = pure noalloc fn[move item]() {}
+  consume(move callback) // reject: E-EFF-001
+}
+```
+
+Borrow the callback if the operation only needs to call it. Otherwise allow its actual destruction effects in
+the consumer's contract. Calling a `fn once` also destroys its environment, so that route cannot avoid cleanup
+charges. When the environment is opaque, the checker conservatively permits allocation, I/O, mutation,
+nondeterminism, blocking and authority use during destruction. A known capture-free function has no such
+cleanup effects (LR 11.3, X-811, X-812).
+
+### Handing an owned value on
+
+A function that only passes an owned value on does not destroy it, so it is not charged for its cleanup. Here
+`Resource`'s cleanup prints, which is `io`, yet `wrap` can still be `pure`: it moves `r` into the `Holder`
+before anything else runs. The cleanup runs later, when `main` drops `held`, and `main` is charged for it
+(LR 11.3, X-822):
+
+```fortis
+// accept
+import fortis.host { Console }
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("closed ${self.label}") }
+}
+
+class Holder {
+  r: Resource
+}
+
+pure func wrap(r: owned Resource) Holder => Holder(r: move r)
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let held = wrap(Resource(label: "report", console: console.retain()))
+  console.print("wrapped")
+}
+```
+
+```output
+wrapped
+closed report
+```
+
+v0.1 refused this `pure` claim. The rule is narrow on purpose. If the function runs any code while it still owns
+the value, the charge stays, because any call may reach `checkpoint()` and unwind, and the unwind destroys the
+value there. Reading the label first is such code:
+
+```fortis
+// reject: E-EFF-001
+import fortis.host { Console }
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("closed ${self.label}") }
+}
+
+class Holder {
+  r: Resource
+  size: Int
+}
+
+pure func wrap(r: owned Resource) Holder {     // reject: E-EFF-001
+  let size = r.label.byteCount()
+  return Holder(r: move r, size: size)
+}
+```
+
+The record reads: function wrap is declared `pure` but its body has the `io` effect. Move the value first, or
+drop the `pure` claim. Only local names, plain literals, `move`, `if`, `return`, `give`, a simple `let` and a
+constructor that runs nothing else count as running no code. A call, an operator, a field read, an
+interpolation, a loop, `fail`, `or fail` and `await` all count. Some values are still charged where they are
+made: `owned self`, temporaries, pattern bindings, and bindings in lambdas, deferred blocks and hooks. A future
+stored in a class field keeps its conservative charges too (X-821), and a class with a `Future[T]` field does
+not build natively yet (D-864).
+
 ### What crosses a module boundary
 
 Inside a module, callers see each function's inferred summary. Across a module boundary only the written claims
@@ -251,6 +489,14 @@ count: a caller in another module may rely on `pure` or `noalloc` only when the 
 Removing a written `pure` or `noalloc` from an exported function, or adding `async`, `try` or `recovers`, is a
 change to its public API; `fortis check --api-baseline OLD` reports it as the warning `E-EFF-040` at the
 declaration (LR 11.3).
+
+Both checker commands support that comparison, resolving contracts in each version's own package. To review
+missing public claims, use `check --lint-level strict PATH`: E-EFF-070 names each `pure` or `noalloc` claim the
+exported body supports but does not write. To discourage mutable local bindings, use
+`check --lint no-local-mutation PATH`: E-EFF-080 names each `let mut`, including those in nested bodies and tests.
+Selecting a package selects its modules, not its dependencies. These are warnings: they neither alter typing
+nor make a successful check fail (LR 11.2, LR 11.3; X-807).
+
 
 A few functions in the `fortis` package have no Fortis body: they are declared `trusted` and the backend supplies
 their implementation. A trusted claim is reported as `trusted` evidence, never as `proved`, and `trusted` is
@@ -260,8 +506,9 @@ rejected outside the `fortis` package (LR 11.3).
 
 `noalloc` claims that a function never allocates (LR 11.4). The checker decides it by matching what the function
 lowers to against a whitelist of allocation-free patterns (LR C.3), not by inspecting optimised code: integer
-arithmetic, comparisons, field access and reading a list element are allocation-free, while building a list or a
-string is not.
+comparisons, field access and optional list lookup with `get` are allocation-free. Building a list or a string
+allocates. A checked arithmetic or parsing operation may allocate on its failure path even when success does
+not (LR C.3, X-812).
 
 ```fortis
 // accept
@@ -303,6 +550,28 @@ allocating record to a `noalloc` function, the build is rejected at the policy (
 instrumentation being dropped quietly (LR 11.4). For an `async` function, `noalloc` covers creating the future,
 every poll, completion and destruction (LR 11.4).
 
+### What the target actually allocates
+
+A bounded type does not by itself promise inline storage. The current target charges `alloc` for decimal
+literals, decimal parsing, arithmetic and comparison, `Array.filled`, and failure payload fields, including
+bounded fields. Integer parsing and checked arithmetic can allocate a failure. Diagnostic output (`report`
+and `log`) also allocates. A `noalloc` claim covering any of these is refused with `E-EFF-001`; removing that
+claim is an API change, not a formatter rewrite (LR 11.1, LR 11.4, LR C.3, X-812).
+
+```fortis
+// reject: E-EFF-001
+noalloc try func number(text: StringView) Int => (text as Int) or fail // reject: E-EFF-001
+```
+
+Use optional lookup or an operation proved total where that is the behaviour you need. Do not replace a checked
+operation by wrapping or saturating arithmetic merely to retain `noalloc`: that changes its result. All three
+backends use the same source-level target charges. Runtime allocation measurements are recorded in the
+[intrinsic audit](../../reference/library/intrinsic-audit.json) (LR C.3, X-812).
+
+Core `@observe` also needs an allocated frame under the current plan, including an empty schema. Applying a
+telemetry policy that would add it to a `noalloc` function gives `E-EFF-030`; the same check applies to methods
+and dependency functions. Observation does not silently disappear (LR 11.4, X-764).
+
 ## Contracts
 
 A **contract** names a set of claims so that it can be applied by name (LR 11.5). It may contain only modifiers,
@@ -333,8 +602,9 @@ func main(console: Console) {
 The formatter keeps the contract's name and prints the modifiers it expands to after it, so a reader of
 formatted code sees both (LR 11.5).
 
-A contract only subtracts: applying one never changes what a function does; it makes the checker reject a body
-that does something the contract rules out (LR 11.5). The `NoSilentRecovery` contract below forbids the
+An effect restriction in a contract makes the checker reject a body that does something the contract rules
+out. A contract supplying `async` or `try` also gives the function that calling convention, exactly as if the
+modifier were written directly (LR 11.5, X-760). The `NoSilentRecovery` contract below forbids the
 `recovers` effect, and the function breaks it twice over: its written `recovers` modifier contradicts the
 contract it carries, which is reported at the function (`E-EFF-050`, LR 11.5, X-526), and its body's `or
 recover` discards a failure without reporting it, the very effect the contract forbids (`E-EFF-001`). A
@@ -399,6 +669,57 @@ of an authority parameter is judged. So `excludes capability Network` needs no i
 capability Netwrok` is refused (LR 11.5, LR 11.6). The origin of every obligation — a modifier, a contract, an
 interface, a mixin, an aspect — is recorded for diagnostics, and project configuration never attaches or
 selects a contract: a contract applies to a function only by appearing in its head (LR 11.5).
+
+### A contract can supply `async`
+
+Calling a function with an `async` contract returns a `Future`; use `await` to get its result. Returning that
+call directly from a synchronous function claiming to return `Int` gives `E-TYP-040`. This applies to named
+functions, methods and lambdas, including imported contracts and specialised function values. A contract
+supplying `try` similarly makes the call return an outcome (LR 11.5, X-760).
+
+```fortis
+// accept
+import fortis.host { Console }
+
+contract Later { async }
+Later func answer() Int => 42
+
+async func main(console: Console) {
+  let work = answer
+  let result = await work()
+  console.print("${result}")
+}
+```
+
+```output
+42
+```
+
+### A future keeps the effects of its work
+
+A statically dispatched async call evaluates its arguments now and defers its body until polling. Binding the
+future, writing `Future[Int]`, returning it through a helper or choosing between two futures does not erase
+that work's effects. At a branch join the checker keeps every possible effect; a `null` alternative does not
+clear the facts of a present optional future (LR 11.3, X-764).
+
+```fortis
+// reject: E-EFF-001
+async func work() Int {
+  discard String.from("work")
+  return 7
+}
+func prepare() Future[Int] => work()
+noalloc async func run() Int {
+  let pending: Future[Int] = prepare()
+  return await move pending // reject: E-EFF-001
+}
+```
+
+`prepare` only forwards a future. `run` polls it and must account for its allocation. Generic forwarding,
+polling and destruction preserve the corresponding obligations too. Discarding a never-polled future does not
+run its body, but it does destroy its owned arguments and receiver. Their cleanup can allocate or use authority.
+A `noalloc async` function must meet its claim during construction, every poll, completion and destruction;
+a dynamically dispatched async call can allocate its boxed future at construction (LR 11.3, LR 11.4, X-764).
 
 ## Capabilities
 
@@ -466,6 +787,26 @@ Capabilities are attenuated by their own methods, never widened: `fs.subtree(pat
 confined below `path` (LR 11.6). The static rule is only that the authority's type is in the signature; which
 directory or host a value reaches is decided by the value and enforced by the runtime adapter (LR 11.6).
 
+### Authority cannot be hidden in a callback
+
+A callback may use authority captured by its environment. Wrapping it in another function or calling it through
+an interface does not remove that permission from its summary. A contract excluding `Console`, for example,
+cannot invoke an unrestricted `fn`: the callback might print (LR 11.3, LR 11.6, X-812).
+
+```fortis
+// reject: E-EFF-001
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+func invoke(callback: fn() Void) { callback() }
+NoConsole func run(callback: fn() Void) { invoke(callback) } // reject: E-EFF-001
+```
+
+Require `pure fn` if the operation needs no authority. For an interface, put the exclusion on the method's
+contract so callers can rely on it. A private body known in the current module contributes the authority it
+actually uses; an opaque callback or a signature without a body permits everything its public claims leave
+open. The same conservative rule covers foreign cleanup and owned callable environments. A loan does not
+transfer destruction of its referent (LR 11.3, LR 11.6, X-811, X-812).
+
 ### Sharing one capability between owners
 
 A capability is not copyable, and no field stores a loan (LR 7.7). When several values each need the console,
@@ -496,6 +837,17 @@ hello from two
 **Per-activation authorities** such as `RequestContext`, `Db` or `TaskContext` are minted by a kit's adapter
 from a capability for one unit of work and passed to it as a parameter, so every authority still traces back to
 `main` (LR 11.6).
+
+Authority is nominal: a parameter holding one capability never authorises an unrelated capability. An ordinary
+record containing a console is not itself authority. A receiver's direct authority field, or a nominal
+authority's source field, does provide the path the checker requires. Cleanup uses its own value's authority
+without giving unrelated operations permission to use it (LR 11.6, X-804).
+
+Source adapters name their minting capability in a private, non-defaulted owning field, either the capability
+or `Shared` of it. Construction belongs to that module, and the minting function names the source capability
+in its signature. Authority cannot be made trivial, copyable, serialisable or default-constructed; a capability
+has no ordinary source constructor. Violations are E-EFF-010, while an attempted copy remains E-OWN-002.
+`report` and `log` retain their diagnostic-plane exemption (LR 11.6, X-803, X-804).
 
 Reading a clock is `nondet` and requires a `Clock`; a `pure` function receives the time as an ordinary
 parameter instead (LR 11.6). Capabilities, effects and **target feature sets** are three different things: a
@@ -550,7 +902,7 @@ func main(console: Console) {
 
 ## Aspects
 
-Where a contract subtracts, an **aspect** adds: code that runs before a function's body, code that runs after it
+An **aspect** adds: code that runs before a function's body, code that runs after it
 succeeds, a handler for failures the body leaves unhandled, and metadata a library can read (LR 11.8). Aspects
 are how kits attach routes, authorisation and limits to ordinary functions, and how a team writes its own
 conventions. They are ordinary declarations, typed, checked and lowered like any other code (LR 11.8).

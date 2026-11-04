@@ -3,7 +3,7 @@
 <!-- covers: LR 1 -->
 *Human mode. Source of truth: the LR; each note cites the section that states the rule.*
 
-> Preview: effects and claims as a whole (LR 11.1 to 11.4, LR 11.6) are completed in v0.2, and async with scopes (LR 12.3, LR 12.5, LR 12.7) arrives in v0.3. Interfaces, mixins and generics (LR 6.10, LR 9.5, LR 9.6) are in v0.1.
+> Effect claims and authority paths (LR 11.1 to 11.6) are checked in v0.2. Async with scopes (LR 12.3, LR 12.5, LR 12.7) remains a preview for v0.7. Interfaces, mixins and generics (LR 6.10, LR 9.5, LR 9.6) are in v0.1.
 
 Fortis will feel familiar to a Rust programmer: values have one owner, moves are real, shared mutation is not
 allowed, failures are values, and the native backend emits safe Rust (LR 1). The differences come from one

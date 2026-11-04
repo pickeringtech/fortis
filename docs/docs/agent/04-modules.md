@@ -3,7 +3,7 @@
 <!-- covers: LR 4 -->
 *Agent mode. Human mode: [Modules and packages](../guide/04-modules.md). Source of truth: LR 4.*
 
-> Preview: dependencies and lock files (LR 4.1) arrive in v0.2. An async entry point (LR 4.6, LR 12.3) arrives in v0.3. One package, its modules, imports, visibility and the ordinary entry point (LR 4.1, 4.2, 4.3, 4.4, 4.5 and 4.6) are in v0.0.1.
+> Preview: dependencies and lock files (LR 4.1) arrive in v0.6. An async entry point (LR 4.6, LR 12.3) arrives in v0.7. One package, its modules, imports, visibility and the ordinary entry point (LR 4.1, 4.2, 4.3, 4.4, 4.5 and 4.6) are in v0.0.1.
 
 ## Rules
 
@@ -14,17 +14,19 @@
 | LANG-04-03 | Across packages, only modules listed in the exporting package's `exports:` may be imported. | LR 4.3 |
 | LANG-04-04 | Two versions of one package are two packages; a type's identity is its name, package, version and declaring module, so same-named types of two modules or versions never interchange. | LR 4.1 |
 | LANG-04-05 | A `let` may not shadow a visible binding (`E-NAM-003`). | LR 4.5 |
-| LANG-04-06 | The entry point is the `main` of the manifest's `entry` module, exported or not, with one of the four heads of LR 4.6, each optionally `recovers` (X-155; refused in packages today, D-52); each parameter is `List[String]` or a capability type, each type once (`E-NAM-005`, `E-NAM-006`), supplied by the runtime by its type (X-345). | LR 4.6 |
+| LANG-04-06 | The entry point is the `main` of the manifest's `entry` module, exported or not, with one of the four heads of LR 4.6, each optionally `recovers` (X-155); each parameter is `List[String]` or a capability type, each type once (`E-NAM-005`, `E-NAM-006`), supplied by the runtime by its type (X-345). | LR 4.6 |
 
 ## Package and import facts
 
 | Fact | LR |
 |---|---|
 | Package = directory with `project.yaml`, lockfile `fortis.lock`, `src/`. Manifest keys: `schema: fortis.project/v1`, `name`, `version`, `exports: [modules]`, `dependencies: {name: "version"}`, optional `entry: module` (application), optional `root: module`. | LR 4.1 |
+| Optional manifest section `lint: {level: baseline\|strict, enable: [no-local-mutation]}`; absent keys mean `baseline` and an empty list. It applies to every module of the package, `tests/` included, in `check`, `test`, `run`, `build` (both toolchains) and the editor; dependencies keep their own. `--lint-level` replaces `level` and `--lint` replaces `enable` for one run, leaving the file unchanged; no per-module settings. Unknown key or lint name, or wrong value type: `E-NAM-001` naming the setting. Strict makes `E-NAM-007` an error. | Platform 9.1, LR 4.3 (R27, X-825, X-826) |
 | A standard dependency (`fortis`, `fortis.…`) names a package of the compatibility set (`library/fortis/compatibility.yaml`) at the set's version, else `E-NAM-031`. | LR 4.1 |
 | Lockfile: when present, resolution uses only it and fetches nothing. Unpinned dependency, unused pin or unreadable lockfile: `E-NAM-020`. Digest mismatch (package, compiler, standard library, Rust toolchain): `E-NAM-021`. `fortis check` verifies package, compiler and standard-library pins; a native build also verifies the Rust toolchain. | LR 4.1 |
 | `--target T`: an import of a standard module the target's feature set lacks is `E-NAM-030`, before any native step. A package shipping a Cargo build script is refused by a native build: `E-NAM-032`. | LR 4.1 |
 | Limits: manifest over 1 MiB or 10,000 lines `E-LIM-003`; lockfile over 8 MiB or 100,000 lines `E-LIM-004`; toolchain JSON over 256 MiB or nested over 128 `E-LIM-005`. Toolchain failures are records, never crashes: `E-INT-001` (checker defect, with a minimised `reproduction`), `E-INT-002` (generated Rust does not compile), `E-INT-003` (a native tool missing or failing). | LR 4.1 |
+| A `tests/` folder beside `src/` holds test-only modules: `tests/price.ft` in package `shop` is `shop.tests.price`, also for nested folders. They import exported names, never reach another package and are left out of `run` and `build`; `check`, `fmt`, `view` and `test` include them. `src/tests/` and `tests/` together, or a test-only path that an ordinary module also has, is `E-NAM-011`. A `.ft` file outside `src/` and `tests/` is ignored with an `E-NAM-008` warning. Details and examples: [tests](14-tests.md#test-only-modules). | LR 4.2, LR 4.3 |
 | Import forms: `import p.m` binds alias `m`; `import p.m as x` binds `x`; `import p.m { A, b }` binds exactly the listed members. Imports only at the top of a module, before any declaration. | LR 4.3 |
 | Path split: the longest prefix naming the current package or a declared dependency is the package; the rest is the module path. Sibling modules therefore import each other by the full path (`import guide.shop.orders`). No matching prefix: an error naming the undeclared package. Ambiguous splits across the dependency set: `E-NAM-010`. | LR 4.3 |
 | `root: m` in the manifest makes `import p { … }` mean module `m` of `p`; without it an empty module path is an error. | LR 4.3 |
@@ -250,3 +252,7 @@ start
   (LR 4.4, LR 5.8).
 - Reach the process's authority only through `main`'s capability parameters, and pass capabilities down as
   parameters (LR 4.6, LR 11.6).
+
+An unused explicit import receives `E-NAM-007`, a baseline warning and a strict lint error (LR 4.3; X-809).
+Remove the unused member from a braced import, or remove the whole import if no binding is used.
+Type, contract and interpolation uses count by resolved identity.

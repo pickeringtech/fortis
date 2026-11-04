@@ -5,7 +5,7 @@
 of `library/fortis` and the effect data of `reference/library/effects`; do not edit.
 Source of truth: LR 15 for the inventory, and each declaration's own contract.*
 
-> Preview: the core runtime inventory (LR 15) arrives in v0.4.
+> Preview: the remaining core runtime inventory (LR 15) arrives in v0.8.
 
 Every public declaration of the seven core modules (LR 15): each exported declaration, every member of an
 exported interface (whose members share its visibility, LR 4.4) and every variant of an exported enum, with its
@@ -35,19 +35,20 @@ Imported into every module: the built-in types, the optional and outcome operati
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted pure try func add(a: Int, b: Int) Int` | pure; fail | checked 64-bit two's-complement addition; fails `numeric.overflow` outside [-2^63, 2^63-1]; O(1), no allocation |
-| `trusted pure try func sub(a: Int, b: Int) Int` | pure; fail | checked subtraction; fails `numeric.overflow`; O(1), no allocation |
-| `trusted pure try func mul(a: Int, b: Int) Int` | pure; fail | checked multiplication; fails `numeric.overflow`; O(1), no allocation |
-| `trusted pure try func div(a: Int, b: Int) Int` | pure; fail | truncating division; fails `numeric.divide_by_zero` when b = 0 and `numeric.overflow` for -2^63 / -1; O(1) |
-| `trusted pure try func rem(a: Int, b: Int) Int` | pure; fail | remainder with the sign of a; fails `numeric.divide_by_zero` when b = 0; O(1) |
-| `trusted pure try func shiftLeft(a: Int, bits: Int) Int` | pure; fail | a * 2^bits; fails `numeric.shift_range` unless 0 <= bits < 64 and `numeric.overflow` when the result is out of range; O(1) |
+| `trusted pure try func add(a: Int, b: Int) Int` | pure; alloc, fail; fails open | checked 64-bit two's-complement addition; fails `numeric.overflow` outside [-2^63, 2^63-1]; O(1), no allocation |
+| `trusted pure try func sub(a: Int, b: Int) Int` | pure; alloc, fail; fails open | checked subtraction; fails `numeric.overflow`; O(1), no allocation |
+| `trusted pure try func mul(a: Int, b: Int) Int` | pure; alloc, fail; fails open | checked multiplication; fails `numeric.overflow`; O(1), no allocation |
+| `trusted pure try func div(a: Int, b: Int) Int` | pure; alloc, fail; fails open | truncating division; fails `numeric.divide_by_zero` when b = 0 and `numeric.overflow` for -2^63 / -1; O(1) |
+| `trusted pure try func rem(a: Int, b: Int) Int` | pure; fail; fails open | remainder with the sign of a; fails `numeric.divide_by_zero` when b = 0; O(1) |
+| `trusted pure try func shiftLeft(a: Int, bits: Int) Int` | pure; alloc, fail; fails open | a * 2^bits; fails `numeric.shift_range` unless 0 <= bits < 64 and `numeric.overflow` when the result is out of range; O(1) |
+| `trusted pure try func shiftRight(a: Int, bits: Int) Int` | pure; alloc, fail; fails open | arithmetic right shift, failing numeric.shift_range unless bits is in 0..63; no allocation; O(1) |
 | `trusted pure func wrappingAdd(a: Int, b: Int) Int` | pure | addition modulo 2^64 into [-2^63, 2^63-1]; total; O(1) |
 | `trusted pure func wrappingSub(a: Int, b: Int) Int` | pure | subtraction modulo 2^64; total; O(1) |
 | `trusted pure func wrappingMul(a: Int, b: Int) Int` | pure | multiplication modulo 2^64; total; O(1) |
 | `trusted pure func saturatingAdd(a: Int, b: Int) Int` | pure | addition clamped to [-2^63, 2^63-1]; total; O(1) |
 | `trusted pure func saturatingSub(a: Int, b: Int) Int` | pure | subtraction clamped to [-2^63, 2^63-1]; total; O(1) |
 | `trusted pure func saturatingMul(a: Int, b: Int) Int` | pure | multiplication clamped to [-2^63, 2^63-1]; total; O(1) |
-| `trusted pure try func validate(value: Int) Int` | pure; fail | the value when it lies in the refinement of the receiver type; fails `refinement.out_of_range` otherwise; O(1) |
+| `trusted pure try func validate(value: Int) Int` | pure; fail; fails open | the value when it lies in the refinement of the receiver type; fails `refinement.out_of_range` otherwise; O(1) |
 
 ### `class Int8`
 
@@ -93,13 +94,13 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted pure try func add(a: Decimal, b: Decimal) Decimal` | pure; fail | the sum at the larger operand scale, rounded half to even when it needs more than 96 coefficient bits; fails `numeric.overflow` when the integer part does not fit (6.4); O(digits) |
-| `trusted pure try func sub(a: Decimal, b: Decimal) Decimal` | pure; fail | the difference at the larger operand scale, rounded half to even when needed; fails `numeric.overflow` (6.4); O(digits) |
-| `trusted pure try func mul(a: Decimal, b: Decimal) Decimal` | pure; fail | the product at the sum of the scales, rounded half to even above 28 fractional digits or 96 coefficient bits; fails `numeric.overflow` (6.4); O(digits^2) |
-| `trusted pure try func div(a: Decimal, b: Decimal) Decimal` | pure; fail | the quotient at the largest scale that fits, rounded half to even; fails `numeric.divide_by_zero` and `numeric.overflow` (6.4); O(digits^2) |
-| `trusted pure try func rem(a: Decimal, b: Decimal) Decimal` | pure; fail | the remainder with the sign of the dividend at the larger operand scale; fails `numeric.divide_by_zero` (6.4); O(digits^2) |
-| `trusted pure func round(value: Decimal, scale: Int<0..28>, mode: RoundingMode) Decimal` | pure | value rounded to scale by mode; total; O(digits) |
-| `trusted pure try func fromFloat(x: Float, scale: Int<0..28>, mode: RoundingMode) Decimal` | pure; fail | the binary value of x rounded to scale by mode; fails `numeric.overflow` for a non-finite x or an integer part that does not fit (6.4); O(digits) |
+| `trusted pure try func add(a: Decimal, b: Decimal) Decimal` | pure; alloc, fail; fails open | the sum at the larger operand scale, rounded half to even when it needs more than 96 coefficient bits; fails `numeric.overflow` when the integer part does not fit (6.4); O(digits) |
+| `trusted pure try func sub(a: Decimal, b: Decimal) Decimal` | pure; alloc, fail; fails open | the difference at the larger operand scale, rounded half to even when needed; fails `numeric.overflow` (6.4); O(digits) |
+| `trusted pure try func mul(a: Decimal, b: Decimal) Decimal` | pure; alloc, fail; fails open | the product at the sum of the scales, rounded half to even above 28 fractional digits or 96 coefficient bits; fails `numeric.overflow` (6.4); O(digits^2) |
+| `trusted pure try func div(a: Decimal, b: Decimal) Decimal` | pure; alloc, fail; fails open | the quotient at the largest scale that fits, rounded half to even; fails `numeric.divide_by_zero` and `numeric.overflow` (6.4); O(digits^2) |
+| `trusted pure try func rem(a: Decimal, b: Decimal) Decimal` | pure; alloc, fail; fails open | the remainder with the sign of the dividend at the larger operand scale; fails `numeric.divide_by_zero` (6.4); O(digits^2) |
+| `trusted pure func round(value: Decimal, scale: Int<0..28>, mode: RoundingMode) Decimal` | pure; alloc | value rounded to scale by mode; total; O(digits) |
+| `trusted pure try func fromFloat(x: Float, scale: Int<0..28>, mode: RoundingMode) Decimal` | pure; alloc, fail; fails open | the binary value of x rounded to scale by mode; fails `numeric.overflow` for a non-finite x or an integer part that does not fit (6.4); O(digits) |
 | `trusted pure func scale(self) Int<0..28>` | pure | the number of fractional digits; O(1) |
 
 ### `class BigInt`
@@ -120,6 +121,7 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 | `trusted pure func startsWith(self, prefix: StringView) Bool` | pure | true exactly when the text begins with prefix (an empty prefix always does); no allocation; O(m) in bytes for a prefix of m |
 | `trusted pure func endsWith(self, suffix: StringView) Bool` | pure | true exactly when the text ends with suffix (an empty suffix always does); no allocation; O(m) in bytes for a suffix of m |
 | `trusted pure func split(self, separator: StringView) List[String]` | pure; alloc | the pieces between the non-overlapping occurrences of separator, found left to right, as owned strings; a separator at either end gives an empty piece there, a text without the separator gives one piece (itself), and an empty separator occurs nowhere, so it gives one piece; allocates; O(n) in bytes |
+| `trusted pure func splitOnce(self, delimiter: StringView) (String, String)?` | pure; alloc | two owned strings at the first delimiter, null if absent; an empty delimiter splits at the start; allocates; O(n * m) |
 | `trusted pure func lines(self) List[String]` | pure; alloc | the lines of the text as owned strings, each ended by a line feed or by a carriage return and a line feed (neither stays in the line); the text after the last terminator is a line only when it is not empty, so "" has no lines and "a\n" has one; a carriage return not before a line feed stays in the line; allocates; O(n) in bytes |
 | `trusted pure func replace(self, old: StringView, new: StringView) String` | pure; alloc | a copy of the text with every non-overlapping occurrence of old, found left to right, replaced by new; an empty old occurs nowhere, so the copy is unchanged; allocates; O(n) in bytes plus the find cost |
 | `trusted pure func asciiUpper(self) String` | pure; alloc | a copy with the ASCII letters a-z mapped to A-Z and every other scalar unchanged (not Unicode case mapping: that depends on the Unicode version and the language, and changes lengths); allocates; O(n) in bytes |
@@ -133,8 +135,8 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 |---|---|---|
 | `trusted pure func scalarCount(self) Int` | pure | the number of Unicode scalar values; O(n) in bytes |
 | `trusted pure func byteCount(self) Int` | pure | the UTF-8 length in bytes; O(1) |
-| `trusted pure try func slice(self, start: Int, end: Int) StringView` | pure; fail | the scalars [start, end) as a view of the same owner; fails `text.slice_bounds` unless 0 <= start <= end <= scalarCount; O(n) in bytes, no allocation |
-| `trusted pure try func scalarAt(self, index: Int) Scalar` | pure; fail | the scalar at index; fails `text.index` past the end; O(n) in bytes |
+| `trusted pure try func slice(self, start: Int, end: Int) StringView` | pure; alloc, fail; fails open | the scalars [start, end) as a view of the same owner; fails `text.slice_bounds` unless 0 <= start <= end <= scalarCount; O(n) in bytes, no allocation |
+| `trusted pure try func scalarAt(self, index: Int) Scalar` | pure; alloc, fail; fails open | the scalar at index; fails `text.index` past the end; O(n) in bytes |
 | `trusted pure func trim(self) StringView from self` | pure | the view without its leading and trailing Unicode White_Space (U+0009 to U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000) scalars; a view of the same text, no allocation; O(n) in bytes |
 | `trusted pure func trimStart(self) StringView from self` | pure | the view without its leading White_Space scalars (as trim); a view of the same text, no allocation; O(n) in bytes |
 | `trusted pure func trimEnd(self) StringView from self` | pure | the view without its trailing White_Space scalars (as trim); a view of the same text, no allocation; O(n) in bytes |
@@ -143,6 +145,7 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 | `trusted pure func startsWith(self, prefix: StringView) Bool` | pure | true exactly when the text begins with prefix (an empty prefix always does); no allocation; O(m) in bytes for a prefix of m |
 | `trusted pure func endsWith(self, suffix: StringView) Bool` | pure | true exactly when the text ends with suffix (an empty suffix always does); no allocation; O(m) in bytes for a suffix of m |
 | `trusted pure func split(self, separator: StringView) List[String]` | pure; alloc | the pieces between the non-overlapping occurrences of separator, found left to right, as owned strings; a separator at either end gives an empty piece there, a text without the separator gives one piece (itself), and an empty separator occurs nowhere, so it gives one piece; allocates; O(n) in bytes |
+| `trusted pure func splitOnce(self, delimiter: StringView) (String, String)?` | pure; alloc | two owned strings at the first delimiter, null if absent; an empty delimiter splits at the start; allocates; O(n * m) |
 | `trusted pure func lines(self) List[String]` | pure; alloc | the lines of the text as owned strings, each ended by a line feed or by a carriage return and a line feed (neither stays in the line); the text after the last terminator is a line only when it is not empty, so "" has no lines and "a\n" has one; a carriage return not before a line feed stays in the line; allocates; O(n) in bytes |
 | `trusted pure func replace(self, old: StringView, new: StringView) String` | pure; alloc | a copy of the text with every non-overlapping occurrence of old, found left to right, replaced by new; an empty old occurs nowhere, so the copy is unchanged; allocates; O(n) in bytes plus the find cost |
 | `trusted pure func asciiUpper(self) String` | pure; alloc | a copy with the ASCII letters a-z mapped to A-Z and every other scalar unchanged (not Unicode case mapping: that depends on the Unicode version and the language, and changes lengths); allocates; O(n) in bytes |
@@ -176,14 +179,14 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted pure func days(n: Int<0..>) Duration` | pure | n * 86400 * 10^9 nanoseconds; O(1) (n bounded by the 64-bit count) |
-| `trusted pure func hours(n: Int<0..>) Duration` | pure | n * 3600 * 10^9 nanoseconds; O(1) |
-| `trusted pure func minutes(n: Int<0..>) Duration` | pure | n * 60 * 10^9 nanoseconds; O(1) |
-| `trusted pure func seconds(n: Int<0..>) Duration` | pure | n * 10^9 nanoseconds; O(1) |
-| `trusted pure func milliseconds(n: Int<0..>) Duration` | pure | n * 10^6 nanoseconds; O(1) |
-| `trusted pure try func add(a: Duration, b: Duration) Duration` | pure; fail | sum of the signed 64-bit nanosecond counts; fails `numeric.overflow`; O(1) |
-| `trusted pure try func sub(a: Duration, b: Duration) Duration` | pure; fail | difference of the nanosecond counts; fails `numeric.overflow`; O(1) |
-| `trusted pure try func multiply(d: Duration, factor: Int) Duration` | pure; fail | the count times factor; fails `numeric.overflow`; O(1) |
+| `trusted pure func days(n: Int<0..>) Duration` | pure; alloc | n * 86400 * 10^9 nanoseconds; O(1) (n bounded by the 64-bit count) |
+| `trusted pure func hours(n: Int<0..>) Duration` | pure; alloc | n * 3600 * 10^9 nanoseconds; O(1) |
+| `trusted pure func minutes(n: Int<0..>) Duration` | pure; alloc | n * 60 * 10^9 nanoseconds; O(1) |
+| `trusted pure func seconds(n: Int<0..>) Duration` | pure; alloc | n * 10^9 nanoseconds; O(1) |
+| `trusted pure func milliseconds(n: Int<0..>) Duration` | pure; alloc | n * 10^6 nanoseconds; O(1) |
+| `trusted pure try func add(a: Duration, b: Duration) Duration` | pure; alloc, fail; fails open | sum of the signed 64-bit nanosecond counts; fails `numeric.overflow`; O(1) |
+| `trusted pure try func sub(a: Duration, b: Duration) Duration` | pure; alloc, fail; fails open | difference of the nanosecond counts; fails `numeric.overflow`; O(1) |
+| `trusted pure try func multiply(d: Duration, factor: Int) Duration` | pure; alloc, fail; fails open | the count times factor; fails `numeric.overflow`; O(1) |
 | `trusted pure func nanoseconds(self) Int` | pure | the signed 64-bit nanosecond count; O(1) |
 
 ### `class Instant`
@@ -193,7 +196,7 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 | Declaration | Effects | Contract |
 |---|---|---|
 | `trusted pure func epoch() Timestamp` | pure | 1970-01-01T00:00:00Z as a signed 64-bit nanosecond count of 0; O(1) |
-| `trusted pure try func add(t: Timestamp, d: Duration) Timestamp` | pure; fail | t + d in nanoseconds since the epoch; fails `numeric.overflow`; O(1) |
+| `trusted pure try func add(t: Timestamp, d: Duration) Timestamp` | pure; alloc, fail; fails open | t + d in nanoseconds since the epoch; fails `numeric.overflow`; O(1) |
 | `trusted pure func after(a: Timestamp, b: Timestamp) Bool` | pure | a is strictly later than b; O(1) |
 | `trusted pure func before(a: Timestamp, b: Timestamp) Bool` | pure | a is strictly earlier than b; O(1) |
 
@@ -207,8 +210,8 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 | `trusted func push(editable self, item: owned T)` | alloc, writes self | appends item; amortised O(1) (capacity doubles), worst case O(n) for the growth step |
 | `trusted func pop(editable self) T?` | writes self | removes and returns the last element, null when empty; O(1) |
 | `trusted pure func get(self, index: Int) (alias T from self)?` | pure | a read loan of the element at index, null outside [0, count); O(1) |
-| `trusted pure try func at(self, index: Int) T` | pure; fail | the element at index; fails `collection.index` outside [0, count); O(1) |
-| `trusted try func set(editable self, index: Int, value: owned T)` | fail, writes self | replaces the element at index, dropping the old value; fails `collection.index`; O(1) |
+| `trusted pure try func at(self, index: Int) T` | pure; alloc, fail; fails open | the element at index; fails `collection.index` outside [0, count); O(1) |
+| `trusted try func set(editable self, index: Int, value: owned T)` | alloc, fail, writes self; fails open | replaces the element at index, dropping the old value; fails `collection.index`; O(1) |
 | `trusted func clear(editable self)` | writes self | removes and drops every element; rejected for a linear element type (10.7): consume them instead; O(n) |
 | `pure func isEmpty(self) Bool` | pure | — |
 | `pure func first(self) (alias T from self)?` | pure | — |
@@ -218,10 +221,10 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 | `pure func map[U](self, f: pure fn(T) U) List[U] where U: linear` | pure; alloc | — |
 | `pure func filter(self, keep: pure fn(T) Bool) List[T] where T implements Copyable` | pure; alloc | — |
 | `func each(self, visit: editable fn mut(T) Void)` | none | calls visit with a read loan of every element in order (X-479); the callback may have effects, so `each` is not pure; O(n) plus the callback per element |
-| `try func tryEach(self, visit: editable fn mut(T) Outcome[Void])` | fail | as `each`, stopping at the first failure of the callback and returning it (X-479); O(n) plus the callback per element |
-| `pure try func tryMap[U](self, f: pure fn(T) Outcome[U]) List[U]` | pure; alloc, fail | as `map`, stopping at the first failure of the callback and returning it, with the new list dropped (X-479); allocates; O(n) plus the callback per element U must be non-linear: failure drops earlier results (10.7, E-OBL-003). (E-OBL-003: LR 5.3) |
+| `try func tryEach(self, visit: editable fn mut(T) Outcome[Void])` | fail; fails open | as `each`, stopping at the first failure of the callback and returning it (X-479); O(n) plus the callback per element |
+| `pure try func tryMap[U](self, f: pure fn(T) Outcome[U]) List[U]` | pure; alloc, fail; fails open | as `map`, stopping at the first failure of the callback and returning it, with the new list dropped (X-479); allocates; O(n) plus the callback per element U must be non-linear: failure drops earlier results (10.7, E-OBL-003). (E-OBL-003: LR 5.3) |
 | `pure func fold[A](self, initial: owned A, step: pure fn(A, T) A) A` | pure | step gets a read loan of the accumulator and an element, once per element in order, and returns the next accumulator (X-479); O(n) plus the callback per element |
-| `pure try func tryFold[A](self, initial: owned A, step: pure fn(A, T) Outcome[A]) A` | pure; fail | as `fold`, stopping at the first failure of step and returning it (X-479); O(n) plus the callback per element |
+| `pure try func tryFold[A](self, initial: owned A, step: pure fn(A, T) Outcome[A]) A` | pure; fail; fails open | as `fold`, stopping at the first failure of step and returning it (X-479); O(n) plus the callback per element |
 | `pure func any(self, holds: pure fn(T) Bool) Bool` | pure | whether holds is true for some element; stops at the first one that passes (X-479); O(n) plus the callback |
 | `pure func all(self, holds: pure fn(T) Bool) Bool` | pure | whether holds is true for every element; stops at the first one that fails (X-479); O(n) plus the callback |
 | `pure func find(self, holds: pure fn(T) Bool) (alias T from self)?` | pure | a read loan of the first element holds is true for, null when none does (X-479); O(n) plus the callback |
@@ -233,7 +236,12 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 | `pure func skip(self, n: Int) List[T] where T implements Copyable` | pure; alloc | copies of the elements after the first n, none when n is at least count(), all when n is 0 or less (X-479); allocates; O(count) |
 | `pure func flatMap[U](self, f: pure fn(T) List[U]) List[U] where U: linear` | pure; alloc | the lists f returns for each element, joined in order (X-479); allocates; O(n) plus the sizes of the lists plus the callback per element |
 | `pure func chunked(self, size: Int<1..>) List[List[T]] where T implements Copyable` | pure; alloc | copies of the elements in lists of size elements, the last one shorter when size does not divide count() (X-479); allocates; O(n) |
-| `pure func sortedBy[K](self, key: pure fn(T) K) List[T] where T implements Copyable, K implements Comparable` | pure; alloc | copies of the elements ordered by key(element), smaller keys first, elements with equal keys in their original order (a stable merge sort over indexes); key is called once per element (X-479); allocates; O(n log n) comparisons plus n callbacks |
+| `pure try func sumOf(self, value: pure fn(T) Int) Int` | pure; fail; fails open | checked sum of projected integers in order; empty is zero; stops on numeric.overflow; O(n) plus callback cost (X-782) |
+| `pure func countBy(self, holds: pure fn(T) Bool) Int` | pure | the number of elements satisfying holds; O(n) plus callback cost (X-782) |
+| `pure func minBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable` | pure; alloc | an owned copy of the first element with the least key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782) |
+| `pure func maxBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable` | pure; alloc | an owned copy of the first element with the greatest key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782) |
+| `pure func toSet(self) Set[T] where T implements Copyable, T implements Hashable` | pure; alloc | copies into a set using checked key identity, keeping first occurrence order; allocates; expected O(n) plus copying (X-782) |
+| `pure func sortedBy[K](self, key: pure fn(T) K) List[T] where T implements Copyable, K implements Comparable` | pure; alloc | — |
 | `pure func groupBy[K](self, key: pure fn(T) K) Map[K, List[T]] where T implements Copyable, K implements Copyable, K implements Hashable, K implements Equatable` | pure; alloc | copies of the elements gathered by key(element) into a Map from each key to its elements in their original order; the keys are in the order they first appear (X-479); allocates; expected O(n) plus n callbacks |
 | `trusted pure func iterate(self) ListCursor[T] from self` | pure | a cursor over read loans of the elements in order; O(1) to create, O(1) per step |
 | `trusted func consumeEach(owned self, visit: fn mut(owned T) Void)` | none | consumes the list (10.7): no early exit, so no element is left unvisited; an empty list makes no calls intrinsic: calls visit once per element in order, transferring each element out; O(n) plus the callback per element |
@@ -257,10 +265,10 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 | `pure func map[U](self, f: pure fn(T) U) List[U] where U: linear` | pure; alloc | — |
 | `pure func filter(self, keep: pure fn(T) Bool) List[T] where T implements Copyable` | pure; alloc | — |
 | `func each(self, visit: editable fn mut(T) Void)` | none | calls visit with a read loan of every element in order (X-479); the callback may have effects, so `each` is not pure; O(n) plus the callback per element |
-| `try func tryEach(self, visit: editable fn mut(T) Outcome[Void])` | fail | as `each`, stopping at the first failure of the callback and returning it (X-479); O(n) plus the callback per element |
-| `pure try func tryMap[U](self, f: pure fn(T) Outcome[U]) List[U]` | pure; alloc, fail | as `map`, stopping at the first failure of the callback and returning it, with the new list dropped (X-479); allocates; O(n) plus the callback per element U must be non-linear: failure drops earlier results (10.7, E-OBL-003). (E-OBL-003: LR 5.3) |
+| `try func tryEach(self, visit: editable fn mut(T) Outcome[Void])` | fail; fails open | as `each`, stopping at the first failure of the callback and returning it (X-479); O(n) plus the callback per element |
+| `pure try func tryMap[U](self, f: pure fn(T) Outcome[U]) List[U]` | pure; alloc, fail; fails open | as `map`, stopping at the first failure of the callback and returning it, with the new list dropped (X-479); allocates; O(n) plus the callback per element U must be non-linear: failure drops earlier results (10.7, E-OBL-003). (E-OBL-003: LR 5.3) |
 | `pure func fold[A](self, initial: owned A, step: pure fn(A, T) A) A` | pure | step gets a read loan of the accumulator and an element, once per element in order, and returns the next accumulator (X-479); O(n) plus the callback per element |
-| `pure try func tryFold[A](self, initial: owned A, step: pure fn(A, T) Outcome[A]) A` | pure; fail | as `fold`, stopping at the first failure of step and returning it (X-479); O(n) plus the callback per element |
+| `pure try func tryFold[A](self, initial: owned A, step: pure fn(A, T) Outcome[A]) A` | pure; fail; fails open | as `fold`, stopping at the first failure of step and returning it (X-479); O(n) plus the callback per element |
 | `pure func any(self, holds: pure fn(T) Bool) Bool` | pure | whether holds is true for some element; stops at the first one that passes (X-479); O(n) plus the callback |
 | `pure func all(self, holds: pure fn(T) Bool) Bool` | pure | whether holds is true for every element; stops at the first one that fails (X-479); O(n) plus the callback |
 | `pure func find(self, holds: pure fn(T) Bool) (alias T from self)?` | pure | a read loan of the first element holds is true for, null when none does (X-479); O(n) plus the callback |
@@ -272,14 +280,19 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 | `pure func skip(self, n: Int) List[T] where T implements Copyable` | pure; alloc | copies of the elements after the first n, none when n is at least count(), all when n is 0 or less (X-479); allocates; O(count) |
 | `pure func flatMap[U](self, f: pure fn(T) List[U]) List[U] where U: linear` | pure; alloc | the lists f returns for each element, joined in order (X-479); allocates; O(n) plus the sizes of the lists plus the callback per element |
 | `pure func chunked(self, size: Int<1..>) List[List[T]] where T implements Copyable` | pure; alloc | copies of the elements in lists of size elements, the last one shorter when size does not divide count() (X-479); allocates; O(n) |
-| `pure func sortedBy[K](self, key: pure fn(T) K) List[T] where T implements Copyable, K implements Comparable` | pure; alloc | copies of the elements ordered by key(element), smaller keys first, elements with equal keys in their original order (a stable merge sort over indexes); key is called once per element (X-479); allocates; O(n log n) comparisons plus n callbacks |
+| `pure try func sumOf(self, value: pure fn(T) Int) Int` | pure; fail; fails open | checked sum of projected integers in order; empty is zero; stops on numeric.overflow; O(n) plus callback cost (X-782) |
+| `pure func countBy(self, holds: pure fn(T) Bool) Int` | pure | the number of elements satisfying holds; O(n) plus callback cost (X-782) |
+| `pure func minBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable` | pure; alloc | an owned copy of the first element with the least key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782) |
+| `pure func maxBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable` | pure; alloc | an owned copy of the first element with the greatest key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782) |
+| `pure func toSet(self) Set[T] where T implements Copyable, T implements Hashable` | pure; alloc | copies into a set using checked key identity, keeping first occurrence order; allocates; expected O(n) plus copying (X-782) |
+| `pure func sortedBy[K](self, key: pure fn(T) K) List[T] where T implements Copyable, K implements Comparable` | pure; alloc | — |
 | `pure func groupBy[K](self, key: pure fn(T) K) Map[K, List[T]] where T implements Copyable, K implements Copyable, K implements Hashable, K implements Equatable` | pure; alloc | copies of the elements gathered by key(element) into a Map from each key to its elements in their original order; the keys are in the order they first appear (X-479); allocates; expected O(n) plus n callbacks |
 
 ### `class Array[T, N]`
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted pure func filled(value: T) Array[T, N]` | pure | N copies of value; O(N), inline storage |
+| `trusted pure func filled(value: T) Array[T, N]` | pure; alloc | N copies of value; O(N), inline storage |
 | `trusted pure func count(self) Int` | pure | N; O(1) |
 | `trusted func set(editable self, index: Int, value: owned T)` | writes self | replaces the element at index; O(1) |
 | `trusted pure func asView(self) ListView[T] from self` | pure | the array's elements as a read-only view, which has `get`, `each`, `map`, `fold` and the rest of ListView's methods (X-578, D-542); O(1), no copy |
@@ -344,7 +357,7 @@ Variants: `HalfEven`, `HalfAwayFromZero`, `TowardZero`, `AwayFromZero`.
 |---|---|---|
 | `trusted pure func success(value: owned T) Outcome[T]` | pure | an outcome holding value; O(1) |
 | `trusted pure func failure(f: owned Failure) Outcome[T]` | pure | an outcome holding f; O(1) |
-| `trusted pure try func collect(list: owned List[Outcome[T]]) List[T]` | pure; alloc, fail | the successes in order when every element succeeds, otherwise the first failure in order, consuming every other element's obligation; T must be non-linear (10.7, E-OBL-003); O(n) (E-OBL-003: LR 5.3) |
+| `trusted pure try func collect(list: owned List[Outcome[T]]) List[T]` | pure; alloc, fail; fails open | the successes in order when every element succeeds, otherwise the first failure in order, consuming every other element's obligation; T must be non-linear (10.7, E-OBL-003); O(n) (E-OBL-003: LR 5.3) |
 | `pure func map[U](owned self, f: pure fn(T) U) Outcome[U] where U: linear` | pure | consumes the outcome; a success becomes the success of f applied to a read loan of its value, a failure passes through unchanged and f is not called (X-479); O(1) plus the callback T must be non-linear: the callback borrows a payload that is then dropped (10.7, E-OBL-003). (E-OBL-003: LR 5.3) |
 
 ### `class Failure`
@@ -393,8 +406,8 @@ Variants: `Completed(value: T)`, `Cancelled(reason: Cancellation)`, `Defect(info
 | Declaration | Effects | Contract |
 |---|---|---|
 | `trusted pure func create(value: owned T) Mutex[T]` | pure | a mutex owning value; O(1) |
-| `trusted async try func lock(self) MutexGuard[T] from self` | fail, suspend | an exclusive guard over the value, released when the guard is dropped, suspending until the lock is free; fails `concurrency.poisoned` if a holder was terminated by a defect (unreachable on the interpreter, where a defect ends the program) |
-| `trusted try func lockBlocking(self) MutexGuard[T] from self` | fail, block | an exclusive guard over the value, released when the guard is dropped, blocking the thread until free (the `block` effect); fails `concurrency.poisoned` |
+| `trusted async try func lock(self) MutexGuard[T] from self` | fail, suspend; fails open | an exclusive guard over the value, released when the guard is dropped, suspending until the lock is free; fails `concurrency.poisoned` if a holder was terminated by a defect (unreachable on the interpreter, where a defect ends the program) |
+| `trusted try func lockBlocking(self) MutexGuard[T] from self` | fail, block; fails open | an exclusive guard over the value, released when the guard is dropped, blocking the thread until free (the `block` effect); fails `concurrency.poisoned` |
 
 ### `class MutexGuard[T]`
 
@@ -409,16 +422,16 @@ Variants: `Completed(value: T)`, `Cancelled(reason: Cancellation)`, `Defect(info
 | Declaration | Effects | Contract |
 |---|---|---|
 | `trusted pure func create(value: Int) AtomicInt` | pure | an atomic integer holding value; O(1) |
-| `trusted pure func load(self) Int` | pure | the current value (seqcst); O(1) |
+| `trusted func load(self) Int` | nondet | the current value (seqcst); O(1) |
 | `trusted func store(self, value: Int)` | mutate | replaces the value (seqcst); O(1) |
-| `trusted func fetchAdd(self, delta: Int) Int` | mutate | adds delta with wrapping and returns the previous value (seqcst); O(1) |
+| `trusted func fetchAdd(self, delta: Int) Int` | mutate, nondet | adds delta with wrapping and returns the previous value (seqcst); O(1) |
 
 ### `class AtomicBool`
 
 | Declaration | Effects | Contract |
 |---|---|---|
 | `trusted pure func create(value: Bool) AtomicBool` | pure | an atomic boolean holding value; O(1) |
-| `trusted pure func load(self) Bool` | pure | the current value (seqcst); O(1) |
+| `trusted func load(self) Bool` | nondet | the current value (seqcst); O(1) |
 | `trusted func store(self, value: Bool)` | mutate | replaces the value (seqcst); O(1) |
 
 ### `class Scope`
@@ -516,7 +529,7 @@ Variants: `Less`, `Equal`, `Greater`.
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `try func decode(source: editable Decoder) Self` | fail | — |
+| `try func decode(source: editable Decoder) Self` | fail; fails open | — |
 
 ### `interface Codec requires Encodable, Decodable`
 
@@ -608,12 +621,12 @@ the pushes that filled that end, so both ends are amortised O(1) and no item is 
 | `pure func peekBack(self) (alias T from self)?` | pure | a read loan of the last item, null when empty; O(1) |
 | `trusted pure func iterate(self) ListCursor[T] from self` | pure | a cursor over read loans of the items from the front to the back, the items of `front` last to first and then those of `back`; the cursor lists them when it is made, O(count), and each step is O(1) |
 | `func each(self, visit: editable fn mut(T) Void)` | none | calls visit with a read loan of every item from the front to the back; the callback may have effects, so `each` is not pure; O(n) plus the callback per item |
-| `try func tryEach(self, visit: editable fn mut(T) Outcome[Void])` | fail | as `each`, stopping at the first failure of the callback and returning it; O(n) plus the callback per item |
+| `try func tryEach(self, visit: editable fn mut(T) Outcome[Void])` | fail; fails open | as `each`, stopping at the first failure of the callback and returning it; O(n) plus the callback per item |
 | `pure func map[U](self, f: pure fn(T) U) Deque[U]` | pure; alloc | a deque of the results of f for every item, in order; allocates; O(n) plus the callback per item |
-| `pure try func tryMap[U](self, f: pure fn(T) Outcome[U]) Deque[U]` | pure; alloc, fail | as `map`, stopping at the first failure of the callback and returning it, with the new deque dropped; allocates; O(n) plus the callback per item |
+| `pure try func tryMap[U](self, f: pure fn(T) Outcome[U]) Deque[U]` | pure; alloc, fail; fails open | as `map`, stopping at the first failure of the callback and returning it, with the new deque dropped; allocates; O(n) plus the callback per item |
 | `pure func filter(self, keep: pure fn(T) Bool) Deque[T] where T implements Copyable` | pure; alloc | a deque of copies of the items keep is true for, in order; allocates; O(n) plus the callback per item |
 | `pure func fold[A](self, initial: owned A, step: pure fn(A, T) A) A` | pure | step gets a read loan of the accumulator and an item, once per item from the front to the back, and returns the next accumulator; O(n) plus the callback per item |
-| `pure try func tryFold[A](self, initial: owned A, step: pure fn(A, T) Outcome[A]) A` | pure; fail | as `fold`, stopping at the first failure of step and returning it; O(n) plus the callback per item |
+| `pure try func tryFold[A](self, initial: owned A, step: pure fn(A, T) Outcome[A]) A` | pure; fail; fails open | as `fold`, stopping at the first failure of step and returning it; O(n) plus the callback per item |
 | `pure func any(self, holds: pure fn(T) Bool) Bool` | pure | whether holds is true for some item; stops at the first one that passes; O(n) plus the callback |
 | `pure func all(self, holds: pure fn(T) Bool) Bool` | pure | whether holds is true for every item; stops at the first one that fails; O(n) plus the callback |
 | `pure func find(self, holds: pure fn(T) Bool) (alias T from self)?` | pure | a read loan of the first item holds is true for, null when none does; O(n) plus the callback |
@@ -678,14 +691,14 @@ Durations and timestamps (LR 15).
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted pure func days(n: Int<0..>) Duration` | pure | n * 86400 * 10^9 nanoseconds; O(1) (n bounded by the 64-bit count) |
-| `trusted pure func hours(n: Int<0..>) Duration` | pure | n * 3600 * 10^9 nanoseconds; O(1) |
-| `trusted pure func minutes(n: Int<0..>) Duration` | pure | n * 60 * 10^9 nanoseconds; O(1) |
-| `trusted pure func seconds(n: Int<0..>) Duration` | pure | n * 10^9 nanoseconds; O(1) |
-| `trusted pure func milliseconds(n: Int<0..>) Duration` | pure | n * 10^6 nanoseconds; O(1) |
-| `trusted pure try func add(a: Duration, b: Duration) Duration` | pure; fail | sum of the signed 64-bit nanosecond counts; fails `numeric.overflow`; O(1) |
-| `trusted pure try func sub(a: Duration, b: Duration) Duration` | pure; fail | difference of the nanosecond counts; fails `numeric.overflow`; O(1) |
-| `trusted pure try func multiply(d: Duration, factor: Int) Duration` | pure; fail | the count times factor; fails `numeric.overflow`; O(1) |
+| `trusted pure func days(n: Int<0..>) Duration` | pure; alloc | n * 86400 * 10^9 nanoseconds; O(1) (n bounded by the 64-bit count) |
+| `trusted pure func hours(n: Int<0..>) Duration` | pure; alloc | n * 3600 * 10^9 nanoseconds; O(1) |
+| `trusted pure func minutes(n: Int<0..>) Duration` | pure; alloc | n * 60 * 10^9 nanoseconds; O(1) |
+| `trusted pure func seconds(n: Int<0..>) Duration` | pure; alloc | n * 10^9 nanoseconds; O(1) |
+| `trusted pure func milliseconds(n: Int<0..>) Duration` | pure; alloc | n * 10^6 nanoseconds; O(1) |
+| `trusted pure try func add(a: Duration, b: Duration) Duration` | pure; alloc, fail; fails open | sum of the signed 64-bit nanosecond counts; fails `numeric.overflow`; O(1) |
+| `trusted pure try func sub(a: Duration, b: Duration) Duration` | pure; alloc, fail; fails open | difference of the nanosecond counts; fails `numeric.overflow`; O(1) |
+| `trusted pure try func multiply(d: Duration, factor: Int) Duration` | pure; alloc, fail; fails open | the count times factor; fails `numeric.overflow`; O(1) |
 | `trusted pure func nanoseconds(self) Int` | pure | the signed 64-bit nanosecond count; O(1) |
 
 ### `class Instant`
@@ -695,7 +708,7 @@ Durations and timestamps (LR 15).
 | Declaration | Effects | Contract |
 |---|---|---|
 | `trusted pure func epoch() Timestamp` | pure | 1970-01-01T00:00:00Z as a signed 64-bit nanosecond count of 0; O(1) |
-| `trusted pure try func add(t: Timestamp, d: Duration) Timestamp` | pure; fail | t + d in nanoseconds since the epoch; fails `numeric.overflow`; O(1) |
+| `trusted pure try func add(t: Timestamp, d: Duration) Timestamp` | pure; alloc, fail; fails open | t + d in nanoseconds since the epoch; fails `numeric.overflow`; O(1) |
 | `trusted pure func after(a: Timestamp, b: Timestamp) Bool` | pure | a is strictly later than b; O(1) |
 | `trusted pure func before(a: Timestamp, b: Timestamp) Bool` | pure | a is strictly earlier than b; O(1) |
 
@@ -715,10 +728,10 @@ Variants: `GBP`, `EUR`, `USD`.
 |---|---|---|
 | `pure func of(currency: Currency, amount: Decimal) Money` | pure | — |
 | `pure func zero(currency: Currency) Money` | pure | — |
-| `pure try func add(a: Money, b: Money) Money` | pure; fail | — |
-| `pure try func subtract(a: Money, b: Money) Money` | pure; fail | — |
-| `trusted pure try func multiply(money: Money, factor: Int) Money` | pure; fail | the amount times factor at the amount's scale (an Int has scale 0), rounded half to even when it needs more than 96 coefficient bits; fails `numeric.overflow` (6.4); O(digits^2) |
-| `trusted pure try func divide(money: Money, divisor: Int<1..>) Money` | pure; fail | the amount divided by divisor at the largest scale that fits, rounded half to even; fails `numeric.overflow` (6.4); O(digits^2) |
+| `pure try func add(a: Money, b: Money) Money` | pure; fail; fails {CurrencyMismatch, ...} (open) | — |
+| `pure try func subtract(a: Money, b: Money) Money` | pure; fail; fails {CurrencyMismatch, ...} (open) | — |
+| `trusted pure try func multiply(money: Money, factor: Int) Money` | pure; alloc, fail; fails open | the amount times factor at the amount's scale (an Int has scale 0), rounded half to even when it needs more than 96 coefficient bits; fails `numeric.overflow` (6.4); O(digits^2) |
+| `trusted pure try func divide(money: Money, divisor: Int<1..>) Money` | pure; alloc, fail; fails open | the amount divided by divisor at the largest scale that fits, rounded half to even; fails `numeric.overflow` (6.4); O(digits^2) |
 | `pure func greaterThan(a: Money, b: Money) Bool` | pure | Ordered within one currency; amounts in different currencies are incomparable, so greaterThan is false. |
 
 ## `fortis.host`
@@ -729,7 +742,7 @@ The capabilities, `Path`, `Secret` and `reveal` (LR 11.6, LR 15).
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted pure try func parse(text: String) Path` | pure; alloc, fail | a path from its text; fails `path.invalid` for empty text or text containing NUL; O(n) |
+| `trusted pure try func parse(text: String) Path` | pure; alloc, fail; fails open | a path from its text; fails `path.invalid` for empty text or text containing NUL; O(n) |
 
 ### `class Secret[T]`
 
@@ -739,26 +752,26 @@ The capabilities, `Path`, `Secret` and `reveal` (LR 11.6, LR 15).
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted try func readText(self, path: Path) String` | alloc, fail, block, io | the UTF-8 contents of path below this root; fails `fs.outside_root` when the path is absolute or escapes the root, `fs.not_found`, `fs.not_a_file` or `fs.invalid_text`. Development adapter: the root is a fresh empty temporary directory per run, or FORTIS_DEV_ROOT when set; blocks the calling thread (the `block` effect, 11.1) |
-| `trusted try func writeAll(self, path: Path, text: StringView)` | alloc, fail, block, io | replaces the contents of path with text, creating the file; fails `fs.outside_root` or `fs.not_found` (missing parent directory); blocks the calling thread (the `block` effect, 11.1) |
-| `trusted try func readAll(self, path: Path) Bytes` | alloc, fail, block, io | the bytes of path; fails `fs.outside_root`, `fs.not_found` or `fs.not_a_file`; blocks the calling thread (the `block` effect, 11.1) |
-| `trusted try func open(self, path: Path) File` | alloc, fail, block, io | an open file for reading; fails `fs.outside_root` or `fs.not_found`; blocks the calling thread (the `block` effect, 11.1) |
-| `trusted try func create(self, path: Path) File` | alloc, fail, block, io | an open file for writing, created or truncated; fails `fs.outside_root` or `fs.not_found`; blocks the calling thread (the `block` effect, 11.1) |
-| `trusted func subtree(self, path: Path) FileSystem` | alloc, io | a FileSystem confined below path; a path that escapes this root yields a confinement that refuses every operation with `fs.outside_root` (attenuation never widens) |
+| `trusted try func readText(self, path: Path) String` | alloc, fail, block, io; fails open | the UTF-8 contents of path below this root; fails `fs.outside_root` when the path is absolute or escapes the root, `fs.not_found`, `fs.not_a_file` or `fs.invalid_text`. Development adapter: the root is a fresh empty temporary directory per run, or FORTIS_DEV_ROOT when set; blocks the calling thread (the `block` effect, 11.1) |
+| `trusted try func writeAll(self, path: Path, text: StringView)` | alloc, fail, block, io; fails open | replaces the contents of path with text, creating the file; fails `fs.outside_root` or `fs.not_found` (missing parent directory); blocks the calling thread (the `block` effect, 11.1) |
+| `trusted try func readAll(self, path: Path) Bytes` | alloc, fail, block, io; fails open | the bytes of path; fails `fs.outside_root`, `fs.not_found` or `fs.not_a_file`; blocks the calling thread (the `block` effect, 11.1) |
+| `trusted try func open(self, path: Path) File` | alloc, fail, block, io; fails open | an open file for reading; fails `fs.outside_root` or `fs.not_found`; blocks the calling thread (the `block` effect, 11.1) |
+| `trusted try func create(self, path: Path) File` | alloc, fail, block, io; fails open | an open file for writing, created or truncated; fails `fs.outside_root` or `fs.not_found`; blocks the calling thread (the `block` effect, 11.1) |
+| `trusted func subtree(self, path: Path) FileSystem` | alloc, block, io | a FileSystem confined below path; a path that escapes this root yields a confinement that refuses every operation with `fs.outside_root` (attenuation never widens) |
 
 ### `class File`
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted try func readAll(editable self) Bytes` | alloc, fail, block, writes self | the remaining bytes of a file opened for reading; fails `fs.closed` after close and `fs.wrong_mode` on a file opened for writing; blocks the calling thread (the `block` effect, 11.1) |
-| `trusted try func writeAll(editable self, data: BytesView)` | fail, block, writes self | appends data to a file opened for writing; fails `fs.closed` after close and `fs.wrong_mode` on a file opened for reading; blocks the calling thread (the `block` effect, 11.1) |
-| `trusted func close(editable self)` | writes self | closes the file; closing twice has no effect; dropping an open file closes it |
+| `trusted try func readAll(editable self) Bytes` | alloc, fail, block, io, writes self; fails open | the remaining bytes of a file opened for reading; fails `fs.closed` after close and `fs.wrong_mode` on a file opened for writing; blocks the calling thread (the `block` effect, 11.1) |
+| `trusted try func writeAll(editable self, data: BytesView)` | fail, block, io, writes self; fails open | appends data to a file opened for writing; fails `fs.closed` after close and `fs.wrong_mode` on a file opened for reading; blocks the calling thread (the `block` effect, 11.1) |
+| `trusted func close(editable self)` | block, io, writes self | closes the file; closing twice has no effect; dropping an open file closes it |
 
 ### `class Network implements Authority`
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted try func resolve(self, host: StringView) String` | alloc, fail, block, io | the address of host. Development adapter: offline; `localhost` resolves to 127.0.0.1 and every other host fails `network.unreachable`; blocks the calling thread (the `block` effect, 11.1) |
+| `trusted try func resolve(self, host: StringView) String` | alloc, fail, block, io; fails open | the address of host. Development adapter: offline; `localhost` resolves to 127.0.0.1 and every other host fails `network.unreachable`; blocks the calling thread (the `block` effect, 11.1) |
 
 ### `class Clock implements Authority`
 
@@ -767,7 +780,7 @@ The capabilities, `Path`, `Secret` and `reveal` (LR 11.6, LR 15).
 | `trusted async func sleep(self, duration: Duration)` | suspend, io | suspends the task for duration of the clock's time (a cancellation point, 12.4). Development adapter: virtual time on the controlled scheduler |
 | `trusted func now(self) Timestamp` | io, nondet | the current instant in UTC (nondet). Development adapter: the system clock; a frozen clock returns its instant |
 | `trusted func frozen(self, instant: Timestamp) Clock` | io | a clock whose now() is always instant (for tests and replay) |
-| `trusted try func elapsedSince(self, earlier: Timestamp) Duration` | fail, io, nondet | now() minus earlier; fails `clock.future` when earlier is after now() |
+| `trusted try func elapsedSince(self, earlier: Timestamp) Duration` | fail, io, nondet; fails open | now() minus earlier; fails `clock.future` when earlier is after now(), or `numeric.overflow` when the elapsed count does not fit Duration (X-818, D-858) |
 
 ### `class Random implements Authority`
 
@@ -786,7 +799,7 @@ The capabilities, `Path`, `Secret` and `reveal` (LR 11.6, LR 15).
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted try func run(self, program: StringView, arguments: ListView[String]) Int` | alloc, fail, block, io | runs program with arguments to completion and returns its exit status (the `block` effect). Development adapter: starts no process; simulates `true` (0) and `false` (1) and refuses every other program with `process.denied` |
+| `trusted try func run(self, program: StringView, arguments: ListView[String]) Int` | alloc, fail, block, io; fails open | runs program with arguments to completion and returns its exit status (the `block` effect). Development adapter: starts no process; simulates `true` (0) and `false` (1) and refuses every other program with `process.denied` |
 
 ### `class Supervisor implements Authority`
 
@@ -794,13 +807,14 @@ The capabilities, `Path`, `Secret` and `reveal` (LR 11.6, LR 15).
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted func print(self, text: StringView)` | io | writes text and a line feed to standard output |
+| `trusted func print(self, text: StringView)` | alloc, io | writes text and a line feed to standard output |
+| `trusted func printed(self) List[String]` | alloc, io | a snapshot of recorded lines; permitted only in test code (14, X-817) |
 
 ### `class RawSql implements Authority`
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted try func execute(self, statement: StringView) Int` | fail, block, io | runs one SQL statement and returns the affected row count. Development adapter: has no database; every statement fails `sql.unavailable`; blocks the calling thread (the `block` effect, 11.1) |
+| `trusted try func execute(self, statement: StringView) Int` | fail, block, io; fails open | runs one SQL statement and returns the affected row count. Development adapter: has no database; every statement fails `sql.unavailable`; blocks the calling thread (the `block` effect, 11.1) |
 
 ### `class Capabilities`
 

@@ -2,7 +2,7 @@
 
 Fortis is a statically checked, compiled language for software written mostly by AI agents. **People can read, review and trust it because every decision is written in the source.** Ownership, changes, failures and effects are explicit.
 
-Latest: Model a domain (v0.1.0). Language 1.0 is still being built and is not released.
+Latest: Trust effects and test properly (v0.2.0). Language 1.0 is still being built and is not released.
 
 ## Examples
 
@@ -119,7 +119,7 @@ func main(console: Console) {
 Notes:
 
 1. **Ownership in the signature** — `owned Parcel` means `heavy` takes the parcel. The caller gives it up. (lines 8)
-2. **Pure, and checked** — `pure`: no effects at all. The checker verifies the claim. (lines 8)
+2. **Pure, and checked** — `pure` rules out I/O and non-determinism. Local computation may allocate; `noalloc` is a separate claim. (lines 8)
 3. **Consume and take apart** — `match move p` consumes the parcel. The pattern binds the field it needs, and `_` discards the label. (lines 9–10)
 4. **Destructuring a move** — `let Parcel(…) = move parcel` takes the fields out. `parcel` can't be used after this line. (lines 16)
 5. **Fresh values need no marker** — A constructor's result is a fresh value, so it goes straight into `heavy` without `move`. (lines 18)
@@ -189,8 +189,8 @@ The same program runs on the definitional interpreter (`bin/fortis run`), the de
 
 - **v0.0.1**: write, check, run, build, format and test programs. Modules, functions, classes, enums, ownership and failures.
 - **v0.0.2**: code that says only what matters. Fewer markers, capabilities as parameters and built-in logging.
-- **v0.1.0 (latest)**: model a domain. Refinements, newtypes, conversions, interfaces, generics, contracts, text and collections.
-- **v0.2**: trust effects and test properly. Checked effects and capabilities, and property tests.
+- **v0.1.0**: model a domain. Refinements, newtypes, conversions, interfaces, generics, contracts, text and collections.
+- **v0.2.0 (latest)**: trust effects and test properly. Checked effects and capabilities, and property tests.
 - **v0.3**: build a web service. An HTTP server with health, readiness and metrics built in, SQLite and typed queries.
 - **v0.4**: build web apps. HTML, forms, sessions, authentication, Postgres and migrations.
 - **v0.5**: run it in production. Telemetry, connection pools, timeouts, rate limits and containers.

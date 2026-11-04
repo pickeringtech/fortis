@@ -19,9 +19,9 @@ the records the tools print and the corrections that fix them. It restates the L
 3. This agent mode and the human guide are derived from them. A page that contradicts them is a defect in the page.
 
 Decisions are logged as register rows `X-nnn`, and known toolchain defects as `D-nn`, in the maintainers'
-planning records; pages cite them by ID. What v0.1.0 runs, and what it still refuses, is
+planning records; pages cite them by ID. What v0.2.0 runs, and what it still refuses, is
 [Known limitations](known-limitations.md); the release note is
-[v0.1.0](../releases/v0.1.0.md).
+[v0.2.0](../releases/v0.2.0.md).
 
 ## Tools
 
@@ -34,9 +34,12 @@ Run from the repository root after `cd compiler && cargo build --release`. `fort
 | `fortis run FILE.ft\|DIR [ARGS…]` | the program's standard output; runtime records on standard error | run `main` on the definitional interpreter with `ARGS` as its arguments; files from `FORTIS_DEV_ROOT` (relative to the working directory), else a fresh empty directory |
 | `fortis test FILE.ft\|DIR --format json` | `test-result` records on standard error, then one `test-summary` on standard output | run tests and properties on the interpreter |
 | `fortisc test FILE.ft\|DIR --format json` | the same records, on the same streams | run tests on the development VM |
+| `fortisc test --mutants FILE.ft\|DIR --format json` | one `mutant` record per mutant, then one `mutation-summary`, on standard output (`fortis test --mutants` gives the same) | mutation testing: which changes to the program no test notices ([tests](14-tests.md#commands)) |
 | `fortisc vm FILE.ft\|DIR` | `observed: line\|line\|…` (the conformance form) | run `main` on the development VM |
 | `fortis build FILE.ft\|DIR --out APP [--emit-only]` | one `build` record (`binary`, `manifest`); `--emit-only`: one `emit` record (`program`, `crate`) | native executable through safe Rust; `--emit-only` writes the generated crate where the build would compile it (`build/native-build/`) and builds nothing |
-| `fortis fmt --check PATH` / `--write PATH` | files not in canonical layout / rewritten | canonical layout, after rewriting older forms into the forms these pages teach where the module checks and the meaning is unchanged (`--no-migrate`: layout only) |
+| `fortis fmt --check PATH` / `--write PATH` | files not in canonical layout / rewritten | canonical layout, after rewriting older forms into the forms these pages teach where the module checks and the meaning is unchanged (`--layout`: whitespace only) |
+| `fortis effects FILE.ft\|DIR --format json` | one `effects` record per function and method | the inferred effects, the written claims and the `pure`/`noalloc` claims that would also hold ([effects](11-effects.md)) |
+| `fortis fmt --claims[=all] --check PATH` / `--write PATH` | `FILE:LINE:COL: NAME: add CLAIMS` / `N claims added` | write those claims, and nothing else, on non-exported functions and methods (`=all`: exported too) |
 
 Every finding and runtime report is a record first; text is rendered from it, and the stream chooses the form
 (JSON lines on a pipe) unless `--format` says otherwise. Schemas and record kinds are in
@@ -81,7 +84,8 @@ a record with `kind: "runtime-failure"`, the failure's `code` and `payload`, its
    `or-fail`, `or-recover`, `catch`, `fail`, `return`, `defer`, `scope`, `capture`, `expect`, `move`, `lambda`,
    `tests`, `errors`, `classes`, `aspect:NAME`).
 2. Edit.
-3. Check: `fortis check DIR --format json`. For each record: read `code`, `rule`, `fields`; apply `correction`
+3. Check: `fortis check DIR --format json`; the package's `lint:` settings in `project.yaml` apply
+   ([modules](04-modules.md#package-and-import-facts)). For each record: read `code`, `rule`, `fields`; apply `correction`
    when present; otherwise use the correction pattern of the code's page.
 4. Test: `fortis test DIR --format json`; a failing test is evidence, not an obstacle.
 5. Format: `fortis fmt --write DIR`, so inferred facts are printed back and old forms take their reading forms where
@@ -95,8 +99,9 @@ a record with `kind: "runtime-failure"`, the failure's `code` and `payload`, its
 - Do not read `.ft` files with `cat`, `head`, `tail`, `sed -n` or `less`, or search them with `grep` or `rg`; use
   `fortis view`.
 - Do not weaken a contract, remove an `expect`, or change an expected output to make a check or test pass.
- 
-- Do not lower a threshold or delete an assertion without a visible, approved policy change.
+- Do not lower a threshold or delete an assertion without a visible, approved policy change. That includes
+  `lint:` in `project.yaml` and `--coverage-min`: a `--lint-level` or `--lint` flag overrides the file for one
+  run only, so pass it to see a baseline result, never to make a strict package pass.
 - Do not hand-format Fortis code; run `fortis fmt --write`.
 - Do not treat `unproved` as a bug or as safe: add the explicit proof or checked alternative the record names.
 

@@ -71,8 +71,12 @@ as do deleted files. An empty diff or a manual CI run uses the whole quick tier.
 Rendered pages take precedence over process prose: this includes the Delivery Programme in the offline site
 and the published release notes. The table names these exceptions; a unit test checks it against the tools'
 document inventories. `quick` remains the one aggregate CI status: every planned job must pass and every
-planned gate step must have exactly one owner across the shards. Without `--changed`, the local gate runs as
-before. The release mop-up and every tag run everything.
+gate step assigned to the shards must have exactly one owner. CI runs the Python unit step once, before builds
+and shards start, when the plan selects it. The shards repeat only prerequisites whose results they read, such
+as syntax; the combined verdict requires the separate passing
+unit report from the same commit and tier. Release CI uses the same rule. The unit step runs its modules
+across worker processes under a five-minute deadline (X-827, amending X-808 and X-778). The separate line coverage job keeps its instrumented workload. Without
+`--changed`, the local gate runs as before. The release mop-up and every tag run everything.
 
 The public repository, [pickeringtech/fortis](https://github.com/pickeringtech/fortis), receives one commit per
 release: the release's whole tree, tagged with its version. The maintainers develop Fortis in a working repository

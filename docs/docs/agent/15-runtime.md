@@ -3,7 +3,7 @@
 <!-- covers: LR 15 -->
 *Agent mode. Human mode: [The core runtime](../guide/15-runtime.md). Source of truth: LR 15.*
 
-> Preview: the core runtime inventory (LR 15) arrives in v0.4.
+> Preview: the core runtime inventory (LR 15) arrives in v0.8.
 
 LR 15 has no rule table of its own; its components are bound by rules elsewhere: LANG-04-06 (LR 4.6),
 LANG-11-07 (LR 11.6), LANG-12-04 (LR 12.5), LANG-13-01 (LR 13). A conforming implementation ships these so that a
