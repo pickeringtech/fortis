@@ -6,6 +6,7 @@ fn libs() -> Libraries {
     Libraries {
         libs: vec![Library {
             modules: BTreeMap::new(),
+            test_modules: Default::default(), test_files: Default::default(),
         }],
     }
 }
@@ -34,7 +35,7 @@ fn typ(j: &Json) -> Type {
         "optional" => optional(typ(&a[1])),
         "tuple" => Type::Tuple(a[1..].iter().map(typ).collect()),
         "record" => Type::Record(vec![("value".into(), typ(&a[1]))]),
-        "fn" => Type::Fn {
+        "fn" => Type::Fn { deferred: Default::default(), failures: None,
             capture_origins: Vec::new(),
             params: vec![],
             ret: Box::new(void()),
@@ -656,7 +657,7 @@ fn d646_lent_type_parameter_is_not_held_by_value() {
 }
 
 fn check_callback(j: &Json, want: &Json) {
-    let make = |mode: &str| Type::Fn {
+    let make = |mode: &str| Type::Fn { deferred: Default::default(), failures: None,
             capture_origins: Vec::new(),
         params: vec![named(s(j, "type"))],
         ret: Box::new(void()),
@@ -754,5 +755,44 @@ mod loops {
     lr_5_3_remainders_await,
     lr_5_3_remainders_recover_outer,
     lr_5_3_remainders_recover_inner
+    );
+}
+
+/// D-933, D-935: an exit destroys the operands in flight that it leaves; a linear one is lost there.
+fn check_flight(j: &Json, want: &Json) {
+    let libraries = libs();
+    let sess = crate::decls::Session::new(&libraries);
+    let mut t = typer(&sess);
+    for (i, spec) in j.get("operands").unwrap().as_arr().unwrap().iter().enumerate() {
+        let d = i + 1;
+        let ty = typ(spec);
+        let linear = t.is_linear(&ty);
+        t.in_flight.push((ty, Token::new(Kind::Lower, &format!("operand{d}"), d, 1), d as i64, linear, d, 0));
+    }
+    t.leave_flight(
+        &Token::new(Kind::Kw, "exit", 9, 1),
+        s(j, "exit"),
+        j.get("depth").unwrap().as_i64().unwrap(),
+        j.get("unwind") == Some(&Json::Bool(true)),
+    );
+    let actual = Json::Arr(
+        t.dc.records
+            .iter()
+            .map(|r| Json::Arr(vec![r.fields.get("obligation_origin").unwrap().clone(), Json::str(&r.code)]))
+            .collect(),
+    );
+    assert_eq!(&actual, want);
+}
+mod in_flight {
+    use super::*;
+    fortis_testkit::case_tests!("obligations/in_flight.json",check_flight;
+    lr_12_4_in_flight_or_fail,
+    lr_12_4_in_flight_fail,
+    lr_12_4_in_flight_await,
+    lr_10_1_in_flight_return,
+    lr_10_1_in_flight_break_outer,
+    lr_10_1_in_flight_break_middle,
+    lr_10_1_in_flight_continue_inner,
+    lr_10_1_in_flight_continue_innermost
     );
 }

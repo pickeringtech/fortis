@@ -1,0 +1,6 @@
+// accept
+// covers: LANG-11-03
+import e2b.external.async.no.block.remote { work }
+async func caller() { await work() }
+
+func main() {}

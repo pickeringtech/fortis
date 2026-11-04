@@ -1,0 +1,9 @@
+// reject: E-TYP-040
+// B5 verified D-725 on both checkers and all three backends.
+import fortis.host { Console }
+func main(console: Console) {
+  let make = Array[Int, 2].filled
+  let a = make("wrong")
+  let n = a.get(0) ?? 0
+  console.print("${Int.wrappingAdd(n, 1)}")
+}

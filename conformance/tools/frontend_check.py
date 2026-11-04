@@ -10,7 +10,8 @@ and reported, so later slices see what remains. The ownership table is a maintai
 without it, every fixture is in the slice, so every fixture must agree.
 
 Also compared on every fixture: the declaration IR (checker/decl_ir.py against `fortisc decls`), the control-flow
-graph of every block-bodied function (checker/cfg.py against `fortisc cfg`), and the parse tree (the generated
+graph of every block-bodied function (checker/cfg.py against `fortisc cfg`), the effect report's rows
+(checker/effect_report.py against `fortisc effects --format json`, also on the pilot: R30), and the parse tree (the generated
 Python parser and the recogniser against `fortisc parse`, the ambiguity corpus included); every frontend record is
 validated against the DEL-03 schema (diagnostics.validate); `--binary` names another build of fortisc (the debug
 build), whose observations must equal the release build's (PROG-VM-04).
@@ -97,6 +98,18 @@ def rust_records(paths, binary=None):
     return out
 
 
+def effect_rows(command, paths):
+    """The effect report's rows (`effects --format json`, R30) of one run over `paths`, by file."""
+    r = subprocess.run(command + paths, capture_output=True, text=True, cwd=ROOT, timeout=3600)
+    out = {}
+    for line in r.stdout.splitlines():
+        if line.startswith("{"):
+            row = json.loads(line)
+            if row.get("kind") == "effects":
+                out.setdefault(row["file"], []).append(row)
+    return out
+
+
 def main(argv):
     import names
     import parser as fparser
@@ -136,7 +149,7 @@ def main(argv):
             ref = [f"{syn[0]['code']}@{syn[0]['line']}"]
         else:
             try:
-                ref = obs(check.check_source(lib, src, r["path"]))
+                ref = obs(names.with_import_lints(False, lambda: check.check_source(lib, src, r["path"])))
             except Exception as e:  # noqa: BLE001
                 ref = [f"E-INT-000@1 {e!r}"[:80]]
         mine = obs(rust.get(r["path"], [{"code": "E-INT-001", "line": 0}]))
@@ -146,7 +159,7 @@ def main(argv):
         results[r["id"]] = {"path": r["path"], "reference": ref, "frontend": mine, "completing": cc, "slice": cc is not None and cc <= slice_to, "agree": ref == mine}
     for path in corrections:   # the pinned fixtures of corrections_check.py
         src = open(os.path.join(ROOT, path), encoding="utf-8").read()
-        ref = obs(check.check_source(lib, src, path))
+        ref = obs(names.with_import_lints(False, lambda: check.check_source(lib, src, path)))
         mine = obs(rust.get(path, [{"code": "E-INT-001", "line": 0}]))
         results["COR-" + os.path.basename(path)] = {"path": path, "reference": ref, "frontend": mine, "completing": None, "slice": False, "agree": ref == mine}
     for d in pkgs:
@@ -154,15 +167,15 @@ def main(argv):
         expect = json.load(open(os.path.join(full, "expect.json"), encoding="utf-8"))
         try:
             ps = resolve.PackageSet(full, pkg_dir, rec)
-            recs = ps.run() or check.check_package_set(ps)
+            recs = names.with_import_lints(False, lambda: check.check_package(ps))
         except Exception as e:  # noqa: BLE001
-            recs = [{"code": "E-NAM-001", "line": 1, "message": str(e)}]
+            recs = [resolve.manifest_record(e, os.path.join(full, "project.yaml"))]
         ref = sorted({f"{x['code']}@{x.get('line')}" for x in recs if x.get("code")})
         mine = sorted({f"{x['code']}@{x.get('line')}" for x in rust.get(os.path.relpath(full, ROOT), []) if x.get("code")})
         if "records" in expect:
             # a fixture that pins its complete records holds both checkers to them (packages_check.py `pinned`)
             want = packages_check.pinned(expect["records"])
-            for who, got in (("reference", packages_check.pinned(recs)), ("frontend", packages_check.pinned(rust.get(os.path.relpath(full, ROOT), [])))):
+            for who, got in (("reference", packages_check.pinned([r for r in recs if r.get("severity") != "warning"])), ("frontend", packages_check.pinned([r for r in rust.get(os.path.relpath(full, ROOT), []) if r.get("severity") != "warning"]))):
                 if got != want:
                     print(f"PINNED RECORDS DIFFER PKG-{d} ({who}): {got}")
                     (ref if who == "reference" else mine).append(f"{who}: pinned records differ")      # never agrees
@@ -193,7 +206,11 @@ def main(argv):
     rust_ir = rust_sections("decls", module_paths) if module_paths else {}
     rust_sum = rust_sections("summaries", module_paths) if module_paths else {}
     from checker import effects as fxmod
+    from checker import effect_report
     sum_bad, sum_n = [], 0
+    # the effect report (R30): fortisc's rows against the reference's, module by module, and on the pilot
+    rust_rows = effect_rows([FORTISC, "effects", "--format", "json"], module_paths) if module_paths else {}
+    report_bad, report_n = [], 0
     rust_cfg = rust_sections("cfg", module_paths) if module_paths else {}
     rust_parse = rust_sections("parse", module_paths + amb) if module_paths + amb else {}
     ir_bad, cfg_bad, cfg_n, parse_bad, parse_n = [], [], 0, [], 0
@@ -222,10 +239,14 @@ def main(argv):
             parse_bad.append(path)
         if path in amb:
             continue
-        check.check_tree(lib, mt, path)
+        checked = check.check_tree(lib, mt, path)
         sum_n += len(check.LAST_TYPER.summaries)
         if rust_sum.get(path, "").rstrip("\n") != fxmod.summaries_text(check.LAST_TYPER.summaries).rstrip("\n"):
             sum_bad.append(path)
+        mine = [] if effect_report.error_records(checked) else effect_report.rows(check.LAST_TYPER, path)
+        report_n += len(mine)
+        if rust_rows.get(path, []) != mine:
+            report_bad.append(path)
         dc = DeclChecker(lib, path, "main", "")
         dc.load(mt)
         dc.check()
@@ -248,6 +269,15 @@ def main(argv):
         print(f"SUMMARIES DIFFER {k}")
     for k in parse_bad[:20]:
         print(f"TREE DIFFERS {k}")
+    if module_paths:
+        pilot = os.path.join("pilot", "ledger")
+        reference = effect_rows([sys.executable, "-I", os.path.join(ROOT, "bin", "fortis"), "effects", "--format", "json"], [pilot])
+        production = effect_rows([FORTISC, "effects", "--format", "json"], [pilot])
+        report_n += sum(len(v) for v in reference.values())
+        if not reference or reference != production:
+            report_bad.append(pilot)
+    for k in report_bad[:20]:
+        print(f"EFFECT REPORTS DIFFER {k}")
     # ---- records against the DEL-03 schema ------------------------------------------------------
     invalid = []
     for path, recs in rust.items():
@@ -283,14 +313,16 @@ def main(argv):
     print(f"whole corpus: {len(results)} fixtures, {len(results) - len(bad_all)} agree, {len(bad_all)} disagree")
     print(f"declaration IR: {len(module_paths)} modules, {len(ir_bad)} differ; CFGs: {cfg_n} functions, {len(cfg_bad)} differ")
     print(f"effect summaries: {sum_n} function summaries in {len(module_paths)} modules, {len(sum_bad)} modules differ")
+    print(f"effect reports: {report_n} rows in {len(module_paths)} modules and the pilot, {len(report_bad)} differ")
     print(f"parse trees: {parse_n} modules ({len(amb)} of the ambiguity corpus), {len(parse_bad)} differ from the generated parser or the recogniser")
     print(f"records: {summary['records']} from the frontend, {len(invalid)} schema-invalid")
     if build_diff is not None:
         print(f"builds: {len(rust)} fixtures, {len(build_diff)} differ between the release and the other build")
     summary["summaries"] = [sum_n, len(sum_bad)]
+    summary["effect_reports"] = [report_n, len(report_bad)]
     if pinned_bad:
         print(f"pinned records: {len(pinned_bad)} differ ({', '.join(pinned_bad)})")
-    failed = bad_slice or ir_bad or cfg_bad or parse_bad or invalid or build_diff or sum_bad or pinned_bad
+    failed = bad_slice or ir_bad or cfg_bad or parse_bad or invalid or build_diff or sum_bad or pinned_bad or report_bad
     return 1 if failed else 0
 
 

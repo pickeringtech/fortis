@@ -1,0 +1,42 @@
+// execute: cleanup local a|cleanup other|cleanup generic|cleanup first|2|cleanup local a|cleanup other|cleanup optional|cleanup first|2|cleanup local a|cleanup other|cleanup first|2|cleanup local a|cleanup other|cleanup held|cleanup first|2|cleanup after|cleanup moved|cleanup before|3
+// execute-trace: loans-end|drop Resource|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource
+// requires: runtime
+// covers: LANG-07-07, LANG-11-03
+// D-771, D-862: a value whose type is a type parameter is destroyed in reverse initialisation order with the other
+// owners of its block or function, and only the instance itself announces its cleanup: a present optional of it
+// does, an absent one and a class that merely holds it as a field do not (7.9). Native lowering left such values
+// to Rust's scope end, after the explicit drops, and recorded no event for them.
+import fortis.host { Console }
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Holder {
+  r: Resource
+}
+
+func gen[T](first: owned Resource, value: owned T, other: owned Resource) Int {
+  let a = Resource(label: "local a", console: first.console.retain())
+  let x = 2
+  return x
+}
+
+func genLocal[T](value: owned T, console: Shared[Console]) Int {
+  let a = Resource(label: "before", console: console.retain())
+  let b = move value
+  let c = Resource(label: "after", console: console.retain())
+  return 3
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  console.print("${gen(Resource(label: "first", console: console.retain()), Resource(label: "generic", console: console.retain()), Resource(label: "other", console: console.retain()))}")
+  console.print("${gen(Resource(label: "first", console: console.retain()), present(Resource(label: "optional", console: console.retain())), Resource(label: "other", console: console.retain()))}")
+  let none: Resource? = null
+  console.print("${gen(Resource(label: "first", console: console.retain()), move none, Resource(label: "other", console: console.retain()))}")
+  console.print("${gen(Resource(label: "first", console: console.retain()), Holder(r: Resource(label: "held", console: console.retain())), Resource(label: "other", console: console.retain()))}")
+  console.print("${genLocal(Resource(label: "moved", console: console.retain()), console)}")
+}

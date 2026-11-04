@@ -5,7 +5,7 @@ export class Repo {
 }
 
 export class Shop {
-  inject	repo: Repo
+  inject repo: Repo
 }
 
 func make() Shop => Shop()               // reject: E-TYP-050 — Shop needs its slot `repo`

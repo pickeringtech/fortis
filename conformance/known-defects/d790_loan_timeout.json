@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "revision": "ef5a538129e2ecfc747fc4fe4f613dae4fa5ba95",
+  "reduced": {
+    "seed": 775,
+    "index": 100,
+    "family": "ownership",
+    "expr": {
+      "rule": "+",
+      "value": 14,
+      "low": 14,
+      "high": 14,
+      "children": [
+        {
+          "rule": "*",
+          "value": 0,
+          "low": 0,
+          "high": 0,
+          "children": [
+            {
+              "rule": "literal",
+              "value": 0,
+              "low": 0,
+              "high": 0,
+              "children": [],
+              "type": "Int"
+            },
+            {
+              "rule": "literal",
+              "value": 0,
+              "low": 0,
+              "high": 0,
+              "children": [],
+              "type": "Int"
+            }
+          ],
+          "type": "Int"
+        },
+        {
+          "rule": "*",
+          "value": 14,
+          "low": 14,
+          "high": 14,
+          "children": [
+            {
+              "rule": "literal",
+              "value": 2,
+              "low": 2,
+              "high": 2,
+              "children": [],
+              "type": "Int"
+            },
+            {
+              "rule": "literal",
+              "value": 7,
+              "low": 7,
+              "high": 7,
+              "children": [],
+              "type": "Int"
+            }
+          ],
+          "type": "Int"
+        }
+      ],
+      "type": "Int"
+    },
+    "present": true,
+    "failure": false,
+    "depth": 4,
+    "violation": null
+  },
+  "reduced_source": "// D-790: the interpreter exceeded 20 seconds in the generated campaign; replay later agreed.\n// Reduction exhausted its deadline without reproducing a smaller timeout.\nimport fortis.host { Console }\nclass Cell {\n  export value: Int\n  console: Shared[Console]\n  cleanup(editable self) { self.console.print(\"drop ${self.value}\") }\n}\nfunc take(x: owned Cell) Int { return x.value }\nfunc main(console: Console) {\n  let shared = Shared.create(move console)\n  let mut cell = Cell(value: ((0 * 0) + (2 * 7)), console: shared.retain())\n  {\n    let loan = alias cell\n    shared.print(\"loan ${loan.value}\")\n  }\n  let result = take(move cell)\n  shared.print(\"${result}\")\n}\n",
+  "original_signature": {
+    "findings": [
+      "backend-error",
+      "backend-disagreement"
+    ],
+    "checks": {
+      "python": [
+        true,
+        [],
+        null
+      ],
+      "rust": [
+        true,
+        [],
+        null
+      ]
+    },
+    "backends": {
+      "interpreter": [
+        -9,
+        "timeout"
+      ],
+      "vm": [
+        0,
+        null
+      ],
+      "native": [
+        0,
+        null
+      ]
+    },
+    "agreement": [
+      [
+        "interpreter",
+        "vm",
+        false
+      ],
+      [
+        "interpreter",
+        "native",
+        false
+      ],
+      [
+        "vm",
+        "native",
+        true
+      ]
+    ]
+  },
+  "reduction": {
+    "attempts": 0,
+    "exhausted": true
+  }
+}

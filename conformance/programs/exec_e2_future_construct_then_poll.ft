@@ -1,0 +1,19 @@
+// accept
+// execute: before|created|polled|7|discarded
+// covers: LANG-11-03, LANG-12-01
+import fortis.host { Console }
+async func work(out: owned Shared[Console]) Int { out.print("polled")
+  discard "buffer" as String
+  return 7 }
+noalloc func make(out: owned Shared[Console]) Future[Int] => work(move out)
+func identity[T](value: owned T) T where T: linear => move value
+async func main(console: Console) {
+  let out = Shared.create(move console)
+  out.print("before")
+  let pending = identity(make(out.retain()))
+  out.print("created")
+  let value = await move pending
+  out.print("${value}")
+  discard work(out.retain())
+  out.print("discarded")
+}

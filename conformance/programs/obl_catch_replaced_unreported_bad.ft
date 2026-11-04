@@ -1,0 +1,33 @@
+// reject: E-OBL-005 (at the marked lines)
+// covers: LANG-06-09, LANG-10-01
+// A caught failure is consumed by `report`, `fail`, `move` or `match` (10.4). A handler that leaves by another
+// failure while `e` is live would lose it, as a match arm's failure binding would (12.4, D-904).
+export error Missing {
+  code: "orders.missing"
+}
+
+export error BadLine {
+  code: "orders.bad_line"
+}
+
+pure try func find(n: Int) Int {
+  if n < 0 {
+    fail Missing()
+  }
+  return n
+}
+
+pure try func translated(n: Int) Int fails BadLine {
+  let v = find(n) catch e {
+    fail BadLine()                         // reject: E-OBL-005 — `e` is never reported or chained
+  }
+  return v
+}
+
+pure try recovers func fallback(n: Int) Int {
+  let v = find(n) catch e {
+    let w = find(0) or fail                // reject: E-OBL-005 — `e` is still live if this fails
+    recover w
+  }
+  return v
+}

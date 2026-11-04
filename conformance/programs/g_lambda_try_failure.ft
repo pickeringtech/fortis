@@ -1,0 +1,12 @@
+// execute: 7
+// requires: runtime
+// covers: LANG-08-02, LANG-11-06
+import fortis.host { Console }
+contract Later { async }
+contract Fallible { try }
+recovers func main(console: Console) {
+  let f = Fallible fn(s: String) Int => s as Int or fail
+  let pending = f("bad")
+  let n = pending catch problem { recover 7 }
+  console.print("${n}")
+}

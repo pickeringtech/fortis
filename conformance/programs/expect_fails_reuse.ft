@@ -1,0 +1,9 @@
+// reject: E-OWN-020
+// covers: LANG-14-02, LANG-14-04
+error Bad {
+  code: "test.bad"
+}
+try func bad() Int { fail Bad() }
+test "twice" { let result = bad()
+  expect result fails
+  expect result fails }

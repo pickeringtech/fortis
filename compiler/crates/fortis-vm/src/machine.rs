@@ -75,6 +75,10 @@ pub struct Frame {
     /// `from` a parameter is bound by the caller as this says, so a value of the callee's own (a `??` whose fallback
     /// it moved or made, a moved local) is owned where it lands (7.9; D-373)
     pub ret_lent: bool,
+    /// the statement temporaries the running statements have made, in creation order: an exit that leaves an
+    /// expression with operands in flight destroys them and the operands newest first, from this one record
+    /// (5.7, 7.9; D-918). Each statement trims it back to where it began when it ends.
+    pub live: Vec<LocalId>,
 }
 
 const MAX_DEPTH: usize = 2000;
@@ -91,6 +95,7 @@ fn overflow_line(dropped: usize) -> String {
 }
 
 pub struct Vm<'p> {
+    pub test_coverage: Option<crate::coverage::Coverage>,
     pub prog: &'p Program,
     pub funcs: HashMap<&'p str, usize>,
     pub types: HashMap<&'p str, &'p TypeDef>,
@@ -99,10 +104,13 @@ pub struct Vm<'p> {
     pub reports: Vec<Record>,
     /// interpreter-shaped runtime-failure JSON, one line per report (`fortisc vm` writes these to stderr)
     pub failure_lines: Vec<String>,
+    pub test_failure_site: Option<(u32, u32)>,
     /// the line held at the observation bound: the 1000th failure, or the overflow line that replaced it
     pub held_failure: Option<String>,
     /// a source name to the module file that declares it; a name absent here uses `file` (interpreter `decl_file`)
     pub decl_files: HashMap<String, String>,
+    /// the running module's snapshot store, set by the test runner (14, X-860)
+    pub snapshots: Option<fortis_runtime::snapshot::Store>,
     /// the source names of the active functions (a failure's origin)
     pub stack: Vec<String>,
     /// the observation frames of the active functions (None without a schema)
@@ -121,6 +129,17 @@ pub struct Vm<'p> {
     pub coverage: Option<std::collections::HashSet<(usize, u32)>>,
     /// the execution steps left (calls and loop iterations) when the runner bounds a case; exhausted is a hang
     pub fuel: Option<u64>,
+    /// the case has ended (its budget ran out or an expectation failed): its budget is disarmed, so the cleanups its
+    /// unwinding runs take no step and run in full (14.3, X-871)
+    pub fuel_ended: bool,
+    /// above zero while a program's `equals` or `compare` runs that an operator or the library reached implicitly:
+    /// it and everything it runs take no step (14.3, X-871)
+    pub unstepped: u32,
+    /// the steps left to the outermost implicit call running, and to the cleanups of the running case once it has
+    /// ended; when either runs out the case's remaining cleanups are abandoned (14.3, X-873)
+    pub implicit_left: u64,
+    pub cleanup_left: u64,
+    pub abandoned: bool,
     /// in a development session, the generation this VM runs (SP-07 design 5): code values made here carry its
     /// identities, and code values of other generations resolve through it
     pub gen: Option<std::sync::Arc<crate::generation::Generation>>,
@@ -144,6 +163,7 @@ impl<'p> Vm<'p> {
         let funcs = prog.functions.iter().enumerate().map(|(i, f)| (f.name.as_str(), i)).collect();
         let types = prog.types.iter().map(|t| (t.name.as_str(), t)).collect();
         Vm {
+            test_coverage: None,
             prog,
             funcs,
             types,
@@ -151,8 +171,10 @@ impl<'p> Vm<'p> {
             trace: vec![],
             reports: vec![],
             failure_lines: vec![],
+            test_failure_site: None,
             held_failure: None,
             decl_files: HashMap::new(),
+            snapshots: None,
             stack: vec![],
             obs: vec![],
             cleanup_depth: 0,
@@ -164,11 +186,23 @@ impl<'p> Vm<'p> {
             defer_stack: vec![],
             coverage: None,
             fuel: None,
+            fuel_ended: false,
+            unstepped: 0,
+            implicit_left: 0,
+            cleanup_left: 0,
+            abandoned: false,
             gen: None,
             root: 0,
             caps_made: Default::default(),
             gave_lent: false,
             ret_lent: true,
+        }
+    }
+
+    fn covered_branch(&self, fr: &Frame, site: Option<(u32,u32,u8)>, outcome: u32) {
+        if let (Some(c), Some(site)) = (&self.test_coverage, site) {
+            let f = &self.prog.functions[fr.func];
+            if !f.label.starts_with("test ") && !f.label.starts_with("property ") { c.branch(f.lexical_module(), site, outcome); }
         }
     }
 
@@ -180,11 +214,52 @@ impl<'p> Vm<'p> {
         }
     }
 
-    /// Spend one execution step; a case that runs out is a possible hang (Programme 8.3).
+    /// A call of function `fi`: one step when it is written in the program and is not a test (14.3, X-870).
+    #[inline]
+    fn step_call(&mut self, fi: usize) -> R<()> {
+        if self.fuel.is_some() && self.prog.functions[fi].call_is_step() {
+            return self.step();
+        }
+        Ok(())
+    }
+
+    /// One pass of a loop in function `func`: one step when the loop is written in the program (14.3, X-870).
+    #[inline]
+    fn step_loop(&mut self, func: usize) -> R<()> {
+        if self.fuel.is_some() && self.prog.functions[func].written_in_program() {
+            return self.step();
+        }
+        Ok(())
+    }
+
+    /// Spend one execution step; a case that runs out is a possible hang (Programme 8.3). Inside an implicit `equals`
+    /// or `compare` the step is charged to that call's ceiling, and once the case has ended to its cleanups' allowance
+    /// (X-871, X-873): an implicit call that runs out in a live case is a hang; a region that runs out once the case
+    /// has ended abandons its remaining cleanups, and the case keeps the verdict it ended with.
     #[inline]
     fn step(&mut self) -> R<()> {
+        if self.abandoned {
+            return dynamic(ABANDONED);
+        }
+        if self.unstepped > 0 || self.fuel_ended {
+            if self.fuel.is_none() {
+                return Ok(());
+            }
+            let left = if self.unstepped > 0 { &mut self.implicit_left } else { &mut self.cleanup_left };
+            if *left > 0 {
+                *left -= 1;
+                return Ok(());
+            }
+            if self.fuel_ended {
+                self.abandoned = true;
+                return dynamic(ABANDONED);
+            }
+            self.fuel_ended = true;
+            return dynamic("budget: the case exhausted its execution step budget (a possible hang)");
+        }
         if let Some(f) = &mut self.fuel {
             if *f == 0 {
+                self.fuel_ended = true;
                 return dynamic("budget: the case exhausted its execution step budget (a possible hang)");
             }
             *f -= 1;
@@ -245,7 +320,7 @@ impl<'p> Vm<'p> {
                 (false, v) => v,
             };
         }
-        Ok((ni, Frame { locals, func: ni, consumed: frame.consumed, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true }))
+        Ok((ni, Frame { locals, func: ni, consumed: frame.consumed, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true, live: Vec::new() }))
     }
 
     /// The interpreter's name for a function in records: `main`, `parse`, `Type.method`.
@@ -269,7 +344,7 @@ impl<'p> Vm<'p> {
     /// A closure's call: `owned` says, per capture, whether the closure owns it (a `copy` or an owned `move` capture)
     /// or holds a loan (an `alias` or `editable` capture, a loan moved in), which its body then holds (7.9; D-374).
     pub fn call_with(&mut self, fi: usize, args: Vec<(String, Value)>, captures: &[Value], owned: &[bool]) -> R<Value> {
-        self.step()?;
+        self.step_call(fi)?;
         let frame = self.bind_call(fi, args, captures, owned)?;
         let f = &self.prog.functions[fi];
         if f.has("async") && f.body.is_some() {
@@ -288,7 +363,7 @@ impl<'p> Vm<'p> {
         if self.depth >= MAX_DEPTH {
             return defect("stack_exhaustion");
         }
-        let mut frame = Frame { locals: vec![Value::Void; f.locals.len()], func: fi, consumed: None, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true };
+        let mut frame = Frame { locals: vec![Value::Void; f.locals.len()], func: fi, consumed: None, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true, live: Vec::new() };
         if let Some(c) = &f.closure {
             for (i, (cd, v)) in c.captures.iter().zip(captures.iter()).enumerate() {
                 frame.locals[cd.local as usize] = v.clone();
@@ -378,7 +453,7 @@ impl<'p> Vm<'p> {
         self.depth -= 1;
         let (result, outcome) = match r {
             Ok(()) => (Ok(Value::Void), "success"),
-            Err(Exit::Flow(Flow::Return(v))) => (Ok(v), "success"),
+            Err(Exit::Flow(Flow::Return(v))) => (Ok(if f.is_try() { v.success() } else { v }), "success"),
             Err(Exit::Flow(Flow::Fail(v))) => {
                 if f.is_try() {
                     (Ok(v), "failure")
@@ -415,6 +490,10 @@ impl<'p> Vm<'p> {
                 .collect();
             let truncated = telemetry::bound_fields(&mut shown, &bounds);
             self.observation_truncated(schema, Some(&Self::source_name(f)), &shown, Some(outcome), &truncated);
+        }
+        if let (Some(c), Ok(Value::Failure(value))) = (&self.test_coverage, &result) {
+            let value = value.borrow();
+            c.failure(&f.source, if value.identity.is_empty() { &value.code } else { &value.identity });
         }
         // last, after the frame's own destructors ran their calls: the caller reads it as the call's result (D-373)
         self.ret_lent = frame.ret_lent;
@@ -497,7 +576,7 @@ impl<'p> Vm<'p> {
         let named: Vec<(String, Value)> = self.prog.functions[fi].params.iter().map(|p| p.name.clone()).zip(args).collect();
         let caps = c.captures.clone();
         let owned = c.owned.clone();
-        self.step()?;
+        self.step_call(fi)?;
         let mut frame = self.bind_call(fi, named, &caps, &owned)?;
         frame.consumed = Some(Value::Closure(c));
         let f = &self.prog.functions[fi];
@@ -558,7 +637,8 @@ impl<'p> Vm<'p> {
                 for (k, x) in fields {
                     parts.push(format!("{k}: {}", self.show(&x)?));
                 }
-                format!("{ty}({})", parts.join(", "))
+                // the type's source name: a class named like a library type is `Money@main` inside, `Money` shown (D-980)
+                format!("{}({})", ty.split('@').next().unwrap_or(&ty), parts.join(", "))
             }
             Value::Enum(e) if !e.fields.is_empty() => {
                 let mut parts = Vec::new();
@@ -574,6 +654,17 @@ impl<'p> Vm<'p> {
                     parts.push(self.show(&x)?);
                 }
                 format!("[{}]", parts.join(", "))
+            }
+            // a map shows `{key: value, …}` and a set `{item, …}`, in first-insertion order, each part the same way
+            // (6.7, X-850; D-945)
+            Value::Map(m) | Value::Set(m) => {
+                let entries: Vec<(Value, Value)> = m.borrow().entries.clone();
+                let is_set = matches!(v, Value::Set(_));
+                let mut parts = Vec::new();
+                for (k, x) in entries {
+                    parts.push(if is_set { self.show(&k)? } else { format!("{}: {}", self.show(&k)?, self.show(&x)?) });
+                }
+                format!("{{{}}}", parts.join(", "))
             }
             Value::SharedRef(b) => {
                 let inner = b.value.borrow().clone();
@@ -628,10 +719,19 @@ impl<'p> Vm<'p> {
         if let Err(Exit::Halt(Halt::Defect(_) | Halt::Shutdown)) = &r {
             return r; // a defect terminates the task at once: no cleanup runs (10.8)
         }
+        if let Err(Exit::Halt(Halt::Dynamic(m))) = &r {
+            // a failed expectation ends the case: its cleanups take no step (X-871)
+            if self.fuel.is_some() && m.starts_with("expect:") {
+                self.fuel_ended = true;
+            }
+        }
         // a failure or a cancellation unwinds: deferred blocks, abandon, drops (12.4)
         let unwinding = matches!(r, Err(Exit::Flow(Flow::Fail(_))) | Err(Exit::Halt(Halt::Cancel)));
         let ex = self.exit_block(fr, b, unwinding, scope, &registered);
         match (r, ex) {
+            // the ended case's remaining cleanups are abandoned (X-873): a block already leaving by a `return`, `break`,
+            // `continue` or failure keeps that flow, as the interpreter and native do; the next step abandons again (X-874)
+            (Err(f @ Exit::Flow(_)), Err(Exit::Halt(Halt::Dynamic(m)))) if m == ABANDONED => Err(f),
             // a deferred block's dynamic check failure or defect stops the task however the block itself left: a `return`
             // carrying the block's result must not hide it, so a missed check fails loudly (12.1; D-391)
             (Err(Exit::Flow(_)), Err(e @ Exit::Halt(_))) => Err(e),
@@ -652,6 +752,72 @@ impl<'p> Vm<'p> {
             }
         }
         None
+    }
+
+    /// Whether an operand handed on to a constructor, a call's owned parameter or an aggregate is the expression's
+    /// own value: anything but a loan, an alias or a read through an implicit read loan (7.9; D-884).
+    fn operand_owned(e: &Expr) -> bool {
+        !Self::lends(e) && !matches!(e.kind, ExprKind::Place(_, Use::Read))
+    }
+
+    /// An exit that leaves an expression after some of its operands were evaluated and before they were handed on
+    /// (a constructor's fields, a call's arguments, a tuple's or a record's items) destroys the ones it owns, and
+    /// the statement temporaries made while they were evaluated, newest first, each announced as a statement
+    /// temporary is, as the interpreter does: one creation-ordered record, so a temporary made inside a later
+    /// operand dies before an earlier operand (D-918). `marks[i]` is how many temporaries the frame held when
+    /// operand `i` began, and the last mark is the operand that left. A defect or a shutdown destroys nothing
+    /// (7.9, 10.8, 11.3; D-884). A failing `cleanup` replaces the exit.
+    fn unwind_operands(&mut self, fr: &mut Frame, marks: &[usize], done: Vec<(Value, bool)>, exit: Exit) -> Exit {
+        if matches!(exit, Exit::Halt(Halt::Defect(_) | Halt::Shutdown)) {
+            return exit;
+        }
+        debug_assert_eq!(marks.len(), done.len() + 1);
+        let mut done = done;
+        let mut top = fr.live.len();
+        for i in (0..marks.len()).rev() {
+            let from = marks[i].min(top);
+            for j in (from..top).rev() {
+                let t = fr.live[j];
+                if let Err(e) = self.drop_temp(fr, t) {
+                    return e;
+                }
+            }
+            fr.live.truncate(from);
+            top = from;
+            if i == 0 {
+                break;
+            }
+            let (v, lent) = done.pop().expect("one operand per mark");
+            if lent || matches!(v, Value::Moved | Value::Void) {
+                continue;
+            }
+            if let Some(ty) = self.cleanup_runs(&v) {
+                self.trace.push(format!("drop {ty}"));
+            }
+            if let Err(e) = self.destroy(v) {
+                return e;
+            }
+        }
+        exit
+    }
+
+    /// Destroy one statement temporary now: the value its local holds, unless that is a loan or was moved on.
+    /// A destroyed class value is announced as `drop C` (5.7, 7.9; D-451).
+    fn drop_temp(&mut self, fr: &mut Frame, t: LocalId) -> R<()> {
+        let v = std::mem::replace(&mut fr.locals[t as usize], Value::Moved);
+        let v = match v {
+            Value::Cell(c) => std::mem::replace(&mut *c.borrow_mut(), Value::Moved),
+            v => v,
+        };
+        let lent = fr.lent.remove(&t);
+        if lent || matches!(v, Value::Moved | Value::Void) {
+            return Ok(());
+        }
+        if let Some(ty) = self.cleanup_runs(&v) {
+            self.trace.push(format!("drop {ty}"));
+        }
+        let ty = self.local_ty(fr, t);
+        self.destroy_typed(v, ty)
     }
 
     /// A live local whose class implements `Abandonable`: abandoned when its block unwinds (12.4).
@@ -710,6 +876,7 @@ impl<'p> Vm<'p> {
     /// loan-carrying value (a guard, a cursor) is owned by its binding even when it is declared `from` its origin
     /// (7.7), so dropping a guard unlocks.
     fn eval_held(&mut self, fr: &mut Frame, e: &Expr) -> R<(Value, bool)> {
+        if let Some(c) = &self.test_coverage { c.points(&e.source); }
         if !Self::lends(e) {
             return Ok((self.eval(fr, e)?, false));
         }
@@ -723,27 +890,30 @@ impl<'p> Vm<'p> {
             ExprKind::Place(_, Use::Copy) => (self.eval(fr, e)?, false),
             ExprKind::Coalesce(a, b) => {
                 let (v, lent) = self.eval_held(fr, a)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, matches!(v.deref(), Value::Null) as u32); }
                 if matches!(v.deref(), Value::Null) {
                     self.eval_held(fr, b)?
                 } else {
-                    (v, lent)
+                    (v.optional_value(), lent)
                 }
             }
-            ExprKind::Present(a) => self.eval_held(fr, a)?,
+            ExprKind::Present(a) => { let (v, lent) = self.eval_held(fr, a)?; (v.present(), lent) },
             ExprKind::OrRecover(a, b) => {
                 let v = self.eval(fr, a)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, v.is_failure() as u32); }
                 self.hit(a.as_ref() as *const Expr as usize, v.is_failure() as u32);
                 if v.is_failure() {
                     self.eval_held(fr, b)?
                 } else {
-                    (v, true)
+                    (Self::success_value(v, e, a), true)
                 }
             }
             ExprKind::Catch { value, bind, handler } => {
                 let v = self.eval(fr, value)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, v.is_failure() as u32); }
                 self.hit(value.as_ref() as *const Expr as usize, v.is_failure() as u32);
                 if !v.is_failure() {
-                    (v, true)
+                    (Self::success_value(v, e, value), true)
                 } else {
                     fr.locals[*bind as usize] = v;
                     self.gave_lent = true;
@@ -781,6 +951,7 @@ impl<'p> Vm<'p> {
     /// gave the value, a loan or one of the statement's own. An expression that cannot forward a loan (a
     /// construction, a copy, a literal, an aggregate of the statement's own, an `await`) gives an owned value.
     fn eval_temp(&mut self, fr: &mut Frame, e: &Expr) -> R<(Value, bool)> {
+        if let Some(c) = &self.test_coverage { c.points(&e.source); }
         let (v, lent) = match &e.kind {
             // a moved place gives what it owned: a loan when the local held one (7.9; D-375)
             ExprKind::Place(p, Use::Move) => {
@@ -789,37 +960,42 @@ impl<'p> Vm<'p> {
             }
             ExprKind::Coalesce(a, b) => {
                 let (v, lent) = self.eval_temp(fr, a)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, matches!(v.deref(), Value::Null) as u32); }
                 if matches!(v.deref(), Value::Null) {
                     self.eval_temp(fr, b)?
                 } else {
-                    (v, lent)
+                    (v.optional_value(), lent)
                 }
             }
-            ExprKind::Present(a) => self.eval_temp(fr, a)?,
+            ExprKind::Present(a) => { let (v, lent) = self.eval_temp(fr, a)?; (v.present(), lent) },
             ExprKind::OrFail(a) => {
                 let (v, lent) = self.eval_temp(fr, a)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, v.is_failure() as u32); }
                 if v.is_failure() {
+                    if let Some(site) = e.test_fail_site { self.test_failure_site = Some(site); }
                     return Err(Exit::Flow(Flow::Fail(v)));
                 }
-                (v, lent)
+                (v.outcome_value(), lent)
             }
             // the side that ran gives the value, and says what it gave: a try side that succeeded with the loan
             // the callee returned leaves the temporary holding it, and the made replacement of a try side that
             // failed is the temporary's own (7.9; D-451)
             ExprKind::OrRecover(a, b) => {
                 let (v, lent) = self.eval_temp(fr, a)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, v.is_failure() as u32); }
                 self.hit(a.as_ref() as *const Expr as usize, v.is_failure() as u32);
                 if v.is_failure() {
                     self.eval_temp(fr, b)?
                 } else {
-                    (v, lent)
+                    (Self::success_value(v, e, a), lent)
                 }
             }
             ExprKind::Catch { value, bind, handler } => {
                 let (v, lent) = self.eval_temp(fr, value)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, v.is_failure() as u32); }
                 self.hit(value.as_ref() as *const Expr as usize, v.is_failure() as u32);
                 if !v.is_failure() {
-                    (v, lent)
+                    (Self::success_value(v, e, value), lent)
                 } else {
                     fr.locals[*bind as usize] = v;
                     self.gave_lent = true;
@@ -859,6 +1035,7 @@ impl<'p> Vm<'p> {
     /// its own; anything else (a place read, a lending intrinsic, a value whose kind does not say) is a loan, as
     /// every `from` result was before (D-373, D-381).
     fn ret_held(&mut self, fr: &mut Frame, e: &Expr) -> R<(Value, bool)> {
+        if let Some(c) = &self.test_coverage { c.points(&e.source); }
         let (v, lent) = match &e.kind {
             ExprKind::Place(p, Use::Move) => {
                 let held = if p.proj.is_empty() { self.holds_loan(fr, p.local) } else { self.part_lent(fr, p, &e.ty) };
@@ -878,36 +1055,41 @@ impl<'p> Vm<'p> {
             | ExprKind::Wrap { .. } => (self.eval(fr, e)?, false),
             ExprKind::Coalesce(a, b) => {
                 let (v, lent) = self.ret_held(fr, a)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, matches!(v.deref(), Value::Null) as u32); }
                 if matches!(v.deref(), Value::Null) {
                     self.ret_held(fr, b)?
                 } else {
-                    (v, lent)
+                    (v.optional_value(), lent)
                 }
             }
-            ExprKind::Present(a) => self.ret_held(fr, a)?,
+            ExprKind::Present(a) => { let (v, lent) = self.ret_held(fr, a)?; (v.present(), lent) },
             // an outcome expression gives its value side, or what its handler recovered, each decided by its own
             // expression as a `??` side is (D-385)
             ExprKind::OrFail(a) => {
                 let (v, lent) = self.ret_held(fr, a)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, v.is_failure() as u32); }
                 if v.is_failure() {
+                    if let Some(site) = e.test_fail_site { self.test_failure_site = Some(site); }
                     return Err(Exit::Flow(Flow::Fail(v)));
                 }
-                (v, lent)
+                (v.outcome_value(), lent)
             }
             ExprKind::OrRecover(a, b) => {
                 let (v, lent) = self.ret_held(fr, a)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, v.is_failure() as u32); }
                 self.hit(a.as_ref() as *const Expr as usize, v.is_failure() as u32);
                 if v.is_failure() {
                     self.ret_held(fr, b)?
                 } else {
-                    (v, lent)
+                    (Self::success_value(v, e, a), lent)
                 }
             }
             ExprKind::Catch { value, bind, handler } => {
                 let (v, lent) = self.ret_held(fr, value)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, v.is_failure() as u32); }
                 self.hit(value.as_ref() as *const Expr as usize, v.is_failure() as u32);
                 if !v.is_failure() {
-                    (v, lent)
+                    (Self::success_value(v, e, value), lent)
                 } else {
                     fr.locals[*bind as usize] = v;
                     self.gave_lent = true;
@@ -936,6 +1118,7 @@ impl<'p> Vm<'p> {
     /// Whether a part of a local (a tuple element, a record field, at any depth) is a loan: the local holds a loan,
     /// or the aggregate the part is in recorded it as one. Where nothing was recorded, the part's type decides
     /// (7.9; D-349, D-366).
+
     fn part_lent(&self, fr: &Frame, p: &Place, ty: &fortis_types::types::Type) -> bool {
         if self.holds_loan(fr, p.local) {
             return true;
@@ -1017,6 +1200,16 @@ impl<'p> Vm<'p> {
         }
     }
 
+    /// A consuming match owns a moved value only when its binding owned it. Moving a loan transfers the
+    /// loan, so statement and expression arms must both leave its owner's cleanup alone (X-802; D-769).
+    fn match_owns(&self, fr: &Frame, scrutinee: &Expr) -> bool {
+        match &scrutinee.kind {
+            ExprKind::Temp { .. } => true,
+            ExprKind::Place(p, Use::Move) => !p.proj.is_empty() || !self.holds_loan(fr, p.local),
+            _ => false,
+        }
+    }
+
     /// Record whether a `let` local holds a loan of the value just stored in it.
     fn hold(fr: &mut Frame, local: LocalId, lent: bool) {
         if lent {
@@ -1073,22 +1266,28 @@ impl<'p> Vm<'p> {
             (Type::Tuple(ts), Value::Tuple(items)) => {
                 if let Ok(t) = Rc::try_unwrap(items) {
                     let TupleVal { items, lent } = t;
+                    let mut first = Ok(());
                     for (i, (x, t)) in items.into_iter().zip(ts.iter()).enumerate() {
-                        self.destroy_element(x, t, lent_part(&lent, i))?;
+                        let r = self.destroy_element(x, t, lent_part(&lent, i));
+                        self.keep_going(&mut first, r)?;
                     }
+                    return first;
                 }
                 Ok(())
             }
             (Type::Record(ts), Value::Record(fs)) => {
                 if Rc::strong_count(&fs) == 1 {
                     let RecordVal { fields, lent } = std::mem::take(&mut *fs.borrow_mut());
+                    let mut first = Ok(());
                     for (i, (n, x)) in fields.into_iter().enumerate() {
-                        match ts.iter().find(|(k, _)| k.as_str() == &*n) {
-                            Some((_, t)) => self.destroy_element(x, t, lent_part(&lent, i))?,
-                            None if lent_part(&lent, i) == Some(true) => {}
-                            None => self.destroy(x)?,
-                        }
+                        let r = match ts.iter().find(|(k, _)| k.as_str() == &*n) {
+                            Some((_, t)) => self.destroy_element(x, t, lent_part(&lent, i)),
+                            None if lent_part(&lent, i) == Some(true) => Ok(()),
+                            None => self.destroy(x),
+                        };
+                        self.keep_going(&mut first, r)?;
                     }
+                    return first;
                 }
                 Ok(())
             }
@@ -1122,14 +1321,21 @@ impl<'p> Vm<'p> {
         if let Some(sc) = scope {
             self.exit_scope(sc, unwinding)?;
         }
+        // a deferred block that ends the test case leaves the remaining deferred blocks, as native code does, but not
+        // the block's values: they are still destroyed and the ending passed on afterwards (7.9, X-878)
+        let mut first = Ok(());
         for &i in registered.iter().rev() {
             self.trace.push("defer".into());
             self.cleanup_depth += 1;
             let r = self.block(fr, &b.defers[i]);
             self.cleanup_depth -= 1;
-            r?;
+            self.keep_going(&mut first, r)?;
+            if first.is_err() {
+                break;
+            }
         }
-        for l in abandon.iter().rev() {
+        let deferred_ended = first.is_err();
+        for l in abandon.iter().rev().filter(|_| !deferred_ended) {
             let v = std::mem::replace(&mut fr.locals[*l as usize], Value::Moved).deref();
             let ty = match &v {
                 Value::Obj(o) => o.borrow().ty.to_string(),
@@ -1164,9 +1370,25 @@ impl<'p> Vm<'p> {
                 self.trace.push(format!("drop {t}"));
             }
             let ty = self.local_ty(fr, *l);
-            self.destroy_typed(v, ty)?;
+            let r = self.destroy_typed(v, ty);
+            self.keep_going(&mut first, r)?;
         }
-        Ok(())
+        first
+    }
+
+    /// An error that ends a test case (a failed `expect`, a budget or an allowance run out, 14.3): the values a block
+    /// or a value still owes are destroyed after it, as natively, and the first such error is passed on afterwards
+    /// (7.9, X-878, D-998). Any other error stops at once.
+    fn keep_going(&self, first: &mut R<()>, r: R<()>) -> R<()> {
+        match r {
+            Err(Exit::Halt(Halt::Dynamic(m))) if self.fuel.is_some() && (m.starts_with("expect:") || m.starts_with("budget:")) => {
+                if first.is_ok() {
+                    *first = Err(Exit::Halt(Halt::Dynamic(m)));
+                }
+                Ok(())
+            }
+            r => r,
+        }
     }
 
     /// A class value's own `cleanup`, while its fields are still there (7.9). A report from it is labelled as
@@ -1202,9 +1424,11 @@ impl<'p> Vm<'p> {
                 // an `alias` binding, a `from` result, a borrowed element of a tuple) never reaches here, whoever
                 // else still holds a handle, so `cleanup` runs once, when the owner goes, and never again (12.2;
                 // D-338, D-348).
+                let mut first = Ok(());
                 if !o.borrow().destroyed {
                     o.borrow_mut().destroyed = true;
-                    self.run_cleanup(&o)?;
+                    let r = self.run_cleanup(&o);
+                    self.keep_going(&mut first, r)?;
                 }
                 // The fields are moved out, not cloned: a nested list, map, tuple or enum is then the unique owner of
                 // its contents and destroys them (D-306). A block's loans end before its owners are destroyed, so the
@@ -1213,9 +1437,11 @@ impl<'p> Vm<'p> {
                 if Rc::strong_count(&o) == 1 {
                     let fields = std::mem::take(&mut o.borrow_mut().fields);
                     for (_, f) in fields {
-                        self.destroy(f)?;
+                        let r = self.destroy(f);
+                        self.keep_going(&mut first, r)?;
                     }
                 }
+                first?;
             }
             Value::SharedRef(b) => {
                 b.strong.set(b.strong.get() - 1);
@@ -1227,9 +1453,12 @@ impl<'p> Vm<'p> {
             Value::Enum(e) => {
                 // an enum value drops its payload (7.9). Move the fields out so a nested aggregate is unique.
                 if let Ok(em) = Rc::try_unwrap(e) {
+                    let mut first = Ok(());
                     for (_, f) in em.fields {
-                        self.destroy(f)?;
+                        let r = self.destroy(f);
+                        self.keep_going(&mut first, r)?;
                     }
+                    first?;
                 }
             }
             Value::Future(f) => {
@@ -1247,9 +1476,12 @@ impl<'p> Vm<'p> {
             Value::List(items) => {
                 if Rc::strong_count(&items) == 1 {
                     let xs = std::mem::take(&mut *items.borrow_mut());
+                    let mut first = Ok(());
                     for x in xs {
-                        self.destroy(x)?;
+                        let r = self.destroy(x);
+                        self.keep_going(&mut first, r)?;
                     }
+                    first?;
                 }
             }
             Value::Array(items) => {
@@ -1265,31 +1497,41 @@ impl<'p> Vm<'p> {
                 // it borrows is its owner's (D-349, D-366)
                 if let Ok(t) = Rc::try_unwrap(items) {
                     let TupleVal { items, lent } = t;
+                    let mut first = Ok(());
                     for (i, x) in items.into_iter().enumerate() {
                         if lent_part(&lent, i) != Some(true) {
-                            self.destroy(x)?;
+                            let r = self.destroy(x);
+                            self.keep_going(&mut first, r)?;
                         }
                     }
+                    first?;
                 }
             }
             Value::Record(fs) => {
                 // a record literal: its fields in written order (7.9), except a field it borrows
                 if Rc::strong_count(&fs) == 1 {
                     let RecordVal { fields, lent } = std::mem::take(&mut *fs.borrow_mut());
+                    let mut first = Ok(());
                     for (i, (_, x)) in fields.into_iter().enumerate() {
                         if lent_part(&lent, i) != Some(true) {
-                            self.destroy(x)?;
+                            let r = self.destroy(x);
+                            self.keep_going(&mut first, r)?;
                         }
                     }
+                    first?;
                 }
             }
             Value::Map(m) | Value::Set(m) => {
                 if Rc::strong_count(&m) == 1 {
                     let taken = std::mem::take(&mut *m.borrow_mut());
+                    let mut first = Ok(());
                     for (k, x) in taken.entries {
-                        self.destroy(k)?;
-                        self.destroy(x)?;
+                        let r = self.destroy(k);
+                        self.keep_going(&mut first, r)?;
+                        let r = self.destroy(x);
+                        self.keep_going(&mut first, r)?;
                     }
+                    first?;
                 }
             }
             Value::Closure(c) => {
@@ -1301,17 +1543,20 @@ impl<'p> Vm<'p> {
                     Some((f, cl)) if c.code.is_none() => cl.captures.iter().map(|x| f.locals.get(x.local as usize).map(|d| &d.ty)).collect(),
                     _ => vec![],
                 };
+                let mut first = Ok(());
                 for (i, (v, owned)) in c.captures.iter().zip(c.owned.iter()).enumerate() {
                     if let (true, Value::Cell(cell)) = (*owned, v) {
                         let inner = std::mem::replace(&mut *cell.borrow_mut(), Value::Moved);
                         if !matches!(inner, Value::Moved) {
-                            match tys.get(i).copied().flatten() {
-                                Some(ty) => self.destroy_typed(inner, ty)?,
-                                None => self.destroy(inner)?,
-                            }
+                            let r = match tys.get(i).copied().flatten() {
+                                Some(ty) => self.destroy_typed(inner, ty),
+                                None => self.destroy(inner),
+                            };
+                            self.keep_going(&mut first, r)?;
                         }
                     }
                 }
+                first?;
             }
             Value::Mutex(m) => {
                 // a Mutex owns its value (7.9, X-250; D-30)
@@ -1759,23 +2004,13 @@ impl<'p> Vm<'p> {
     /// that holds a loan is not the value's owner: it lets its handle go and destroys nothing, and the owner's
     /// destruction is the last handle's (7.9; D-451).
     fn stmt(&mut self, fr: &mut Frame, s: &Stmt) -> R<()> {
+        if let Some(c) = &self.test_coverage { c.points(&s.source); }
+        let live = fr.live.len();
         let mut r = self.stmt_kind(fr, s);
+        fr.live.truncate(live);
         if !s.temps.is_empty() && !matches!(r, Err(Exit::Halt(Halt::Defect(_) | Halt::Shutdown))) {
             for &t in s.temps.iter().rev() {
-                let v = std::mem::replace(&mut fr.locals[t as usize], Value::Moved);
-                let v = match v {
-                    Value::Cell(c) => std::mem::replace(&mut *c.borrow_mut(), Value::Moved),
-                    v => v,
-                };
-                let lent = fr.lent.remove(&t);
-                if lent || matches!(v, Value::Moved | Value::Void) {
-                    continue;
-                }
-                if let Some(ty) = self.cleanup_runs(&v) {
-                    self.trace.push(format!("drop {ty}"));
-                }
-                let ty = self.local_ty(fr, t);
-                if let Err(e) = self.destroy_typed(v, ty) {
+                if let Err(e) = self.drop_temp(fr, t) {
                     r = Err(e);
                     break;
                 }
@@ -1883,13 +2118,21 @@ impl<'p> Vm<'p> {
                     self.destroy_typed(v, &e.ty)?;
                     return Ok(());
                 }
-                self.eval(fr, e)?;
+                let value = self.eval(fr, e)?;
+                if let Value::Future(f) = &value {
+                    if f.task.get().is_none() && f.work.borrow().is_some() {
+                        let name = f.fname.clone();
+                        self.not_started(&name);
+                        self.destroy(value)?;
+                    }
+                }
                 Ok(())
             }
             StmtKind::If { cond, then, els } => {
                 let c = self.eval(fr, cond)?;
                 let t = self.truth(&c)?;
                 self.hit(cond as *const Expr as usize, t as u32);
+                if self.test_coverage.is_some() { self.covered_branch(fr, cond.coverage_site, (!t) as u32); }
                 if t {
                     self.block(fr, then)
                 } else if let Some(b) = els {
@@ -1899,7 +2142,7 @@ impl<'p> Vm<'p> {
                 }
             }
             StmtKind::Loop { label, body } => loop {
-                self.step()?;
+                self.step_loop(fr.func)?;
                 match self.block(fr, body) {
                     Ok(()) => {}
                     Err(Exit::Flow(Flow::Break(l))) if l.is_none() || l == *label => return Ok(()),
@@ -1948,7 +2191,7 @@ impl<'p> Vm<'p> {
                     ExprKind::Temp { local, .. } => Some(*local),
                     _ => None,
                 };
-                let owning = temp_local.is_some() || matches!(&scrutinee.kind, ExprKind::Place(_, Use::Move));
+                let owning = self.match_owns(fr, scrutinee);
                 for a in arms {
                     // an arm that does not run lets go of what its pattern bound: those slots are not owners (D-338)
                     if !self.pattern(fr, &a.pattern, &v)? {
@@ -1958,10 +2201,12 @@ impl<'p> Vm<'p> {
                     if let Some(g) = &a.guard {
                         let gv = self.eval(fr, g)?;
                         if !self.truth(&gv)? {
+                            if self.test_coverage.is_some() { self.covered_branch(fr, a.coverage_site.map(|(l,c)| (l,c,1)), 1); }
                             Self::end_loans(fr, &a.locals);
                             continue;
                         }
                     }
+                    if self.test_coverage.is_some() { self.covered_branch(fr, a.coverage_site.map(|(l,c)| (l,c,1)), 0); }
                     self.claim_owned_parts(fr, &a.pattern, &v, owning);
                     let rest = self.claim_scrutinee(fr, temp_local, owning, &mut v, a)?;
                     let r = match &a.body {
@@ -2046,7 +2291,33 @@ impl<'p> Vm<'p> {
                 }
                 Ok(())
             }
-            StmtKind::Expect { cond, evidence } => {
+            StmtKind::Expect { cond, evidence, column, failure, failure_identity, snapshot } => {
+                if let Some(name) = snapshot {
+                    // the value's text against the runner's snapshot file (14, X-861)
+                    let v = self.eval(fr, cond)?;
+                    let text = match v.deref() {
+                        Value::Str(s) => s.to_string(),
+                        other => self.show(&other)?,
+                    };
+                    let store = self.snapshots.clone().unwrap_or_else(|| fortis_runtime::snapshot::Store::for_file(std::path::Path::new(&self.file), false));
+                    return match store.check(name, &text) {
+                        Ok(()) => Ok(()),
+                        Err(evidence) => dynamic(fortis_runtime::snapshot::message(cond.line, *column, &evidence)),
+                    };
+                }
+                if let Some(code) = failure {
+                    let value = self.eval(fr, cond)?;
+                    let actual = match value.deref() {
+                        Value::Failure(f) => {
+                            let got = f.borrow().code.to_string();
+                            if (code.is_empty() && failure_identity.is_empty()) || (*code == got && &*f.borrow().identity == failure_identity) { return Ok(()); }
+                            format!("failure {got}")
+                        }
+                        _ => { self.destroy(value)?; "success".into() }
+                    };
+                    let expected = if code.is_empty() { "failure".to_string() } else { format!("failure {code}") };
+                    return dynamic(format!("expect:{}.{column}:actual={actual} expected={expected}", cond.line));
+                }
                 // a comparison's operands are evaluated once; the evidence shows those values (14; X-121)
                 if let (Some((_, sym, _)), ExprKind::Binary(op, a, b)) = (evidence, &cond.kind) {
                     let av = self.eval(fr, a)?;
@@ -2057,13 +2328,13 @@ impl<'p> Vm<'p> {
                     }
                     let (a, b) = (self.show(&av)?, self.show(&bv)?);
                     // the failing expect's line rides with the evidence: `expect:LINE:actual=… expected=…` (14)
-                    return dynamic(format!("expect:{}:actual={a} expected={sym} {b}", cond.line));
+                    return dynamic(format!("expect:{}.{column}:actual={a} expected={sym} {b}", cond.line));
                 }
                 let c = self.eval(fr, cond)?;
                 if self.truth(&c)? {
                     return Ok(());
                 }
-                dynamic(format!("expect:{}:actual=false expected=true", cond.line))
+                dynamic(format!("expect:{}.{column}:actual=false expected=true", cond.line))
             }
         }
     }
@@ -2114,7 +2385,7 @@ impl<'p> Vm<'p> {
                         let boxed = self.prog.functions[fr.func].locals[b as usize].boxed;
                         fr.locals[b as usize] = if boxed { Value::Cell(shared(Value::Int(i))) } else { Value::Int(i) };
                     }
-                    self.step()?;
+                    self.step_loop(fr.func)?;
                     match self.block(fr, body) {
                         Ok(()) => {}
                         Err(Exit::Flow(Flow::Break(l))) if l.is_none() || l == *label => return Ok(()),
@@ -2152,7 +2423,7 @@ impl<'p> Vm<'p> {
                             let boxed = self.prog.functions[fr.func].locals[b as usize].boxed;
                             fr.locals[b as usize] = if boxed { Value::Cell(shared(item)) } else { item };
                         }
-                        if let Err(e) = self.step() {
+                        if let Err(e) = self.step_loop(fr.func) {
                             r = Err(e);
                             break;
                         }
@@ -2187,7 +2458,7 @@ impl<'p> Vm<'p> {
             } else {
                 Some(item)
             };
-            let r = self.step().and_then(|_| self.block(fr, body));
+            let r = self.step_loop(fr.func).and_then(|_| self.block(fr, body));
             if matches!(r, Err(Exit::Halt(Halt::Defect(_) | Halt::Shutdown))) {
                 defect = true;
                 outcome = r;
@@ -2362,6 +2633,34 @@ impl<'p> Vm<'p> {
         }
     }
 
+    fn place_type(&self, fr: &Frame, p: &Place) -> fortis_types::types::Type {
+        use fortis_types::types::{Type, strip, base_name as name_of, unknown};
+        fn args_of(t: &Type) -> &[Type] {
+            match strip(t) { Type::Named(n) => &n.args, Type::Refined { base, .. } => &base.args, _ => &[] }
+        }
+        fn field(prog: &Program, ty: &Type, name: &str) -> Type {
+            match strip(ty) {
+                Type::Tuple(ts) => name.parse::<usize>().ok().and_then(|i| ts.get(i).cloned()).unwrap_or_else(|| unknown("field")),
+                Type::Record(fs) => fs.iter().find(|(n, _)| n == name).map(|(_, t)| t.clone()).unwrap_or_else(|| unknown("field")),
+                t if name_of(t) == Some("Shared") => args_of(t).first().map(|t| field(prog, t, name)).unwrap_or_else(|| unknown("field")),
+                t => match prog.type_def(name_of(t).unwrap_or("")).map(|d| &d.kind) {
+                    Some(TypeKind::Class { fields }) => fields.iter().find(|f| f.name == name).map(|f| f.ty.clone()).unwrap_or_else(|| unknown("field")),
+                    _ => unknown("field"),
+                },
+            }
+        }
+        let mut ty = self.local_ty(fr, p.local).clone();
+        for pr in &p.proj {
+            if let Type::Optional(inner) = strip(&ty) { ty = (**inner).clone(); }
+            ty = match pr {
+                Proj::Field(f) => field(self.prog, &ty, f),
+                Proj::Tuple(i) => field(self.prog, &ty, &i.to_string()),
+                Proj::Index(_) => args_of(&ty).first().cloned().unwrap_or_else(|| unknown("element")),
+            };
+        }
+        ty
+    }
+
     pub fn read_place(&self, fr: &Frame, p: &Place) -> R<Value> {
         let mut v = fr.locals[p.local as usize].deref();
         if matches!(v, Value::Moved) {
@@ -2523,6 +2822,7 @@ impl<'p> Vm<'p> {
     // ---- expressions ------------------------------------------------------------------------------------------
 
     pub fn eval(&mut self, fr: &mut Frame, e: &Expr) -> R<Value> {
+        if let Some(c) = &self.test_coverage { c.points(&e.source); }
         match &e.kind {
             ExprKind::Const(c) => Ok(konst(c)),
             ExprKind::Place(p, u) => {
@@ -2532,7 +2832,11 @@ impl<'p> Vm<'p> {
                         return Ok(Value::Cell(c.clone()));
                     }
                 }
-                self.use_place(fr, p, *u)
+                let mut v = self.use_place(fr, p, *u)?;
+                let declared = self.place_type(fr, p);
+                let layers = fortis_mir::build::optional_depth(&declared).saturating_sub(fortis_mir::build::optional_depth(&e.ty));
+                for _ in 0..layers { v = v.optional_value(); }
+                Ok(v)
             }
             ExprKind::Global(g) => self.global(g),
             ExprKind::FuncRef(name) => match name.strip_prefix("intrinsic:") {
@@ -2586,8 +2890,16 @@ impl<'p> Vm<'p> {
             ExprKind::Call { callee, args } => self.call_expr(fr, callee, args),
             ExprKind::Construct { ty, fields } => {
                 let mut vs = Vec::with_capacity(fields.len());
+                let mut marks = Vec::with_capacity(fields.len());
                 for (n, fe) in fields {
-                    vs.push((n.as_str(), self.eval(fr, fe)?));
+                    marks.push(fr.live.len());
+                    match self.eval(fr, fe) {
+                        Ok(v) => vs.push((n.as_str(), v)),
+                        Err(e) => {
+                            let done = fields.iter().zip(vs).map(|((_, x), (_, v))| (v, !Self::operand_owned(x))).collect();
+                            return Err(self.unwind_operands(fr, &marks, done, e));
+                        }
+                    }
                 }
                 // fields in declaration order
                 let order: Vec<String> = match self.types.get(ty.as_str()).map(|t| &t.kind) {
@@ -2607,8 +2919,16 @@ impl<'p> Vm<'p> {
             }
             ExprKind::Variant { ty, variant, fields } => {
                 let mut vs = Vec::new();
+                let mut marks = Vec::with_capacity(fields.len());
                 for (n, fe) in fields {
-                    vs.push((Rc::from(n.as_str()), self.eval(fr, fe)?));
+                    marks.push(fr.live.len());
+                    match self.eval(fr, fe) {
+                        Ok(v) => vs.push((Rc::from(n.as_str()), v)),
+                        Err(e) => {
+                            let done = fields.iter().zip(vs).map(|((_, x), (_, v))| (v, !Self::operand_owned(x))).collect();
+                            return Err(self.unwind_operands(fr, &marks, done, e));
+                        }
+                    }
                 }
                 Ok(Value::Enum(Rc::new(EnumVal { ty: Rc::from(ty.as_str()), variant: Rc::from(variant.as_str()), fields: vs })))
             }
@@ -2622,7 +2942,7 @@ impl<'p> Vm<'p> {
                     _ => (ty.clone(), String::new()),
                 };
                 let origin = self.stack.last().cloned().unwrap_or_else(|| "main".into());
-                Ok(Value::Failure(shared(FailureVal { code: Rc::from(code), payload: vs, origin: Rc::from(origin), message: Rc::from(message), cause: None, annotations: vec![] })))
+                Ok(Value::Failure(shared(FailureVal { identity: Rc::from(self.prog.failure_identity(ty)), code: Rc::from(code), payload: vs, origin: Rc::from(origin), message: Rc::from(message), cause: None, annotations: vec![] })))
             }
             // a tuple or record literal records which of its parts are loans, decided as a `let` decides what its
             // local holds: by the value each part's expression gave, so a part whose type is a loan but whose value
@@ -2631,20 +2951,32 @@ impl<'p> Vm<'p> {
             ExprKind::Tuple(es) => {
                 let mut vs = Vec::with_capacity(es.len());
                 let mut lent = Vec::with_capacity(es.len());
+                let mut marks = Vec::with_capacity(es.len());
                 for x in es {
-                    let (v, l) = self.eval_held(fr, x)?;
-                    vs.push(v);
-                    lent.push(l);
+                    marks.push(fr.live.len());
+                    match self.eval_held(fr, x) {
+                        Ok((v, l)) => {
+                            vs.push(v);
+                            lent.push(l);
+                        }
+                        Err(e) => return Err(self.unwind_operands(fr, &marks, vs.into_iter().zip(lent).collect(), e)),
+                    }
                 }
                 Ok(Value::Tuple(Rc::new(TupleVal::new(vs, Some(Rc::from(lent))))))
             }
             ExprKind::Record(fs) => {
                 let mut vs = Vec::with_capacity(fs.len());
                 let mut lent = Vec::with_capacity(fs.len());
+                let mut marks = Vec::with_capacity(fs.len());
                 for (n, x) in fs {
-                    let (v, l) = self.eval_held(fr, x)?;
-                    vs.push((Rc::from(n.as_str()), v));
-                    lent.push(l);
+                    marks.push(fr.live.len());
+                    match self.eval_held(fr, x) {
+                        Ok((v, l)) => {
+                            vs.push((Rc::from(n.as_str()), v));
+                            lent.push(l);
+                        }
+                        Err(e) => return Err(self.unwind_operands(fr, &marks, vs.into_iter().map(|(_, v)| v).zip(lent).collect(), e)),
+                    }
                 }
                 Ok(Value::Record(shared(RecordVal::new(vs, Some(Rc::from(lent))))))
             }
@@ -2724,35 +3056,41 @@ impl<'p> Vm<'p> {
                 }
                 self.field(&v, f)
             }
-            ExprKind::Present(a) | ExprKind::Success(a) => self.eval(fr, a),
+            ExprKind::Present(a) => Ok(self.eval(fr, a)?.present()),
+            ExprKind::Success(a) => self.eval(fr, a).map(Value::success),
             ExprKind::Coalesce(a, b) => {
                 let v = self.eval(fr, a)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, matches!(v.deref(), Value::Null) as u32); }
                 if matches!(v.deref(), Value::Null) {
                     self.eval(fr, b)
                 } else {
-                    Ok(v)
+                    Ok(v.optional_value())
                 }
             }
             ExprKind::OrFail(a) => {
                 let v = self.eval(fr, a)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, v.is_failure() as u32); }
                 if v.is_failure() {
+                    if let Some(site) = e.test_fail_site { self.test_failure_site = Some(site); }
                     return Err(Exit::Flow(Flow::Fail(v)));
                 }
-                Ok(v)
+                Ok(v.outcome_value())
             }
             ExprKind::OrRecover(a, b) => {
                 let v = self.eval(fr, a)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, v.is_failure() as u32); }
                 self.hit(a.as_ref() as *const Expr as usize, v.is_failure() as u32);
                 if v.is_failure() {
                     return self.eval(fr, b);
                 }
-                Ok(v)
+                Ok(Self::success_value(v, e, a))
             }
             ExprKind::Catch { value, bind, handler } => {
                 let v = self.eval(fr, value)?;
+                if self.test_coverage.is_some() { self.covered_branch(fr, e.coverage_site, v.is_failure() as u32); }
                 self.hit(value.as_ref() as *const Expr as usize, v.is_failure() as u32);
                 if !v.is_failure() {
-                    return Ok(v);
+                    return Ok(Self::success_value(v, e, value));
                 }
                 fr.locals[*bind as usize] = v;
                 match self.block(fr, handler) {
@@ -2765,6 +3103,7 @@ impl<'p> Vm<'p> {
                 let c = self.eval(fr, cond)?;
                 let t = self.truth(&c)?;
                 self.hit(cond.as_ref() as *const Expr as usize, t as u32);
+                if self.test_coverage.is_some() { self.covered_branch(fr, cond.coverage_site, (!t) as u32); }
                 let b = if t { then } else { els };
                 self.block_value(fr, b)
             }
@@ -2775,11 +3114,7 @@ impl<'p> Vm<'p> {
                     ExprKind::Temp { local, .. } => Some(*local),
                     _ => None,
                 };
-                // `match move o` of a local that holds a loan (`let o = xs.get(0)`, the `Outcome` of a `try` call whose
-                // result is a loan) moves the loan: the arm's bindings hold loans of the owner's parts and destroy
-                // nothing when the arm ends (7.9; D-394)
-                let moved_loan = matches!(&scrutinee.kind, ExprKind::Place(p, Use::Move) if p.proj.is_empty() && self.holds_loan(fr, p.local));
-                let owning = temp_local.is_some() || (matches!(&scrutinee.kind, ExprKind::Place(_, Use::Move)) && !moved_loan);
+                let owning = self.match_owns(fr, scrutinee);
                 for (ai, a) in arms.iter().enumerate() {
                     if !self.pattern(fr, &a.pattern, &v)? {
                         Self::end_loans(fr, &a.locals);
@@ -2788,6 +3123,7 @@ impl<'p> Vm<'p> {
                     if let Some(g) = &a.guard {
                         let gv = self.eval(fr, g)?;
                         if !self.truth(&gv)? {
+                            if self.test_coverage.is_some() { self.covered_branch(fr, a.coverage_site.map(|(l,c)| (l,c,1)), 1); }
                             Self::end_loans(fr, &a.locals);
                             continue;
                         }
@@ -2795,6 +3131,7 @@ impl<'p> Vm<'p> {
                     self.hit(scrutinee.as_ref() as *const Expr as usize, ai as u32);
                     // a binding of a part the owned scrutinee held as its own owns it, as in the statement form
                     // (7.9; D-366, D-372)
+                    if self.test_coverage.is_some() { self.covered_branch(fr, a.coverage_site.map(|(l,c)| (l,c,1)), 0); }
                     self.claim_owned_parts(fr, &a.pattern, &v, owning);
                     let rest = self.claim_scrutinee(fr, temp_local, owning, &mut v, a)?;
                     let r = match &a.body {
@@ -2869,7 +3206,7 @@ impl<'p> Vm<'p> {
                     }
                     let origin = self.stack.last().cloned().unwrap_or_else(|| "main".into());
                     let b = |x: &Option<i128>| x.map_or(Value::Null, Value::Int);
-                    return Ok(Value::Failure(shared(FailureVal {
+                    return Ok(Value::Failure(shared(FailureVal { identity: Rc::from(""),
                         code: Rc::from("refinement.out_of_range"),
                         payload: vec![(Rc::from("value"), Value::Int(n)), (Rc::from("low"), b(lo)), (Rc::from("high"), b(hi))],
                         origin: Rc::from(origin),
@@ -2889,6 +3226,7 @@ impl<'p> Vm<'p> {
                 Self::hold(fr, *local, lent);
                 let boxed = self.prog.functions[fr.func].locals[*local as usize].boxed;
                 fr.locals[*local as usize] = if boxed { Value::Cell(shared(v.clone())) } else { v.clone() };
+                fr.live.push(*local);
                 Ok(v)
             }
             ExprKind::Wrap { value, .. } | ExprKind::ToDynamic { value, .. } => self.eval(fr, value),
@@ -2933,7 +3271,7 @@ impl<'p> Vm<'p> {
             Some(c) => c,
             None => return dynamic(format!("no constant `{g}`")),
         };
-        let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true };
+        let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true, live: Vec::new() };
         let v = self.eval(&mut fr, &c.value)?;
         self.consts.insert(key.into_owned(), v.clone());
         Ok(v)
@@ -2946,9 +3284,16 @@ impl<'p> Vm<'p> {
             Callee::Value(f) => Some(self.eval(fr, f)?),
             _ => None,
         };
+        let mut marks = Vec::with_capacity(args.len());
         for a in args {
-            let v = self.eval(fr, &a.value)?;
-            vals.push((a.param.clone(), v));
+            marks.push(fr.live.len());
+            match self.eval(fr, &a.value) {
+                Ok(v) => vals.push((a.param.clone(), v)),
+                Err(e) => {
+                    let done = args.iter().zip(vals).map(|(a, (_, v))| (v, a.mode != Mode::Owned || !Self::operand_owned(&a.value))).collect();
+                    return Err(self.unwind_operands(fr, &marks, done, e));
+                }
+            }
         }
         match callee {
             Callee::Func(name) => {
@@ -3003,15 +3348,44 @@ impl<'p> Vm<'p> {
 
     // ---- operators --------------------------------------------------------------------------------------------
 
+    /// The success value of an `or recover` or a `catch` (`e`, over the outcome `outcome`), injected into the
+    /// expression's deeper optional type where the success type is shallower (6.8; D-952).
+    fn success_value(v: Value, e: &Expr, outcome: &Expr) -> Value {
+        let mut x = v.outcome_value();
+        for _ in 0..fortis_mir::build::success_layers(&e.ty, &outcome.ty) {
+            x = x.present();
+        }
+        x
+    }
+
+    /// A program's own `equals` or `compare` reached implicitly: through an operator or a library operation (a `Set`
+    /// or `Map` lookup, a sort, a list's equality). It takes no step, nor does anything it runs; how often the
+    /// library calls it is the library's business (14.3, X-871). A call written `a.equals(b)` takes its step.
+    fn implicit_call(&mut self, fi: usize, args: Vec<(String, Value)>) -> R<Value> {
+        if self.unstepped == 0 {
+            // the steps inside one implicit call count against a ceiling of their own (X-873)
+            self.implicit_left = fortis_runtime::testing::steps::ceiling();
+        }
+        self.unstepped += 1;
+        let r = self.call(fi, args, &[]);
+        self.unstepped -= 1;
+        if self.unstepped == 0 && self.fuel.is_some() {
+            // the largest region the budget does not count is reported (X-879)
+            fortis_runtime::testing::steps::region(fortis_runtime::testing::steps::ceiling().saturating_sub(self.implicit_left));
+        }
+        r
+    }
+
     pub fn equal(&mut self, a: &Value, b: &Value) -> R<bool> {
         let (a, b) = (a.deref(), b.deref());
         Ok(match (&a, &b) {
+            (Value::Present(x), Value::Present(y)) => self.equal(x, y)?,
             (Value::Enum(x), Value::Enum(y)) => {
                 if let Some(t) = self.types.get(&*x.ty) {
                     if let Some((_, f)) = t.methods.iter().find(|(m, _)| m == "equals") {
                         let fi = self.func_index(f)?;
                         let params: Vec<String> = self.prog.functions[fi].params.iter().map(|p| p.name.clone()).collect();
-                        let r = self.call(fi, vec![(params[0].clone(), a.clone()), (params.get(1).cloned().unwrap_or_default(), b.clone())], &[])?;
+                        let r = self.implicit_call(fi, vec![(params[0].clone(), a.clone()), (params.get(1).cloned().unwrap_or_default(), b.clone())])?;
                         return self.truth(&r);                  // the enum's own equals (X-516; D-84)
                     }
                 }
@@ -3032,7 +3406,7 @@ impl<'p> Vm<'p> {
                     if let Some((_, f)) = t.methods.iter().find(|(m, _)| m == "equals") {
                         let fi = self.func_index(f)?;
                         let params: Vec<String> = self.prog.functions[fi].params.iter().map(|p| p.name.clone()).collect();
-                        let r = self.call(fi, vec![(params[0].clone(), a.clone()), (params.get(1).cloned().unwrap_or_default(), b.clone())], &[])?;
+                        let r = self.implicit_call(fi, vec![(params[0].clone(), a.clone()), (params.get(1).cloned().unwrap_or_default(), b.clone())])?;
                         return self.truth(&r);
                     }
                 }
@@ -3071,6 +3445,54 @@ impl<'p> Vm<'p> {
                 }
                 true
             }
+            // a record compares field by field, by name, as a derived Equatable class holding one does (6.10; D-931)
+            (Value::Record(x), Value::Record(y)) => {
+                let (xs, ys) = (x.borrow().fields.clone(), y.borrow().fields.clone());
+                if xs.len() != ys.len() {
+                    return Ok(false);
+                }
+                for (k, v) in &xs {
+                    let Some((_, other)) = ys.iter().find(|(n, _)| n == k) else { return Ok(false) };
+                    if !self.equal(v, other)? {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
+            // two maps are equal when they hold as many entries and each key of one finds, by the containers' own
+            // lookup, an equal value in the other; two sets when each item of one is in the other. Insertion order
+            // does not count (6.7, X-851; D-946)
+            (Value::Map(x), Value::Map(y)) | (Value::Set(x), Value::Set(y)) => {
+                let (xs, ys) = (x.borrow().entries.clone(), y.borrow().entries.clone());
+                if xs.len() != ys.len() {
+                    return Ok(false);
+                }
+                let is_set = matches!(a, Value::Set(_));
+                for (k, v) in &xs {
+                    let other = if self.custom_equality(k) {
+                        let mut hit = None;
+                        for (k2, v2) in &ys {
+                            if self.equal(k2, k)? {
+                                hit = Some(v2.clone());
+                                break;
+                            }
+                        }
+                        hit
+                    } else {
+                        let key = freeze(k).map_err(|e| Exit::Halt(Halt::Dynamic(e)))?;
+                        y.borrow().get(&key).map(|(_, v2)| v2.clone())
+                    };
+                    match other {
+                        None => return Ok(false),
+                        Some(w) => {
+                            if !is_set && !self.equal(v, &w)? {
+                                return Ok(false);
+                            }
+                        }
+                    }
+                }
+                true
+            }
             (Value::Null, Value::Null) | (Value::Void, Value::Void) => true,
             (Value::Bool(x), Value::Bool(y)) => x == y,
             (Value::Int(x), Value::Int(y)) => x == y,
@@ -3099,7 +3521,7 @@ impl<'p> Vm<'p> {
                     if let Some((_, f)) = t.methods.iter().find(|(m, _)| m == "compare") {
                         let fi = self.func_index(f)?;
                         let params: Vec<String> = self.prog.functions[fi].params.iter().map(|p| p.name.clone()).collect();
-                        let r = self.call(fi, vec![(params[0].clone(), a.clone()), (params.get(1).cloned().unwrap_or_default(), b.clone())], &[])?;
+                        let r = self.implicit_call(fi, vec![(params[0].clone(), a.clone()), (params.get(1).cloned().unwrap_or_default(), b.clone())])?;
                         return self.ordering_of(&r);
                     }
                 }
@@ -3125,7 +3547,7 @@ impl<'p> Vm<'p> {
                     if let Some((_, f)) = t.methods.iter().find(|(m, _)| m == "compare") {
                         let fi = self.func_index(f)?;
                         let params: Vec<String> = self.prog.functions[fi].params.iter().map(|p| p.name.clone()).collect();
-                        let r = self.call(fi, vec![(params[0].clone(), a.clone()), (params.get(1).cloned().unwrap_or_default(), b.clone())], &[])?;
+                        let r = self.implicit_call(fi, vec![(params[0].clone(), a.clone()), (params.get(1).cloned().unwrap_or_default(), b.clone())])?;
                         return self.ordering_of(&r);
                     }
                 }
@@ -3299,8 +3721,8 @@ impl<'p> Vm<'p> {
                 self.equal(&k, &v)?
             }
             Pattern::Null => matches!(v, Value::Null),
-            Pattern::Present(inner) => !matches!(v, Value::Null) && self.pattern(fr, inner, &v)?,
-            Pattern::Success(inner) => !v.is_failure() && self.pattern(fr, inner, &v)?,
+            Pattern::Present(inner) => !matches!(v, Value::Null) && self.pattern(fr, inner, &v.clone().optional_value())?,
+            Pattern::Success(inner) => !v.is_failure() && self.pattern(fr, inner, &v.clone().outcome_value())?,
             Pattern::Failure(inner) => v.is_failure() && self.pattern(fr, inner, &v)?,
             Pattern::Variant { variant, fields, .. } => match &v {
                 Value::Enum(e) if &*e.variant == variant => {
@@ -3333,7 +3755,7 @@ impl<'p> Vm<'p> {
                             Some(TypeKind::Error { code, .. }) => code.clone(),
                             _ => ty.clone(),
                         };
-                        &*f.borrow().code == code
+                        &*f.borrow().code == code && &*f.borrow().identity == self.prog.failure_identity(ty)
                     }
                     Value::Obj(o) => &*o.borrow().ty == ty,
                     _ => false,
@@ -3414,3 +3836,6 @@ pub fn konst(c: &Const) -> Value {
         Const::Null => Value::Null,
     }
 }
+
+/// The halt that abandons an ended case's remaining cleanups (X-873); the case's own verdict is the one it ended with.
+pub const ABANDONED: &str = "budget: an ended case's cleanups exhausted their allowance";

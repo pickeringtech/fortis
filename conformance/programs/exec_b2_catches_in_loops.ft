@@ -1,0 +1,37 @@
+// accept
+// requires: runtime
+// execute: 0|9|9
+// reports: runtime-failure:b2.big|runtime-failure:b2.big
+// covers: LANG-10-03, LANG-07-04
+import fortis.host { Console }
+error Big {
+  code: "b2.big"
+}
+try func check(n: Int) {
+  if n > 5 { fail Big() }
+}
+func inLoop(items: List[Int]) Int {
+  for n in items {
+    check(n) catch e {
+      report e
+      return n
+    }
+  }
+  return 0
+}
+func nested(items: List[Int]) Int {
+  for a in items {
+    for b in items {
+      check(b) catch e {
+        report e
+        return b
+      }
+    }
+  }
+  return 0
+}
+func main(console: Console) {
+  console.print("${inLoop(List.of(1, 2))}")
+  console.print("${inLoop(List.of(1, 9))}")
+  console.print("${nested(List.of(1, 9))}")
+}

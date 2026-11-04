@@ -12,6 +12,15 @@ use fortis_types::types::Type;
 
 pub type LocalId = u32;
 
+/// An executable source point, retained through defaults, ownership lowering and linking.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourcePoint {
+    pub module: std::sync::Arc<str>,
+    pub line: u32,
+    pub column: u32,
+}
+
+
 /// A whole program: the user's modules and every library module they reach.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Program {
@@ -73,6 +82,10 @@ pub fn is_user_module(m: &str) -> bool {
 impl Program {
     pub fn function(&self, name: &str) -> Option<&Function> {
         self.functions.iter().find(|f| f.name == name)
+    }
+    /// Core intrinsic failures use the core code namespace; user errors retain their resolved declaration key.
+    pub fn failure_identity<'a>(&self, name: &'a str) -> &'a str {
+        if self.type_def(name).is_some_and(|d| is_user_module(&d.module)) { name } else { "" }
     }
     pub fn type_def(&self, name: &str) -> Option<&TypeDef> {
         self.types.iter().find(|t| t.name == name)
@@ -174,10 +187,14 @@ pub struct TestDef {
     /// `test` or `property`
     pub kind: String,
     pub function: String,
-    /// a table test's rows: each row's name and record, bound to the function's one parameter
+    /// a table test's rows: each row's name and record, bound to the function's last parameter
     pub cases: Vec<(String, Expr)>,
+    /// Test capability parameter names and resolved core type names (X-817).
+    pub capabilities: Vec<(String, String)>,
     /// a property's parameters and the types its generators draw from (14)
     pub generators: Vec<(String, Type)>,
+    /// Checked, versioned wire domain of the property parameters (LR 14).
+    pub domain: fortis_diag::Json,
 }
 
 /// How a parameter receives its argument (7.1).
@@ -203,6 +220,8 @@ impl Mode {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Function {
+    /// Original declaration identity for coverage, including a contributed mixin method.
+    pub source: Vec<SourcePoint>,
     /// qualified: `<module>::<label>`, e.g. `main::function total`, `fortis.prelude::method List.map`
     pub name: String,
     /// the checker's label: `function f`, `method T.m`, `lambda@12:5`, `cleanup T`, `test "name"`
@@ -234,6 +253,18 @@ pub struct Function {
 impl Function {
     pub fn lexical_module(&self) -> &str {
         self.body_module.as_deref().unwrap_or(&self.module)
+    }
+
+    /// Whether this body was written in the program rather than the standard library: only such code spends a
+    /// test case's budget, so the count is the same on every runner (14.3, X-870).
+    pub fn written_in_program(&self) -> bool {
+        is_user_module(self.lexical_module())
+    }
+
+    /// Whether a call of this function spends a step of a test case's budget (X-870): a function, method, closure
+    /// or cleanup written in the program; the test's own body is not a call.
+    pub fn call_is_step(&self) -> bool {
+        self.written_in_program() && !self.label.starts_with("test ")
     }
 
     pub fn is_try(&self) -> bool {
@@ -348,6 +379,7 @@ pub struct Block {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stmt {
+    pub source: Vec<SourcePoint>,
     pub line: u32,
     pub kind: StmtKind,
     /// the statement's temporaries (5.7, 7.9), in creation order: destroyed at the end of the statement, in
@@ -358,7 +390,7 @@ pub struct Stmt {
 
 impl Stmt {
     pub fn new(line: u32, kind: StmtKind) -> Stmt {
-        Stmt { line, kind, temps: vec![] }
+        Stmt { source: vec![], line, kind, temps: vec![] }
     }
 }
 
@@ -427,7 +459,9 @@ pub enum StmtKind {
     /// `report e [as name]`: emit the failure's report and consume it (10.4)
     Report { value: Expr, bind: Option<LocalId> },
     /// `expect cond` in a test; the operands of a comparison are its evidence (14)
-    Expect { cond: Expr, evidence: Option<(Expr, String, Expr)> },
+    /// `expect cond`, `expect cond fails [E]` (`failure`), or `expect text matches snapshot "name"` (`snapshot`, with
+    /// `cond` the value's text as a String; 14, X-859)
+    Expect { cond: Expr, evidence: Option<(Expr, String, Expr)>, column: u32, failure: Option<String>, failure_identity: String, snapshot: Option<String> },
     /// `defer { ... }` reached: registers the enclosing block's deferred block `defers[i]`, run at the block's exit
     /// in reverse registration order (5.1, 12.4); a defer control never reached is never run
     Defer(usize),
@@ -449,6 +483,8 @@ pub enum ForSource {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Arm {
+    /// Original match arm, shared by lowered or-pattern alternatives.
+    pub coverage_site: Option<(u32, u32)>,
     pub pattern: Pattern,
     pub guard: Option<Expr>,
     /// the locals the pattern binds
@@ -517,6 +553,13 @@ pub enum Proj {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Expr {
+    pub source: Vec<SourcePoint>,
+    /// Written associated-owner arguments, retained even when value arguments cannot infer them.
+    pub owner_args: Vec<Type>,
+    /// Source token of an implied test propagation, retained for failure evidence (X-754).
+    pub test_fail_site: Option<(u32, u32)>,
+    /// Explicit source branch (line, column, kind); absent on generated control flow.
+    pub coverage_site: Option<(u32, u32, u8)>,
     pub kind: ExprKind,
     pub ty: Type,
     pub line: u32,
@@ -738,7 +781,7 @@ pub enum ExprKind {
 
 impl Expr {
     pub fn new(kind: ExprKind, ty: Type, line: u32) -> Expr {
-        Expr { kind, ty, line }
+        Expr { source: vec![], kind, ty, line, owner_args: vec![], test_fail_site: None, coverage_site: None }
     }
     pub fn void(line: u32) -> Expr {
         Expr::new(ExprKind::Const(Const::Void), fortis_types::types::void(), line)

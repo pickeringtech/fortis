@@ -1,0 +1,3 @@
+name: bad.t3.program
+version: 1.0.0
+exports: [api]

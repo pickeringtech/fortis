@@ -35,7 +35,7 @@ Reports: balances per account; balances per account tree (every parent holds the
 postings of one account and the accounts below it, with a running balance. Amounts are exact: integers of each
 commodity's smallest unit, with checked arithmetic, so an overflow is a reported problem and never a wrong total.
 
-### Modules (`ledger/src/`)
+### Modules (`ledger/src/`, tests in `ledger/tests/`)
 
 | Module | Contents |
 |---|---|
@@ -107,7 +107,14 @@ gets the two failure records behind lines 50 and 75.
 
 ## Tests
 
-Tests sit at the end of each module: 77 tests (25 of them table tests) and 18 properties. Properties cover
+Most tests sit at the end of the module they test, where they can reach its private helpers. Tests that use
+only a module's exported API are separate black-box modules in `ledger/tests/` (`books`, `reports`), and
+`tests/fixtures.ft` holds what the tests share: the sample journals and the helpers that load them
+(`loadedForTest`, `parsedForTest`, `loadWith`, `journalForReports`, `minorOf`). It is test-only: no built or run
+program contains it, and program code cannot use it. In-file tests import from it. Exports that only tests used
+(`loadedForTest`, `describeCommand`, `trim`, `parseInteger` and nine more) are no longer exported. No test builds a fake capability (only `main` touches the console and the file system, and it has no test), so
+capability parameters for tests (R25) are not used here. The count is
+unchanged: 77 tests (25 of them table tests) and 18 properties. Properties cover
 integer printing and parsing, trimming, amount formatting and parsing, holdings arithmetic, day numbers and date
 order, sorting, report-order of accounts, roll-ups, tree totals, inferred amounts and text fitting. The reports
 are checked line by line against a journal whose figures were verified by hand.
@@ -153,10 +160,10 @@ blank); "tests" are the lines from each module's first `test` or `property` decl
 | validate | 189 | 85 |
 | **total** | **2,695** | **1,079** |
 
-3,774 non-blank lines in all. About 190 of the "source" lines are test fixtures and helpers that sit before the
-first test of their module (the sample journals in `parser`, `validate`, `books` and `reports`, `parsedForTest`,
-`loadedForTest`, `settle`, `describeCommand`), so the application proper is about 2,500 lines and the tests about
-1,270. The repros in `repro/` add 531 lines and are not counted.
+The table is as the pilot was first written, when every test and fixture sat in `src/`. About 190 of the "source"
+lines were test fixtures and helpers before the first test of their module (the sample journals in `parser`,
+`validate`, `books` and `reports`, `parsedForTest`, `loadedForTest`). They now live in `tests/fixtures.ft` (123
+non-blank lines), with the black-box tests of `books` (72) and `reports` (126) beside it in `tests/`. The repros in `repro/` add 531 lines and are not counted.
 
 ## Summary of the friction log
 

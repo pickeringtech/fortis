@@ -1,0 +1,49 @@
+// accept
+// requires: runtime
+// execute: inner 3|after block|outer 3|cleanup cap|-- scoped 1
+// D-983: `let g = alias kp.f` holds a loan of a stored closure: the end of its block destroys neither the
+// closure nor its captures, and the closure can be called again after it (7.5, 7.9).
+// covers: LANG-07-07
+import fortis.host { Console }
+
+export error Bad {
+    code: "demo.bad"
+}
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+try func risky() Int {
+    fail Bad()
+}
+
+func mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())
+func mkList(c: Shared[Console], p: String) List[Resource] => List.of(mk(c, "${p}1"), mk(c, "${p}2"), mk(c, "${p}3"))
+func consume(r: owned Resource) Int => 1
+
+class Keeper {
+    f: fn(Int) Int
+}
+
+func keep(f: owned fn(Int) Int) Keeper => Keeper(f: move f)
+
+func scoped(c: Shared[Console]) Int {
+    let r = mk(c, "cap")
+    let kp = keep(fn[move r](n: Int) Int => r.label.byteCount())
+    if true {
+        let g = alias kp.f
+        c.print("inner ${g(1)}")
+    }
+    c.print("after block")
+    let h = alias kp.f
+    c.print("outer ${h(2)}")
+    return 1
+}
+
+recovers func main(out: Console) {
+    let console = Shared.create(move out)
+    console.print("-- scoped ${scoped(console.retain())}")
+}

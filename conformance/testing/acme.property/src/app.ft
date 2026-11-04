@@ -1,0 +1,6 @@
+// reject: E-TST-001
+// covers: LANG-14-05
+import acme.property.domain { Secret }
+property "private constructor" forall (x: Secret) { expect true }
+
+func main() {}

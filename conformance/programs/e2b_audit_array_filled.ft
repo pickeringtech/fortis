@@ -1,0 +1,4 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+noalloc func probe() Int { let a = Array[Int, 4].filled(1)
+  return a.count() }

@@ -1,0 +1,55 @@
+// accept
+// requires: runtime
+// execute: assoc p(p(null)) p(p(null)) same true|method p(p(null)) p(p(p(1)))|argument p(p(null))|shallow p(null)
+// D-947: a generic associated function or method whose result the expected type fixes deeper than its arguments
+// (`Util.deepA[T](x: T?) (T?)?` stored in a `((Int?)?)?`) takes the type argument the checker fixed, so its optional
+// argument is injected into the parameter's deeper type and no present layer is lost; the non-generic twin gives the
+// same value on every backend (6.8, 6.10; D-921 for free functions).
+// covers: LANG-06-08
+import fortis.host { Console }
+
+func show1(x: Int?) String {
+    return match x {
+        present(n) => "p(${n})"
+        null => "null"
+    }
+}
+
+func show2(x: (Int?)?) String {
+    return match x {
+        present(y) => "p(${show1(y)})"
+        null => "null"
+    }
+}
+
+func show3(x: ((Int?)?)?) String {
+    return match x {
+        present(y) => "p(${show2(y)})"
+        null => "null"
+    }
+}
+
+class Util {
+    func deepA[T](x: owned T?) (T?)? => present(move x)
+    func deepAInt(x: owned Int?) (Int?)? => present(move x)
+}
+
+class Maker {
+    n: Int
+    func deepM[T](self, x: owned T?) (T?)? => present(move x)
+}
+
+func main(console: Console) {
+    let n: Int? = null
+    let one: Int? = 1
+    let a: ((Int?)?)? = Util.deepA(n)
+    let b: ((Int?)?)? = Util.deepAInt(n)
+    console.print("assoc ${show3(a)} ${show3(b)} same ${a == b}")
+    let m = Maker(n: 0)
+    let c: ((Int?)?)? = m.deepM(n)
+    let d: ((Int?)?)? = m.deepM(one)
+    console.print("method ${show3(c)} ${show3(d)}")
+    console.print("argument ${show3(Util.deepA(n))}")
+    let shallow: (Int?)? = Util.deepA(n)
+    console.print("shallow ${show2(shallow)}")
+}

@@ -1,0 +1,57 @@
+[
+  {
+    "name": "plain",
+    "input": "summary",
+    "expect": true
+  },
+  {
+    "name": "digits_first",
+    "input": "2024-report",
+    "expect": true
+  },
+  {
+    "name": "punctuation",
+    "input": "v1.report-2_b",
+    "expect": true
+  },
+  {
+    "name": "empty",
+    "input": "",
+    "expect": false
+  },
+  {
+    "name": "dot_first",
+    "input": ".hidden",
+    "expect": false
+  },
+  {
+    "name": "dash_first",
+    "input": "-x",
+    "expect": false
+  },
+  {
+    "name": "space",
+    "input": "a b",
+    "expect": false
+  },
+  {
+    "name": "slash",
+    "input": "a/b",
+    "expect": false
+  },
+  {
+    "name": "backslash",
+    "input": "a\\b",
+    "expect": false
+  },
+  {
+    "name": "non_ascii",
+    "input": "café",
+    "expect": false
+  },
+  {
+    "name": "dot_dot",
+    "input": "..",
+    "expect": false
+  }
+]

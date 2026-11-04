@@ -1,6 +1,7 @@
 // execute: ada|ada|size 3|z|1|20|x|x|x|x
 // requires: runtime
 // covers: LANG-07-01, LANG-08-02
+// X-762: bump owns persistent state; its former pure claim was wrong (D-772).
 // The marked positions of own_match_arm_marker.ft with their markers, and the state closure of
 // fun_copy_capture_assigned.ft captured with `move` (D-159, D-155): one output on every backend.
 import fortis.host { Console }
@@ -19,14 +20,14 @@ export enum Slot {
 func pickName(user: User, flag: Bool) String {
   return match flag {
     true => copy user.name
-    false => String.from("anonymous")
+    false => "anonymous"
   }
 }
 
 func nameOf(opt: User?) String {
   return match opt {
     present(u) => copy u.name
-    null => String.from("anonymous")
+    null => "anonymous"
   }
 }
 
@@ -34,20 +35,19 @@ func takeLabel(slot: owned Slot) String {
   return match move slot {
     Full(label: l) => move l
     Size(count: c) => "size ${c}"
-    Empty => String.from("none")
+    Empty => "none"
   }
 }
 
 func either(b: Bool) String {
-  let x = String.from("x")
+  let x = "x" as String
   return match b {
-    true => move x
-    false => move x
+    true | false => move x
   }
 }
 
 func eitherBlock(b: Bool) String {
-  let x = String.from("x")
+  let x = "x" as String
   return match b {
     true => {
       give move x
@@ -59,13 +59,13 @@ func eitherBlock(b: Bool) String {
 }
 
 func main(console: Console) {
-  let u = User(name: String.from("ada"), age: 36)
+  let u = User(name: "ada", age: 36)
   console.print(pickName(u, true))
   console.print(nameOf(present(u)))
   console.print(takeLabel(Size(count: 3)))
-  console.print(takeLabel(Full(label: String.from("z"))))
+  console.print(takeLabel(Full(label: "z")))
   let mut total = 0
-  let mut bump = pure noalloc fn mut[move total]() Int {
+  let mut bump = noalloc fn mut[move total]() Int {
     total = Int.saturatingAdd(total, 1)
     return total
   }

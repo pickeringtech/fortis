@@ -1,0 +1,4 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+class Value derive Equatable { value: Decimal }
+noalloc func equal(a: Value, b: Value) Bool => a == b

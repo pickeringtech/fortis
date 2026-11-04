@@ -1,0 +1,24 @@
+// accept
+// requires: runtime
+// execute: a x b|drop x|end
+// B5 verified D-150.1, D-150.2 on both checkers and all three backends.
+// execute-trace: drop Temp
+import fortis.host { Host, Console, Capabilities }
+
+export class Temp {
+  console: Shared[Console]
+  label: String
+  cleanup(editable self) Void {
+    self.console.print("drop ${self.label}")
+  }
+}
+
+func make(console: Shared[Console], label: String) Temp => Temp(console: console.retain(), label: copy label)
+
+export func main(args: List[String]) Void {
+  let caps = Host.capabilities()
+  let Capabilities(console: out, fileSystem: fs, network: net, clock: clock, random: rnd, environment: env, process: proc, supervisor: sup, secretAccess: sec, rawSql: sql) = move caps
+  let console = Shared.create(move out)
+  console.print("a ${make(console, "x").label} b")
+  console.print("end")
+}

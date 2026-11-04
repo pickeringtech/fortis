@@ -1,0 +1,6 @@
+// reject: E-EFF-001
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+func invoke(cb: fn() Void) { cb() }
+func wrap(cb: fn() Void) { invoke(cb) }
+NoConsole func denied(cb: fn() Void) { wrap(cb) }

@@ -1,0 +1,13 @@
+// accept
+// execute: ok
+// requires: runtime
+// covers: LANG-14-01, LANG-14-02, LANG-14-03, LANG-14-04
+import fortis.host { Console }
+error Bad {
+  code: "test.bad"
+}
+try func bad() Int { fail Bad() }
+test "old failure flag" {
+  expect bad() fails
+}
+func main(console: Console) { console.print("ok") }

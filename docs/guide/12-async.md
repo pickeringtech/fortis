@@ -3,12 +3,17 @@
 <!-- covers: LR 12 -->
 *Human mode. Agent mode: [Cleanup, async and concurrency, by rule](../agent/12-async.md). Source of truth: LR 12.*
 
-> Preview: async, cancellation, scopes and sharing (LR 12.3, 12.4, 12.5, 12.6 and 12.7) arrive in v0.3. `defer` and destruction order (LR 12.1, 12.2) are in v0.0.1.
+> Preview: async, cancellation, scopes and sharing (LR 12.3, 12.4, 12.5, 12.6 and 12.7) arrive in v0.7. `defer` and destruction order (LR 12.1, 12.2) are in v0.0.1.
 
 This chapter is about time: what runs when a block ends, in what order values are destroyed, and how a program
 does several things at once. Fortis keeps all three visible. Cleanup is a `defer` block you can read, async work
 is a `Future` you must `await` or launch, concurrent tasks live inside a `scope` block that cannot end while they
 run, and data shared between threads is either immutable or behind a `Mutex`.
+
+The v0.2 checker already checks deferred future effects and contract-supplied `async`. Creating a static future
+charges its arguments now; polling and destruction carry their own effects through bindings, joins and returns.
+See [Effects and contracts](11-effects.md) for the checked examples (LR 11.3, LR 11.5, X-760, X-764). This does
+not bring the wider concurrency release forward.
 
 ## `defer`
 
@@ -267,7 +272,10 @@ async func main() {
 ```
 
 `discard` of a future that was never polled is the one exception to the rule that a linear value cannot be
-discarded: it is allowed when the future's captured environment holds no linear value and no exclusive loan, and
+discarded: it is allowed when the future's captured environment holds no linear value and no exclusive loan (a
+call that took a linear value `owned` makes a future that must be awaited, `E-OBL-001` otherwise) and when it
+comes straight from a call of an async function: a future that another function, a generic call or a lambda
+returns may own anything its maker took, so it must be awaited too (LR 12.3; D-987), and
 it writes a `not_started` record to the task's reporter (LR 12.3, LR 5.5). A future holds the loans of its
 arguments, exactly like a value returned `from` them, so it cannot outlive the places it borrows (LR 7.3, LR 12.3).
 
@@ -728,3 +736,56 @@ false
 Because an exclusive loan is never shared and shared data is immutable unless it is behind a `Mutex` or an
 atomic, Fortis programs are free of data races by construction, on both the VM and native code. What the
 language does not promise is that two backends interleave tasks with the same timing (LR 12.7).
+
+## Printing from async code
+
+Print from a task the way you print anywhere else. `console.print` in an `async` function never makes the other
+tasks wait for the terminal. Nothing in your code changes, and there is no new `await` and no `launchBlocking`
+around a print (LR 15, X-813).
+
+```fortis
+// accept
+import fortis.host { Console }
+
+async func tally(console: Console, name: String, n: Int) Int {
+  console.print("${name} counted ${n}")
+  return n
+}
+
+async func main(console: Console) {
+  let a = await tally(console, "first", 1)
+  let b = await tally(console, "second", 2)
+  console.print("total ${Int.saturatingAdd(a, b)}")
+}
+```
+
+```output
+first counted 1
+second counted 2
+total 3
+```
+
+What you can rely on:
+
+- Lines come out in the order the program printed them. Standard output and standard error keep their relative
+  order when both go to the same place.
+- A slow reader does not slow the program. If standard output is a full pipe, the executor keeps running other
+  tasks; the output waits in a queue and is written by a separate thread.
+- Every way a program can end writes what it queued first: normal return, a failure, a defect and a panic. The
+  exit status is set after the last line is written.
+- Failure records, logs, reports and observation records on standard error use the same queue, as does telemetry
+  that a policy sends to a file or a pipe.
+- `Console` keeps the `io` and `alloc` effects and does not gain `block`. The queued bytes are allocated, so an
+  explicit `record` is refused in a `noalloc` function (`E-EFF-001`, LR 11.1, X-814):
+
+```fortis
+// reject: E-EFF-001
+observation Event { n: Int required: none }
+
+noalloc func work() {
+  record Event(n: 1)           // reject: E-EFF-001
+}
+```
+
+As ever, interleaving between tasks is not promised to match across backends: print after the `await`s, as above,
+when the order matters (LR 12.7).

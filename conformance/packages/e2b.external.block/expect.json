@@ -1,0 +1,9 @@
+{
+  "verdict": "reject",
+  "covers": [
+    "LANG-11-03"
+  ],
+  "codes": [
+    "E-EFF-020"
+  ]
+}

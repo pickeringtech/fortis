@@ -1,0 +1,42 @@
+// accept
+// requires: runtime
+// execute: 7 9|7 7|7 5|null
+// covers: LANG-06-08, LANG-08-04
+import fortis.host { Console }
+func classify(x: (Int?)?) Int {
+  return match x { present(y) => y ?? 7
+    null => 9 }
+}
+func depth3(x: ((Int?)?)?) Int {
+  return match x { present(y) => classify(y)
+    null => 5 }
+}
+func mapped[T](x: T?) (Int?)? {
+  let result = x.map(fn(value) => null)
+  return result
+}
+class Mapper {
+  value: Int?
+  func absent(self) (Int?)? {
+    let result = self.value.map(fn(value) => null)
+    return result
+  }
+}
+class Result { value: (Int?)? }
+func main(console: Console) {
+  let some: Int? = 1
+  let none: Int? = null
+  let inferred = some.map(fn(value) => null)
+  let absent = none.map(fn(value) => null)
+  console.print("${classify(inferred)} ${classify(absent)}")
+  let stored = Result(value: inferred)
+  let mapper = Mapper(value: 1)
+  console.print("${classify(stored.value)} ${classify(mapper.absent())}")
+  let nested = some.map(fn(value) => present(null))
+  let nestedAbsent = none.map(fn(value) => present(null))
+  console.print("${depth3(nested)} ${depth3(nestedAbsent)}")
+  let wrapped = mapped(some)
+  let text: (String?)? = some.map(fn(value) => null)
+  console.print("${text}")
+  discard wrapped
+}

@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-14-06
+import fortis.host { Clock, Console, Random, FileSystem, Environment }
+test "all" (clock: Clock, console: Console, random: Random, fs: FileSystem, env: Environment) { expect true }

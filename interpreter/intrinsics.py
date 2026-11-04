@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from interpreter import numeric
+from interpreter.values import outcome_success, outcome_value, optional_present, OptionalPresent
 from interpreter.values import (VOID, BuilderVal, Capability, ClassInfo, EnumValue, Failure, FortisError, Instance, ListVal, display)
 
 METHODS: Dict[Tuple[str, str], Callable] = {}
@@ -59,11 +60,19 @@ class MapVal:
     entries: Dict[Any, Tuple[Any, Any]] = field(default_factory=dict)
     custom_seq: int = 0     # the next key of an entry whose type writes its own equality: never reused after a removal
 
+    def display(self) -> str:
+        """`{key: value, …}` in first-insertion order (6.7, X-850; D-945)."""
+        return "{" + ", ".join(f"{display(k)}: {display(x)}" for k, x in self.entries.values()) + "}"
+
 
 @dataclass
 class SetVal:
     items: Dict[Any, Any] = field(default_factory=dict)
     custom_seq: int = 0
+
+    def display(self) -> str:
+        """`{item, …}` in first-insertion order (6.7, X-850; D-945)."""
+        return "{" + ", ".join(display(x) for x in self.items.values()) + "}"
 
 
 @dataclass
@@ -148,6 +157,9 @@ ALIASES = {"String": ("StringView",), "List": ("ListView",), "Array": ("ListView
 
 
 def lookup_method(v, name: str) -> Optional[Callable]:
+    from interpreter.test_capabilities import TestCapability, METHODS as TEST_METHODS
+    if isinstance(v, TestCapability) and (v.kind, name) in TEST_METHODS:
+        return TEST_METHODS[v.kind, name]
     t = type_name(v)
     if t is None:
         return None
@@ -162,6 +174,8 @@ def freeze(v):
     """A hashable key with the equality of derived Equatable/Hashable (6.10): structural over fields and payloads."""
     if v is None or isinstance(v, (bool, int, str)):
         return (type(v).__name__, v)
+    if isinstance(v, OptionalPresent):
+        return ("present", freeze(v.value))
     if isinstance(v, ListVal):
         return ("list", tuple(freeze(x) for x in v.items))
     if isinstance(v, tuple):
@@ -249,6 +263,13 @@ def int_shl(it, p):
     return _check(a << b, "shiftLeft")
 
 
+@assoc("Int", "shiftRight")
+def int_shr(it, p):
+    a, b = p
+    if not 0 <= b < 64: return fail("numeric.shift_range", bits=b)
+    return a >> b
+
+
 def _wrap(r: int) -> int:
     return (r + 2 ** 63) % 2 ** 64 - 2 ** 63
 
@@ -311,6 +332,12 @@ ASCII_UPPER = {c: c - 32 for c in range(ord("a"), ord("z") + 1)}
 ASCII_LOWER = {c: c + 32 for c in range(ord("A"), ord("Z") + 1)}
 
 
+def split_once(text: str, delimiter: str):
+    """X-783: owned text at the first delimiter, including the empty one at the start."""
+    at = text.find(delimiter)
+    return None if at < 0 else (text[:at], text[at + len(delimiter):])
+
+
 def split_lines(v: str) -> list:
     """The lines of `v` (6.6): a line ends at `\\n`, and one `\\r` before that `\\n` ends with it; the text after the last
     terminator is a line only when it is not empty. A `\\r` not before a `\\n` stays in the line."""
@@ -329,6 +356,7 @@ for _t in ("String", "StringView"):
     METHODS[(_t, "find")] = lambda it, v, p: (lambda i: None if i < 0 else i)(v.find(p[0]))
     METHODS[(_t, "startsWith")] = lambda it, v, p: v.startswith(p[0])
     METHODS[(_t, "endsWith")] = lambda it, v, p: v.endswith(p[0])
+    METHODS[(_t, "splitOnce")] = lambda it, v, p: split_once(v, p[0])
     METHODS[(_t, "split")] = lambda it, v, p: ListVal([v] if p[0] == "" else v.split(p[0]))
     METHODS[(_t, "lines")] = lambda it, v, p: ListVal(split_lines(v))
     METHODS[(_t, "replace")] = lambda it, v, p: v if p[0] == "" else v.replace(p[0], p[1])
@@ -427,9 +455,9 @@ ASSOC[("List", "default")] = lambda it, p: ListVal([])
 ASSOC[("List", "of")] = lambda it, p: ListVal(list(p))
 for _t in ("List", "ListView"):
     METHODS[(_t, "count")] = lambda it, v, p: len(v.items)
-    METHODS[(_t, "get")] = lambda it, v, p: v.items[p[0]] if 0 <= p[0] < len(v.items) else None
+    METHODS[(_t, "get")] = lambda it, v, p: optional_present(v.items[p[0]]) if 0 <= p[0] < len(v.items) else None
 METHODS[("List", "push")] = lambda it, v, p: (v.items.append(p[0]), VOID)[1]
-METHODS[("List", "pop")] = lambda it, v, p: v.items.pop() if v.items else None
+METHODS[("List", "pop")] = lambda it, v, p: optional_present(v.items.pop()) if v.items else None
 METHODS[("List", "at")] = lambda it, v, p: v.items[p[0]] if 0 <= p[0] < len(v.items) else fail("collection.index", index=p[0])
 
 
@@ -459,7 +487,7 @@ def cursor_next(it, v, p):
     if v.pos >= len(v.items):
         return None
     v.pos += 1
-    return v.items[v.pos - 1]
+    return optional_present(v.items[v.pos - 1])
 
 
 @assoc("Array", "filled")
@@ -474,7 +502,7 @@ def array_filled(it, p, n: Optional[int] = None):
 # with the last item last, and the cursor walks them front to back
 METHODS[("Deque", "iterate")] = lambda it, v, p: CursorVal(list(reversed(v.fields["front"].items)) + list(v.fields["back"].items))
 METHODS[("Array", "count")] = lambda it, v, p: len(v.items)
-METHODS[("Array", "get")] = lambda it, v, p: v.items[p[0]] if 0 <= p[0] < len(v.items) else None
+METHODS[("Array", "get")] = lambda it, v, p: optional_present(v.items[p[0]]) if 0 <= p[0] < len(v.items) else None
 METHODS[("Array", "asView")] = lambda it, v, p: v      # a view reads the array's own elements (X-578); ListView's methods reach it by ALIASES
 
 
@@ -495,9 +523,9 @@ ASSOC[("Map", "default")] = lambda it, p: MapVal()
 def map_get(it, v, p):
     if own_equality(it, p[0]):
         e = next((e for e in v.entries.values() if it.equal(e[0], p[0])), None)
-        return None if e is None else e[1]
+        return None if e is None else optional_present(e[1])
     e = v.entries.get(freeze(p[0]))
-    return None if e is None else e[1]
+    return None if e is None else optional_present(e[1])
 
 
 @method("Map", "set")
@@ -545,7 +573,7 @@ def map_remove(it, v, p):
         return None
     k, x = v.entries.pop(slot)
     it.destroy(k)
-    return x
+    return optional_present(x)
 ASSOC[("Set", "default")] = lambda it, p: SetVal()
 
 
@@ -564,7 +592,12 @@ def set_add(it, v, p):
     return True
 
 
-METHODS[("Set", "contains")] = lambda it, v, p: (any(it.equal(x, p[0]) for x in v.items.values()) if own_equality(it, p[0]) else freeze(p[0]) in v.items)
+def set_has(it, v, item) -> bool:
+    """Whether the set holds `item`: by its own equality when the type writes one, else structurally."""
+    return any(it.equal(x, item) for x in v.items.values()) if own_equality(it, item) else freeze(item) in v.items
+
+
+METHODS[("Set", "contains")] = lambda it, v, p: set_has(it, v, p[0])
 METHODS[("Set", "count")] = lambda it, v, p: len(v.items)
 
 
@@ -584,7 +617,7 @@ def set_remove(it, v, p):
 # ---------------------------------------------------------------- outcomes (10)
 ASSOC[("Must", "create")] = lambda it, p: VOID
 ASSOC[("Must", "discharge")] = lambda it, p: VOID
-ASSOC[("Outcome", "success")] = lambda it, p: p[0]
+ASSOC[("Outcome", "success")] = lambda it, p: outcome_success(p[0])
 ASSOC[("Outcome", "failure")] = lambda it, p: p[0]
 
 
@@ -592,7 +625,7 @@ ASSOC[("Outcome", "failure")] = lambda it, p: p[0]
 def outcome_collect(it, p):
     items = p[0].items if isinstance(p[0], ListVal) else []
     first = next((x for x in items if isinstance(x, Failure)), None)
-    return first if first is not None else ListVal(list(items))
+    return first if first is not None else ListVal([outcome_value(x) for x in items])
 
 
 @assoc("Failures", "aggregate")
@@ -814,7 +847,11 @@ def _fs_resolve(cap: Capability, path: PathVal):
     norm = _os.path.normpath(t)
     if _os.path.isabs(t) or norm == ".." or norm.startswith(".." + _os.sep):
         return None, fail("fs.outside_root", path=t)
-    return _os.path.join(root, norm), None
+    root = _os.path.realpath(root)
+    full = _os.path.realpath(_os.path.join(root, norm))
+    if _os.path.commonpath((root, full)) != root:
+        return None, fail("fs.outside_root", path=t)
+    return full, None
 
 
 @method("FileSystem", "readText")
@@ -987,11 +1024,19 @@ def console_print(it, v, p):
     line = display(p[0])
     it.out.append(line)
     if getattr(it, "stream", None) is not None:
-        it.stream.write(line + "\n")          # written as printed: a run that ends in a defect keeps its output (10.8)
-        it.stream.flush()                       # and before any record a later line's statement writes to stderr
+        from interpreter import output
+        output.write(it.stream, line + "\n")
     return VOID
 
 
 @method("RawSql", "execute")
 def sql_execute(it, v, p):
     return fail("sql.unavailable")
+
+
+@method("Console", "printed")
+def console_printed(it, v, p):
+    from interpreter.test_capabilities import TestCapability, printed
+    if not isinstance(v, TestCapability):
+        raise FortisError("Console.printed needs a test console")
+    return printed(it, v, p)

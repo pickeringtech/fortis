@@ -1,0 +1,80 @@
+// accept
+// requires: runtime
+// execute: visit n3|cleanup n3|visit n2|cleanup n2|visit n1|cleanup n1|loop done|cleanup local|-- full 1|cleanup b3|cleanup b2|cleanup b1|cleanup local|-- early 2|cleanup f3|cleanup f2|cleanup f1|cleanup flocal|-- failing 9
+// execute-trace: drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|loans-end|drop Resource
+// D-982: a `for` over a class that implements `Consumable` owns each item its consumer gives: the item is
+// destroyed at the end of its pass, and the current one at a `return` or a `fail`, then the items still in the
+// consumer, on every backend, each traced as a dropped owner (7.9, 5.3).
+// covers: LANG-07-07
+import fortis.host { Console }
+
+export error Bad {
+    code: "demo.bad"
+}
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+try func risky() Int {
+    fail Bad()
+}
+
+func mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())
+func mkList(c: Shared[Console], p: String) List[Resource] => List.of(mk(c, "${p}1"), mk(c, "${p}2"), mk(c, "${p}3"))
+func consume(r: owned Resource) Int => 1
+
+class Cursor implements Consumer[Resource] {
+    items: List[Resource]
+    export func next(editable self) Resource? => self.items.pop()
+}
+
+class Bag implements Consumable[Resource, Cursor] {
+    items: List[Resource]
+    export func consume(owned self) Cursor {
+        let Bag(items: contents) = move self
+        return Cursor(items: move contents)
+    }
+}
+
+func full(c: Shared[Console]) Int {
+    let local = mk(c, "local")
+    let bag = Bag(items: mkList(c, "n"))
+    for r in move bag {
+        c.print("visit ${r.label}")
+    }
+    c.print("loop done")
+    return 1
+}
+
+func early(c: Shared[Console]) Int {
+    let local = mk(c, "local")
+    let bag = Bag(items: mkList(c, "b"))
+    for r in move bag {
+        if r.label == "b2" {
+            return 2
+        }
+    }
+    return 0
+}
+
+try func failing(c: Shared[Console]) Int {
+    let local = mk(c, "flocal")
+    let bag = Bag(items: mkList(c, "f"))
+    for r in move bag {
+        if r.label == "f2" {
+            discard risky() or fail
+        }
+    }
+    return 0
+}
+
+recovers func main(out: Console) {
+    let console = Shared.create(move out)
+    console.print("-- full ${full(console.retain())}")
+    console.print("-- early ${early(console.retain())}")
+    let k = failing(console.retain()) or recover 9
+    console.print("-- failing ${k}")
+}

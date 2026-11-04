@@ -1,17 +1,17 @@
-// reject: E-OWN-001, E-OWN-020 (at the marked lines)
+// reject: E-OWN-001, E-OWN-020, E-OBL-003 (at the marked lines)
 // covers: LANG-07-01, LANG-12-03
 // D-33: a future is linear and `await` consumes it (12.3), so it may be awaited only through a place that owns it,
 // once. A future reached through a read or editable loan, or through a Shared, belongs to someone else: awaiting it
 // would consume it for every other holder (the interpreter and the VM failed at a second await; native code could not
 // lower it). A second await is a use after move. Both checkers accepted all of these, and also a field moved out of a
-// loan.
+// loan. Since X-868 (D-977) a Shared of a value holding a future is itself E-OBL-003: it never hands the future back.
 async func work() Int => 1
 
 class Holder {
   export job: Future[Int]
 }
 
-async func viaShared(h: Shared[Holder]) Int => await h.job          // reject: E-OWN-001 — through a Shared
+async func viaShared(h: Shared[Holder]) Int => await h.job          // reject: E-OWN-001, E-OBL-003 — through a Shared
 
 async func viaLoan(h: Holder) Int => await h.job                    // reject: E-OWN-001 — through a read loan
 
@@ -19,7 +19,7 @@ async func viaEditable(h: editable Holder) Int => await h.job       // reject: E
 
 func moveOut(h: Holder) Future[Int] => move h.job                   // reject: E-OWN-001 — a field moved out of a loan
 
-async func viaAlias(h: Shared[Holder]) Int {
+async func viaAlias(h: Shared[Holder]) Int {                         // reject: E-OBL-003 — a Shared of a future
   let borrowed = alias h.job
   return await borrowed                                              // reject: E-OWN-001 — through a local loan of it
 }
@@ -31,7 +31,8 @@ async func twice() Int {
   return a
 }
 
-async func whole(h: owned Holder) Int {
+// The opaque field carries possible recovery until field-specific future facts are available (X-764).
+async recovers func whole(h: owned Holder) Int {
   let Holder(job: j) = move h
   return await j
 }

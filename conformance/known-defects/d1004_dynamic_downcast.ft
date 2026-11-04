@@ -1,0 +1,55 @@
+// D-1004: a `dynamic I` value is accepted where a class is expected (here returned as Plain); both checkers accept it
+// (v0.1.0 too); the interpreter prints a bound-member object, the VM fails dynamically, native code does not build.
+import fortis.host { Console }
+
+export error A {
+    code: "rv.a"
+}
+
+pure try func riskyA(x: Int) Int {
+    if x > 0 {
+        fail A()
+    }
+    return x
+}
+
+interface Getter {
+    pure func get(self) Int
+}
+
+class LinG {
+    o: Outcome[Int]
+    n: Int
+}
+
+implement Getter for LinG {
+    export pure func get(self) Int => self.n
+}
+
+class NotImpl {
+    k: Int
+}
+
+class Plain {
+    k: Int
+}
+
+implement Getter for Plain {
+    export pure func get(self) Int => self.k
+}
+
+class Other {
+    z: Int
+    w: Int
+}
+
+implement Getter for Other {
+    export pure func get(self) Int => self.z
+}
+
+func asPlain(g: owned dynamic Getter) Plain => move g
+
+func main(out: Console) {
+    let p = asPlain(Other(z: 7, w: 8))
+    out.print("v ${p.k}")
+}

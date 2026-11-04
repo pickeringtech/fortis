@@ -1,0 +1,46 @@
+// accept
+// requires: runtime
+// execute: 3|-1|7|8|kept
+// reports: runtime-failure:b2.bad|runtime-failure:b2.bad|log:message=drop kept
+// covers: LANG-10-01, LANG-10-03, LANG-07-07
+import fortis.host { Console }
+error Bad {
+  code: "b2.bad"
+}
+try func inner(ok: Bool) Int {
+  if ok { return 3 }
+  fail Bad()
+}
+try func nested(outerOk: Bool, innerOk: Bool) Outcome[Int] {
+  if outerOk { return inner(innerOk) }
+  fail Bad()
+}
+recovers func show(console: Console, outerOk: Bool, innerOk: Bool) {
+  let o = nested(outerOk, innerOk) catch e { report e
+    return }
+  let n = move o or recover -1
+  console.print("${n}")
+}
+try func wrap[T](x: owned T) T where T: linear => move x
+class Token {
+  label: String
+  cleanup(editable self) { log.info("drop ${self.label}") }
+}
+try func make() Token => Token(label: "kept")
+try recovers func main(console: Console) {
+  show(console, true, true)
+  show(console, true, false)
+  show(console, false, true)
+  show(console, false, false)
+  let explicit: Outcome[Outcome[Int]] = Outcome.success(inner(false))
+  let a = move explicit or fail
+  let av = move a or recover 7
+  console.print("${av}")
+  let f = try fn() Outcome[Int] => inner(false)
+  let b = f() or fail
+  let bv = move b or recover 8
+  console.print("${bv}")
+  let c = wrap(make()) or fail
+  let token = move c or fail
+  console.print(token.label)
+}

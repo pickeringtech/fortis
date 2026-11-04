@@ -12,6 +12,7 @@ pub mod convert;
 pub mod hash;
 pub mod failure;
 pub mod host;
+pub mod test_capabilities;
 pub mod numeric;
 #[cfg(feature = "alloc-probe")]
 pub mod probe;
@@ -19,6 +20,7 @@ pub mod pyrandom;
 pub mod records;
 pub mod shared;
 pub mod show;
+pub mod snapshot;
 pub mod stack;
 pub mod task;
 pub mod trace;
@@ -28,7 +30,7 @@ pub use collections::{OrderedMap, OrderedSet};
 pub use failure::{outcome_err, Dyn, Failure, IntoDyn, Outcome, Report};
 pub use fortis_runtime::{float, Decimal, Rounding};
 pub use numeric::{Duration, Timestamp};
-pub use shared::{AtomicBool, AtomicInt, Guard, IntoMaybeOwned, MaybeOwned, Mutex, Shared, WeakRef};
+pub use shared::{drop_loan_payload, LoanPayload, AtomicBool, AtomicInt, Guard, IntoMaybeOwned, MaybeOwned, Mutex, Shared, WeakRef};
 pub use show::Show;
 
 /// The value of an intrinsic whose signature is infallible but whose operation can still fail on an input the
@@ -45,8 +47,10 @@ pub fn value<T>(o: Outcome<T>) -> T {
 #[inline]
 pub fn defect(class: &str) -> ! {
     records::defect(class, &task::running_task());
+    test_capabilities::release();
     host::release_dev_root();
     records::flush();
+    fortis_runtime::output::flush();
     std::process::exit(101)
 }
 
@@ -59,15 +63,18 @@ pub fn dynamic_t<T>(message: &str) -> T {
 /// A dynamic check the static layers exclude (the interpreter's `dynamic:` outcome): exit 2 with the message.
 #[inline]
 pub fn dynamic(message: &str) -> ! {
+    test_capabilities::release();
     host::release_dev_root();
     records::flush();
-    eprintln!("dynamic:{message}");
+    fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &format!("dynamic:{message}"));
+    fortis_runtime::output::flush();
     std::process::exit(2)
 }
 
 /// Run `main`: an unhandled failure is reported and the process exits 1 (10.6).
 #[inline]
 pub fn run_main(file: &str, main: impl FnOnce() -> Outcome<()>) -> i32 {
+    let _output_drain = fortis_runtime::output::Drain;
     stack::init();
     records::set_file(file);
     // the telemetry adapter opens its channel before any frame completes (SP-09 design 3.1.5)
@@ -81,6 +88,7 @@ pub fn run_main(file: &str, main: impl FnOnce() -> Outcome<()>) -> i32 {
     };
     #[cfg(feature = "alloc-probe")]
     probe::report();
+    test_capabilities::release();
     host::release_dev_root();
     records::flush();
     code
@@ -115,6 +123,7 @@ pub fn expect(cond: bool, evidence: impl FnOnce() -> String) -> Result<(), Strin
 /// Run every test case, emitting one test-result record each; prints `N passed, M failed`.
 /// An unbuilt test counts as a failure: a test that was not built did not pass (D-55).
 pub fn run_tests(file: &str, cases: Vec<(String, String, Box<dyn FnOnce() -> CaseResult>)>) -> i32 {
+    let _output_drain = fortis_runtime::output::Drain;
     stack::init();
     records::set_file(file);
     // the telemetry adapter opens its channel before any frame completes (SP-09 design 3.1.5)
@@ -143,11 +152,14 @@ pub fn run_tests(file: &str, cases: Vec<(String, String, Box<dyn FnOnce() -> Cas
             }
         }
     }
+    test_capabilities::release();
     host::release_dev_root();
     records::flush();
     // an unbuilt test is a failure. The summary stays `N passed, M failed`: the docset's "every test passes"
     // check matches that shape, and M counts tests that did not pass (D-55).
     let reported_failed = failed + unbuilt;
-    println!("{passed} passed, {reported_failed} failed");
+    fortis_runtime::output::line(fortis_runtime::output::Stream::Stdout, &format!("{passed} passed, {reported_failed} failed"));
     if reported_failed > 0 { 1 } else { 0 }
 }
+
+pub mod testing;

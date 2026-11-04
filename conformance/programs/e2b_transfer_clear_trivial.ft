@@ -1,0 +1,3 @@
+// accept
+// covers: LANG-11-03
+noalloc func clear(xs: editable List[Int]) { xs.clear() }

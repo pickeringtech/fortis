@@ -14,6 +14,8 @@ export class Int {
   export trusted pure try func div(a: Int, b: Int) Int
   export trusted pure try func rem(a: Int, b: Int) Int
   export trusted pure try func shiftLeft(a: Int, bits: Int) Int
+  // intrinsic: arithmetic right shift, failing numeric.shift_range unless bits is in 0..63; no allocation; O(1)
+  export trusted pure try func shiftRight(a: Int, bits: Int) Int
   export trusted pure func wrappingAdd(a: Int, b: Int) Int
   export trusted pure func wrappingSub(a: Int, b: Int) Int
   export trusted pure func wrappingMul(a: Int, b: Int) Int
@@ -74,6 +76,7 @@ export class String {
   export trusted pure func startsWith(self, prefix: StringView) Bool
   export trusted pure func endsWith(self, suffix: StringView) Bool
   export trusted pure func split(self, separator: StringView) List[String]
+  export trusted pure func splitOnce(self, delimiter: StringView) (String, String)?
   export trusted pure func lines(self) List[String]
   export trusted pure func replace(self, old: StringView, new: StringView) String
   export trusted pure func asciiUpper(self) String
@@ -94,6 +97,7 @@ export class StringView {
   export trusted pure func startsWith(self, prefix: StringView) Bool
   export trusted pure func endsWith(self, suffix: StringView) Bool
   export trusted pure func split(self, separator: StringView) List[String]
+  export trusted pure func splitOnce(self, delimiter: StringView) (String, String)?
   export trusted pure func lines(self) List[String]
   export trusted pure func replace(self, old: StringView, new: StringView) String
   export trusted pure func asciiUpper(self) String
@@ -170,6 +174,16 @@ export class List[T] {
   export trusted pure func skip(self, n: Int) List[T] where T implements Copyable
   export trusted pure func flatMap[U](self, f: pure fn(T) List[U]) List[U] where U: linear
   export trusted pure func chunked(self, size: Int<1..>) List[List[T]] where T implements Copyable
+  // checked sum of projected integers in order; empty is zero; stops on numeric.overflow; O(n) plus callback cost (X-782)
+  export pure try func sumOf(self, value: pure fn(T) Int) Int
+  // the number of elements satisfying holds; O(n) plus callback cost (X-782)
+  export pure func countBy(self, holds: pure fn(T) Bool) Int
+  // an owned copy of the first element with the least key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782)
+  export pure func minBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable
+  // an owned copy of the first element with the greatest key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782)
+  export pure func maxBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable
+  // copies into a set using checked key identity, keeping first occurrence order; allocates; expected O(n) plus copying (X-782)
+  export pure func toSet(self) Set[T] where T implements Copyable, T implements Hashable
   export trusted pure func sortedBy[K](self, key: pure fn(T) K) List[T] where T implements Copyable, K implements Comparable
   export trusted pure func groupBy[K](self, key: pure fn(T) K) Map[K, List[T]] where T implements Copyable, K implements Copyable, K implements Hashable, K implements Equatable
   export trusted pure func iterate(self) ListCursor[T] from self
@@ -204,6 +218,16 @@ export class ListView[T] {
   export trusted pure func skip(self, n: Int) List[T] where T implements Copyable
   export trusted pure func flatMap[U](self, f: pure fn(T) List[U]) List[U] where U: linear
   export trusted pure func chunked(self, size: Int<1..>) List[List[T]] where T implements Copyable
+  // checked sum of projected integers in order; empty is zero; stops on numeric.overflow; O(n) plus callback cost (X-782)
+  export pure try func sumOf(self, value: pure fn(T) Int) Int
+  // the number of elements satisfying holds; O(n) plus callback cost (X-782)
+  export pure func countBy(self, holds: pure fn(T) Bool) Int
+  // an owned copy of the first element with the least key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782)
+  export pure func minBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable
+  // an owned copy of the first element with the greatest key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782)
+  export pure func maxBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable
+  // copies into a set using checked key identity, keeping first occurrence order; allocates; expected O(n) plus copying (X-782)
+  export pure func toSet(self) Set[T] where T implements Copyable, T implements Hashable
   export trusted pure func sortedBy[K](self, key: pure fn(T) K) List[T] where T implements Copyable, K implements Comparable
   export trusted pure func groupBy[K](self, key: pure fn(T) K) Map[K, List[T]] where T implements Copyable, K implements Copyable, K implements Hashable, K implements Equatable
 }
@@ -303,13 +327,13 @@ export class MutexGuard[T] {
 }
 export class AtomicInt {
   export trusted pure func create(value: Int) AtomicInt
-  export trusted pure func load(self) Int
+  export trusted func load(self) Int
   export trusted func store(self, value: Int)
   export trusted func fetchAdd(self, delta: Int) Int
 }
 export class AtomicBool {
   export trusted pure func create(value: Bool) AtomicBool
-  export trusted pure func load(self) Bool
+  export trusted func load(self) Bool
   export trusted func store(self, value: Bool)
 }
 export class Scope {

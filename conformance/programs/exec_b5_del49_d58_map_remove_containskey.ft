@@ -1,0 +1,15 @@
+// accept
+// execute: true|false|count 0
+// requires: runtime
+// B5 verified D-58.7 on both checkers and all three backends: the reproduction's `contains` is the LR's
+// `containsKey`, and `remove` hands the removed value back (6.7), so the pilot's program runs with those names.
+import fortis.host { Console }
+
+func main(console: Console) {
+  let mut m: Map[String, Int] = Map.default()
+  m.set("a", 1)
+  console.print("${m.containsKey("a")}")
+  discard m.remove("a")
+  console.print("${m.containsKey("a")}")
+  console.print("count ${m.count()}")
+}

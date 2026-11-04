@@ -164,6 +164,7 @@ fn noop_cx<R>(f: impl FnOnce(&mut Context<'_>) -> R) -> R {
 
 /// Run the main task's future to completion under the controlled scheduler; then the detached tasks.
 pub fn block_on<F: Future>(fut: F) -> F::Output {
+    let _output_executor = fortis_runtime::output::Executor::enter();
     let mut fut = std::pin::pin!(fut);
     let out = loop {
         let before = with(|e| e.progress);

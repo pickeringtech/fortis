@@ -1,0 +1,1114 @@
+[
+  {
+    "name": "list_empty_sumof",
+    "input": {
+      "type": "List",
+      "items": [],
+      "method": "sumOf",
+      "args": [],
+      "callback": "sum"
+    },
+    "expect": {
+      "value": 0,
+      "visited": []
+    }
+  },
+  {
+    "name": "list_empty_countby",
+    "input": {
+      "type": "List",
+      "items": [],
+      "method": "countBy",
+      "args": [],
+      "callback": "odd"
+    },
+    "expect": {
+      "value": 0,
+      "visited": []
+    }
+  },
+  {
+    "name": "list_empty_minby",
+    "input": {
+      "type": "List",
+      "items": [],
+      "method": "minBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": null,
+      "visited": []
+    }
+  },
+  {
+    "name": "list_empty_maxby",
+    "input": {
+      "type": "List",
+      "items": [],
+      "method": "maxBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": null,
+      "visited": []
+    }
+  },
+  {
+    "name": "list_empty_toset",
+    "input": {
+      "type": "List",
+      "items": [],
+      "method": "toSet",
+      "args": [],
+      "callback": null
+    },
+    "expect": {
+      "value": [],
+      "visited": []
+    }
+  },
+  {
+    "name": "list_one_sumof",
+    "input": {
+      "type": "List",
+      "items": [
+        4
+      ],
+      "method": "sumOf",
+      "args": [],
+      "callback": "sum"
+    },
+    "expect": {
+      "value": 4,
+      "visited": [
+        [
+          4
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_one_countby",
+    "input": {
+      "type": "List",
+      "items": [
+        4
+      ],
+      "method": "countBy",
+      "args": [],
+      "callback": "odd"
+    },
+    "expect": {
+      "value": 0,
+      "visited": [
+        [
+          4
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_one_minby",
+    "input": {
+      "type": "List",
+      "items": [
+        4
+      ],
+      "method": "minBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": 4,
+      "visited": [
+        [
+          4
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_one_maxby",
+    "input": {
+      "type": "List",
+      "items": [
+        4
+      ],
+      "method": "maxBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": 4,
+      "visited": [
+        [
+          4
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_one_toset",
+    "input": {
+      "type": "List",
+      "items": [
+        4
+      ],
+      "method": "toSet",
+      "args": [],
+      "callback": null
+    },
+    "expect": {
+      "value": [
+        4
+      ],
+      "visited": []
+    }
+  },
+  {
+    "name": "list_many_sumof",
+    "input": {
+      "type": "List",
+      "items": [
+        3,
+        1,
+        3,
+        2
+      ],
+      "method": "sumOf",
+      "args": [],
+      "callback": "sum"
+    },
+    "expect": {
+      "value": 9,
+      "visited": [
+        [
+          3
+        ],
+        [
+          1
+        ],
+        [
+          3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_many_countby",
+    "input": {
+      "type": "List",
+      "items": [
+        3,
+        1,
+        3,
+        2
+      ],
+      "method": "countBy",
+      "args": [],
+      "callback": "odd"
+    },
+    "expect": {
+      "value": 3,
+      "visited": [
+        [
+          3
+        ],
+        [
+          1
+        ],
+        [
+          3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_many_minby",
+    "input": {
+      "type": "List",
+      "items": [
+        3,
+        1,
+        3,
+        2
+      ],
+      "method": "minBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": 1,
+      "visited": [
+        [
+          3
+        ],
+        [
+          1
+        ],
+        [
+          3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_many_maxby",
+    "input": {
+      "type": "List",
+      "items": [
+        3,
+        1,
+        3,
+        2
+      ],
+      "method": "maxBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": 3,
+      "visited": [
+        [
+          3
+        ],
+        [
+          1
+        ],
+        [
+          3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_many_toset",
+    "input": {
+      "type": "List",
+      "items": [
+        3,
+        1,
+        3,
+        2
+      ],
+      "method": "toSet",
+      "args": [],
+      "callback": null
+    },
+    "expect": {
+      "value": [
+        3,
+        1,
+        2
+      ],
+      "visited": []
+    }
+  },
+  {
+    "name": "list_negative_sumof",
+    "input": {
+      "type": "List",
+      "items": [
+        -3,
+        1,
+        -3,
+        2
+      ],
+      "method": "sumOf",
+      "args": [],
+      "callback": "sum"
+    },
+    "expect": {
+      "value": -3,
+      "visited": [
+        [
+          -3
+        ],
+        [
+          1
+        ],
+        [
+          -3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_negative_countby",
+    "input": {
+      "type": "List",
+      "items": [
+        -3,
+        1,
+        -3,
+        2
+      ],
+      "method": "countBy",
+      "args": [],
+      "callback": "odd"
+    },
+    "expect": {
+      "value": 3,
+      "visited": [
+        [
+          -3
+        ],
+        [
+          1
+        ],
+        [
+          -3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_negative_minby",
+    "input": {
+      "type": "List",
+      "items": [
+        -3,
+        1,
+        -3,
+        2
+      ],
+      "method": "minBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": -3,
+      "visited": [
+        [
+          -3
+        ],
+        [
+          1
+        ],
+        [
+          -3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_negative_maxby",
+    "input": {
+      "type": "List",
+      "items": [
+        -3,
+        1,
+        -3,
+        2
+      ],
+      "method": "maxBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": 2,
+      "visited": [
+        [
+          -3
+        ],
+        [
+          1
+        ],
+        [
+          -3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_negative_toset",
+    "input": {
+      "type": "List",
+      "items": [
+        -3,
+        1,
+        -3,
+        2
+      ],
+      "method": "toSet",
+      "args": [],
+      "callback": null
+    },
+    "expect": {
+      "value": [
+        -3,
+        1,
+        2
+      ],
+      "visited": []
+    }
+  },
+  {
+    "name": "list_first_equal_minby",
+    "input": {
+      "type": "List",
+      "items": [
+        7,
+        3,
+        5
+      ],
+      "method": "minBy",
+      "args": [],
+      "callback": "parity"
+    },
+    "expect": {
+      "value": 7,
+      "visited": [
+        [
+          7
+        ],
+        [
+          3
+        ],
+        [
+          5
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_first_equal_maxby",
+    "input": {
+      "type": "List",
+      "items": [
+        7,
+        3,
+        5
+      ],
+      "method": "maxBy",
+      "args": [],
+      "callback": "parity"
+    },
+    "expect": {
+      "value": 7,
+      "visited": [
+        [
+          7
+        ],
+        [
+          3
+        ],
+        [
+          5
+        ]
+      ]
+    }
+  },
+  {
+    "name": "list_sum_overflow",
+    "input": {
+      "type": "List",
+      "items": [
+        9223372036854775807,
+        1,
+        2
+      ],
+      "method": "sumOf",
+      "args": [],
+      "callback": "sum"
+    },
+    "expect": {
+      "value": {
+        "code": "numeric.overflow",
+        "payload": {
+          "operation": "add"
+        }
+      },
+      "visited": [
+        [
+          9223372036854775807
+        ],
+        [
+          1
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_empty_sumof",
+    "input": {
+      "type": "ListView",
+      "items": [],
+      "method": "sumOf",
+      "args": [],
+      "callback": "sum"
+    },
+    "expect": {
+      "value": 0,
+      "visited": []
+    }
+  },
+  {
+    "name": "listview_empty_countby",
+    "input": {
+      "type": "ListView",
+      "items": [],
+      "method": "countBy",
+      "args": [],
+      "callback": "odd"
+    },
+    "expect": {
+      "value": 0,
+      "visited": []
+    }
+  },
+  {
+    "name": "listview_empty_minby",
+    "input": {
+      "type": "ListView",
+      "items": [],
+      "method": "minBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": null,
+      "visited": []
+    }
+  },
+  {
+    "name": "listview_empty_maxby",
+    "input": {
+      "type": "ListView",
+      "items": [],
+      "method": "maxBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": null,
+      "visited": []
+    }
+  },
+  {
+    "name": "listview_empty_toset",
+    "input": {
+      "type": "ListView",
+      "items": [],
+      "method": "toSet",
+      "args": [],
+      "callback": null
+    },
+    "expect": {
+      "value": [],
+      "visited": []
+    }
+  },
+  {
+    "name": "listview_one_sumof",
+    "input": {
+      "type": "ListView",
+      "items": [
+        4
+      ],
+      "method": "sumOf",
+      "args": [],
+      "callback": "sum"
+    },
+    "expect": {
+      "value": 4,
+      "visited": [
+        [
+          4
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_one_countby",
+    "input": {
+      "type": "ListView",
+      "items": [
+        4
+      ],
+      "method": "countBy",
+      "args": [],
+      "callback": "odd"
+    },
+    "expect": {
+      "value": 0,
+      "visited": [
+        [
+          4
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_one_minby",
+    "input": {
+      "type": "ListView",
+      "items": [
+        4
+      ],
+      "method": "minBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": 4,
+      "visited": [
+        [
+          4
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_one_maxby",
+    "input": {
+      "type": "ListView",
+      "items": [
+        4
+      ],
+      "method": "maxBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": 4,
+      "visited": [
+        [
+          4
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_one_toset",
+    "input": {
+      "type": "ListView",
+      "items": [
+        4
+      ],
+      "method": "toSet",
+      "args": [],
+      "callback": null
+    },
+    "expect": {
+      "value": [
+        4
+      ],
+      "visited": []
+    }
+  },
+  {
+    "name": "listview_many_sumof",
+    "input": {
+      "type": "ListView",
+      "items": [
+        3,
+        1,
+        3,
+        2
+      ],
+      "method": "sumOf",
+      "args": [],
+      "callback": "sum"
+    },
+    "expect": {
+      "value": 9,
+      "visited": [
+        [
+          3
+        ],
+        [
+          1
+        ],
+        [
+          3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_many_countby",
+    "input": {
+      "type": "ListView",
+      "items": [
+        3,
+        1,
+        3,
+        2
+      ],
+      "method": "countBy",
+      "args": [],
+      "callback": "odd"
+    },
+    "expect": {
+      "value": 3,
+      "visited": [
+        [
+          3
+        ],
+        [
+          1
+        ],
+        [
+          3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_many_minby",
+    "input": {
+      "type": "ListView",
+      "items": [
+        3,
+        1,
+        3,
+        2
+      ],
+      "method": "minBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": 1,
+      "visited": [
+        [
+          3
+        ],
+        [
+          1
+        ],
+        [
+          3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_many_maxby",
+    "input": {
+      "type": "ListView",
+      "items": [
+        3,
+        1,
+        3,
+        2
+      ],
+      "method": "maxBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": 3,
+      "visited": [
+        [
+          3
+        ],
+        [
+          1
+        ],
+        [
+          3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_many_toset",
+    "input": {
+      "type": "ListView",
+      "items": [
+        3,
+        1,
+        3,
+        2
+      ],
+      "method": "toSet",
+      "args": [],
+      "callback": null
+    },
+    "expect": {
+      "value": [
+        3,
+        1,
+        2
+      ],
+      "visited": []
+    }
+  },
+  {
+    "name": "listview_negative_sumof",
+    "input": {
+      "type": "ListView",
+      "items": [
+        -3,
+        1,
+        -3,
+        2
+      ],
+      "method": "sumOf",
+      "args": [],
+      "callback": "sum"
+    },
+    "expect": {
+      "value": -3,
+      "visited": [
+        [
+          -3
+        ],
+        [
+          1
+        ],
+        [
+          -3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_negative_countby",
+    "input": {
+      "type": "ListView",
+      "items": [
+        -3,
+        1,
+        -3,
+        2
+      ],
+      "method": "countBy",
+      "args": [],
+      "callback": "odd"
+    },
+    "expect": {
+      "value": 3,
+      "visited": [
+        [
+          -3
+        ],
+        [
+          1
+        ],
+        [
+          -3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_negative_minby",
+    "input": {
+      "type": "ListView",
+      "items": [
+        -3,
+        1,
+        -3,
+        2
+      ],
+      "method": "minBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": -3,
+      "visited": [
+        [
+          -3
+        ],
+        [
+          1
+        ],
+        [
+          -3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_negative_maxby",
+    "input": {
+      "type": "ListView",
+      "items": [
+        -3,
+        1,
+        -3,
+        2
+      ],
+      "method": "maxBy",
+      "args": [],
+      "callback": "identity"
+    },
+    "expect": {
+      "value": 2,
+      "visited": [
+        [
+          -3
+        ],
+        [
+          1
+        ],
+        [
+          -3
+        ],
+        [
+          2
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_negative_toset",
+    "input": {
+      "type": "ListView",
+      "items": [
+        -3,
+        1,
+        -3,
+        2
+      ],
+      "method": "toSet",
+      "args": [],
+      "callback": null
+    },
+    "expect": {
+      "value": [
+        -3,
+        1,
+        2
+      ],
+      "visited": []
+    }
+  },
+  {
+    "name": "listview_first_equal_minby",
+    "input": {
+      "type": "ListView",
+      "items": [
+        7,
+        3,
+        5
+      ],
+      "method": "minBy",
+      "args": [],
+      "callback": "parity"
+    },
+    "expect": {
+      "value": 7,
+      "visited": [
+        [
+          7
+        ],
+        [
+          3
+        ],
+        [
+          5
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_first_equal_maxby",
+    "input": {
+      "type": "ListView",
+      "items": [
+        7,
+        3,
+        5
+      ],
+      "method": "maxBy",
+      "args": [],
+      "callback": "parity"
+    },
+    "expect": {
+      "value": 7,
+      "visited": [
+        [
+          7
+        ],
+        [
+          3
+        ],
+        [
+          5
+        ]
+      ]
+    }
+  },
+  {
+    "name": "listview_sum_overflow",
+    "input": {
+      "type": "ListView",
+      "items": [
+        9223372036854775807,
+        1,
+        2
+      ],
+      "method": "sumOf",
+      "args": [],
+      "callback": "sum"
+    },
+    "expect": {
+      "value": {
+        "code": "numeric.overflow",
+        "payload": {
+          "operation": "add"
+        }
+      },
+      "visited": [
+        [
+          9223372036854775807
+        ],
+        [
+          1
+        ]
+      ]
+    }
+  }
+]

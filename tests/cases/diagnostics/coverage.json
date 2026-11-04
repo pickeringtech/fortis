@@ -1,0 +1,272 @@
+[
+  {
+    "name": "valid",
+    "input": {
+      "kind": "coverage",
+      "module": "unit",
+      "file": "unit.ft",
+      "rule": "PROG-TST-01",
+      "lines": {
+        "hit": 1,
+        "total": 2
+      },
+      "branches": {
+        "hit": 0,
+        "total": 0
+      },
+      "failures": {
+        "hit": 0,
+        "total": 0
+      },
+      "line_hits": [
+        {
+          "line": 1,
+          "hit": true
+        },
+        {
+          "line": 2,
+          "hit": false
+        }
+      ],
+      "branch_hits": [],
+      "failure_hits": []
+    },
+    "expect": true
+  },
+  {
+    "name": "non_boolean",
+    "input": {
+      "kind": "coverage",
+      "module": "unit",
+      "file": "unit.ft",
+      "rule": "PROG-TST-01",
+      "lines": {
+        "hit": 1,
+        "total": 2
+      },
+      "branches": {
+        "hit": 0,
+        "total": 0
+      },
+      "failures": {
+        "hit": 0,
+        "total": 0
+      },
+      "line_hits": [
+        {
+          "line": 1,
+          "hit": 1
+        },
+        {
+          "line": 2,
+          "hit": false
+        }
+      ],
+      "branch_hits": [],
+      "failure_hits": []
+    },
+    "expect": false
+  },
+  {
+    "name": "zero_line",
+    "input": {
+      "kind": "coverage",
+      "module": "unit",
+      "file": "unit.ft",
+      "rule": "PROG-TST-01",
+      "lines": {
+        "hit": 1,
+        "total": 2
+      },
+      "branches": {
+        "hit": 0,
+        "total": 0
+      },
+      "failures": {
+        "hit": 0,
+        "total": 0
+      },
+      "line_hits": [
+        {
+          "line": 0,
+          "hit": true
+        },
+        {
+          "line": 2,
+          "hit": false
+        }
+      ],
+      "branch_hits": [],
+      "failure_hits": []
+    },
+    "expect": false
+  },
+  {
+    "name": "negative_total",
+    "input": {
+      "kind": "coverage",
+      "module": "unit",
+      "file": "unit.ft",
+      "rule": "PROG-TST-01",
+      "lines": {
+        "hit": 1,
+        "total": -1
+      },
+      "branches": {
+        "hit": 0,
+        "total": 0
+      },
+      "failures": {
+        "hit": 0,
+        "total": 0
+      },
+      "line_hits": [
+        {
+          "line": 1,
+          "hit": true
+        },
+        {
+          "line": 2,
+          "hit": false
+        }
+      ],
+      "branch_hits": [],
+      "failure_hits": []
+    },
+    "expect": false
+  },
+  {
+    "name": "excess_hits",
+    "input": {
+      "kind": "coverage",
+      "module": "unit",
+      "file": "unit.ft",
+      "rule": "PROG-TST-01",
+      "lines": {
+        "hit": 3,
+        "total": 2
+      },
+      "branches": {
+        "hit": 0,
+        "total": 0
+      },
+      "failures": {
+        "hit": 0,
+        "total": 0
+      },
+      "line_hits": [
+        {
+          "line": 1,
+          "hit": true
+        },
+        {
+          "line": 2,
+          "hit": false
+        }
+      ],
+      "branch_hits": [],
+      "failure_hits": []
+    },
+    "expect": false
+  },
+  {
+    "name": "wrong_kind",
+    "input": {
+      "kind": "diagnostic",
+      "module": "unit",
+      "file": "unit.ft",
+      "rule": "PROG-TST-01",
+      "lines": {
+        "hit": 1,
+        "total": 2
+      },
+      "branches": {
+        "hit": 0,
+        "total": 0
+      },
+      "failures": {
+        "hit": 0,
+        "total": 0
+      },
+      "line_hits": [
+        {
+          "line": 1,
+          "hit": true
+        },
+        {
+          "line": 2,
+          "hit": false
+        }
+      ],
+      "branch_hits": [],
+      "failure_hits": []
+    },
+    "expect": false
+  },
+  {
+    "name": "bad_branch",
+    "input": {
+      "kind": "coverage",
+      "module": "unit",
+      "file": "unit.ft",
+      "rule": "PROG-TST-01",
+      "lines": {
+        "hit": 1,
+        "total": 2
+      },
+      "branches": {
+        "hit": 0,
+        "total": 0
+      },
+      "failures": {
+        "hit": 0,
+        "total": 0
+      },
+      "line_hits": [
+        {
+          "line": 1,
+          "hit": true
+        },
+        {
+          "line": 2,
+          "hit": false
+        }
+      ],
+      "branch_hits": [
+        {
+          "line": 1,
+          "column": 1,
+          "kind": "loop",
+          "outcome": 0,
+          "hit": true
+        }
+      ],
+      "failure_hits": []
+    },
+    "expect": false
+  },
+  {
+    "name": "missing_field",
+    "input": {
+      "kind": "coverage",
+      "module": "unit",
+      "file": "unit.ft",
+      "rule": "PROG-TST-01",
+      "lines": {
+        "hit": 1,
+        "total": 2
+      },
+      "branches": {
+        "hit": 0,
+        "total": 0
+      },
+      "failures": {
+        "hit": 0,
+        "total": 0
+      },
+      "branch_hits": [],
+      "failure_hits": []
+    },
+    "expect": false
+  }
+]

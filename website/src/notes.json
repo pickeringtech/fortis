@@ -131,7 +131,7 @@
    },
    {
     "title": "Pure, and checked",
-    "text": "`pure`: no effects at all. The checker verifies the claim.",
+    "text": "`pure` rules out I/O and non-determinism. Local computation may allocate; `noalloc` is a separate claim.",
     "lines": [
      8
     ]

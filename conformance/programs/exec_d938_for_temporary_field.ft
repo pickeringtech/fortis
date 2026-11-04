@@ -1,0 +1,72 @@
+// accept
+// requires: runtime
+// execute: cleanup lp|probe 2|cleanup texts|texts 3;4;|cleanup nested|nested 2|plain 6|cleanup src
+// execute-trace: loans-end|drop Resource
+// D-938: a `for` over a field of a fresh value (`for i in make().items`) walks the field while the value stays the
+// statement's temporary, destroyed when the loop statement ends; native code walks it through a borrow, as the
+// interpreter and the VM do, whether or not the value's class owns a cleanup (5.3, 7.9).
+// covers: LANG-11-01
+import fortis.host { Console }
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class ListPair {
+    r: Resource
+    n: List[Int]
+}
+
+class Plain {
+    label: String
+    n: List[Int]
+}
+
+class Nested {
+    inner: ListPair
+}
+
+func mkListPair(src: Resource, label: String) ListPair => ListPair(r: Resource(label: copy label, console: src.console.retain()), n: List.of(1, 2))
+
+func probe(src: Resource) Int {
+    let mut k = 0
+    for i in mkListPair(src, "lp").n {
+        k = i
+    }
+    return k
+}
+
+func texts(src: Resource) String {
+    let mut out: String = ""
+    for s in ListPair(r: Resource(label: "texts", console: src.console.retain()), n: List.of(3, 4)).n {
+        out = "${out}${s};"
+    }
+    return out
+}
+
+func nested(src: Resource) Int {
+    let mut k = 0
+    for i in Nested(inner: mkListPair(src, "nested")).inner.n {
+        k = i
+    }
+    return k
+}
+
+func plain() Int {
+    let mut k = 0
+    for i in Plain(label: "plain", n: List.of(5, 6)).n {
+        k = i
+    }
+    return k
+}
+
+func main(out: Console) {
+    let console = Shared.create(move out)
+    let src = Resource(label: "src", console: console.retain())
+    console.print("probe ${probe(src)}")
+    console.print("texts ${texts(src)}")
+    console.print("nested ${nested(src)}")
+    console.print("plain ${plain()}")
+}

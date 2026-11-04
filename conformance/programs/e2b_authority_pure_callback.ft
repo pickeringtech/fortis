@@ -1,0 +1,4 @@
+// accept
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+NoConsole func allowed(cb: pure fn() Void) { cb() }

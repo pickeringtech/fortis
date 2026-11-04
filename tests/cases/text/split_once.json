@@ -1,0 +1,106 @@
+[
+  {
+    "name": "first",
+    "input": {
+      "text": "a,b,c",
+      "delimiter": ","
+    },
+    "expect": [
+      "a",
+      "b,c"
+    ]
+  },
+  {
+    "name": "missing",
+    "input": {
+      "text": "abc",
+      "delimiter": ","
+    },
+    "expect": null
+  },
+  {
+    "name": "empty",
+    "input": {
+      "text": "",
+      "delimiter": ","
+    },
+    "expect": null
+  },
+  {
+    "name": "empty_both",
+    "input": {
+      "text": "",
+      "delimiter": ""
+    },
+    "expect": [
+      "",
+      ""
+    ]
+  },
+  {
+    "name": "empty_delimiter",
+    "input": {
+      "text": "abc",
+      "delimiter": ""
+    },
+    "expect": [
+      "",
+      "abc"
+    ]
+  },
+  {
+    "name": "start",
+    "input": {
+      "text": ",a",
+      "delimiter": ","
+    },
+    "expect": [
+      "",
+      "a"
+    ]
+  },
+  {
+    "name": "end",
+    "input": {
+      "text": "a,",
+      "delimiter": ","
+    },
+    "expect": [
+      "a",
+      ""
+    ]
+  },
+  {
+    "name": "unicode",
+    "input": {
+      "text": "a\u00e9\ud83d\udc99z",
+      "delimiter": "\ud83d\udc99"
+    },
+    "expect": [
+      "a\u00e9",
+      "z"
+    ]
+  },
+  {
+    "name": "overlap",
+    "input": {
+      "text": "ababa",
+      "delimiter": "aba"
+    },
+    "expect": [
+      "",
+      "ba"
+    ]
+  },
+  {
+    "name": "nul",
+    "input": {
+      "text": "a\u0000b",
+      "delimiter": "\u0000"
+    },
+    "expect": [
+      "a",
+      "b"
+    ]
+  }
+]

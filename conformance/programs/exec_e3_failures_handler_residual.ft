@@ -1,0 +1,18 @@
+// execute: 1 2
+// requires: runtime
+// covers: LANG-10-01, LANG-09-05
+// X-805, X-806: failure identity and closed-set execution.
+import fortis.host { Console }
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+try func choose(first: Bool) Int { if first { fail A() }
+  fail B()
+}
+try recovers func handle(first: Bool) Int fails B => choose(first) catch f {
+  recover match move f { is A => 1
+    otherwise(other) => fail move other }
+}
+recovers func value(first: Bool) Int => handle(first) catch f { recover match move f { is B => 2 } }
+recovers func main(console: Console) { console.print("${value(true)} ${value(false)}") }

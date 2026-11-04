@@ -1,0 +1,5 @@
+// reject: E-EFF-010
+// covers: LANG-11-07
+// X-803, X-804: nominal authority and explicit provenance.
+class Permit implements Authority {}
+func mint() Permit => Permit()

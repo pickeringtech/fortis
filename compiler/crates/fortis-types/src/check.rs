@@ -23,17 +23,30 @@ pub fn check_tree_ir<'a>(sess: &'a Session<'a>, lib: usize, mtree: N<'a>, file: 
     check_tree_with(sess, lib, mtree, file, module, package, entry, |ty| std::mem::take(&mut ty.ir_out))
 }
 
+/// The bare names the resolver deferred to the typer (D-905) take the place in the resolver's records that they
+/// would have had undeferred, so a module's records keep source order, as the query database reports them.
+fn in_source_order(records: &mut Vec<Record>, deferred: Vec<Record>) {
+    for r in deferred {
+        let at = records.iter().rposition(|x| (x.line, x.column) <= (r.line, r.column)).map_or(0, |i| i + 1);
+        records.insert(at, r);
+    }
+}
+
 /// One module of a package set, with the typer of its final pass handed to `f`.
 #[allow(clippy::too_many_arguments)]
 fn check_tree_with<'a, R>(sess: &'a Session<'a>, lib: usize, mtree: N<'a>, file: &str, module: &str, package: &str, entry: Option<&str>, f: impl FnOnce(&mut Typer<'a>) -> R) -> (Vec<Record>, R) {
     // a module of a package: the manifest's `entry` judges its `main` (resolve.rs `check_entry`), not this check
-    let mut records = Resolver::new(&sess.libs.libs[lib], file, false).resolve_module(mtree);
+    let mut names = Resolver::new(&sess.libs.libs[lib], file, false);
+    names.defer_import_lints = true;
+    let mut records = names.resolve_module(mtree);
     let mut dc = DeclChecker::new(sess, lib, file, module, package);
     dc.entry_module = entry.map(|e| e.to_string());
     dc.load(mtree, false);
     dc.check();
     let mut ty = Typer::new(dc);
     ty.run(mtree);
+    in_source_order(&mut records, names.finish_bare_variants(&ty.bare_variant_uses, &ty.compared_variants));
+    records.extend(names.finish_class_patterns(&ty.class_pattern_uses));
     let r = f(&mut ty);
     records.extend(ty.dc.records);
     (records, r)
@@ -82,10 +95,13 @@ pub fn check_unit_with<R, F: for<'b> FnOnce(&Typer<'b>) -> R>(parsed: &Parsed, s
                 return (refused("the file is not a module of its package"), None);
             }
             let r = ps.run();
-            if !r.is_empty() {
+            if r.iter().any(|r| r.severity == "error") {
                 return (r, None);
             }
-            check_package_set_with(&ps, target.as_deref(), f)
+            let (typed, value) = check_package_set_with(&ps, target.as_deref(), f);
+            let mut records = r;
+            records.extend(typed);
+            (records, value)
         }
     }
 }
@@ -133,6 +149,7 @@ fn set_libraries(ps: &PackageSet) -> (Vec<String>, Libraries) {
     let mut libs: Vec<Library> = ids.iter().map(|_| Library::new()).collect();
     for (pi, (_, p)) in ps.packages.iter().enumerate() {
         let li = lib_of(p);
+        libs[li].note_test_modules(p);
         let mut visible: Vec<usize> = ps.visible_packages(pi).into_iter().map(|(_, i)| i).collect();
         if !visible.contains(&pi) {
             visible.push(pi);
@@ -166,12 +183,16 @@ pub fn check_parsed_with<R, F: for<'b> FnOnce(&Typer<'b>) -> R>(parsed: &Parsed,
     let sess = Session::new(&libs);
     let mtree = N::new(&parsed.root, &parsed.toks);
     // a module checked on its own is its package's entry module (LR 4.6, D-51.2)
-    let mut records = Resolver::new(&sess.libs.libs[0], file, true).resolve_module(mtree);
+    let mut names = Resolver::new(&sess.libs.libs[0], file, true);
+    names.defer_import_lints = true;
+    let mut records = names.resolve_module(mtree);
     let mut dc = DeclChecker::new(&sess, 0, file, "main", "");
     dc.load(mtree, false);
     dc.check();
     let mut ty = Typer::new(dc);
     ty.run(mtree);
+    in_source_order(&mut records, names.finish_bare_variants(&ty.bare_variant_uses, &ty.compared_variants));
+    records.extend(names.finish_class_patterns(&ty.class_pattern_uses));
     let r = f(&ty);
     records.extend(ty.dc.records);
     (records, r)
@@ -189,13 +210,17 @@ pub fn check_module_typed<R, F: for<'b> FnOnce(&mut Typer<'b>, N<'b>) -> R>(pars
     let sess = Session::new(&libs);
     let mtree = N::new(&parsed.root, &parsed.toks);
     // the module key "main" is a module checked on its own; a library or package module is not an entry (D-51.2)
-    let mut records = Resolver::new(&sess.libs.libs[0], file, module == "main").resolve_module(mtree);
+    let mut names = Resolver::new(&sess.libs.libs[0], file, module == "main");
+    names.defer_import_lints = true;
+    let mut records = names.resolve_module(mtree);
     let mut dc = DeclChecker::new(&sess, 0, file, module, "");
     dc.load(mtree, false);
     dc.check();
     let mut ty = Typer::new(dc);
     ty.record_types = true;
     ty.run(mtree);
+    in_source_order(&mut records, names.finish_bare_variants(&ty.bare_variant_uses, &ty.compared_variants));
+    records.extend(names.finish_class_patterns(&ty.class_pattern_uses));
     let r = f(&mut ty, mtree);
     records.extend(ty.dc.records);
     (records, r)
@@ -503,6 +528,9 @@ func loose() Int {
 
 /// Every module of every package in the set, each seeing exactly the packages visible to it.
 pub fn check_package_set(ps: &PackageSet) -> Vec<Record> {
+    if ps.packages.iter().any(|(_, p)| p.lint.configured) {
+        return check_package_set_linted(ps, &crate::api::run_options());
+    }
     check_package_set_ir(ps).0
 }
 
@@ -564,7 +592,15 @@ pub fn check_package_set_ir(ps: &PackageSet) -> (Vec<Record>, Vec<ModuleIr>) {
 
 /// Every module of every package in the set with the type of every expression recorded, each handed to `f`
 /// with its module key (`acme.stock.ids`): the typed IR builder runs there, module by module.
-pub fn check_package_set_typed<R, F: for<'b> FnMut(&mut Typer<'b>, N<'b>, &str, &Package) -> R>(ps: &PackageSet, mut f: F) -> (Vec<Record>, Vec<(String, R)>) {
+pub fn check_package_set_typed<R, F: for<'b> FnMut(&mut Typer<'b>, N<'b>, &str, &Package) -> R>(ps: &PackageSet, f: F) -> (Vec<Record>, Vec<(String, R)>) {
+    check_package_typed_options(ps, f, None)
+}
+
+pub fn check_package_set_linted(ps: &PackageSet, options: &crate::api::WarningOptions) -> Vec<Record> {
+    fortis_names::resolver::without_import_lints(|| check_package_typed_options(ps, |_, _, _, _| (), Some(options)).0)
+}
+
+fn check_package_typed_options<R, F: for<'b> FnMut(&mut Typer<'b>, N<'b>, &str, &Package) -> R>(ps: &PackageSet, mut f: F, options: Option<&crate::api::WarningOptions>) -> (Vec<Record>, Vec<(String, R)>) {
     let (ids, libs) = set_libraries(ps);
     let lib_of = |p: &Package| ids.iter().position(|i| *i == p.identity()).unwrap();
     let sess = Session::new(&libs);
@@ -572,7 +608,7 @@ pub fn check_package_set_typed<R, F: for<'b> FnMut(&mut Typer<'b>, N<'b>, &str, 
     seed_inferred_consts(&sess, ps, &ids, entry.as_deref());
     let mut out = Vec::new();
     let mut built = Vec::new();
-    for (_, p) in &ps.packages {
+    for (pkey, p) in &ps.packages {
         for (mpath, m) in &p.modules {
             let parsed = match &m.parsed {
                 Some(p) => p,
@@ -581,7 +617,9 @@ pub fn check_package_set_typed<R, F: for<'b> FnMut(&mut Typer<'b>, N<'b>, &str, 
             let key = format!("{}.{}", p.name, mpath);
             let file = rel(&m.file);
             let mtree = N::new(&parsed.root, &parsed.toks);
-            let mut records = Resolver::new(&sess.libs.libs[lib_of(p)], &file, false).resolve_module(mtree);
+            let mut names = Resolver::new(&sess.libs.libs[lib_of(p)], &file, false);
+            names.defer_import_lints = true;
+            let mut records = names.resolve_module(mtree);
             let mut dc = DeclChecker::new(&sess, lib_of(p), &file, &key, &p.identity());
             dc.entry_module = entry.clone();
             dc.load(mtree, false);
@@ -589,6 +627,18 @@ pub fn check_package_set_typed<R, F: for<'b> FnMut(&mut Typer<'b>, N<'b>, &str, 
             let mut ty = Typer::new(dc);
             ty.record_types = true;
             ty.run(mtree);
+            in_source_order(&mut records, names.finish_bare_variants(&ty.bare_variant_uses, &ty.compared_variants));
+            records.extend(names.finish_class_patterns(&ty.class_pattern_uses));
+            if let Some(options) = options {
+                let options = options.with_project(p.lint);
+                if !records.iter().chain(ty.dc.records.iter()).any(|r| r.severity == "error") {
+                    records.extend(names.unused_imports(options.strict));
+                    // opt-in lints judge the selected package, never its dependencies
+                    if *pkey == ps.root_key && !records.iter().any(|r| r.severity == "error") {
+                        records.extend(crate::api::lints(&ty, mtree, options.strict, options.local));
+                    }
+                }
+            }
             let r = f(&mut ty, mtree, &key, p);
             records.extend(ty.dc.records);
             out.extend(records);
@@ -604,10 +654,24 @@ pub fn check_package_dir(dir: &Path, search: &Path) -> Vec<Record> {
         Err(e) => vec![fortis_names::resolve::manifest_record(&e, &rel(&dir.join("project.yaml")))],
         Ok(mut ps) => {
             let r = ps.run();
-            if !r.is_empty() {
+            if r.iter().any(|r| r.severity == "error") {
                 return r;
             }
-            check_package_set(&ps)
+            let mut records = r;
+            records.extend(check_package_set(&ps));
+            records
+        }
+    }
+}
+
+/// Command/editor checking with each package's lint settings and explicit flag overrides.
+pub fn check_package_dir_linted(dir: &Path, search: &Path, options: &crate::api::WarningOptions) -> Vec<Record> {
+    match PackageSet::load(dir, search) {
+        Err(e) => vec![fortis_names::resolve::manifest_record(&e, &rel(&dir.join("project.yaml")))],
+        Ok(mut ps) => {
+            let mut records = ps.run();
+            if !records.iter().any(|r| r.severity == "error") { records.extend(check_package_set_linted(&ps, options)); }
+            records
         }
     }
 }

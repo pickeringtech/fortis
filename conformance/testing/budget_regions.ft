@@ -1,0 +1,52 @@
+// The regions a case's budget does not count are bounded too (LR 14, X-873): an ended case's cleanups by an allowance
+// of their own, and one implicit `equals` or `compare` by a ceiling of its own, both the case limit (5,000,000) or the
+// run's whole `FORTIS_TEST_STEPS` allowance when that is less. A cleanup that never ends after its case failed is
+// abandoned and the case keeps its failure; an implicit `equals` that never ends is a hang; every later test still
+// runs, on every runner. Steps: "before" 4 (spin(2)), "a failed case whose cleanup never ends" 3 (spin(1); the
+// cleanup none), "an implicit equals that never ends" none, "after" 3 (spin(1)).
+// tests/cases/testing/step_budget.json runs it on all three runners with small allowances.
+class Stuck {
+    n: Int
+    cleanup(editable self) {
+        let mut i = self.n
+        while i >= 0 {
+            i = Int.wrappingAdd(i, 1)
+        }
+    }
+}
+
+class Key implements Equatable {
+    n: Int
+    export pure func equals(self, other: Key) Bool {
+        let mut i = self.n
+        while i >= 0 {
+            i = Int.wrappingAdd(i, 1)
+        }
+        return true
+    }
+}
+
+func spin(n: Int<0..1000>) Int {
+    let mut i = 0
+    while i < n {
+        i = i + 1
+    }
+    return i
+}
+
+test "before" {
+    expect spin(2) == 2
+}
+
+test "a failed case whose cleanup never ends" {
+    let s = Stuck(n: 1)
+    expect spin(1) == 2
+}
+
+test "an implicit equals that never ends" {
+    expect Key(n: 1) == Key(n: 1)
+}
+
+test "after" {
+    expect spin(1) == 1
+}

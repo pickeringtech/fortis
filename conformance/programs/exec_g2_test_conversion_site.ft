@@ -1,0 +1,29 @@
+// accept
+// execute: ok
+// requires: runtime
+// covers: LANG-14-02, LANG-14-03, LANG-07-07, LANG-12-01
+// X-754, D-764: unexpected conversion failure retains its as token and normal unwind.
+import fortis.host { Console }
+error BadDrink {
+  code: "drink.bad"
+}
+class Token {
+  cleanup(editable self) { log.info("drop") }
+}
+class Drink {
+  export amount: Int
+  export try convert from StringView(text) {
+    if text == "large" { fail BadDrink() }
+    return Drink(amount: 1)
+  }
+}
+test "unexpected drink" {
+  let token = Token()
+  defer { log.info("defer") }
+  let d = "large" as Drink
+  expect d.amount == 1
+}
+test "conversion handled" { expect "large" as Drink fails BadDrink }
+test "conversion succeeds" { let d = "small" as Drink
+  expect d.amount == 1 }
+func main(console: Console) { console.print("ok") }

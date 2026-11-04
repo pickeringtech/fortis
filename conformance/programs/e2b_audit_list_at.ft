@@ -1,0 +1,3 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+noalloc try func probe(xs: List[String], i: Int) String => xs.at(i) or fail

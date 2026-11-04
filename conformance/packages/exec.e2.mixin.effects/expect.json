@@ -1,0 +1,7 @@
+{
+  "verdict": "execute",
+  "covers": [
+    "LANG-11-03"
+  ],
+  "expected": "7"
+}

@@ -1,0 +1,22 @@
+// accept
+// requires: runtime
+// execute: 1 passed, 0 failed
+// tests: run
+// B5 verified D-52.1 on both checkers and all three backends.
+export error Missing {
+  code: "store.missing"
+  payload { key: Int }
+}
+
+pure func made() Outcome[Int] {
+  let f: Failure = Missing(key: 9)
+  return Outcome.failure(move f)
+}
+
+pure func direct() Outcome[Int] => Outcome.failure(Missing(key: 9))
+
+recovers func value() Int => made() or recover 0
+
+test "made" {
+  expect value() == 0
+}

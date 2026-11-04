@@ -1,0 +1,7 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-11-03
+// X-757, D-771: instantiate dependent operations and their claims.
+class Item implements Equatable { export pure func equals(self, other: Item) Bool { discard "x" as String
+  return true } }
+noalloc func same[T](a: T, b: T) Bool where T implements Equatable => a == b
+func use() { discard same(Item(), Item()) }

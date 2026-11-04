@@ -22,10 +22,13 @@ lazy-edge representations and provenance under `noalloc`.
    every backend, and their live-provenance event streams are equal on the three backends; the allocator probe's
    counts per phase for each probed function are reported with the phases it visited (a pending poll, a
    never-polled drop), and the probe itself is calibrated first (fortis-native's calibration test: an allocating
-   future is counted in every phase, a quiet one in none).
+   future is counted in every phase, a quiet one in none). The wiring without provenance allocates nothing in any
+   phase. A provenance record queues its own bytes (X-814), so the wirings with live provenance do not claim
+   `noalloc` for their handler, and both checkers refuse the claim when it is added (D-902).
 7. **The core's verdict** (Codex review finding 4): each program's elaborated text, checked as an ordinary module by
    both checkers, gives exactly the DI program's records (located through the elaboration's line origins), and the
-   elaboration changes a consumer only by removing the word `inject`.
+   elaboration changes a consumer only by removing the word `inject` (a consumed `import fortis.di.provenance` is
+   emptied, as a context is).
 
 SP-08's programs that these checks run moved from the spike's records (spikes/SP-08/lazy and noalloc) to
 conformance/di/lazy and conformance/di/noalloc, so every checkout runs every check.
@@ -160,6 +163,10 @@ def rewrite_ok(rel):
         if i in contexts:
             if b.strip():
                 return f"line {i + 1}: a context line is not emptied"
+        elif contexts and re.fullmatch(r"import fortis\.di\.provenance\s*(//.*)?", a.strip()):
+            # the live-provenance switch, consumed by the generated wiring, leaves the text as a context does (D-902)
+            if b.strip():
+                return f"line {i + 1}: the consumed provenance import is not emptied"
         elif re.search(r"\binject\b", a.split("//")[0]):
             # a slot's line must lose the word: an unchanged slot would leave a field the generated code cannot fill
             if re.sub(r"\binject +(lazy +)?", "", a, count=1) != b:
@@ -326,7 +333,19 @@ def main(argv):
         probes[f] = {"checkers": [r["code"] for r in prod + ref], "outputs": got, "probe": fns}
         expect("noalloc", f"{rel}: accepted by both checkers and the same output on every backend", not prod and not ref and statuses and all(v == want for v in got.values()), (probes[f]["checkers"], got))
         h = fns.get("handle")
-        expect("noalloc", f"{rel}: the probe measured `handle` through a pending poll and a completed drop", h and h["futures"] >= 2 and h["polls"] >= 1 and h["dropped_after"] >= 1, h)
+        if f == "wiring":
+            expect("noalloc", f"{rel}: the probe measured `handle` through a pending poll and a completed drop", h and h["futures"] >= 2 and h["polls"] >= 1 and h["dropped_after"] >= 1, h)
+        else:
+            # live provenance records queue their own bytes (X-814), so the handler that asks the wiring for a
+            # consumer allocates: the fixture does not claim `noalloc`, and both checkers refuse the claim (D-902)
+            text = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+            claimed = os.path.join(ROOT, "build", "di-noalloc", f + ".ft")
+            os.makedirs(os.path.dirname(claimed), exist_ok=True)
+            open(claimed, "w", encoding="utf-8").write(text.replace("\nasync func handle(", "\nnoalloc async func handle(", 1))
+            line = text[:text.index("\nasync func handle(")].count("\n") + 3
+            cprod, cref, _ = checkers(os.path.relpath(claimed, ROOT))
+            refused = [[(r["code"], r["line"]) for r in rs] for rs in (cprod, cref)]
+            expect("noalloc", f"{rel}: both checkers refuse `noalloc` on `handle`, whose provenance records allocate (E-EFF-001 at the provider call)", all(rs == [("E-EFF-001", line)] for rs in refused), refused)
         if f == "wiring":
             b = fns.get("build")
             expect("noalloc", f"{rel}: the probe measured `build` (a scope built inside noalloc code) including a never-polled drop", b and b["futures"] >= 2 and b["dropped_before"] >= 1, b)

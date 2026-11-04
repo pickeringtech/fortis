@@ -141,6 +141,7 @@ pub struct State {
 }
 
 pub struct Sched {
+    pub test_coverage: Option<crate::coverage::Coverage>,
     pub st: Mutex<State>,
     pub prog: Arc<Program>,
     pub file: String,
@@ -176,6 +177,7 @@ impl Sched {
             shown: None,
         };
         Sched {
+            test_coverage: None,
             st: Mutex::new(State { tasks: vec![main], current: 0, counter: 0, now: 0, detached: vec![], globals: None }),
             prog: Arc::new(prog.clone()),
             file: file.to_string(),
@@ -266,6 +268,7 @@ impl<'p> Vm<'p> {
             let mut s = Sched::new(self.prog, &self.file);
             s.caps_made = self.caps_made.clone();
             s.decl_files = self.decl_files.clone();
+            s.test_coverage = self.test_coverage.clone();
             self.sched = Some(Arc::new(s));
         }
         self.sched.clone().unwrap()
@@ -726,6 +729,15 @@ impl<'p> Vm<'p> {
                 }
                 Ok(Value::Tuple(Rc::new(TupleVal::from(results))))
             }
+            Value::TestSleep(clock, ns, done) => {
+                if done.get() { return dynamic("test sleep awaited twice"); }
+                done.set(true);
+                let mut state = clock.state.borrow_mut();
+                let Some(Value::Time(now)) = state.get("frozen") else { return dynamic("test clock has no instant"); };
+                let Some(next) = fortis_runtime::test_capabilities::advance_clock(*now, ns) else { return crate::machine::defect("numeric.overflow"); };
+                state.insert("frozen".into(), Value::Time(next));
+                Ok(Value::Void)
+            }
             Value::Sleep(ns) => {
                 let until = self.sched().lock().now + ns;
                 if let Err(e) = self.block_until(None, Some(until)) {
@@ -783,6 +795,7 @@ impl<'p> Vm<'p> {
 
     /// Run a future's work in the current task (inline at its first await, or as a launched task).
     pub fn run_work(&mut self, w: Work) -> R<Value> {
+        let _output_executor = fortis_runtime::output::Executor::enter();
         match w {
             Work::Call { func, frame, code } => {
                 let (func, frame) = self.rebind(func, frame, code.as_deref())?;
@@ -815,6 +828,7 @@ fn start_thread(s: &Arc<Sched>, t: usize) {
 
 /// A task's thread: wait for the baton, run the future, record the completion, hand the baton on.
 fn task_body(s: Arc<Sched>, t: usize) {
+    let _output_executor = fortis_runtime::output::Executor::enter();
     let _count = ThreadCount;
     let shared = s.prog.clone();
     // a session task runs its own generation's program (SP-07 design 5)
@@ -826,6 +840,7 @@ fn task_body(s: Arc<Sched>, t: usize) {
         };
         let mut vm = Vm::new(prog, &s.file);
         vm.decl_files = s.decl_files.clone();
+        vm.test_coverage = s.test_coverage.clone();
         vm.gen = gen.clone();
         vm.caps_made = s.caps_made.clone();
         vm.sched = Some(s.clone());

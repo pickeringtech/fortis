@@ -11,7 +11,7 @@ fn library() -> Library {
         let parsed = Arc::new(parse_module(src.as_str().unwrap()).unwrap());
         (name.clone(), Arc::new(LibraryModule::new(name, "fortis", parsed, None)))
     }).collect();
-    Library { modules }
+    Library { modules, test_modules: Default::default(), test_files: Default::default() }
 }
 fn check(input: &Json, expect: &Json) {
     let lib = library();

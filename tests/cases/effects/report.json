@@ -1,0 +1,543 @@
+[
+  {
+    "name": "preview",
+    "input": {
+      "source": "import fortis.host { Console }\n\nexport error BadLine {\n  code: \"demo.bad_line\"\n  payload { value: Int }\n}\n\ntry func parseLine(n: Int) Int {\n  if n < 0 {\n    fail BadLine(value: n)\n  }\n  return n\n}\n\nfunc total(a: Int, b: Int) Int => Int.wrappingAdd(a, b)\n\ntry func save(console: Console, n: Int) {\n  let v = parseLine(n) or fail\n  console.print(\"${v}\")\n}\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "parseLine",
+          "line": 8,
+          "column": 5,
+          "exported": false,
+          "implements": false,
+          "inferred": [
+            "alloc",
+            "fail"
+          ],
+          "written": [
+            "try"
+          ],
+          "could_be": [
+            "pure",
+            "try"
+          ],
+          "adds": [
+            "pure"
+          ]
+        },
+        {
+          "name": "total",
+          "line": 15,
+          "column": 1,
+          "exported": false,
+          "implements": false,
+          "inferred": [],
+          "written": [],
+          "could_be": [
+            "pure",
+            "noalloc"
+          ],
+          "adds": [
+            "pure",
+            "noalloc"
+          ]
+        },
+        {
+          "name": "save",
+          "line": 17,
+          "column": 5,
+          "exported": false,
+          "implements": false,
+          "inferred": [
+            "alloc",
+            "io",
+            "fail"
+          ],
+          "written": [
+            "try"
+          ],
+          "could_be": [
+            "try"
+          ],
+          "adds": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "contract_partial",
+    "input": {
+      "source": "contract Fast {\n  pure\n}\n\nFast func f(x: Int) Int => x\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "f",
+          "line": 5,
+          "column": 6,
+          "exported": false,
+          "implements": false,
+          "inferred": [],
+          "written": [
+            "Fast"
+          ],
+          "could_be": [
+            "Fast",
+            "noalloc"
+          ],
+          "adds": [
+            "noalloc"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "contract_whole",
+    "input": {
+      "source": "contract Fast {\n  pure\n  noalloc\n}\n\nFast func f(x: Int) Int => x\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "f",
+          "line": 6,
+          "column": 6,
+          "exported": false,
+          "implements": false,
+          "inferred": [],
+          "written": [
+            "Fast"
+          ],
+          "could_be": [
+            "Fast"
+          ],
+          "adds": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "written_already",
+    "input": {
+      "source": "pure noalloc func f(x: Int) Int => x\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "f",
+          "line": 1,
+          "column": 14,
+          "exported": false,
+          "implements": false,
+          "inferred": [],
+          "written": [
+            "pure",
+            "noalloc"
+          ],
+          "could_be": [
+            "pure",
+            "noalloc"
+          ],
+          "adds": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "pure_but_allocates",
+    "input": {
+      "source": "pure func show(x: Int) String => \"${x}\"\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "show",
+          "line": 1,
+          "column": 6,
+          "exported": false,
+          "implements": false,
+          "inferred": [
+            "alloc"
+          ],
+          "written": [
+            "pure"
+          ],
+          "could_be": [
+            "pure"
+          ],
+          "adds": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "authority_parameter",
+    "input": {
+      "source": "import fortis.host { Console }\n\nfunc hold(console: Console, x: Int) Int => x\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "hold",
+          "line": 3,
+          "column": 1,
+          "exported": false,
+          "implements": false,
+          "inferred": [],
+          "written": [],
+          "could_be": [
+            "noalloc"
+          ],
+          "adds": [
+            "noalloc"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "dependent_operation",
+    "input": {
+      "source": "func same[T](a: T, b: T) Bool where T implements Equatable => a == b\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "same",
+          "line": 1,
+          "column": 1,
+          "exported": false,
+          "implements": false,
+          "inferred": [],
+          "written": [],
+          "could_be": [],
+          "adds": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "observed",
+    "input": {
+      "source": "observation Trace {  }\n\n@observe(Trace)\nfunc work(x: Int) Int => x\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "work",
+          "line": 4,
+          "column": 1,
+          "exported": false,
+          "implements": false,
+          "inferred": [],
+          "written": [],
+          "could_be": [
+            "pure"
+          ],
+          "adds": [
+            "pure"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "interface_member",
+    "input": {
+      "source": "interface Shape {\n  func area(self) Int\n}\n\nclass Square implements Shape {\n  export side: Int\n  func area(self) Int => Int.wrappingMul(self.side, self.side)\n  func half(self) Int => self.side / 2\n}\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "Square.area",
+          "line": 7,
+          "column": 3,
+          "exported": false,
+          "implements": true,
+          "inferred": [],
+          "written": [],
+          "could_be": [
+            "pure",
+            "noalloc"
+          ],
+          "adds": [
+            "pure",
+            "noalloc"
+          ]
+        },
+        {
+          "name": "Square.half",
+          "line": 8,
+          "column": 3,
+          "exported": false,
+          "implements": false,
+          "inferred": [],
+          "written": [],
+          "could_be": [
+            "pure",
+            "noalloc"
+          ],
+          "adds": [
+            "pure",
+            "noalloc"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "implement_block",
+    "input": {
+      "source": "interface Area {\n  func area(self) Int\n}\n\nclass Circle {\n  export r: Int\n}\n\nimplement Area for Circle {\n  func area(self) Int => self.r\n}\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "Circle.area",
+          "line": 10,
+          "column": 3,
+          "exported": false,
+          "implements": true,
+          "inferred": [],
+          "written": [],
+          "could_be": [
+            "pure",
+            "noalloc"
+          ],
+          "adds": [
+            "pure",
+            "noalloc"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "mixin_requirement",
+    "input": {
+      "source": "mixin Labelled {\n  requires func title(self) String\n  export func label(self) String => self.title()\n}\n\nclass Drink with Labelled {\n  export text: String\n  export func title(self) String => \"${self.text}\"\n}\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "Drink.title",
+          "line": 8,
+          "column": 10,
+          "exported": true,
+          "implements": true,
+          "inferred": [
+            "alloc"
+          ],
+          "written": [],
+          "could_be": [
+            "pure"
+          ],
+          "adds": [
+            "pure"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "exported",
+    "input": {
+      "source": "export func f(x: Int) Int => x\n\nexport class Box {\n  export n: Int\n  export func get(self) Int => self.n\n  func peek(self) Int => self.n\n}\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "f",
+          "line": 1,
+          "column": 8,
+          "exported": true,
+          "implements": false,
+          "inferred": [],
+          "written": [],
+          "could_be": [
+            "pure",
+            "noalloc"
+          ],
+          "adds": [
+            "pure",
+            "noalloc"
+          ]
+        },
+        {
+          "name": "Box.get",
+          "line": 5,
+          "column": 10,
+          "exported": true,
+          "implements": false,
+          "inferred": [],
+          "written": [],
+          "could_be": [
+            "pure",
+            "noalloc"
+          ],
+          "adds": [
+            "pure",
+            "noalloc"
+          ]
+        },
+        {
+          "name": "Box.peek",
+          "line": 6,
+          "column": 3,
+          "exported": false,
+          "implements": false,
+          "inferred": [],
+          "written": [],
+          "could_be": [
+            "pure",
+            "noalloc"
+          ],
+          "adds": [
+            "pure",
+            "noalloc"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "lambda_excluded",
+    "input": {
+      "source": "func outer(xs: List[Int]) Int {\n  let ys = xs.map(fn(x: Int) Int => Int.wrappingAdd(x, 1))\n  return ys.count()\n}\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "outer",
+          "line": 1,
+          "column": 1,
+          "exported": false,
+          "implements": false,
+          "inferred": [
+            "alloc"
+          ],
+          "written": [],
+          "could_be": [
+            "pure"
+          ],
+          "adds": [
+            "pure"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "callback",
+    "input": {
+      "source": "func call(g: fn(Int) Int, x: Int) Int => g(x)\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "call",
+          "line": 1,
+          "column": 1,
+          "exported": false,
+          "implements": false,
+          "inferred": [
+            "alloc",
+            "io",
+            "mutate",
+            "nondet",
+            "block"
+          ],
+          "written": [],
+          "could_be": [],
+          "adds": []
+        }
+      ]
+    }
+  },
+  {
+    "name": "async_function",
+    "input": {
+      "source": "async func later(x: Int) Int => x\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "later",
+          "line": 1,
+          "column": 7,
+          "exported": false,
+          "implements": false,
+          "inferred": [],
+          "written": [
+            "async"
+          ],
+          "could_be": [
+            "pure",
+            "noalloc",
+            "async"
+          ],
+          "adds": [
+            "pure",
+            "noalloc"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "enum_method",
+    "input": {
+      "source": "enum Size {\n  Small\n  Large\n  func code(self) Int => 1\n}\n"
+    },
+    "expect": {
+      "rejected": false,
+      "rows": [
+        {
+          "name": "Size.code",
+          "line": 4,
+          "column": 3,
+          "exported": false,
+          "implements": false,
+          "inferred": [],
+          "written": [],
+          "could_be": [
+            "pure",
+            "noalloc"
+          ],
+          "adds": [
+            "pure",
+            "noalloc"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "rejected",
+    "input": {
+      "source": "func bad(x: Int) Int => Int.wrappingAdd(x, true)\n"
+    },
+    "expect": {
+      "rejected": true,
+      "rows": []
+    }
+  }
+]

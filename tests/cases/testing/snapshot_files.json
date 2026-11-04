@@ -1,0 +1,358 @@
+[
+  {
+    "name": "missing",
+    "input": {
+      "source": "test \"t\" {\n  expect \"hello\" matches snapshot \"greeting\"\n}",
+      "files": {},
+      "update": false
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "t",
+          "case": "",
+          "status": "fail",
+          "evidence": {
+            "actual": "no snapshot greeting; run `fortis test --update-snapshots`",
+            "expected": "snapshot greeting",
+            "snapshot": "snapshots/unit.greeting.txt",
+            "line": 2,
+            "column": 10
+          },
+          "rule": "LANG-14-02"
+        }
+      ],
+      "files": {}
+    }
+  },
+  {
+    "name": "matching",
+    "input": {
+      "source": "test \"t\" {\n  expect \"hello\" matches snapshot \"greeting\"\n}",
+      "files": {
+        "snapshots/unit.greeting.txt": "hello\n"
+      },
+      "update": false
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "t",
+          "case": "",
+          "status": "pass",
+          "evidence": {},
+          "rule": "LANG-14-02"
+        }
+      ],
+      "files": {
+        "snapshots/unit.greeting.txt": "hello\n"
+      }
+    }
+  },
+  {
+    "name": "no_final_newline",
+    "input": {
+      "source": "test \"t\" {\n  expect \"hello\" matches snapshot \"greeting\"\n}",
+      "files": {
+        "snapshots/unit.greeting.txt": "hello"
+      },
+      "update": false
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "t",
+          "case": "",
+          "status": "pass",
+          "evidence": {},
+          "rule": "LANG-14-02"
+        }
+      ],
+      "files": {
+        "snapshots/unit.greeting.txt": "hello"
+      }
+    }
+  },
+  {
+    "name": "lines_mismatch",
+    "input": {
+      "source": "import fortis.host { Console }\ntest \"summary\" (console: Console) {\n  console.print(\"hello\")\n  console.print(\"world\")\n  expect console.printed() matches snapshot \"summary\"\n}",
+      "files": {
+        "snapshots/unit.summary.txt": "hello\nthere\nworld\n"
+      },
+      "update": false
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "summary",
+          "case": "",
+          "status": "fail",
+          "evidence": {
+            "actual": "the text differs from snapshot summary",
+            "expected": "snapshot summary",
+            "snapshot": "snapshots/unit.summary.txt",
+            "diff": [
+              "-2: there"
+            ],
+            "line": 5,
+            "column": 10
+          },
+          "rule": "LANG-14-02",
+          "printed": [
+            "hello",
+            "world"
+          ],
+          "capabilities": [
+            "Console"
+          ],
+          "seed": "42"
+        }
+      ],
+      "files": {
+        "snapshots/unit.summary.txt": "hello\nthere\nworld\n"
+      }
+    }
+  },
+  {
+    "name": "lines_match",
+    "input": {
+      "source": "import fortis.host { Console }\ntest \"summary\" (console: Console) {\n  console.print(\"hello\")\n  console.print(\"world\")\n  expect console.printed() matches snapshot \"summary\"\n}",
+      "files": {
+        "snapshots/unit.summary.txt": "hello\nworld\n"
+      },
+      "update": false
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "summary",
+          "case": "",
+          "status": "pass",
+          "evidence": {},
+          "rule": "LANG-14-02",
+          "capabilities": [
+            "Console"
+          ],
+          "seed": "42"
+        }
+      ],
+      "files": {
+        "snapshots/unit.summary.txt": "hello\nworld\n"
+      }
+    }
+  },
+  {
+    "name": "update_writes_missing",
+    "input": {
+      "source": "import fortis.host { Console }\ntest \"summary\" (console: Console) {\n  console.print(\"hello\")\n  console.print(\"world\")\n  expect console.printed() matches snapshot \"summary\"\n}",
+      "files": {},
+      "update": true
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "summary",
+          "case": "",
+          "status": "pass",
+          "evidence": {},
+          "rule": "LANG-14-02",
+          "capabilities": [
+            "Console"
+          ],
+          "seed": "42"
+        }
+      ],
+      "files": {
+        "snapshots/unit.summary.txt": "hello\nworld\n"
+      }
+    }
+  },
+  {
+    "name": "update_rewrites",
+    "input": {
+      "source": "import fortis.host { Console }\ntest \"summary\" (console: Console) {\n  console.print(\"hello\")\n  console.print(\"world\")\n  expect console.printed() matches snapshot \"summary\"\n}",
+      "files": {
+        "snapshots/unit.summary.txt": "old\n"
+      },
+      "update": true
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "summary",
+          "case": "",
+          "status": "pass",
+          "evidence": {},
+          "rule": "LANG-14-02",
+          "capabilities": [
+            "Console"
+          ],
+          "seed": "42"
+        }
+      ],
+      "files": {
+        "snapshots/unit.summary.txt": "hello\nworld\n"
+      }
+    }
+  },
+  {
+    "name": "display_class",
+    "input": {
+      "source": "class Point derive Displayable {\n  x: Int\n  y: Int\n}\ntest \"t\" {\n  expect Point(x: 1, y: 2) matches snapshot \"point\"\n}",
+      "files": {},
+      "update": true
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "t",
+          "case": "",
+          "status": "pass",
+          "evidence": {},
+          "rule": "LANG-14-02"
+        }
+      ],
+      "files": {
+        "snapshots/unit.point.txt": "Point(x: 1, y: 2)\n"
+      }
+    }
+  },
+  {
+    "name": "display_list",
+    "input": {
+      "source": "test \"t\" {\n  let xs: List[Int] = List.of(1, 2)\n  expect xs matches snapshot \"numbers\"\n}",
+      "files": {},
+      "update": true
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "t",
+          "case": "",
+          "status": "pass",
+          "evidence": {},
+          "rule": "LANG-14-02"
+        }
+      ],
+      "files": {
+        "snapshots/unit.numbers.txt": "[1, 2]\n"
+      }
+    }
+  },
+  {
+    "name": "empty_lines",
+    "input": {
+      "source": "test \"t\" {\n  let xs: List[String] = List.of()\n  expect xs matches snapshot \"none\"\n}",
+      "files": {},
+      "update": true
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "t",
+          "case": "",
+          "status": "pass",
+          "evidence": {},
+          "rule": "LANG-14-02"
+        }
+      ],
+      "files": {
+        "snapshots/unit.none.txt": "\n"
+      }
+    }
+  },
+  {
+    "name": "trailing_newline_text",
+    "input": {
+      "source": "test \"t\" {\n  expect \"a\\n\" matches snapshot \"nl\"\n}",
+      "files": {},
+      "update": true
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "t",
+          "case": "",
+          "status": "pass",
+          "evidence": {},
+          "rule": "LANG-14-02"
+        }
+      ],
+      "files": {
+        "snapshots/unit.nl.txt": "a\n\n"
+      }
+    }
+  },
+  {
+    "name": "first_failure_stops",
+    "input": {
+      "source": "test \"t\" {\n  expect \"a\" matches snapshot \"one\"\n  expect \"b\" matches snapshot \"two\"\n}",
+      "files": {
+        "snapshots/unit.one.txt": "x\n"
+      },
+      "update": false
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "t",
+          "case": "",
+          "status": "fail",
+          "evidence": {
+            "actual": "the text differs from snapshot one",
+            "expected": "snapshot one",
+            "snapshot": "snapshots/unit.one.txt",
+            "diff": [
+              "-1: x",
+              "+1: a"
+            ],
+            "line": 2,
+            "column": 10
+          },
+          "rule": "LANG-14-02"
+        }
+      ],
+      "files": {
+        "snapshots/unit.one.txt": "x\n"
+      }
+    }
+  },
+  {
+    "name": "in_lambda",
+    "input": {
+      "source": "test \"t\" {\n  let check = fn(s: String) { expect s matches snapshot \"inner\" }\n  check(\"a\")\n}",
+      "files": {
+        "snapshots/unit.inner.txt": "a\n"
+      },
+      "update": false
+    },
+    "expect": {
+      "records": [
+        {
+          "kind": "test-result",
+          "test": "t",
+          "case": "",
+          "status": "pass",
+          "evidence": {},
+          "rule": "LANG-14-02"
+        }
+      ],
+      "files": {
+        "snapshots/unit.inner.txt": "a\n"
+      }
+    }
+  }
+]

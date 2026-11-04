@@ -1,0 +1,848 @@
+[
+  {
+    "name": "constructor_expected_failure",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\nfunc take(f: owned Failure) { report f }\nfunc make() { take(A()) }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {}
+    }
+  },
+  {
+    "name": "inferred_single",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail A() }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function one": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "inferred_empty",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int => 1"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function one": {
+          "identities": [],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "written_exact",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int fails A { fail A() }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function one": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "written_superset",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int fails A, B { fail A() }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function one": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "written_missing",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int fails B { fail A() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-060"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "written_non_error",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int fails Int => 1"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "forward_chain",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int => two() or fail\ntry func two() Int => three() or fail\ntry func three() Int { fail A() }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function one": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        },
+        "function two": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        },
+        "function three": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "mutual_recursion",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one(stop: Bool) Int { if stop { fail A() }\n return two(stop) or fail }\ntry func two(stop: Bool) Int { if stop { fail B() }\n return one(stop) or fail }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function one": {
+          "identities": [
+            "A@<single>/main",
+            "B@<single>/main"
+          ],
+          "open": false
+        },
+        "function two": {
+          "identities": [
+            "A@<single>/main",
+            "B@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "handled",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail A() }\nrecovers func recoverIt() Int => one() or recover 0"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function recoverIt": {
+          "identities": [],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "handler_replacement",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail A() }\ntry recovers func replace() Int fails B => one() catch f { report f\n fail B() }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function replace": {
+          "identities": [
+            "B@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "handler_propagation",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail A() }\ntry func again() Int fails A => one() catch f { fail move f }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function again": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "open_parameter",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func again(f: owned Failure) Int { fail move f }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function again": {
+          "identities": [],
+          "open": true
+        }
+      }
+    }
+  },
+  {
+    "name": "open_bound_refused",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func again(f: owned Failure) Int fails A { fail move f }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-060"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "closed_exhaustive",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail A() }\nrecovers func use() Int => one() catch f { recover match move f { is A => 1 } }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {}
+    }
+  },
+  {
+    "name": "closed_missing",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one(stop: Bool) Int { if stop { fail A() }\n fail B() }\nrecovers func use(stop: Bool) Int => one(stop) catch f { recover match move f { is A => 1 } }"
+    },
+    "expect": {
+      "codes": [
+        "E-MAT-001"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "open_match",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\nrecovers func use(f: owned Failure) Int => match move f { is A => 1 }"
+    },
+    "expect": {
+      "codes": [
+        "E-MAT-001"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "stored_outcome",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail A() }\nrecovers func use() Int { let result = one()\n return match move result { success(n) => n\n failure(f) => match move f { is A => 1 } } }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {}
+    }
+  },
+  {
+    "name": "bounded_callback",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func invoke(f: try fn() Int fails A) Int fails A => f() or fail"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function invoke": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "open_callback",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func invoke(f: try fn() Int) Int fails A => f() or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-060"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "callback_bad_assignment",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail B() }\ntry func invoke(f: try fn() Int fails A) Int => f() or fail\ntry func use() Int => invoke(one) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "generic_call",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one[T](x: T) Int { fail A() }\ntry func two() Int fails A => one(1) or fail"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function two": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "bounded_interface",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ninterface Reader { try func read(self) Int fails A }\ntry func use(r: alias dynamic Reader) Int fails A => r.read() or fail"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function use": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "interface_bad_implementation",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ninterface Reader { try func read(self) Int fails A }\nclass Bad implements Reader { try func read(self) Int fails B { fail B() } }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-080"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "await_propagation",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\nasync try func one() Int { fail A() }\nasync try func two() Int fails A => await one() or fail"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function two": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "fail_needs_failure",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func wrong() Int { fail 1 }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "interface_inferred_bad",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ninterface Reader { try func read(self) Int fails A }\nclass Bad implements Reader { try func read(self) Int { fail B() } }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-080"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "interface_inferred_good",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ninterface Reader { try func read(self) Int fails A }\nclass Good implements Reader { try func read(self) Int { fail A() } }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {}
+    }
+  },
+  {
+    "name": "guarded_identity_not_cover",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail A() }\nrecovers func use(flag: Bool) Int => one() catch f { recover match move f { is A when flag => 1 } }"
+    },
+    "expect": {
+      "codes": [
+        "E-MAT-001"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "closed_catchall_kept",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail A() }\nfunc use() Int => one() catch f { recover match move f { otherwise(e) => { report e\n give 1 } } }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {}
+    }
+  },
+  {
+    "name": "narrowed_is_binding",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail A() }\ntry func use() Int fails A => one() catch f { recover match move f { is A as same => fail move same } }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "handler_residual",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one(stop: Bool) Int { if stop { fail A() }\n fail B() }\ntry recovers func use(stop: Bool) Int fails B => one(stop) catch f { recover match move f { is A => 1\n otherwise(other) => fail move other } }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function use": {
+          "identities": [
+            "B@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "annotated_failure_retains_origin",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int fails A { let f: Failure = A()\n fail move f }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function one": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "mutable_failure_open",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int fails A { let mut f: Failure = A()\n report f\n f = B()\n fail move f }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-060"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "branch_failure_join",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one(stop: Bool) Int fails A { fail if stop { give A() } else { give B() } }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-060"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "branch_outcome_join",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail A() }\ntry func two() Int { fail B() }\ntry func three(stop: Bool) Int fails A => (if stop { give one() } else { give two() }) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-060"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "bounded_lambda",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func call(f: try fn() Int fails A) Int fails A => f() or fail\ntry func use() Int fails A => call(try fn() Int fails A => fail A()) or fail"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function use": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "lambda_bad_bound",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\nrecovers func use() { let f = try fn() Int fails A => fail B()\n discard f() or recover 0 }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-060"
+      ],
+      "failures": {}
+    }
+  },
+  {
+    "name": "contextual_fails_name",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func fails() Int fails A { fail A() }\ntry func use() Int fails A { let callback = fails\n return callback() or fail }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function use": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "qualified_nominal_match",
+    "input": {
+      "source": "import sample.left as left\nimport sample.right as right\ntry func choose(stop: Bool) Int fails left.Missing, right.Missing { if stop { return left.read() or fail }\n return right.read() or fail }\nrecovers func use(stop: Bool) Int => choose(stop) catch f { recover match move f { is left.Missing => 1\n is right.Missing => 2 } }",
+      "modules": {
+        "sample.left": "export error Missing { code: \"unit.left\"\n}\nexport try func read() Int fails Missing { fail Missing() }",
+        "sample.right": "export error Missing { code: \"unit.right\"\n}\nexport try func read() Int fails Missing { fail Missing() }"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_nominal_missing",
+    "input": {
+      "source": "import sample.left as left\nimport sample.right as right\ntry func choose(stop: Bool) Int fails left.Missing, right.Missing { if stop { return left.read() or fail }\n return right.read() or fail }\nrecovers func use(stop: Bool) Int => choose(stop) catch f { recover match move f { is left.Missing => 1 } }",
+      "modules": {
+        "sample.left": "export error Missing { code: \"unit.left\"\n}\nexport try func read() Int fails Missing { fail Missing() }",
+        "sample.right": "export error Missing { code: \"unit.right\"\n}\nexport try func read() Int fails Missing { fail Missing() }"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-MAT-001"
+      ]
+    }
+  },
+  {
+    "name": "foreign_stays_open",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n}\ntrusted try func foreign() Int fails A\ntry func use() Int fails A => foreign() or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001",
+        "E-EFF-060"
+      ]
+    }
+  },
+  {
+    "name": "unwritten_module_stays_open",
+    "input": {
+      "source": "import sample.left as left\ntry func use() Int fails left.Missing => left.read() or fail",
+      "modules": {
+        "sample.left": "export error Missing { code: \"unit.left\"\n}\nexport try func read() Int { fail Missing() }"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-060"
+      ]
+    }
+  },
+  {
+    "name": "annotate_preserves",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int fails A { fail annotate(A(), \"context\") }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "outcome_constructor_preserves",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int fails A { let result: Outcome[Int] = Outcome.failure(A())\n return move result or fail }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "outcome_map_preserves",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\ntry func one() Int { fail A() }\ntry func two() Int fails A => one().map(pure fn(x: Int) Int => x) or fail"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic_identity_preserves",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\nfunc identity[T](x: owned T) T where T: linear => move x\ntry func one() Int fails A { fail identity(A()) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "annotate_spelling_not_identity",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\nfunc annotate(f: owned Failure, note: StringView) Failure { report f\n return B() }\ntry func one() Int fails A { fail annotate(A(), \"context\") }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-060"
+      ]
+    }
+  },
+  {
+    "name": "outcome_return_without_origin_open",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n }\nerror B { code: \"unit.b\"\n }\nfunc make() Outcome[Int] => Outcome.failure(A())\ntry func one() Int fails A => make() or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-060"
+      ]
+    }
+  },
+  {
+    "name": "mutable_callback_stays_open",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\ntry func one() Int { fail A() }\ntry func two() Int { fail B() }\ntry func use() Int fails A {\nlet mut cb: dynamic try fn() Int = one\nlet next = two\ncb = move next\nreturn cb() or fail\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-060"
+      ]
+    }
+  },
+  {
+    "name": "mutable_inferred_callback_accepts_other_failures",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\ntry func one() Int { fail A() }\ntry func two() Int { fail B() }\nrecovers func use() Int {\nlet mut cb = one\nlet next = two\ncb = move next\nreturn cb() or recover 0\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aspect_replaces_failures",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\nerror C { code: \"unit.c\"\n}\naspect change[R]() { on failure(f: Failure) R { report f\nfail B() } }\n@change()\ntry func work() Int fails B { fail A() }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function work": {
+          "identities": [
+            "B@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "aspect_recovers_failures",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\nerror C { code: \"unit.c\"\n}\naspect handle[R]() { on failure(f: Failure) R { report f\nreturn 1 } }\n@handle()\ntry func work() Int fails B { fail A() }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function work": {
+          "identities": [],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "aspect_nontry_escape",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\nerror C { code: \"unit.c\"\n}\naspect change[R]() { before { fail A() }\non failure(f: Failure) R { report f\nfail B() } }\n@change()\nfunc work() Int => 1"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "failures": {
+        "function work": {
+          "identities": [
+            "B@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "aspect_inner_handles_outer_before",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\nerror C { code: \"unit.c\"\n}\naspect outside[R]() { before { fail A() } }\naspect inside[R]() { on failure(f: Failure) R { report f\nfail B() } }\n@outside()\n@inside()\ntry func work() Int fails B { fail C() }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function work": {
+          "identities": [
+            "B@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "aspect_outer_handles_inner",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\nerror C { code: \"unit.c\"\n}\naspect outside[R]() { on failure(f: Failure) R { report f\nfail A() } }\naspect inside[R]() { before { fail B() } }\n@outside()\n@inside()\ntry func work() Int fails A { fail C() }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function work": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "aspect_passes_failure_origin",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\nerror C { code: \"unit.c\"\n}\naspect pass[R]() { on failure(f: Failure) R { fail move f } }\n@pass()\ntry func work() Int fails A { fail A() }"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function work": {
+          "identities": [
+            "A@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "contract_forbids_failure_closes_set",
+    "input": {
+      "source": "import sample.api { read }\ntry func work() Int fails A => read() or fail\nerror A { code: \"unit.a\"\n}",
+      "modules": {
+        "sample.api": "contract Total { forbids fail\n}\nexport Total try func read() Int => 1"
+      }
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function work": {
+          "identities": [],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "aspect_unreachable_handler",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n}\naspect change[R]() { on failure(f: Failure) R { report f\nfail A() } }\n@change()\nfunc work() Int => 1\n"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function work": {
+          "identities": [],
+          "open": false
+        }
+      }
+    }
+  },
+  {
+    "name": "aspect_observation_prepared",
+    "input": {
+      "source": "error A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\nobservation Trace { tier: Int required: none\n}\naspect change[R]() { on failure(f: Failure) R { report f\nfail B() } }\n@observe(Trace)\n@change()\ntry func work() Int fails B { capture tier = 1\nfail A() }\n"
+    },
+    "expect": {
+      "codes": [],
+      "failures": {
+        "function work": {
+          "identities": [
+            "B@<single>/main"
+          ],
+          "open": false
+        }
+      }
+    }
+  }
+]

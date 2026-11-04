@@ -1,0 +1,14 @@
+// accept
+// requires: runtime
+// execute: 1 passed, 0 failed
+// covers: LANG-14-02
+// tests: run
+
+func first(names: List[String]) String? {
+  let name = names.get(0)
+  return copy name
+}
+
+test "an optional compared with a literal" {
+  expect first(List.of("a")) == "a"
+}

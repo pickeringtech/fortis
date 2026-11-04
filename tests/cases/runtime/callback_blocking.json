@@ -1,0 +1,37 @@
+[
+  {
+    "name": "pool_callback",
+    "input": {
+      "source": "import fortis.host { Console }\nasync func main(console: Console) {\n    scope tasks {\n        let work = tasks.launchBlocking(fn once() Int => 3)\n        let result = await work\n        console.print(\"${result}\")\n    }\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "aspect_claimed",
+    "input": {
+      "source": "import fortis.host { Console }\naspect start(cb: fn() Int) {\n  needs out: Console\n  before { out.print(\"${cb()}\") }\n  after(result: Void) { out.print(\"after\") }\n}\npure noalloc func work() Int => 42\n@start(work)\nasync func wrapped(console: Console) { console.print(\"body\") }\nasync func main(console: Console) {\n  let pending = wrapped(console)\n  console.print(\"created\")\n  await pending\n  discard wrapped(console)\n  console.print(\"done\")\n}\n"
+    },
+    "expect": [
+      "created",
+      "42",
+      "body",
+      "after",
+      "done"
+    ]
+  },
+  {
+    "name": "aspect_contract_async",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\naspect start(cb: fn() Int) {\n  needs out: Console\n  before { out.print(\"${cb()}\") }\n  after(result: Void) { out.print(\"after\") }\n}\npure noalloc func work() Int => 42\n@start(work)\nLater func wrapped(console: Console) { console.print(\"body\") }\nasync func main(console: Console) {\n  let pending = wrapped(console)\n  console.print(\"created\")\n  await pending\n  discard wrapped(console)\n  console.print(\"done\")\n}\n"
+    },
+    "expect": [
+      "created",
+      "42",
+      "body",
+      "after",
+      "done"
+    ]
+  }
+]

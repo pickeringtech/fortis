@@ -1,0 +1,34 @@
+// accept
+// requires: runtime
+// execute: 42|21p|GBP!|Timestamp(at: 5) [Timestamp(at: 1)]
+// D-980: a class of the program named like a standard-library class (`Money`, `Currency` of `fortis.money`)
+// builds natively: its methods and its display belong to the program's own struct, on every backend. A derived
+// display shows the source name (`Timestamp(at: 5)`, not `Timestamp@main(...)`) on every backend too.
+// covers: LANG-04-04
+import fortis.host { Console }
+
+class Money implements Displayable {
+  export pennies: Int<0..1000>
+  export pure func doubled(self) Int => self.pennies * 2
+  export pure func display(self, into: editable Builder) {
+    into.append("${self.pennies}p")
+  }
+}
+
+class Timestamp derive Displayable {
+  export at: Int
+}
+
+class Currency {
+  export code: String
+  export func shout(self) String => "${self.code}!"
+}
+
+func main(console: Console) {
+  let m = Money(pennies: 21)
+  console.print("${m.doubled()}")
+  console.print("${m}")
+  let c = Currency(code: "GBP")
+  console.print(c.shout())
+  console.print("${Timestamp(at: 5)} ${List.of(Timestamp(at: 1))}")
+}

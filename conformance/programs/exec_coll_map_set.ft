@@ -12,7 +12,7 @@ class Tag implements Equatable, Hashable {
   export label: String
   export weight: Int
   export pure func equals(self, other: Tag) Bool => self.label == other.label
-  export pure func hash(self, into: editable Hasher) Void {
+  export pure func hash(self, into: editable Hasher) {
   }
 }
 

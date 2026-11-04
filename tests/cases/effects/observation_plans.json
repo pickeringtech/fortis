@@ -1,0 +1,130 @@
+[
+  {
+    "name": "empty",
+    "input": {
+      "source": "observation Trace {  }\n@observe(Trace)\nnoalloc func work() {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-030"
+      ],
+      "line": 2
+    }
+  },
+  {
+    "name": "trivial",
+    "input": {
+      "source": "observation Trace { value: Int required: none }\n@observe(Trace)\nnoalloc func work() {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-030"
+      ],
+      "line": 2
+    }
+  },
+  {
+    "name": "allocating",
+    "input": {
+      "source": "observation Trace { value: String<scalars: 0..8> required: none }\n@observe(Trace)\nnoalloc func work() {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-030"
+      ],
+      "line": 2
+    }
+  },
+  {
+    "name": "async_empty",
+    "input": {
+      "source": "observation Trace {  }\n@observe(Trace)\nnoalloc async func work() {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-030"
+      ],
+      "line": 2
+    }
+  },
+  {
+    "name": "ordinary",
+    "input": {
+      "source": "observation Trace {  }\n@observe(Trace)\n func work() {}\n"
+    },
+    "expect": {
+      "codes": [],
+      "line": 2
+    }
+  },
+  {
+    "name": "contract",
+    "input": {
+      "source": "contract Fast { noalloc }\nobservation Trace {}\n@observe(Trace)\nFast func work() {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-030"
+      ],
+      "line": 3
+    }
+  },
+  {
+    "name": "method",
+    "input": {
+      "source": "observation Trace {}\nclass Worker {\n@observe(Trace)\nnoalloc func work(self) {}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-030"
+      ],
+      "line": 3
+    }
+  },
+  {
+    "name": "associated",
+    "input": {
+      "source": "observation Trace {}\nclass Worker {\n@observe(Trace)\nnoalloc func work() {}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-030"
+      ],
+      "line": 3
+    }
+  },
+  {
+    "name": "shadow",
+    "input": {
+      "source": "observation Trace {}\naspect observe(schema: ObservationSchema) { metadata }\n@observe(Trace)\nnoalloc func work() {}\n"
+    },
+    "expect": {
+      "codes": [],
+      "line": 3
+    }
+  },
+  {
+    "name": "dependency",
+    "input": {
+      "package": "tests/fixtures/effects/observation_plan/app"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-030"
+      ],
+      "line": 2
+    }
+  },
+  {
+    "name": "failure_capture",
+    "input": {
+      "source": "import fortis.host { Console }\n\nexport error TooBig {\n  code: \"demo.too_big\"\n  payload { limit: Int }\n}\n\nobservation Check {\n  input: Int        required: all\n  result: Int       required: success\n  limit: Int        required: failure\n}\n\n@observe(Check)\nnoalloc try func checked(n: Int<0..1000>) Int {\n  capture input = n\n  if n > 100 {\n    capture limit = 100\n    fail TooBig(limit: 100)\n  }\n  capture result = n\n  return n\n}\n\nrecovers func main(console: Console) {\n  let a = checked(42) or recover -1\n  console.print(\"${a}\")\n  let b = checked(500) catch e {\n    console.print(\"caught ${e.code}\")\n    recover -1\n  }\n  discard b\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-030"
+      ],
+      "line": 14
+    }
+  }
+]

@@ -1,0 +1,442 @@
+[
+  {
+    "name": "absent",
+    "input": {
+      "manifest": ""
+    },
+    "expect": {
+      "settings": [
+        false,
+        false
+      ]
+    }
+  },
+  {
+    "name": "empty",
+    "input": {
+      "manifest": "lint:\n"
+    },
+    "expect": {
+      "settings": [
+        false,
+        false
+      ]
+    }
+  },
+  {
+    "name": "baseline",
+    "input": {
+      "manifest": "lint:\n  level: baseline\n"
+    },
+    "expect": {
+      "settings": [
+        false,
+        false
+      ]
+    }
+  },
+  {
+    "name": "strict",
+    "input": {
+      "manifest": "lint:\n  level: strict\n"
+    },
+    "expect": {
+      "settings": [
+        true,
+        false
+      ]
+    }
+  },
+  {
+    "name": "enable",
+    "input": {
+      "manifest": "lint:\n  enable: [no-local-mutation]\n"
+    },
+    "expect": {
+      "settings": [
+        false,
+        true
+      ]
+    }
+  },
+  {
+    "name": "both",
+    "input": {
+      "manifest": "lint:\n  level: strict\n  enable: [no-local-mutation]\n"
+    },
+    "expect": {
+      "settings": [
+        true,
+        true
+      ]
+    }
+  },
+  {
+    "name": "empty_enable",
+    "input": {
+      "manifest": "lint:\n  enable: []\n"
+    },
+    "expect": {
+      "settings": [
+        false,
+        false
+      ]
+    }
+  },
+  {
+    "name": "quoted",
+    "input": {
+      "manifest": "lint:\n  level: \"strict\"\n  enable: [\"no-local-mutation\"]\n"
+    },
+    "expect": {
+      "settings": [
+        true,
+        true
+      ]
+    }
+  },
+  {
+    "name": "bad_section",
+    "input": {
+      "manifest": "lint: strict\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "section_list",
+    "input": {
+      "manifest": "lint: []\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "unknown_key",
+    "input": {
+      "manifest": "lint:\n  module: price\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "unknown_level",
+    "input": {
+      "manifest": "lint:\n  level: severe\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "bool_level",
+    "input": {
+      "manifest": "lint:\n  level: true\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "list_level",
+    "input": {
+      "manifest": "lint:\n  level: [strict]\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "unknown_lint",
+    "input": {
+      "manifest": "lint:\n  enable: [unknown]\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "scalar_enable",
+    "input": {
+      "manifest": "lint:\n  enable: no-local-mutation\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "bool_enable",
+    "input": {
+      "manifest": "lint:\n  enable: false\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "quoted_enable",
+    "input": {
+      "manifest": "lint:\n  enable: \"[no-local-mutation]\"\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "bad_list",
+    "input": {
+      "manifest": "lint:\n  enable: [no-local-mutation\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "nested",
+    "input": {
+      "manifest": "lint:\n  enable:\n    no-local-mutation: true\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "override_baseline",
+    "input": {
+      "manifest": "lint:\n  level: strict\n  enable: [no-local-mutation]\n",
+      "flags": [
+        "--lint-level",
+        "baseline"
+      ]
+    },
+    "expect": {
+      "settings": [
+        false,
+        true
+      ]
+    }
+  },
+  {
+    "name": "override_strict",
+    "input": {
+      "manifest": "lint:\n  level: strict\n  enable: [no-local-mutation]\n",
+      "flags": [
+        "--lint-level",
+        "strict"
+      ]
+    },
+    "expect": {
+      "settings": [
+        true,
+        true
+      ]
+    }
+  },
+  {
+    "name": "override_enable",
+    "input": {
+      "manifest": "lint:\n  level: strict\n  enable: [no-local-mutation]\n",
+      "flags": [
+        "--lint",
+        "no-local-mutation"
+      ]
+    },
+    "expect": {
+      "settings": [
+        true,
+        true
+      ]
+    }
+  },
+  {
+    "name": "unused_default",
+    "input": {
+      "manifest": "",
+      "files": {
+        "src/main.ft": "import shop.helper { value }\nfunc main() {}\n",
+        "src/helper.ft": "export pure noalloc func value() Int => 1\n"
+      },
+      "flags": []
+    },
+    "expect": {
+      "diagnostics": [
+        [
+          "E-NAM-007",
+          "warning"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "unused_strict",
+    "input": {
+      "manifest": "lint:\n  level: strict\n",
+      "files": {
+        "src/main.ft": "import shop.helper { value }\nfunc main() {}\n",
+        "src/helper.ft": "export pure noalloc func value() Int => 1\n"
+      },
+      "flags": []
+    },
+    "expect": {
+      "diagnostics": [
+        [
+          "E-NAM-007",
+          "error"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "unused_override",
+    "input": {
+      "manifest": "lint:\n  level: strict\n",
+      "files": {
+        "src/main.ft": "import shop.helper { value }\nfunc main() {}\n",
+        "src/helper.ft": "export pure noalloc func value() Int => 1\n"
+      },
+      "flags": [
+        "--lint-level",
+        "baseline"
+      ]
+    },
+    "expect": {
+      "diagnostics": [
+        [
+          "E-NAM-007",
+          "warning"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "test_module_strict",
+    "input": {
+      "manifest": "lint:\n  level: strict\n",
+      "files": {
+        "src/helper.ft": "export pure noalloc func value() Int => 1\n",
+        "tests/main.ft": "import shop.helper { value }\ntest \"ok\" { expect true }\n"
+      },
+      "flags": []
+    },
+    "expect": {
+      "diagnostics": [
+        [
+          "E-NAM-007",
+          "error"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "test_module_local",
+    "input": {
+      "manifest": "lint:\n  enable: [no-local-mutation]\n",
+      "files": {
+        "src/main.ft": "func main() {}\n",
+        "tests/main.ft": "test \"ok\" { let mut n = 1\n expect n == 1 }\n"
+      },
+      "flags": []
+    },
+    "expect": {
+      "diagnostics": [
+        [
+          "E-EFF-080",
+          "warning"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "src_module_local",
+    "input": {
+      "manifest": "lint:\n  enable: [no-local-mutation]\n",
+      "files": {
+        "src/main.ft": "func main() { let mut n = 1 }\n"
+      },
+      "flags": []
+    },
+    "expect": {
+      "diagnostics": [
+        [
+          "E-EFF-080",
+          "warning"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "refinement_strict",
+    "input": {
+      "manifest": "lint:\n  level: strict\n",
+      "files": {
+        "src/main.ft": "import shop.limits { maxQty }\nexport pure noalloc func capped(n: Int<1..maxQty>) Int => n\n",
+        "src/limits.ft": "export const maxQty = 50\n"
+      },
+      "flags": []
+    },
+    "expect": {
+      "diagnostics": []
+    }
+  },
+  {
+    "name": "inferred_claims",
+    "input": {
+      "manifest": "lint:\n  level: strict\n",
+      "files": {
+        "src/main.ft": "export func value() Int => 1\n"
+      },
+      "flags": []
+    },
+    "expect": {
+      "diagnostics": [
+        [
+          "E-EFF-070",
+          "warning"
+        ],
+        [
+          "E-EFF-070",
+          "warning"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "duplicate_level",
+    "input": {
+      "manifest": "lint:\n  level: baseline\n  level: strict\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "duplicate_section",
+    "input": {
+      "manifest": "lint:\n  level: baseline\nlint:\n  level: strict\n"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "unused_strict_and_local",
+    "input": {
+      "manifest": "lint:\n  level: strict\n  enable: [no-local-mutation]\n",
+      "files": {
+        "src/main.ft": "import shop.helper { value }\nfunc main() { let mut n = 1 }\n",
+        "src/helper.ft": "export pure noalloc func value() Int => 1\n"
+      }
+    },
+    "expect": {
+      "diagnostics": [
+        [
+          "E-NAM-007",
+          "error"
+        ]
+      ]
+    }
+  }
+]

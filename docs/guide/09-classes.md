@@ -167,9 +167,9 @@ class Person {
 }
 
 try func main(console: Console) {
-  let ada = Person.create("Ada" as String, 36) or fail
+  let ada = Person.create("Ada", 36) or fail
   console.print("${ada.name} is ${ada.age()}")
-  let nobody = Person.create("" as String, 0) or fail
+  let nobody = Person.create("", 0) or fail
   console.print("not reached")
 }
 ```
@@ -262,7 +262,7 @@ class Counter {
 }
 
 func main(console: Console) {
-  let mut hits = Counter.start("hits" as String)
+  let mut hits = Counter.start("hits")
   hits.bump()
   hits.bump()
   console.print("value ${hits.value()}")
@@ -595,6 +595,22 @@ type parameter whose bound grants `I` (directly or through an interface that req
 `dynamic J` where `J` is `I` or requires it; any other conversion is `E-TYP-040`. An `async` method called
 through `dynamic` allocates its future, and such a call is rejected in `noalloc` code (LR 9.5).
 
+Two more values never become `dynamic`. A value whose destruction may block (its class's `cleanup`, or a
+field's, has `block`) is `E-EFF-020`, since a `dynamic` value's destruction is charged without `block` (X-875);
+a closure whose environment's destruction may block cannot become a `dynamic fn` for the same reason (X-881). A
+linear value is `E-OBL-003`, since a `dynamic` value is not linear and its obligation would be lost (X-880). The
+same checks hold wherever the conversion happens: the value itself, inside an optional, a tuple element or a
+record field. A collection converts element by element, where each element is made: `List.of(Plain(k: 1))`
+where a `List[dynamic I]` is expected is fine, but a `List[Plain]` already built is not a `List[dynamic I]`
+(`E-TYP-040`; LR 6.12, LR 9.5, LR 11.3). Nor is a `List[(Plain, Int)]` a `List[(dynamic I, Int)]`, nor a
+function returning `Plain?` one returning `dynamic I?`: nothing becomes `dynamic` inside a type argument or a
+callable's result, at any depth (X-882).
+
+Lending is not converting. A value lent to a read parameter of a `dynamic` type, as in `use(l)` with
+`func use(g: dynamic Getter)`, stays the caller's: it makes no new value and the caller still destroys it, so only
+the interface check applies there. A linear value, or one whose destruction may block, can be lent this way, and
+the caller consumes or destroys it afterwards (X-883).
+
 ## Mixins
 
 A mixin contributes method bodies to the classes that apply it with `with`. It declares what it needs as
@@ -668,7 +684,8 @@ func main() {
 An enum is a closed set of variants, each optionally carrying named payload fields (LR 9.7). A variant is
 constructed as `Enum.Variant` or `Enum.Variant(field: value)`, and the `Enum.` prefix may be left out wherever the
 expected type is already that enum: in a `match` arm pattern, a `return`, an argument, a field initialiser, an
-annotated `let`, or the right side of a comparison such as `severity == Error` (LR 9.7). If the bare name is also a
+annotated `let`, or either side of an equality comparison whose other operand supplies the enum, such as
+`severity == Error` or `Error != severity` (LR 5.6, LR 9.7, X-781). If the bare name is also a
 class, an error or another type in scope, it is ambiguous, and the checker asks for `Severity.Error` (`E-TYP-040`),
 so a name never quietly means something else. Enums may have methods and implement interfaces, and an enum whose payloads are all
 trivial is itself trivial (LR 9.7).
@@ -729,7 +746,7 @@ arm (LR 9.8).
 | Pattern | Matches |
 |---|---|
 | `name` | anything, and binds it |
-| `_` | anything |
+| `_` | anything, binding nothing; over a linear value it is `E-OBL-001` where the match owns what it matches (LR 9.8) |
 | a literal | an equal integer, string or Boolean |
 | `a..b`, `a..<b`, `a..`, `..<b` | an integer scrutinee whose value lies in the interval |
 | `Variant`, `Variant(field: name)`, `Variant(name)` | an enum variant, binding its payload |
@@ -738,9 +755,12 @@ arm (LR 9.8).
 | `is ErrorName(…)` | a failure of a declared kind |
 | `Name(field: p, …)` | a class, consuming it (`match move` only) |
 | `(p1, p2)`, `{ field: p }` | a tuple, an anonymous record |
-| `otherwise` | the rest, for open types only |
+| `otherwise` | the rest, for open types only; like `_`, it may not drop a linear value |
 
-These are the patterns of LR 9.8; patterns nest, and an arm may add a guard with `when` (LR 9.8). A guarded arm
+These are the patterns of LR 9.8; patterns nest, and an arm may add a guard with `when` (LR 9.8). A `_` or a bare
+`otherwise` binds nothing, so in a `match` that owns its subject (a fresh value, or `match move`) or a destructuring
+`let` it destroys what it matches: over a linear value or part, such as an `Outcome` in a tuple or a payload, it is
+`E-OBL-001`. Bind that part to a name and consume it. A `Failure` matched there is discharged (LR 9.8, X-869). A guarded arm
 does not count toward exhaustiveness.
 
 ```fortis

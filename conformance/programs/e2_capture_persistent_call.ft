@@ -1,0 +1,7 @@
+// reject: E-EFF-001
+// covers: LANG-08-02, LANG-11-03
+// X-762: captured state is persistent across invocations.
+class Cell { export n: Int }
+pure noalloc func set(x: editable Cell) { x.n = 1 }
+func make() { let mut x = Cell(n: 0)
+  let f = pure noalloc fn mut[move x]() { set(editable x) } }

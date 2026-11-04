@@ -1,0 +1,28 @@
+// accept
+// execute: ok
+// requires: runtime
+// covers: LANG-14-01, LANG-14-02, LANG-14-03, LANG-14-04
+import fortis.host { Console }
+func answer() Int { return 42 }
+examples {
+  test "answer example" { expect answer() == 42 }
+  test "answer rows" cases {
+    "answer": { n: 42 }
+  } as row { expect answer() == row.n }
+  property "identity example" forall (n: Int<0..3>) { expect n == n }
+}
+class Box {
+  export value: Int
+  func get(self) Int { return self.value }
+  examples {
+    test "member example" {
+      let box = Box(value: 3)
+      expect box.get() == 3
+    }
+  }
+}
+examples {
+  test "class example" { let box = Box(value: 2)
+    expect box.get() == 2 }
+}
+func main(console: Console) { console.print("ok") }

@@ -1,47 +1,73 @@
-"""DEL-43 criterion 3 (LANG-11-05): weakening an exported function's written modifiers is reported by `check`.
+"""API-claim and opt-in lint records from both checker commands (LR 11.2-11.3, X-807).
 
-`python3 -I conformance/tools/api_check.py [--json]`
-
-Each fixture directory of `conformance/api` holds `old.ft` and `new.ft`. `fortisc check --api-baseline old.ft new.ft
---json` must report an `E-EFF-040` warning on exactly the lines of `new.ft` marked `// expect: E-EFF-040` and nothing
-else; each record must be schema-valid (diagnostics.validate) and the check must still succeed (a warning is not an
-error). Both versions must check without records on their own.
+A fixture has old.ft/new.ft, or expect.json selects old/new package paths and command arguments.
+Every expected warning is marked // expect: CODE in the new source. Both versions type-check without
+options; warning-only checking must still succeed and both commands must emit identical valid records.
 """
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
+ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 sys.path.insert(0, HERE)
-import diagnostics  # noqa: E402
+import diagnostics
 
-FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
-API = os.path.join(ROOT, "conformance", "api")
+FORTISC = os.path.join(ROOT, 'compiler', 'target', 'release', 'fortisc')
+API = os.path.join(ROOT, 'conformance', 'api')
+
+
+def expected_records(source):
+    return [(code, i) for i, line in enumerate(source.splitlines(), 1) if '// expect:' in line
+            for code in re.findall(r'E-[A-Z]+-\d{3}', line.split('// expect:', 1)[1])]
+
+
+def canonical(records):
+    out = []
+    for record in records:
+        r = dict(record)
+        r['file'] = os.path.relpath(os.path.abspath(r['file']), ROOT)
+        out.append(r)
+    return sorted(out, key=lambda r: json.dumps(r, sort_keys=True))
 
 
 def main(argv):
     rows, problems = [], 0
-    for d in sorted(x for x in os.listdir(API) if os.path.isdir(os.path.join(API, x))):
-        old, new = os.path.join(API, d, "old.ft"), os.path.join(API, d, "new.ft")
-        want = sorted(i for i, l in enumerate(open(new, encoding="utf-8").read().split("\n"), start=1) if re.search(r"//\s*expect:\s*E-EFF-040", l))
-        clean = all(subprocess.run([FORTISC, "check", p], capture_output=True, text=True).returncode == 0 for p in (old, new))
-        r = subprocess.run([FORTISC, "check", "--json", "--api-baseline", old, new], capture_output=True, text=True)
-        recs = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
-        got = sorted(x["line"] for x in recs if x["code"] == "E-EFF-040")
-        invalid = [e for x in recs for e in diagnostics.validate(x)]
-        ok = clean and r.returncode == 0 and got == want and len(recs) == len(got) and not invalid and all(x["severity"] == "warning" for x in recs)
-        problems += not ok
-        rows.append({"fixture": d, "expected_lines": want, "reported_lines": got, "records": recs, "schema_errors": invalid, "ok": ok})
-        print(f"{'PASS' if ok else 'FAIL'} {d}: expected E-EFF-040 at {want or 'no line'}, reported at {got or 'no line'}" + ("" if clean else " (a version has records on its own)") + (f" schema: {invalid}" if invalid else ""))
-    if "--json" in argv:
-        os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
-        json.dump({"rule": "LANG-11-05", "fixtures": rows}, open(os.path.join(ROOT, "build", "api.json"), "w"), indent=1)
-    print("api check: " + ("OK" if problems == 0 else "FAILED"))
-    return 1 if problems else 0
+    commands = {'reference': [sys.executable, '-I', os.path.join(ROOT, 'bin', 'fortis')], 'frontend': [FORTISC]}
+    for d in sorted(p for p in Path(API).iterdir() if p.is_dir()):
+        config = json.loads((d / 'expect.json').read_text()) if (d / 'expect.json').exists() else {}
+        old, new = d / config.get('old', 'old.ft'), d / config.get('new', 'new.ft')
+        args = [str(old) if a == '{old}' else a for a in config.get('args', ['--api-baseline', '{old}'])]
+        sources = sorted(new.rglob('*.ft')) if new.is_dir() else [new]
+        want = sorted((os.path.relpath(p, ROOT), code, line) for p in sources for code, line in expected_records(p.read_text()))
+        observed = {}
+        for backend, command in commands.items():
+            def run(options):
+                return subprocess.run(command + ['check', '--format', 'json'] + [str(o) for o in options], capture_output=True, text=True, cwd=ROOT, timeout=120)
+            clean = all(run([p]).returncode == 0 for p in (old, new))
+            result = run(args + [new])
+            records = [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
+            got = sorted((os.path.relpath(os.path.abspath(r['file']), ROOT), r['code'], r['line']) for r in records)
+            invalid = [error for r in records for error in diagnostics.validate(r)]
+            ok = clean and result.returncode == config.get("exit", 0) and got == want and not invalid and all(r['severity'] == config.get("severity", "warning") for r in records)
+            observed[backend] = canonical(records)
+            rows.append({'fixture': d.name, 'backend': backend, 'records': records, 'ok': ok, 'schema_errors': invalid})
+            problems += not ok
+            print(f"{'PASS' if ok else 'FAIL'} {backend} {d.name}: {len(records)} warnings" + ('' if ok else f' expected {want}, got {got}; stderr {result.stderr[-300:]}'), flush=True)
+        if observed['reference'] != observed['frontend']:
+            problems += 1
+            print(f'FAIL {d.name}: warning records differ', flush=True)
+    import lint_settings_check
+    problems += lint_settings_check.run(commands)
+    if '--json' in argv:
+        Path(ROOT, 'build').mkdir(exist_ok=True)
+        Path(ROOT, 'build', 'api.json').write_text(json.dumps({'rule': 'LANG-11-05', 'fixtures': rows}, indent=1) + '\n')
+    print('api check: ' + ('OK' if problems == 0 else 'FAILED'))
+    return int(bool(problems))
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     sys.exit(main(sys.argv[1:]))

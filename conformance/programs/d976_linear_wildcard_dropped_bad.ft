@@ -1,0 +1,102 @@
+// reject: E-OBL-001 (at the marked lines)
+// covers: LANG-10-01, LANG-09-06
+// D-976: a `_`, `otherwise` or wildcard sub-pattern binds nothing, so in a pattern that owns what it matches (an owning
+// `match`, a destructuring `let`) it destroys the value or part it matches: a linear one is E-OBL-001, at the top
+// level or nested (LR 9.8: `_` only for non-linear fields). Before the fix both checkers accepted every one of these
+// and every backend lost the failure.
+import fortis.host { Console }
+import fortis.text { Builder }
+
+export error A {
+    code: "rv.a"
+}
+
+pure try func riskyA(x: Int) Int {
+    if x > 0 {
+        fail A()
+    }
+    return x
+}
+
+class Label {
+    text: String
+}
+
+class OP implements Displayable, Equatable {
+    o: Outcome[Int]
+    n: Int
+    export pure func display(self, into: editable Builder) {
+        into.append("op")
+    }
+    export pure func equals(self, other: OP) Bool => self.n == other.n
+    export convert to Label {
+        return Label(text: "op")
+    }
+}
+
+func mkOP(x: Int) OP => OP(o: riskyA(x), n: 5)
+func mkT(x: Int) (Outcome[Int], Int) {
+    return (riskyA(x), 1)
+}
+func mkR(x: Int) { o: Outcome[Int], n: Int } {
+    return { o: riskyA(x), n: 1 }
+}
+enum Holder {
+    Has(o: Outcome[Int])
+    Empty
+}
+func mkH(x: Int) Holder => Holder.Has(o: riskyA(x))
+
+try func viaOtherwise(x: Int) Int {
+    return match mkOP(x) {
+        otherwise => 3  // reject: E-OBL-001
+    }
+}
+
+try func viaWildcard(x: Int) Int {
+    let op = mkOP(x)
+    return match move op {
+        _ => 3  // reject: E-OBL-001
+    }
+}
+
+try func viaPayload(x: Int) Int {
+    return match mkH(x) {
+        Has(o: _) => 1  // reject: E-OBL-001
+        Empty => 2
+    }
+}
+
+try func viaTuple(x: Int) Int {
+    let (_, n) = mkT(x)  // reject: E-OBL-001
+    return n
+}
+
+try func viaRecord(x: Int) Int {
+    let { o: _, n: n } = mkR(x)  // reject: E-OBL-001
+    return n
+}
+
+func main(out: Console) {
+    let v0 = viaOtherwise(1) catch e {
+        report e
+        recover -1
+    }
+    let v1 = viaWildcard(1) catch e {
+        report e
+        recover -1
+    }
+    let v2 = viaPayload(1) catch e {
+        report e
+        recover -1
+    }
+    let v3 = viaTuple(1) catch e {
+        report e
+        recover -1
+    }
+    let v4 = viaRecord(1) catch e {
+        report e
+        recover -1
+    }
+    out.print("v ${v0} ${v1} ${v2} ${v3} ${v4}")
+}

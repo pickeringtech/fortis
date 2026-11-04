@@ -1,0 +1,39 @@
+// execute: work 3|outcome 7|rv.a|failed -1
+// requires: runtime
+// covers: LANG-11-01
+// D-932: calling an anonymous record's function field, `h.work(args)`, runs the field's value with its signature,
+// effects and outcome, as `(h.work)(args)` does: a pure field from a pure function, a `try` field handled on the line.
+import fortis.host { Console }
+
+export error A {
+  code: "rv.a"
+}
+
+pure try func boom(x: Int) Int {
+  if x > 0 {
+    fail A()
+  }
+  return x
+}
+
+pure func single(h: { work: pure fn(Int) Int }) Int => h.work(3)
+
+try func settle(h: { work: try fn(Int) Int }, x: Int) Int {
+  let n = h.work(x) or fail
+  return n
+}
+
+func main(console: Console) {
+  console.print("work ${single({ work: pure fn(x: Int) Int => x })}")
+  let ok = settle({ work: try fn(x: Int) Int => x }, 7) catch e {
+    report e
+    recover 0
+  }
+  console.print("outcome ${ok}")
+  let bad = settle({ work: boom }, 7) catch e {
+    console.print(e.code)
+    report e
+    recover -1
+  }
+  console.print("failed ${bad}")
+}

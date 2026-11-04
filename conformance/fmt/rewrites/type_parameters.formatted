@@ -1,0 +1,23 @@
+// Formatter rewrite R15 (LR 9.7, D-922): a qualified variant keeps its enum where a type parameter in scope has the
+// variant's name, since the bare name would be the type parameter; with no such type parameter the prefix drops.
+enum Colour derive Equatable {
+  Red
+  Blue
+}
+
+func same[Blue](c: Colour, x: Blue) Bool => c == Colour.Blue
+
+func pick[Blue](x: Blue) Colour {
+  return Colour.Blue
+}
+
+class Box[Red] {
+  c: Colour
+  item: Red
+
+  func isRed(self) Bool => self.c == Colour.Red
+
+  func isBlue(self) Bool => self.c == Blue
+}
+
+func other[T](c: Colour, x: T) Bool => c == Blue

@@ -1,0 +1,7 @@
+// reject: E-OWN-001
+// covers: LANG-07-01, LANG-07-06
+// X-754, D-767: aggregate construction cannot hide ownership transfers.
+class Cell { value: Int
+  cleanup(editable self) { log.info("drop") } }
+func use(xs: List[Cell]) ((alias Cell from xs)?, Cell) { let own = Cell(value: 1)
+  return (xs.get(0), own) }

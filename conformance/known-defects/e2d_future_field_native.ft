@@ -1,0 +1,20 @@
+// execute: 1
+// requires: runtime
+// D-864: native lowering declares a future-typed class field as `impl Future`, which Rust does not allow in a field
+// (rustc E0562), so any class with a `Future[T]` field builds on no native target. The interpreter and the VM print 1.
+// Until native has a representation, R4 keeps the conservative opaque-future charges for such fields (X-821).
+// covers: LANG-12-01
+import fortis.host { Console }
+async func work() Int => 1
+class Holder {
+  export job: Future[Int]
+}
+async recovers func viaField() Int {
+  let h = Holder(job: work())
+  let Holder(job: j) = move h
+  return await j
+}
+async recovers func main(console: Console) {
+  let b = await viaField()
+  console.print("${b}")
+}

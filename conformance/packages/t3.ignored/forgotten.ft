@@ -1,0 +1,2 @@
+// accept
+test "ignored" { expect false }

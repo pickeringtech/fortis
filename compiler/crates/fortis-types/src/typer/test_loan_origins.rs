@@ -6,6 +6,7 @@ fn libs() -> Libraries {
     Libraries {
         libs: vec![Library {
             modules: BTreeMap::new(),
+            test_modules: Default::default(), test_files: Default::default(),
         }],
     }
 }
@@ -59,7 +60,7 @@ fn typ(j: &Json) -> Type {
         "optional" => optional(typ(&a[1])),
         "tuple" => Type::Tuple(a[1..].iter().map(typ).collect()),
         "record" => Type::Record(vec![("value".into(), typ(&a[1]))]),
-        "fn" => Type::Fn {
+        "fn" => Type::Fn { deferred: Default::default(), failures: None,
             capture_origins: Vec::new(),
             params: vec![],
             ret: Box::new(void()),

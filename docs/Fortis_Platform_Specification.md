@@ -237,7 +237,7 @@ Eager construction happens at scope creation in dependency order; an eager cycle
 
 ### 3.5 Provenance
 
-Provenance is a `host` capability feature, not part of the type checker. **Static provenance** is the plan (`fortis.di.plan/v1`, `fortisc elaborate --plan`): for every context, level and slot, the consumer, the slot, the chosen binding, its package and version, the context, the scope, the specificity and the selection reason, and every rejected candidate with the reason it lost; it has no line numbers, so it is the same for every declaration order, and nothing of it is in the generated code. **Live provenance** is recorded only when the `fortis.di.provenance` package is imported and the `Supervisor` capability enables it (the `application` function then takes it as its last input): the generated code records one event per creation (of a held instance or a transient value), per injection of a held instance and per release of a scope's handle (its `cleanup`: a `Shared` instance another holder retains lives on), carrying the event kind, the binding's index in the plan's order and the level, trivial values only, so no instance's field value is ever recorded and nothing needs redaction. A `record` of trivial values is allocation-free natively, so a `noalloc` caller keeps its claim with live provenance on. Correlating the events of one scope instance (instance IDs), the disposal of transient values and of instances a failed construction drops, and the authenticated, redacted inspection below are not in DI schema v1's first measurement and are owned by DEL-40s. Inspection is authenticated, read-only and redacted, and in production is opt-in. History reads the recorded build and configuration, never the current source.
+Provenance is a `host` capability feature, not part of the type checker. **Static provenance** is the plan (`fortis.di.plan/v1`, `fortisc elaborate --plan`): for every context, level and slot, the consumer, the slot, the chosen binding, its package and version, the context, the scope, the specificity and the selection reason, and every rejected candidate with the reason it lost; it has no line numbers, so it is the same for every declaration order, and nothing of it is in the generated code. **Live provenance** is recorded only when the `fortis.di.provenance` package is imported and the `Supervisor` capability enables it (the `application` function then takes it as its last input): the generated code records one event per creation (of a held instance or a transient value), per injection of a held instance and per release of a scope's handle (its `cleanup`: a `Shared` instance another holder retains lives on), carrying the event kind, the binding's index in the plan's order and the level, trivial values only, so no instance's field value is ever recorded and nothing needs redaction. Under the native target plan each `record` queues its own encoded bytes (Language Reference 15, X-814), so a function that asks the wiring for a value while live provenance is on allocates, and its `noalloc` claim is refused (X-839). The elaboration consumes the import: it leaves the elaborated text, as a context does, so it is not an unused import. Correlating the events of one scope instance (instance IDs), the disposal of transient values and of instances a failed construction drops, and the authenticated, redacted inspection below are not in DI schema v1's first measurement and are owned by DEL-40s. Inspection is authenticated, read-only and redacted, and in production is opt-in. History reads the recorded build and configuration, never the current source.
 
 | Code | Rule | Meaning |
 |---|---|---|
@@ -885,6 +885,26 @@ dependencies:
   fortis.http: "^1"
   acme.ledger: "=2.1.3"
 ```
+
+In v0.2 a package may record its lint settings in `project.yaml`:
+
+```yaml
+lint:
+  level: strict
+  enable: [no-local-mutation]
+```
+
+`level` is `baseline` or `strict`; when absent it is `baseline`. `enable` is a list of opt-in
+lint names, currently `no-local-mutation`; when absent it is empty. Unknown lint keys or names and
+wrong value types refuse the manifest with `E-NAM-001`, naming the setting. An absent `lint` section
+keeps the defaults. Lints do not alter typing or disable language checks.
+
+`check`, `test`, `run` and `build`, in both toolchains, and the editor service read these settings.
+Explicit `--lint-level` replaces the file's level for that command; explicit `--lint` replaces its
+opt-in list. These overrides leave the file unchanged (integrator decision X-825 for the owner's
+review, v0.2 R27). Settings apply to every module of that package, including `tests/`; v0.2 has no
+per-module settings (integrator decision X-826 for the owner's review). Each dependency retains its
+own settings. The editor reads the project settings when it opens the package.
 
 A package declares what it contains: library modules, contracts, adapters (with trusted Rust), declarative-head schemas, scaffolds, tests, docs, skills. A lockfile pins every transitive package, feature, native crate, compiler compatibility and provenance record. Vendored, offline builds are required.
 

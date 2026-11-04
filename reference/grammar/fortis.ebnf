@@ -18,9 +18,9 @@ dottedPath      = lowerIdent { "." memberName } ;        (* package segments the
 identList       = ident { "," ident } [ "," ] ;
 
 declaration     = { aspectUse NL } [ "export" ]
-                  ( constDecl | typeDecl | classDecl | enumDecl | errorDecl | interfaceDecl
-                  | implementDecl | mixinDecl | contractDecl | aspectDecl | observationDecl | funcDecl
-                  | testDecl | propertyDecl | headBlock ) ;
+                  ( ( constDecl | typeDecl | classDecl | enumDecl | errorDecl | interfaceDecl
+                  | mixinDecl | contractDecl | aspectDecl | observationDecl | funcDecl ) [ [ NL ] examplesBlock ]
+                | implementDecl | testDecl | propertyDecl | headBlock ) ;
 aspectUse       = "@" lowerIdent [ "(" [ argList ] ")" ] ;         (* the only use of "@"; `@name` alone when the aspect needs no arguments: @ignorable *)
 
 constDecl       = "const" lowerIdent [ ":" type ] "=" constExpr ;
@@ -38,7 +38,7 @@ lifetimeParam   = "[" "lifetime" lowerIdent "]" ;                  (* parsed so 
 upperIdentList  = ( upperIdent [ typeArgs ] | "convert" "from" typeRef )
                   { "," ( upperIdent [ typeArgs ] | "convert" "from" typeRef ) } ; (* derive convert from Customer *)
 typeList        = type { "," type } ;
-classMember     = { aspectUse NL } [ "export" ] ( fieldDecl | constDecl | methodHead [ funcBody ] | convertDecl ) | [ "export" ] injectDecl | cleanupDecl ;
+classMember     = { aspectUse NL } [ "export" ] ( fieldDecl | ( constDecl | methodHead [ funcBody ] | convertDecl ) [ [ NL ] examplesBlock ] ) | [ "export" ] injectDecl | cleanupDecl ;
                                                                     (* a method body is absent exactly when the head is trusted (LR 8.1): signature modules *)
 convertDecl     = [ "try" ] "convert" ( "to" typeRef [ "(" [ "owned" ] "self" ")" ] funcBody
                                       | "from" typeRef "(" [ "owned" ] lowerIdent ")" funcBody ) ;
@@ -101,7 +101,8 @@ modifiers       = { upperIdent } [ "trusted" ] [ "pure" ] [ "noalloc" ] [ "async
                                                                    (* leading upperIdents are named contracts *)
 funcHead        = modifiers "func" lowerIdent funcSignature ;              (* a free function: its name is never a keyword *)
 methodHead      = modifiers "func" memberName funcSignature ;              (* a method or associated function: LR 3.4 admits a keyword *)
-funcSignature   = [ typeParams ] "(" [ paramList ] ")" ( returnType [ whereClause ] | [ whereClause ] ) ;
+funcSignature   = [ typeParams ] "(" [ paramList ] ")" ( returnType [ failureClause ] [ whereClause ] | [ failureClause ] [ whereClause ] ) ;
+failureClause   = "fails" typeRef { "," typeRef } ;
                                                                    (* no return type: the result is Void (LR 8.1, X-345). P3: a return
                                                                       type is tried first, so `) { a: Int } {` keeps its record result
                                                                       and a body `{` that is not a record type is the body *)
@@ -117,7 +118,9 @@ funcBody        = block | "=>" expr ;
 
 (* ---------- Tests ---------- *)
 
-testDecl        = "test" STRING [ "cases" "{" { NL } [ caseRow { NL { NL } caseRow } { NL } ] "}" "as" lowerIdent ] block ;
+examplesBlock   = "examples" "{" { NL } [ ( testDecl | propertyDecl ) { NL { NL } ( testDecl | propertyDecl ) } { NL } ] "}" ;
+
+testDecl        = "test" STRING [ "(" [ paramList ] ")" ] [ "cases" "{" { NL } [ caseRow { NL { NL } caseRow } { NL } ] "}" "as" lowerIdent ] block ;
 caseRow         = STRING ":" recordLit ;
 propertyDecl    = "property" STRING "forall" "(" paramList ")" block ;
 
@@ -141,7 +144,11 @@ statement       = letStmt | assignStmt | ifStmt | whileStmt | forStmt | loopStmt
                 | expectStmt | exprStmt ;
 
 letStmt         = "let" [ "mut" ] lowerIdent [ ":" type ] "=" expr
-                | "let" pattern "=" "move" place ;                  (* consuming destructure *)
+                | "let" pattern "=" "move" place              (* old consuming destructure *)
+                | "let" destructurePattern "=" expr ;       (* fresh owned result, X-783 *)
+destructurePattern = upperIdent "(" patternFields ")"
+                | "(" pattern { "," pattern } ")"
+                | "{" lowerIdent ":" pattern { "," lowerIdent ":" pattern } "}" ;
 assignStmt      = place ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) expr ;
 ifStmt          = "if" expr block { "else" "if" expr block } [ "else" block ] ;
 whileStmt       = [ label ] "while" expr block ;
@@ -152,13 +159,14 @@ deferStmt       = "defer" block ;
 scopeStmt       = "scope" lowerIdent block ;
 captureStmt     = "capture" lowerIdent "=" expr ;
 recordStmt      = "record" upperIdent "(" [ argList ] ")" ;
-expectStmt      = "expect" expr ;
+expectStmt      = "expect" expr [ "fails" [ typeRef ] | "matches" "snapshot" STRING ] ;
+                  (* `matches` and `snapshot` are contextual words; the name is a literal without interpolation (14, X-858) *)
 exprStmt        = expr ;
 
 (* ---------- Expressions, lowest to highest precedence ---------- *)
 
 expr            = outcomeExpr ;
-outcomeExpr     = coalesceExpr [ "or" "fail"
+outcomeExpr     = coalesceExpr [ "or" "fail" [ coalesceExpr ]
                                | "or" "recover" outcomeExpr          (* right-associative *)
                                | "catch" lowerIdent block ] ;
 coalesceExpr    = orExpr [ "??" coalesceExpr ] ;
@@ -204,7 +212,7 @@ tupleLit        = "(" expr "," [ expr { "," expr } ] ")" ;
 recordLit       = "{" { NL } ident ":" expr { "," ident ":" expr } [ "," ] { NL } "}" ;   (* uppercase keys: a variant map *)
 
 lambda          = modifiers "fn" [ "mut" | "once" ] [ "[" captureList "]" ] "(" [ lambdaParams ] ")"
-                  ( type funcBody | "=>" expr | lambdaBlock ) ;                (* P3: try a written result type first; a bare block returns Void (LR 8.2, X-580) *)
+                  ( type [ failureClause ] funcBody | [ failureClause ] ( "=>" expr | lambdaBlock ) ) ;                (* P3: try a written result type first; a bare block returns Void (LR 8.2, X-580) *)
 lambdaBlock     = block ;
 captureList     = capture { "," capture } ;
 capture         = marker place | lowerIdent ;                      (* bare name: trivial value, copied *)
@@ -224,7 +232,7 @@ pattern         = rangePattern                                      (* tried fir
                 | upperIdent [ "(" patternFields ")" ]              (* enum variant, or class destructure under move *)
                 | "present" "(" pattern ")" | "null"
                 | "success" "(" pattern ")" | "failure" "(" pattern ")"
-                | "is" upperIdent [ "(" patternFields ")" ] [ "as" lowerIdent ]
+                | "is" [ lowerIdent "." ] upperIdent [ "(" patternFields ")" ] [ "as" lowerIdent ]
                 | "(" pattern { "," pattern } ")"
                 | "{" lowerIdent ":" pattern { "," lowerIdent ":" pattern } "}"
                 | "otherwise" [ "(" lowerIdent ")" ] ;
@@ -253,7 +261,7 @@ refinement      = "<" refineBody ">" ;
 refineBody      = range | lowerIdent ":" range ;                   (* Int<0..100>, String<scalars: 1..120> *)
 range           = constExpr ( ".." | "..<" ) [ constExpr ] | ".." constExpr ;
 fnType          = [ "dynamic" ] modifiers "fn" [ "mut" | "once" ]
-                  "(" [ paramType { "," paramType } ] ")" type [ "from" lowerIdent ] ;
+                  "(" [ paramType { "," paramType } ] ")" type [ "from" lowerIdent ] [ failureClause ] ;
                   (* "from" on a callable type names a parameter of the enclosing function head whose
                      loans the closure may hold *)
 

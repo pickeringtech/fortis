@@ -1,0 +1,8 @@
+// accept
+// covers: LANG-10-01, LANG-11-09
+error A { code: "unit.a"
+}
+aspect change[R]() { on failure(f: Failure) R { report f
+  fail A() } }
+@change()
+func work() Int => 1

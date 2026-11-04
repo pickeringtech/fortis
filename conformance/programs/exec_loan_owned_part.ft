@@ -153,7 +153,7 @@ func nested(console: Shared[Console], empty: List[Token]) {
 
 func copied(console: Shared[Console]) {
   let notes: List[Note] = List.default()
-  let n = Note(label: "n" as String)
+  let n = Note(label: "n")
   {
     let pair = (notes.get(0) ?? move n, 1)
     let c = copy pair

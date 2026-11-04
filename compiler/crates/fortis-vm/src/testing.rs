@@ -17,21 +17,21 @@
 //! Every outcome is a record (PROG-DIA-07): one `test-result` per case, and one `property-failure` for each
 //! minimised failure, naming the seed, the original and minimal inputs and the command that replays it.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use fortis_diag::Json;
 use fortis_mir::model::{Program, TestDef};
-use fortis_types::types::{strip, Type};
+use fortis_types::types::Type;
 
 use crate::machine::{Exit, Flow, Frame, Halt, Vm, R};
-use crate::pyrandom::PyRandom;
 use crate::sync::Rc;
 use crate::value::{TupleVal, Value};
 
 /// What to run and how.
 #[derive(Clone, Debug)]
 pub struct Options {
+    pub test_coverage: Option<crate::coverage::Coverage>,
     /// only the declaration with this title
     pub test: Option<String>,
     /// only this case: a table row's name, or `case K` of a property
@@ -40,8 +40,8 @@ pub struct Options {
     pub seed: Option<u64>,
     /// generated cases per property
     pub cases: usize,
-    /// execution steps (calls and loop iterations) one case may take
-    pub fuel: u64,
+    /// execution steps one case may take (X-870): by default the run's allowance, capped at `CASE_STEPS`
+    pub fuel: Option<u64>,
     /// steps of shrinking one failure may take
     pub shrink_budget: usize,
     pub fuzz: Option<Fuzz>,
@@ -51,11 +51,23 @@ pub struct Options {
     pub command: String,
     /// the file each declaration's records name, by origin, as `report_files` gives them (D-302)
     pub decl_files: std::collections::HashMap<String, String>,
+    /// where the module's snapshots are (by default `snapshots/` beside `file`; X-860)
+    pub snapshots: Option<fortis_runtime::snapshot::Store>,
+    /// `--update-snapshots`: every snapshot assertion writes its value and passes (X-861)
+    pub update_snapshots: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { test: None, case: None, seed: None, cases: 100, fuel: 5_000_000, shrink_budget: 2_000, fuzz: None, replay: None, command: "fortis test".into(), decl_files: Default::default() }
+        Options { test_coverage: None, test: None, case: None, seed: None, cases: 100, fuel: None, shrink_budget: 2_000, fuzz: None, replay: None, command: "fortis test".into(), decl_files: Default::default(), snapshots: None, update_snapshots: false }
+    }
+}
+
+impl Options {
+    pub fn from_protocol(p: fortis_runtime::testing::Options, decl_files: std::collections::HashMap<String, String>) -> Self {
+        Self { test: p.test, case: p.case, seed: p.seed, cases: p.cases, shrink_budget: p.shrink_budget,
+            fuzz: p.fuzz.then(|| Fuzz { budget: p.budget, corpus: p.corpus }), replay: p.replay,
+            command: p.command, decl_files, update_snapshots: p.update_snapshots, ..Self::default() }
     }
 }
 
@@ -68,19 +80,32 @@ pub struct Fuzz {
 }
 
 pub struct Outcome {
+    pub coverage_calls: usize,
     pub records: Vec<Json>,
+    /// a reported failure's payload keys in declaration order, by its index in `records`: the JSON record sorts
+    /// them, and the text a person reads keeps the order the error declares them in, as `fortis test` prints it
+    pub payload_orders: HashMap<usize, Vec<String>>,
     pub passed: usize,
     pub failed: usize,
+    pub out: Vec<String>,
+    pub trace: Vec<String>,
 }
 
 /// Run the program's tests as `opts` selects, on a thread with the VM's stack.
 pub fn run(prog: &Program, file: &str, opts: &Options) -> Outcome {
+    let _output_drain = fortis_runtime::output::Drain;
+    let _ = fortis_runtime::telemetry::mode();
     let (prog, file, opts) = (prog, file.to_string(), opts.clone());
     crate::on_big_stack(move || {
+        crate::coverage::reset_calls();
         let mut vm = Vm::new(prog, &file);
+        vm.test_coverage = opts.test_coverage.clone();
         // a record names the module that declares its origin, relative to its package, as `fortis test` does (D-302)
         vm.decl_files = opts.decl_files.clone();
-        Runner { vm, prog, opts, records: vec![], passed: 0, failed: 0 }.all()
+        let mut store = opts.snapshots.clone().unwrap_or_else(|| fortis_runtime::snapshot::Store::for_file(Path::new(&file), false));
+        store.update = opts.update_snapshots;
+        vm.snapshots = Some(store);
+        Runner { vm, prog, opts, records: vec![], payload_orders: HashMap::new(), passed: 0, failed: 0 }.all()
     })
 }
 
@@ -91,6 +116,7 @@ struct Runner<'p> {
     prog: &'p Program,
     opts: Options,
     records: Vec<Json>,
+    payload_orders: HashMap<usize, Vec<String>>,
     passed: usize,
     failed: usize,
 }
@@ -110,23 +136,10 @@ pub fn title_seed(title: &str) -> u64 {
     fnv(title.as_bytes())
 }
 
-fn case_seed(seed: u64, k: usize) -> u128 {
-    fnv(format!("{seed}/{k}").as_bytes()) as u128
-}
-
-fn slug(title: &str) -> String {
-    let s: String = title.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
-    let s = s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
-    format!("{}-{:08x}", s.chars().take(40).collect::<String>(), fnv(title.as_bytes()) as u32)
-}
-
 /// A failing expect's message, `expect:LINE:EVIDENCE`, as its line and its evidence (`actual=… expected=…`).
 pub fn expect_parts(m: &str) -> (i64, &str) {
-    let body = m.strip_prefix("expect:").unwrap_or(m);
-    match body.split_once(':') {
-        Some((line, rest)) if line.chars().all(|c| c.is_ascii_digit()) && !line.is_empty() => (line.parse().unwrap_or(0), rest),
-        _ => (0, body),
-    }
+    let (line, _, text) = fortis_runtime::testing::expectation_parts(m);
+    (line, text)
 }
 
 /// A test result's evidence, the shape `fortis test` gives: what happened, what was expected, and the failing
@@ -155,13 +168,9 @@ fn classify(r: R<Value>) -> (&'static str, Json) {
             ("fail", ev(format!("failure {code}"), "success"))
         }
         Err(Exit::Halt(Halt::Dynamic(m))) if m.starts_with("expect:") => {
-            let (line, body) = expect_parts(&m);
-            match body.strip_prefix("actual=").and_then(|b| b.split_once(" expected=")) {
-                Some((a, e)) => ("fail", evidence(a, e, line)),
-                None => ("fail", evidence(body, "true", line)),
-            }
+            ("fail", fortis_runtime::testing::expectation_evidence(&m))
         }
-        Err(Exit::Halt(Halt::Dynamic(m))) if m.starts_with("budget:") => ("error", ev(format!("hang: {}", &m[8..]), "the case completes within its budget")),
+        Err(Exit::Halt(Halt::Dynamic(m))) if m.starts_with("budget:") => ("error", ev("hang: execution budget exhausted".into(), "the case completes within its budget")),
         Err(Exit::Halt(Halt::Dynamic(m))) => ("error", ev(m, "a well-formed run")),
         Err(Exit::Halt(Halt::Defect(k))) => ("error", ev(format!("defect {k}"), "no defect")),
         Err(Exit::Halt(Halt::Cancel)) => ("error", ev("cancelled".into(), "completion")),
@@ -170,354 +179,105 @@ fn classify(r: R<Value>) -> (&'static str, Json) {
     }
 }
 
-// ---- values from types -------------------------------------------------------------------------------------
-
-fn type_name(ty: &Type) -> &str {
-    match strip(ty) {
-        Type::Named(n) => n.name.as_str(),
-        Type::Refined { base, .. } => base.name.as_str(),
-        _ => "",
-    }
-}
-
-/// The integer range a type admits (an unrefined `Int` is 64-bit; `Byte` is 0..255).
-fn int_range(ty: &Type) -> (i128, i128) {
-    match strip(ty) {
-        Type::Refined { base, lo, hi, .. } if base.name != "List" && base.name != "String" => (lo.unwrap_or(i64::MIN as i128), hi.unwrap_or(i64::MAX as i128)),
-        Type::Named(n) if n.name == "Byte" => (0, 255),
-        _ => (i64::MIN as i128, i64::MAX as i128),
-    }
-}
-
-fn is_int(ty: &Type) -> bool {
-    matches!(type_name(ty), "Int" | "Byte" | "Int8" | "Int16" | "Int32" | "Int64")
-}
-
-fn elem(ty: &Type) -> Option<Type> {
-    match strip(ty) {
-        Type::Named(n) if n.name == "List" => n.args.first().cloned(),
-        _ => None,
-    }
-}
-
-const POOL: &[char] = &['a', 'b', 'c', 'x', 'y', 'z', ' '];
-const FUZZ_POOL: &[char] = &['a', 'Z', '0', ' ', '\n', '"', '\\', '$', '{', 'é', 'ß', '€', '😀', '\u{0}'];
-
-/// A generated value of `ty`, or the reason there is no generator for it.
-fn generate(rng: &mut PyRandom, ty: &Type, depth: usize) -> Result<Value, String> {
-    if let Type::Optional(inner) = strip(ty) {
-        return if rng.random() < 0.2 { Ok(Value::Null) } else { generate(rng, inner, depth) };
-    }
-    if let Type::Tuple(ts) = strip(ty) {
-        return Ok(Value::Tuple(Rc::new(TupleVal::from(ts.iter().map(|t| generate(rng, t, depth + 1)).collect::<Result<Vec<_>, _>>()?))));
-    }
-    if is_int(ty) {
-        let (lo, hi) = int_range(ty);
-        // small values first, as the VM's generator draws them, within the refinement
-        let (a, b) = (lo.max(-1000), hi.min(1000));
-        return Ok(Value::Int(if a <= b { rng.randint(a, b) } else { rng.randint(lo, hi) }));
-    }
-    match type_name(ty) {
-        "Bool" => Ok(Value::Bool(rng.random() < 0.5)),
-        "String" => {
-            let n = rng.randint(0, 8) as usize;
-            Ok(Value::str(&(0..n).map(|_| POOL[rng.below(POOL.len() as u128) as usize]).collect::<String>()))
-        }
-        "Bytes" => {
-            let n = rng.randint(0, 16) as usize;
-            Ok(Value::Bytes(Rc::new((0..n).map(|_| rng.below(256) as u8).collect())))
-        }
-        "List" if depth < 4 => {
-            let inner = elem(ty).unwrap_or_else(fortis_types::types::int);
-            let n = rng.randint(0, 8) as usize;
-            Ok(Value::list((0..n).map(|_| generate(rng, &inner, depth + 1)).collect::<Result<Vec<_>, _>>()?))
-        }
-        other => Err(format!("no generator for the type {}", if other.is_empty() { strip(ty).show() } else { other.to_string() })),
-    }
-}
-
-/// A value as JSON, for records and the corpus; `from_json` reads it back given its type.
-fn to_json(v: &Value) -> Json {
-    match v {
-        Value::Null => Json::Null,
-        Value::Bool(b) => Json::Bool(*b),
-        Value::Int(i) => i64::try_from(*i).map(Json::Int).unwrap_or_else(|_| Json::str(&i.to_string())),
-        Value::Str(s) => Json::str(&s.to_string()),
-        Value::Bytes(b) => Json::obj([("bytes", Json::str(&b.iter().map(|x| format!("{x:02x}")).collect::<String>()))]),
-        Value::List(l) => Json::Arr(l.borrow().iter().map(to_json).collect()),
-        Value::Tuple(t) => Json::obj([("tuple", Json::Arr(t.iter().map(to_json).collect()))]),
-        other => Json::str(&crate::value::display(other)),
-    }
-}
-
-fn from_json(j: &Json, ty: &Type) -> Option<Value> {
-    if let Type::Optional(inner) = strip(ty) {
-        return if *j == Json::Null { Some(Value::Null) } else { from_json(j, inner) };
-    }
-    if let (Type::Tuple(ts), Some(Json::Arr(items))) = (strip(ty), j.get("tuple")) {
-        return Some(Value::Tuple(Rc::new(TupleVal::from(ts.iter().zip(items).map(|(t, x)| from_json(x, t)).collect::<Option<Vec<_>>>()?))));
-    }
-    if is_int(ty) {
-        let i = match j {
-            Json::Int(i) => *i as i128,
-            Json::Str(s) => s.parse().ok()?,
-            _ => return None,
-        };
-        let (lo, hi) = int_range(ty);
-        return (lo..=hi).contains(&i).then_some(Value::Int(i));
-    }
-    match (type_name(ty), j) {
-        ("Bool", Json::Bool(b)) => Some(Value::Bool(*b)),
-        ("String", Json::Str(s)) => Some(Value::str(s)),
-        ("Bytes", _) => match j.get("bytes") {
-            Some(Json::Str(h)) => (0..h.len() / 2).map(|i| u8::from_str_radix(h.get(2 * i..2 * i + 2)?, 16).ok()).collect::<Option<Vec<u8>>>().map(|b| Value::Bytes(Rc::new(b))),
-            _ => None,
-        },
-        ("List", Json::Arr(items)) => {
-            let inner = elem(ty)?;
-            Some(Value::list(items.iter().map(|x| from_json(x, &inner)).collect::<Option<Vec<_>>>()?))
-        }
-        _ => None,
-    }
-}
-
-/// How big an input is: shrinking and corpus minimisation prefer smaller ones.
-fn size(v: &Value) -> u128 {
-    match v {
-        Value::Int(i) => i.unsigned_abs(),
-        Value::Bool(b) => *b as u128,
-        Value::Str(s) => s.chars().count() as u128 * 4 + s.chars().map(|c| c as u128 - POOL.contains(&c) as u128 * c as u128).sum::<u128>().min(1_000_000),
-        Value::Bytes(b) => b.len() as u128 * 4 + b.iter().map(|x| *x as u128).sum::<u128>(),
-        Value::List(l) => {
-            let l = l.borrow();
-            1 + l.len() as u128 * 8 + l.iter().map(size).sum::<u128>()
-        }
-        Value::Tuple(t) => t.iter().map(size).sum(),
-        _ => 0,
-    }
-}
-
-/// Smaller candidates for a failing value, within its type's domain, most aggressive first.
-fn shrinks(v: &Value, ty: &Type) -> Vec<Value> {
-    let mut out = Vec::new();
-    if let Type::Optional(inner) = strip(ty) {
-        if !matches!(v, Value::Null) {
-            out.push(Value::Null);
-            out.extend(shrinks(v, inner));
-        }
-        return out;
-    }
-    match v {
-        Value::Int(x) => {
-            let (lo, hi) = int_range(ty);
-            let target = 0i128.clamp(lo, hi);
-            let mut d = *x - target;
-            let mut seen = HashSet::new();
-            out.push(Value::Int(target));
-            while d != 0 {
-                d /= 2;
-                let c = *x - d;
-                if c != *x && (lo..=hi).contains(&c) && seen.insert(c) {
-                    out.push(Value::Int(c));
-                }
-            }
-            if *x < 0 && (lo..=hi).contains(&-*x) {
-                out.push(Value::Int(-*x));
+/// The payload keys of a reported failure in declaration order: `declared` is the VM's `k=v,k=v` field in that
+/// order, `record` the JSON record whose payload holds the keys. A value may hold `,` or `=`, so a segment counts
+/// only when its key is one of the record's and not yet seen; any key left over follows in sorted order.
+pub fn payload_order(declared: &str, record: &Json) -> Vec<String> {
+    let keys: Vec<String> = match record.get("payload") {
+        Some(Json::Obj(m)) => m.keys().cloned().collect(),
+        _ => return vec![],
+    };
+    let mut out: Vec<String> = Vec::new();
+    for seg in declared.split(',') {
+        if let Some((k, _)) = seg.split_once('=') {
+            if keys.iter().any(|x| x == k) && !out.iter().any(|x| x == k) {
+                out.push(k.to_string());
             }
         }
-        Value::Bool(true) => out.push(Value::Bool(false)),
-        Value::Str(s) => {
-            let cs: Vec<char> = s.chars().collect();
-            let n = cs.len();
-            if n > 0 {
-                out.push(Value::str(""));
-            }
-            let mut chunk = n / 2;
-            while chunk >= 1 {
-                for start in (0..n).step_by(chunk) {
-                    let t: String = cs[..start].iter().chain(cs[(start + chunk).min(n)..].iter()).collect();
-                    out.push(Value::str(&t));
-                }
-                chunk /= 2;
-            }
-            for (i, c) in cs.iter().enumerate() {
-                if *c != 'a' {
-                    let mut t = cs.clone();
-                    t[i] = 'a';
-                    out.push(Value::str(&t.iter().collect::<String>()));
-                }
-            }
-        }
-        Value::Bytes(b) => {
-            let n = b.len();
-            if n > 0 {
-                out.push(Value::Bytes(Rc::new(vec![])));
-            }
-            let mut chunk = n / 2;
-            while chunk >= 1 {
-                for start in (0..n).step_by(chunk) {
-                    let t: Vec<u8> = b[..start].iter().chain(b[(start + chunk).min(n)..].iter()).copied().collect();
-                    out.push(Value::Bytes(Rc::new(t)));
-                }
-                chunk /= 2;
-            }
-            for i in 0..n {
-                if b[i] != 0 {
-                    let mut t = (**b).clone();
-                    t[i] = 0;
-                    out.push(Value::Bytes(Rc::new(t)));
-                }
-            }
-        }
-        Value::List(l) => {
-            let items = l.borrow().clone();
-            let n = items.len();
-            if n > 0 {
-                out.push(Value::list(vec![]));
-            }
-            let mut chunk = n / 2;
-            while chunk >= 1 {
-                for start in (0..n).step_by(chunk) {
-                    out.push(Value::list(items[..start].iter().chain(items[(start + chunk).min(n)..].iter()).cloned().collect()));
-                }
-                chunk /= 2;
-            }
-            if let Some(inner) = elem(ty) {
-                for i in 0..n {
-                    for c in shrinks(&items[i], &inner) {
-                        let mut t = items.clone();
-                        t[i] = c;
-                        out.push(Value::list(t));
-                    }
-                }
-            }
-        }
-        Value::Tuple(t) => {
-            if let Type::Tuple(ts) = strip(ty) {
-                for i in 0..t.len() {
-                    for c in shrinks(&t[i], &ts[i]) {
-                        let mut u = (**t).clone();
-                        u[i] = c;
-                        out.push(Value::Tuple(Rc::new(TupleVal::from(u))));
-                    }
-                }
-            }
-        }
-        _ => {}
     }
-    let s = size(v);
-    out.retain(|c| size(c) < s || matches!(c, Value::Null));
+    for k in keys {
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
     out
 }
 
-/// One structural mutation of a value, within its type's domain (the fuzzer's step).
-fn mutate(rng: &mut PyRandom, v: &Value, ty: &Type, depth: usize) -> Value {
-    if let Type::Optional(inner) = strip(ty) {
-        return match v {
-            Value::Null => generate(rng, inner, depth).unwrap_or(Value::Null),
-            _ if rng.random() < 0.1 => Value::Null,
-            _ => mutate(rng, v, inner, depth),
-        };
+/// Convert a validated wire input into fresh VM storage. The checked type determines representation.
+fn decode(prog: &Program, ty: &Type, d: &Json, j: &Json) -> Option<Value> {
+    use crate::value::{shared, EnumVal, Obj, OrderedMap, RecordVal, freeze};
+    use fortis_mir::model::TypeKind;
+    use fortis_types::types::{core_name, int_bounds};
+    use fortis_runtime::testing as p;
+    let child_domain = |key: &str| d.get(key);
+    if let Type::Optional(inner) = ty { return if *j == Json::Null {Some(Value::Null)} else {decode(prog, inner, child_domain("item")?, j)}; }
+    if let Type::Tuple(ts) = ty {
+        let ds = d.get("items")?.as_arr()?; let xs = j.get("tuple")?.as_arr()?;
+        return Some(Value::Tuple(Rc::new(TupleVal::from(ts.iter().zip(ds).zip(xs).map(|((t, d), v)| decode(prog, t, d, v)).collect::<Option<Vec<_>>>()?))));
     }
-    match v {
-        Value::Int(x) => {
-            let (lo, hi) = int_range(ty);
-            let c = match rng.randint(0, 6) {
-                0 => x.saturating_add(1),
-                1 => x.saturating_sub(1),
-                2 => x.saturating_mul(2),
-                3 => *x / 2,
-                4 => [lo, hi, 0, -1, 1][rng.below(5) as usize],
-                5 => x.saturating_neg(),
-                _ => rng.randint(lo.max(-1_000_000), hi.min(1_000_000)),
-            };
-            Value::Int(c.clamp(lo, hi))
+    if let Type::Record(fs) = ty {
+        let ds = d.get("fields")?.as_arr()?;
+        return Some(Value::Record(shared(RecordVal::from(fs.iter().map(|(n, t)| {
+            let dom = ds.iter().find_map(|x| { let a = x.as_arr()?; (a[0].as_str()? == n).then_some(&a[1]) })?;
+            Some((Rc::from(n.as_str()), decode(prog, t, dom, j.get(n)?)?))
+        }).collect::<Option<Vec<_>>>()?))));
+    }
+    let n = match ty { Type::Named(n) | Type::Refined {base: n, ..} => n, _ => return None };
+    if int_bounds(ty).is_some() { return p::integer(j).map(Value::Int); }
+    match core_name(ty) {
+        Some("Bool") => return j.as_bool().map(Value::Bool), Some("Void") => return Some(Value::Void),
+        Some("Float") => return j.get("float")?.as_str()?.parse().ok().map(Value::Float),
+        Some("Float32") => return j.get("float")?.as_str()?.parse().ok().map(Value::F32),
+        Some("BigInt") => return p::integer(j).map(Value::Int),
+        Some("Decimal") => return fortis_runtime::Decimal::from_int(p::integer(j)?).ok().map(Value::Dec),
+        Some("Duration") => return Some(Value::Dur(p::integer(j)? as i64)),
+        Some("Timestamp") => return Some(Value::Time(p::integer(j)? as i64)),
+        Some("Scalar") => return Some(Value::Scalar(Rc::from(char::from_u32(p::integer(j)? as u32)?.to_string()))),
+        Some("String") => return j.as_str().map(Value::str),
+        Some("Bytes") => { let h = j.get("bytes")?.as_str()?; return Some(Value::Bytes(Rc::new((0..h.len()/2).map(|i| u8::from_str_radix(&h[2*i..2*i+2],16).ok()).collect::<Option<Vec<_>>>()?))); }
+        Some(k @ ("List" | "Array" | "Set")) => {
+            let vs = j.as_arr()?.iter().map(|v| decode(prog, &n.args[0], child_domain("item")?, v)).collect::<Option<Vec<_>>>()?;
+            return Some(match k { "List" => Value::list(vs), "Array" => Value::Array(shared(vs)), _ => { let mut m = OrderedMap::default(); for v in vs {m.insert(freeze(&v).ok()?, v, Value::Void);} Value::Set(shared(m)) } });
         }
-        Value::Bool(b) => Value::Bool(!b),
-        Value::Str(s) => {
-            let mut cs: Vec<char> = s.chars().collect();
-            let c = FUZZ_POOL[rng.below(FUZZ_POOL.len() as u128) as usize];
-            match (rng.randint(0, 2), cs.is_empty()) {
-                (0, _) | (_, true) => {
-                    let at = rng.randint(0, cs.len() as i128) as usize;
-                    cs.insert(at, c);
-                }
-                (1, false) => {
-                    let at = rng.below(cs.len() as u128) as usize;
-                    cs.remove(at);
-                }
-                _ => {
-                    let at = rng.below(cs.len() as u128) as usize;
-                    cs[at] = c;
-                }
-            }
-            Value::str(&cs.into_iter().collect::<String>())
+        Some("Map" | "OrderedMap") => {
+            let mut m = OrderedMap::default();
+            for x in j.as_arr()? { let a = x.as_arr()?; let key = decode(prog, &n.args[0], child_domain("key")?, &a[0])?; let value = decode(prog, &n.args[1], child_domain("value")?, &a[1])?; m.insert(freeze(&key).ok()?, key, value); }
+            return Some(Value::Map(shared(m)));
         }
-        Value::Bytes(b) => {
-            let mut t = (**b).clone();
-            match (rng.randint(0, 2), t.is_empty()) {
-                (0, _) | (_, true) => {
-                    let at = rng.randint(0, t.len() as i128) as usize;
-                    t.insert(at, rng.below(256) as u8);
-                }
-                (1, false) => {
-                    let at = rng.below(t.len() as u128) as usize;
-                    t.remove(at);
-                }
-                _ => {
-                    let at = rng.below(t.len() as u128) as usize;
-                    t[at] ^= 1 << rng.below(8);
-                }
-            }
-            Value::Bytes(Rc::new(t))
+        _ => {}
+    }
+    let def = prog.type_def(&n.name)?;
+    let substitutions: BTreeMap<_, _> = def.type_params.iter().cloned().zip(n.args.iter().cloned()).collect();
+    let fields = |fs: &[(String, Type)], dom: &Json, values: &Json| -> Option<Vec<(Rc<str>, Value)>> {
+        let ds = dom.get("fields")?.as_arr()?;
+        fs.iter().map(|(name, ty)| {
+            let dt = ds.iter().find_map(|x| { let a = x.as_arr()?; (a[0].as_str()? == name).then_some(&a[1]) })?;
+            Some((Rc::from(name.as_str()), decode(prog, &substitute(ty, &substitutions), dt, values.get(name)?)?))
+        }).collect()
+    };
+    match &def.kind {
+        TypeKind::Newtype {repr} => decode(prog, &substitute(repr, &substitutions), d.get("value")?, j),
+        TypeKind::Class {fields: fs} => Some(Value::Obj(shared(Obj::new(Rc::from(n.name.as_str()), fields(&fs.iter().map(|f| (f.name.clone(), f.ty.clone())).collect::<Vec<_>>(), d, j)?)))),
+        TypeKind::Enum {variants} => {
+            let name = j.get("variant")?.as_str()?;
+            let v = variants.iter().find(|v| v.name == name)?;
+            let dom = d.get("variants")?.as_arr()?.iter().find_map(|x| {let a = x.as_arr()?; (a[0].as_str()? == name).then_some(&a[1])})?;
+            Some(Value::Enum(Rc::new(EnumVal {ty: Rc::from(n.name.as_str()), variant: Rc::from(name), fields: fields(&v.fields, dom, j.get("fields")?)?})))
         }
-        Value::List(l) => {
-            let mut items = l.borrow().clone();
-            let inner = elem(ty).unwrap_or_else(fortis_types::types::int);
-            match (rng.randint(0, 3), items.is_empty()) {
-                (0, _) | (_, true) => {
-                    if let Ok(x) = generate(rng, &inner, depth + 1) {
-                        let at = rng.randint(0, items.len() as i128) as usize;
-                        items.insert(at, x);
-                    }
-                }
-                (1, false) => {
-                    let at = rng.below(items.len() as u128) as usize;
-                    items.remove(at);
-                }
-                (2, false) => {
-                    let at = rng.below(items.len() as u128) as usize;
-                    let x = items[at].clone();
-                    items.insert(at, x);
-                }
-                _ => {
-                    let at = rng.below(items.len() as u128) as usize;
-                    items[at] = mutate(rng, &items[at], &inner, depth + 1);
-                }
-            }
-            Value::list(items)
-        }
-        Value::Tuple(t) => {
-            if let Type::Tuple(ts) = strip(ty) {
-                if !t.is_empty() {
-                    let mut u = (**t).clone();
-                    let i = rng.below(u.len() as u128) as usize;
-                    u[i] = mutate(rng, &u[i], &ts[i], depth + 1);
-                    return Value::Tuple(Rc::new(TupleVal::from(u)));
-                }
-            }
-            v.clone()
-        }
-        other => other.clone(),
+        _ => None,
     }
 }
-
-fn args_json(args: &Args) -> Json {
-    Json::Obj(args.iter().map(|(k, v)| (k.clone(), to_json(v))).collect::<BTreeMap<_, _>>())
-}
-
-fn args_size(args: &Args) -> u128 {
-    args.iter().map(|(_, v)| size(v)).sum()
+fn substitute(t: &Type, map: &BTreeMap<String, Type>) -> Type {
+    let mut t = t.clone();
+    match &mut t {
+        Type::TypeParam(n) => return map.get(n).cloned().unwrap_or(t),
+        Type::Named(n) | Type::Refined {base: n, ..} => n.args = n.args.iter().map(|a| substitute(a, map)).collect(),
+        Type::Optional(i) => **i = substitute(i, map),
+        Type::Tuple(ts) => *ts = ts.iter().map(|a| substitute(a, map)).collect(),
+        Type::Record(fs) => for (_, t) in fs { *t = substitute(t, map); },
+        _ => {}
+    }
+    t
 }
 
 impl<'p> Runner<'p> {
@@ -532,8 +292,6 @@ impl<'p> Runner<'p> {
                 let Ok(fi) = self.vm.func_index(&t.function) else { continue };
                 if t.kind == "test" {
                     self.table(t, fi);
-                } else if self.opts.fuzz.is_some() {
-                    self.fuzz(t, fi);
                 } else {
                     self.property(t, fi);
                 }
@@ -542,7 +300,10 @@ impl<'p> Runner<'p> {
                 self.result(title, "", "error", evidence(&format!("unbuilt: {reason}"), "a built test", 0));
             }
         }
-        Outcome { records: self.records, passed: self.passed, failed: self.failed }
+        if self.passed + self.failed == 0 && (self.opts.test.is_some() || self.opts.case.is_some() || self.opts.replay.is_some()) {
+            self.result("runner", "selection", "error", evidence("no selected test or valid saved property", "a valid property input", 0));
+        }
+        Outcome { coverage_calls: crate::coverage::calls(), records: self.records, payload_orders: self.payload_orders, passed: self.passed, failed: self.failed, out: self.vm.out, trace: self.vm.trace }
     }
 
     fn result(&mut self, test: &str, case: &str, status: &str, evidence: Json) {
@@ -556,12 +317,20 @@ impl<'p> Runner<'p> {
 
     /// One case: the function called with `args` under the case budget; with `cover`, the branches it took.
     fn case(&mut self, fi: usize, args: Args, cover: bool) -> (&'static str, Json, HashSet<(usize, u32)>) {
-        self.vm.fuel = Some(self.opts.fuel);
-        self.vm.coverage = cover.then(HashSet::new);
+        self.vm.test_failure_site = None;
+        let budget = self.opts.fuel.unwrap_or_else(fortis_runtime::testing::steps::budget);
+        self.vm.fuel = Some(budget);
+        self.vm.fuel_ended = false;
+        self.vm.abandoned = false;
+        self.vm.cleanup_left = fortis_runtime::testing::steps::ceiling();
+        self.vm.coverage = (cover && self.vm.test_coverage.is_none()).then(HashSet::new);
+        if cover {if let Some(c)=&self.vm.test_coverage {c.start_trial();}}
         self.vm.obs.push(None);
         let first = self.vm.reports.len();
         let first_failure = self.vm.failure_lines.len();
         let r = self.vm.call(fi, args, &[]);
+        // the steps the ended case's cleanups took: the largest region is reported (X-879)
+        fortis_runtime::testing::steps::region(fortis_runtime::testing::steps::ceiling().saturating_sub(self.vm.cleanup_left));
         self.vm.obs.pop();
         // every record the case wrote, in the order it wrote them and before its result, as `fortis test`, `fortisc vm`
         // and native code write them: a log record (13, LANG-13-04), and a reported failure (`report e`, 10.6,
@@ -577,6 +346,8 @@ impl<'p> Runner<'p> {
                 Some("runtime-failure") => {
                     if let Some(line) = failures.next() {
                         if let Ok(j) = Json::parse(line) {
+                            let declared = rec.iter().find(|(k, _)| k == "payload").map(|(_, v)| v.as_str()).unwrap_or("");
+                            self.payload_orders.insert(self.records.len(), payload_order(declared, &j));
                             self.records.push(j);
                         }
                     }
@@ -585,20 +356,33 @@ impl<'p> Runner<'p> {
             }
         }
         self.vm.out.clear();
+        self.vm.reports.truncate(first);
+        self.vm.failure_lines.truncate(first_failure);
+        if self.opts.fuel.is_none() {
+            fortis_runtime::testing::steps::spend(budget, self.vm.fuel.unwrap_or(0));
+        }
         self.vm.fuel = None;
+        self.vm.fuel_ended = false;
+        self.vm.abandoned = false;
         let cov = self.vm.coverage.take().unwrap_or_default();
-        let (s, e) = classify(r);
+        let (s, mut e) = classify(r);
+        if s == "fail" {
+            if let (Some((line, col)), Json::Obj(fields)) = (self.vm.test_failure_site.take(), &mut e) {
+                fields.insert("line".into(), Json::Int(line as i64));
+                fields.insert("column".into(), Json::Int(col as i64));
+            }
+        }
         (s, e, cov)
     }
 
     fn table(&mut self, t: &TestDef, fi: usize) {
-        let row_param = self.prog.functions[fi].params.first().map(|p| p.name.clone());
+        let row_param = self.prog.functions[fi].params.last().map(|p| p.name.clone());
         let mut rows: Vec<(String, Args)> = Vec::new();
         if t.cases.is_empty() {
             rows.push((String::new(), vec![]));
         }
         for (name, rec) in &t.cases {
-            let mut fr = Frame { locals: vec![], func: fi, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true };
+            let mut fr = Frame { locals: vec![], func: fi, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true, live: Vec::new() };
             let v = self.vm.eval(&mut fr, rec).unwrap_or(Value::Null);
             rows.push((name.clone(), row_param.clone().map(|p| vec![(p, v)]).unwrap_or_default()));
         }
@@ -606,305 +390,90 @@ impl<'p> Runner<'p> {
             if self.opts.case.as_ref().map_or(false, |c| *c != name) {
                 continue;
             }
-            let (status, ev, _) = self.case(fi, args, false);
-            self.result(&t.title, &name, status, ev);
-        }
-    }
-
-    fn generated(&self, t: &TestDef, rng: &mut PyRandom) -> Result<Args, String> {
-        t.generators.iter().map(|(n, ty)| generate(rng, ty, 0).map(|v| (n.clone(), v))).collect()
-    }
-
-    /// A property: one record for its passing cases together, or the failing case and its minimised input.
-    fn property(&mut self, t: &TestDef, fi: usize) {
-        let seed = self.opts.seed.unwrap_or_else(|| title_seed(&t.title));
-        let mut ran = 0usize;
-        for k in 0..self.opts.cases {
-            let name = format!("case {}", k + 1);
-            if self.opts.case.as_ref().map_or(false, |c| *c != name) {
-                continue;
-            }
-            let mut rng = PyRandom::new(case_seed(seed, k));
-            let args = match self.generated(t, &mut rng) {
-                Ok(a) => a,
-                Err(why) => {
-                    self.result(&t.title, &name, "error", evidence(&why, "a generator for every parameter", 0));
-                    return;
-                }
+            let seed = self.opts.seed.unwrap_or_else(|| fortis_runtime::testing::fnv(&t.title));
+            let supplied = match crate::test_capabilities::Supplied::new(&t.capabilities, seed) {
+                Ok(s) => s,
+                Err(e) => { self.result(&t.title, &name, "error", evidence(&format!("cannot supply test capabilities: {e}"), "a fresh test environment", 0)); continue; }
             };
-            let (status, ev, _) = self.case(fi, args.clone(), false);
-            ran += 1;
-            if status != "pass" {
-                self.result(&t.title, &name, status, ev);
-                let replay = format!("{} --test {:?} --seed {seed} --case {:?}", self.opts.command, t.title, name);
-                self.minimise(t, fi, args, status, "generated", seed, &name, &replay);
-                return;
-            }
-        }
-        if ran > 0 {
-            let case = if ran == 1 && self.opts.case.is_some() { self.opts.case.clone().unwrap_or_default() } else { format!("{ran} cases") };
-            self.result(&t.title, &case, "pass", Json::obj([("cases", Json::Int(ran as i64)), ("seed", Json::str(&seed.to_string()))]));
+            let mut bound = supplied.args.clone();
+            bound.extend(args);
+            let (status, ev, _) = self.case(fi, bound, false);
+            self.result(&t.title, &name, status, ev);
+            supplied.evidence(self.records.last_mut().unwrap(), status);
         }
     }
 
-    /// Shrink a failing input while it fails the same way, then record it.
-    #[allow(clippy::too_many_arguments)]
-    fn minimise(&mut self, t: &TestDef, fi: usize, original: Args, status: &str, mode: &str, seed: u64, case: &str, replay: &str) -> Args {
-        let types: Vec<Type> = t.generators.iter().map(|(_, ty)| ty.clone()).collect();
-        let mut cur = original.clone();
-        let mut steps = 0usize;
-        let mut accepted = 0usize;
-        let mut evidence = Json::Obj(BTreeMap::new());
-        'outer: loop {
-            for i in 0..cur.len() {
-                for c in shrinks(&cur[i].1, &types[i]) {
-                    if steps >= self.opts.shrink_budget {
-                        break 'outer;
-                    }
-                    steps += 1;
-                    let mut trial = cur.clone();
-                    trial[i].1 = c;
-                    let (s, ev, _) = self.case(fi, trial.clone(), false);
-                    if s == status {
-                        cur = trial;
-                        evidence = ev;
-                        accepted += 1;
-                        continue 'outer;
-                    }
-                }
-            }
-            break;
-        }
-        if accepted == 0 {
-            evidence = self.case(fi, cur.clone(), false).1;
-        }
-        self.records.push(Json::obj([
-            ("kind", Json::str("property-failure")),
-            ("test", Json::str(&t.title)),
-            ("mode", Json::str(mode)),
-            ("seed", Json::str(&seed.to_string())),
-            ("case", Json::str(case)),
-            ("original", args_json(&original)),
-            ("minimal", args_json(&cur)),
-            ("shrinks", Json::Int(accepted as i64)),
-            ("evidence", evidence),
-            ("replay", Json::str(replay)),
-            ("rule", Json::str("PROG-TST-02")),
-        ]));
-        cur
-    }
-
-    fn fuzz(&mut self, t: &TestDef, fi: usize) {
-        let fz = self.opts.fuzz.clone().expect("fuzzing");
-        let seed = self.opts.seed.unwrap_or_else(|| title_seed(&t.title));
-        let dir = fz.corpus.as_ref().map(|d| d.join(slug(&t.title)));
-        let types: Vec<Type> = t.generators.iter().map(|(_, ty)| ty.clone()).collect();
-        let mut rng = PyRandom::new(case_seed(seed, usize::MAX));
-        // the persisted corpus first, then generated inputs
-        let mut corpus: Vec<(Args, HashSet<(usize, u32)>)> = Vec::new();
-        let mut covered: HashSet<(usize, u32)> = HashSet::new();
-        let mut seeds: Vec<Args> = load_inputs(dir.as_deref(), t);
-        for _ in 0..8 {
-            match self.generated(t, &mut rng) {
-                Ok(a) => seeds.push(a),
-                Err(why) => {
-                    self.result(&t.title, "fuzz", "error", evidence(&why, "a generator for every parameter", 0));
-                    return;
-                }
-            }
-        }
-        let mut executions = 0usize;
-        let mut finding: Option<(Args, &'static str, Json, usize)> = None;
-        for a in seeds {
-            let (s, ev, cov) = self.case(fi, a.clone(), true);
-            executions += 1;
-            if s != "pass" {
-                finding = Some((a, s, ev, executions));
-                break;
-            }
-            if !cov.is_subset(&covered) {
-                covered.extend(cov.iter().copied());
-                corpus.push((a, cov));
-            }
-        }
-        while finding.is_none() && executions < fz.budget {
-            let base = if !corpus.is_empty() && rng.random() < 0.85 { corpus[rng.below(corpus.len() as u128) as usize].0.clone() } else { self.generated(t, &mut rng).unwrap_or_default() };
-            let mut input = base;
-            for _ in 0..rng.randint(1, 3) {
-                if input.is_empty() {
-                    break;
-                }
-                let i = rng.below(input.len() as u128) as usize;
-                input[i].1 = mutate(&mut rng, &input[i].1, &types[i], 0);
-            }
-            let (s, ev, cov) = self.case(fi, input.clone(), true);
-            executions += 1;
-            if s != "pass" {
-                finding = Some((input, s, ev, executions));
-                break;
-            }
-            if !cov.is_subset(&covered) {
-                covered.extend(cov.iter().copied());
-                corpus.push((input, cov));
-            }
-        }
-        // corpus minimisation: the smallest inputs that keep the coverage (greedy set cover)
-        corpus.sort_by_key(|(a, _)| args_size(a));
-        let mut kept: Vec<Args> = Vec::new();
-        let mut have: HashSet<(usize, u32)> = HashSet::new();
-        for (a, cov) in &corpus {
-            if !cov.is_subset(&have) {
-                have.extend(cov.iter().copied());
-                kept.push(a.clone());
-            }
-        }
-        if let Some(d) = &dir {
-            save_corpus(d, t, &kept);
-        }
-        match finding {
-            None => self.result(
-                &t.title,
-                "fuzz",
-                "pass",
-                Json::obj([("executions", Json::Int(executions as i64)), ("corpus", Json::Int(kept.len() as i64)), ("branches", Json::Int(covered.len() as i64))]),
-            ),
-            Some((input, status, ev, n)) => {
-                let case = format!("fuzz {n}");
-                self.result(&t.title, &case, status, ev);
-                let replay_file = dir.as_ref().map(|d| d.join("failures"));
-                let replay = match &replay_file {
-                    Some(_) => format!("{} --replay <the saved failure>", self.opts.command),
-                    None => format!("{} --test {:?} --fuzz --seed {seed}", self.opts.command, t.title),
-                };
-                let minimal = self.minimise(t, fi, input, status, "fuzz", seed, &case, &replay);
-                if let Some(f) = replay_file {
-                    let _ = std::fs::create_dir_all(&f);
-                    let body = Json::obj([("test", Json::str(&t.title)), ("inputs", args_json(&minimal))]).to_line();
-                    let path = f.join(format!("{:016x}.json", fnv(body.as_bytes())));
-                    let _ = std::fs::write(&path, format!("{body}\n"));
-                    if let Some(Json::Obj(m)) = self.records.last_mut() {
-                        m.insert("replay".into(), Json::str(&format!("{} --replay {}", self.opts.command, path.display())));
-                    }
-                }
-            }
+    fn protocol_options(&self) -> fortis_runtime::testing::Options {
+        fortis_runtime::testing::Options {
+            test: self.opts.test.clone(), case: self.opts.case.clone(), seed: self.opts.seed, cases: self.opts.cases,
+            shrink_budget: self.opts.shrink_budget, fuzz: self.opts.fuzz.is_some(),
+            budget: self.opts.fuzz.as_ref().map_or(10000, |f| f.budget),
+            corpus: self.opts.fuzz.as_ref().and_then(|f| f.corpus.clone()), replay: self.opts.replay.clone(),
+            command: self.opts.command.clone(), backend: "vm".into(), update_snapshots: self.opts.update_snapshots,
         }
     }
-
-    fn replay(&mut self, path: &Path) {
-        let text = read_input(path).unwrap_or_default();
-        let parsed = match Json::parse(text.trim()) {
-            Ok(j) => Some(j),
-            Err(e) => {
-                self.result("replay", &path.display().to_string(), "error", evidence(&e, "a saved input", 0));
-                return;
-            }
-        };
-        let title = parsed.as_ref().and_then(|j| match j.get("test") {
-            Some(Json::Str(s)) => Some(s.clone()),
-            _ => None,
+    fn property(&mut self, t: &TestDef, fi: usize) {
+        let options = self.protocol_options();
+        let records = fortis_runtime::testing::property(&t.title, &t.domain, &options, |input, quiet| {
+            let fields = t.domain.get("fields").and_then(Json::as_arr).unwrap();
+            let args: Option<Args> = t.generators.iter().zip(fields).map(|((n, ty), field)| {
+                Some((n.clone(), decode(self.prog, ty, &field.as_arr()?[1], input.get(n)?)?))
+            }).collect();
+            let Some(args) = args else { return ("error".into(), evidence("cannot construct checked property input", "a valid input", 0), Default::default()); };
+            let first = self.records.len();
+            let (status, ev, coverage) = self.case(fi, args, options.fuzz);
+            // Trial records are not test outcomes. Only example/table executions publish body records.
+            if quiet { self.records.truncate(first); }
+            (status.into(), ev, self.vm.test_coverage.as_ref().filter(|_|options.fuzz).map(|c|c.trial_keys()).unwrap_or_else(||coverage.into_iter().map(|(f,b)| format!("{f}/{b}")).collect()))
         });
-        let Some(t) = title.and_then(|x| self.prog.tests.iter().find(|t| t.title == x)) else {
-            self.result("replay", &path.display().to_string(), "error", evidence("the file names no test of this program", "a saved input", 0));
-            return;
-        };
-        let inputs = parsed.as_ref().and_then(|j| j.get("inputs")).cloned().unwrap_or(Json::Null);
-        let args: Option<Args> = t.generators.iter().map(|(n, ty)| inputs.get(n).and_then(|x| from_json(x, ty)).map(|v| (n.clone(), v))).collect();
-        let (Some(args), Ok(fi)) = (args, self.vm.func_index(&t.function)) else {
-            self.result(&t.title, "replay", "error", evidence("the saved inputs do not fit the property's parameters", "a saved input", 0));
-            return;
-        };
-        let (status, ev, _) = self.case(fi, args, false);
-        self.result(&t.title, "replay", status, ev);
-    }
-}
-
-/// A saved input, within the quota of every input parser (PROG-SEC-01): at most 1 MiB.
-fn read_input(path: &Path) -> Option<String> {
-    if std::fs::metadata(path).ok()?.len() > 1 << 20 {
-        return Some("E-LIM-005: a saved input over the budget of 1048576 bytes".into());
-    }
-    std::fs::read_to_string(path).ok()
-}
-
-fn load_inputs(dir: Option<&Path>, t: &TestDef) -> Vec<Args> {
-    let Some(dir) = dir else { return vec![] };
-    let mut names: Vec<PathBuf> = std::fs::read_dir(dir).map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().map_or(false, |x| x == "json")).collect()).unwrap_or_default();
-    names.sort();
-    names
-        .iter()
-        .filter_map(|p| {
-            let j = Json::parse(read_input(p)?.trim()).ok()?;
-            let inputs = j.get("inputs")?;
-            t.generators.iter().map(|(n, ty)| inputs.get(n).and_then(|x| from_json(x, ty)).map(|v| (n.clone(), v))).collect()
-        })
-        .collect()
-}
-
-fn save_corpus(dir: &Path, t: &TestDef, kept: &[Args]) {
-    let _ = std::fs::create_dir_all(dir);
-    let mut keep = HashSet::new();
-    for a in kept {
-        let body = Json::obj([("test", Json::str(&t.title)), ("inputs", args_json(a))]).to_line();
-        let name = format!("{:016x}.json", fnv(body.as_bytes()));
-        let _ = std::fs::write(dir.join(&name), format!("{body}\n"));
-        keep.insert(name);
-    }
-    // entries the minimised corpus no longer needs are removed (failures stay in their own directory)
-    if let Ok(d) = std::fs::read_dir(dir) {
-        for e in d.flatten() {
-            let n = e.file_name().to_string_lossy().to_string();
-            if n.ends_with(".json") && !keep.contains(&n) {
-                let _ = std::fs::remove_file(e.path());
+        for r in records {
+            if r.get("kind").and_then(Json::as_str) == Some("test-result") {
+                if r.get("status").and_then(Json::as_str) == Some("pass") { self.passed += 1; } else { self.failed += 1; }
             }
+            self.records.push(r);
         }
+    }
+    fn replay(&mut self, path: &Path) {
+        let saved = fortis_runtime::testing::read_replay(path);
+        let title = saved.as_ref().ok().and_then(|j| j.get("test")).and_then(Json::as_str);
+        if let Some(t) = title.and_then(|title| self.prog.tests.iter().find(|t| t.title == title && t.kind == "property" && self.opts.test.as_ref().map_or(true, |selected| selected == title))) {
+            if let Ok(fi) = self.vm.func_index(&t.function) { self.property(t, fi); return; }
+        }
+        self.result("runner", "selection", "error", evidence(fortis_runtime::testing::selection_reason(saved.as_ref().err().map(String::as_str)), "a valid property input", 0));
     }
 }
 
-#[cfg(test)]
-mod tests {
+#[cfg(test)] mod tests {
     use super::*;
-    use fortis_types::types::NamedT;
-
-    fn int_in(lo: i128, hi: i128) -> Type {
-        Type::Refined { base: NamedT { name: "Int".into(), args: vec![], package: String::new(), origin: String::new() }, lo: Some(lo), hi: Some(hi), kind: "range".into() }
+    #[test] fn missing_replay_has_the_shared_selection_error() {
+        let o = Options { replay: Some(std::path::PathBuf::from("/nonexistent-fortis-t1-replay.json")), ..Options::default() };
+        let out = run(&Program::default(), "unit.ft", &o);
+        assert_eq!((out.passed, out.failed), (0,1));
+        assert_eq!(out.records, vec![fortis_runtime::testing::error("runner", "selection", "no selected test or valid saved property")]);
     }
-
-    #[test]
-    fn shrinking_stays_in_the_refinement() {
-        let ty = int_in(10, 100);
-        for c in shrinks(&Value::Int(77), &ty) {
-            let Value::Int(x) = c else { panic!() };
-            assert!((10..=100).contains(&x) && x < 77);
-        }
-        assert!(matches!(shrinks(&Value::Int(77), &ty)[0], Value::Int(10)));
+    #[test] fn wire_decoding_uses_fresh_storage() {
+        let domain = Json::parse(r#"{"kind":"list","lo":1,"hi":3,"item":{"kind":"int","lo":"1","hi":"100"}}"#).unwrap();
+        let ty = fortis_types::types::named_args("List", vec![fortis_types::types::int()]);
+        let input = Json::Arr(vec![Json::Int(7)]);
+        let a = decode(&Program::default(), &ty, &domain, &input).unwrap();
+        let b = decode(&Program::default(), &ty, &domain, &input).unwrap();
+        if let Value::List(xs) = a {xs.borrow_mut().clear();} else {panic!();}
+        assert_eq!(crate::value::display(&b), "[7]");
     }
-
-    #[test]
-    fn values_round_trip_through_json() {
-        let ty = fortis_types::types::named_args("List", vec![int_in(0, 100)]);
-        let v = Value::list(vec![Value::Int(3), Value::Int(99)]);
-        let back = from_json(&to_json(&v), &ty).unwrap();
-        assert_eq!(to_json(&back), to_json(&v));
-        assert!(from_json(&Json::Arr(vec![Json::Int(101)]), &ty).is_none(), "a value outside the refinement is not read back");
+    #[test] fn typed_domain_retains_numeric_representation() {
+        let d = Json::parse(r#"{"kind":"int","representation":"Duration","lo":"-1000","hi":"1000"}"#).unwrap();
+        assert!(matches!(decode(&Program::default(), &fortis_types::types::named("Duration"), &d, &Json::Int(42)), Some(Value::Dur(42))));
     }
-
-    #[test]
-    fn mutation_stays_in_the_domain() {
-        let ty = int_in(-5, 5);
-        let mut rng = PyRandom::new(7);
-        let mut v = Value::Int(0);
-        for _ in 0..500 {
-            v = mutate(&mut rng, &v, &ty, 0);
-            let Value::Int(x) = v else { panic!() };
-            assert!((-5..=5).contains(&x));
-        }
+    #[test] fn evidence_identifies_the_expectation_site() {
+        let (s,e) = classify(Err(Exit::Halt(Halt::Dynamic("expect:12:actual=3 expected=== 4".into()))));
+        assert_eq!(s, "fail"); assert_eq!(e.get("line"), Some(&Json::Int(12)));
     }
-
-    #[test]
-    fn generation_is_reproducible_from_the_seed() {
-        let ty = fortis_types::types::named_args("List", vec![int_in(0, 100)]);
-        let a = to_json(&generate(&mut PyRandom::new(case_seed(42, 3)), &ty, 0).unwrap());
-        let b = to_json(&generate(&mut PyRandom::new(case_seed(42, 3)), &ty, 0).unwrap());
-        assert_eq!(a, b);
+    #[test] fn a_reported_payload_reads_in_declaration_order() {
+        let rec = Json::parse(r#"{"payload": {"high": "10", "low": "0", "value": "11"}}"#).unwrap();
+        assert_eq!(payload_order("value=11,low=0,high=10", &rec), vec!["value", "low", "high"]);
+        // a value holding `,` and `=` does not reorder the keys; a key the field lacks follows, sorted
+        let rec = Json::parse(r#"{"payload": {"a": "x,low=1", "low": "2", "z": "3"}}"#).unwrap();
+        assert_eq!(payload_order("low=2,a=x,low=1", &rec), vec!["low", "a", "z"]);
+        assert!(payload_order("", &Json::parse("{}").unwrap()).is_empty());
     }
 }

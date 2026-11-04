@@ -8,6 +8,7 @@ at its await, raises `CancelSignal`, unwinds (defers, abandon, drops) and comple
 from __future__ import annotations
 
 import threading
+from interpreter import output
 from typing import Any, List, Optional, Tuple
 
 
@@ -28,8 +29,9 @@ OBSERVATION_BOUND = 1000     # records the task reporter buffers before overflow
 
 class FutureVal:
     """An async call that has not run: arguments bound, body pending (12.3)."""
-    def __init__(self, fname: str, head, body, env, is_try: bool):
+    def __init__(self, fname: str, head, body, env, is_try: bool, aspects=()):
         self.fname, self.head, self.body, self.env, self.is_try = fname, head, body, env, is_try
+        self.aspects = tuple(aspects)
         self.polled = False
         self.task: Optional["TaskVal"] = None
         # a closure this future owns (launched work, or an async closure a `move f()` call consumed): destroyed when
@@ -159,6 +161,7 @@ class Scheduler:
             self.trace(f"cancelled {me.name}")
             raise CancelSignal()
 
+    @output.executor()
     def _body(self, t: TaskVal):
         t.wake.wait()
         t.wake.clear()

@@ -1,0 +1,203 @@
+[
+  {
+    "name": "own_domains",
+    "input": {
+      "file": "conformance/programs/exec_property_domains.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 8,
+      "failed": 0
+    }
+  },
+  {
+    "name": "builtin_domains",
+    "input": {
+      "file": "conformance/programs/exec_property_builtins.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 6,
+      "failed": 0
+    }
+  },
+  {
+    "name": "drink_failure",
+    "input": {
+      "file": "conformance/programs/exec_property_shrink_replay.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "original": {
+        "d": {
+          "size": 51
+        }
+      },
+      "minimal": {
+        "d": {
+          "size": 10
+        }
+      },
+      "budget_ended": false
+    }
+  },
+  {
+    "name": "same_line_failure_site",
+    "input": {
+      "file": "conformance/programs/exec_property_failure_site.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "original": {
+        "n": 51
+      },
+      "minimal": {
+        "n": 10
+      },
+      "budget_ended": false
+    }
+  },
+  {
+    "name": "failure_code_kept_when_shrinking",
+    "input": {
+      "file": "conformance/programs/exec_property_failure_code.ft",
+      "seed": 1
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "minimal": {
+        "n": 11
+      },
+      "budget_ended": false,
+      "original": {
+        "n": 16
+      }
+    }
+  },
+  {
+    "name": "attached_examples",
+    "input": {
+      "file": "conformance/programs/exec_attached_examples.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 5,
+      "failed": 0
+    }
+  },
+  {
+    "name": "expected_failures",
+    "input": {
+      "file": "conformance/programs/exec_expected_failures.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 7,
+      "failed": 0
+    }
+  },
+  {
+    "name": "failure_assertion_records",
+    "input": {
+      "file": "conformance/programs/exec_failure_assertion_records.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 4
+    }
+  },
+  {
+    "name": "error_identity",
+    "input": {
+      "file": "conformance/testing/identity/t2.app",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 2,
+      "failed": 1
+    }
+  },
+  {
+    "name": "conversion_failure_site",
+    "input": {
+      "file": "conformance/programs/exec_g2_test_conversion_site.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 2,
+      "failed": 1
+    }
+  },
+  {
+    "name": "test_only_package",
+    "input": {
+      "file": "conformance/packages/t3.test.modules",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 3,
+      "failed": 0
+    }
+  },
+  {
+    "name": "test_only_file",
+    "input": {
+      "file": "conformance/packages/t3.test.modules/tests/price.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 2,
+      "failed": 0
+    }
+  },
+  {
+    "name": "test_only_dependency_boundary",
+    "input": {
+      "file": "conformance/testing/t3.dependencies/app",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  {
+    "name": "capabilities",
+    "input": {
+      "file": "conformance/programs/exec_t4_test_capabilities.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 4,
+      "failed": 0
+    }
+  },
+  {
+    "name": "capability_failure",
+    "input": {
+      "file": "conformance/programs/exec_t4_test_capability_failure.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1
+    }
+  },
+  {
+    "name": "capability_clock_edges",
+    "input": {
+      "file": "conformance/programs/exec_t4_test_clock_edges.ft",
+      "seed": 42
+    },
+    "expect": {
+      "passed": 2,
+      "failed": 1
+    }
+  }
+]

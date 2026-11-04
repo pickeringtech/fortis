@@ -2,7 +2,7 @@
 // covers: LANG-08-01
 import fortis.host { Console }
 try func parse(s: String) Int => s as Int or fail
-func main(console: Console) {
+recovers func main(console: Console) {
   let f = parse
   match move f("3") {
     success(inner) => match move inner {

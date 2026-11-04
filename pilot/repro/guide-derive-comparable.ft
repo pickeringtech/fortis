@@ -5,7 +5,7 @@
 //   fortisc vm          -> "observed: dynamic:`<` on non-comparable values", exit 0
 // The same happens for `<` on a class with `derive Comparable` (the VM also has no `compare` method for it:
 // "unbuilt:line N: no method `compare` on Pair").
-import fortis.host { Host }
+import fortis.host { Console }
 
 class Point derive Equatable, Displayable {
   export x: Int
@@ -18,9 +18,8 @@ enum Size derive Equatable, Comparable, Displayable {
   Large
 }
 
-export func main(args: List[String]) Void {
-  let caps = Host.capabilities()
+func main(console: Console) {
   let p = Point(x: 1, y: 2)
-  caps.console.print("${p}, equal to itself: ${p == Point(x: 1, y: 2)}")
-  caps.console.print("${Size.Medium}; small before large: ${Size.Small < Size.Large}")
+  console.print("${p}, equal to itself: ${p == Point(x: 1, y: 2)}")
+  console.print("${Size.Medium}; small before large: ${Size.Small < Large}")
 }

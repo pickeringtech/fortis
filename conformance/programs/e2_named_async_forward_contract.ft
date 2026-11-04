@@ -1,0 +1,5 @@
+// accept
+// covers: LANG-08-01, LANG-11-05, LANG-12-03
+Later async func work() Int => 3
+contract Later { async }
+async func caller() Int => await work()

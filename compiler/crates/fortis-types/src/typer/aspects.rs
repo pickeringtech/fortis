@@ -14,6 +14,8 @@ use crate::intervals::Facts;
 use crate::owners::{root_of, Owners};
 use crate::types::*;
 
+pub type AspectChain<'a> = Vec<(DeclRef<'a>, BTreeMap<String, (Option<N<'a>>, Env)>, Token)>;
+
 pub type AspectArg<'a> = (Option<String>, Option<N<'a>>, bool, Env);
 
 impl<'a> Typer<'a> {
@@ -220,12 +222,11 @@ impl<'a> Typer<'a> {
         out
     }
 
-    pub fn apply_aspects(&mut self, sig: &Sig<'a>, head_tok: &Token, label: &str) {
+    pub fn prepare_aspects(&mut self, sig: &Sig<'a>, label: &str) -> AspectChain<'a> {
         let uses = self.current_aspects.clone();
         if uses.is_empty() {
-            return;
+            return Vec::new();
         }
-        let target_try = self.expanded_mods(sig).contains("try");
         let mut chain: Vec<(DeclRef<'a>, BTreeMap<String, (Option<N<'a>>, Env)>, Token)> = Vec::new();
         for u in uses {
             let uts = u.direct_tokens();
@@ -268,16 +269,45 @@ impl<'a> Typer<'a> {
             }
             chain.push((base.clone(), bound, nm));
         }
+        chain
+    }
+
+    pub fn apply_aspects(&mut self, sig: &Sig<'a>, head_tok: &Token, label: &str, chain: AspectChain<'a>) {
+        let target_try = self.expanded_mods(sig).contains("try");
         if chain.is_empty() {
             return;
         }
-        let hook_env = |me: &Self, base: &Decl<'a>| -> Env {
+        let hook_env = |me: &mut Self, base: &Decl<'a>, bound: &BTreeMap<String, (Option<N<'a>>, Env)>| -> Env {
             let e = me.params_env(sig, &env_new(None));
             let a = base.aspect.as_ref().unwrap();
             let mut m = BTreeMap::new();
             m.insert("R".to_string(), sig.ret.clone());
-            for (pn, pt, _) in &a.params {
-                env_set(&e, pn, me.subst(pt, &m), false, "let");
+            for (pn, pt, has_default) in &a.params {
+                let mut pt = me.subst(pt, &m);
+                let mut absent = false;
+                let mut inner = strip(&pt);
+                while let Type::Optional(value) = inner { inner = strip(value); }
+                if matches!(inner, Type::Fn { .. }) {
+                    if !bound.contains_key(pn) && *has_default {
+                        absent = base.node.and_then(|n| n.find("aspectParams")).and_then(|n| n.child_nodes("param").into_iter().find(|p| p.direct_tokens().first().is_some_and(|t| t.text == *pn))).and_then(|p| p.find("constExpr")).is_some_and(|n| n.tokens().iter().filter(|t| t.text != "(" && t.text != ")").map(|t| t.text.as_str()).collect::<Vec<_>>() == ["null"]);
+                    }
+                    if let Some((Some(expression), context)) = bound.get(pn) {
+                        absent = expression.tokens().iter().filter(|t| t.text != "(" && t.text != ")").map(|t| t.text.as_str()).collect::<Vec<_>>() == ["null"];
+                        let actual = me.infer(Some(*expression), context, Some(inner));
+                        if crate::literals::assignable(&actual, &pt).0 != Some(true) {
+                            me.asp_err(format!("@{}: callback `{pn}` has type {}, expected {}", base.name, actual.show(), pt.show()), ftok(*expression), &pt.show(), &actual.show(), pn);
+                        } else {
+                            let mut inner = strip(&actual);
+                            while let Type::Optional(value) = inner { inner = strip(value); }
+                            if matches!(inner, Type::Fn { .. }) {
+                                // LR 11.8 elaborates constant arguments before effect checking.
+                                pt = if matches!(pt, Type::Optional(_)) && !matches!(actual, Type::Optional(_)) { optional(actual) } else { actual };
+                            }
+                        }
+                    }
+                }
+                env_set(&e, pn, pt, false, "let");
+                e.vars.borrow_mut().get_mut(pn).unwrap().absent_callable = absent;
             }
             for (n2, ty, _) in &a.needs {
                 if let Some((_, pt, pm)) = sig.params.iter().find(|(_, pt, _)| unrefined(pt) == unrefined(ty) && crate::literals::origin_clash(pt, ty).is_empty()) {
@@ -291,28 +321,31 @@ impl<'a> Typer<'a> {
             }
             e
         };
+        let mut escaping = self.eff.failures.clone();
         let mut handler_above = false;
         let (mut before_names, mut after_names, mut handler_names) = (vec![], vec![], vec![]);
-        for (base, _, nm) in &chain {
+        for (base, bound, nm) in &chain {
             let a = base.aspect.as_ref().unwrap();
             if a.on_failure.is_some() {
                 handler_above = true;
             }
             for blk in a.before.clone() {
-                let e = hook_env(self, base);
-                self.aspect_hook(base, blk, &e, void(), target_try || handler_above, &format!("before hook of @{}", nm.text), None, None);
+                let e = hook_env(self, base, bound);
+                let out = self.aspect_hook(base, blk, &e, void(), target_try || handler_above, &format!("before hook of @{}", nm.text), None, None);
+                escaping = escaping.join(&out.failures);
                 before_names.push(nm.text.clone());
             }
         }
         let handler_at_or_above: Vec<bool> = (0..chain.len()).map(|i| chain[..=i].iter().any(|c| c.0.aspect.as_ref().unwrap().on_failure.is_some())).collect();
         for i in (0..chain.len()).rev() {
-            let (base, _, nm) = chain[i].clone();
+            let (base, bound, nm) = chain[i].clone();
             let a = base.aspect.as_ref().unwrap();
             if let Some((rn, _, blk)) = a.after.clone() {
-                let e = hook_env(self, &base);
+                let e = hook_env(self, &base, &bound);
                 env_set(&e, &rn, sig.ret.clone(), false, "param");
                 if let Some(blk) = blk {
                     let out = self.aspect_hook(&base, blk, &e, void(), target_try || handler_at_or_above[i], &format!("after hook of @{}", nm.text), None, None);
+                    escaping = escaping.join(&out.failures);
                     if out.has("fail") && self.is_linear(&sig.ret) {
                         let site = out.sites.get("fail").cloned().unwrap_or_else(|| nm.clone());
                         self.obl_err(
@@ -329,18 +362,20 @@ impl<'a> Typer<'a> {
             }
         }
         for i in (0..chain.len()).rev() {
-            let (base, _, nm) = chain[i].clone();
+            let (base, bound, nm) = chain[i].clone();
             let a = base.aspect.as_ref().unwrap();
             if let Some((fname, _, blk, ftok_)) = a.on_failure.clone() {
-                let e = hook_env(self, &base);
-                env_set(&e, &fname, named("Failure"), false, "owned");
+                let e = hook_env(self, &base, &bound);
+                env_set(&e, &fname, with_failures(named("Failure"), escaping.clone()), false, "owned");
                 if let Some(blk) = blk {
-                    self.aspect_hook(&base, blk, &e, sig.ret.clone(), true, &format!("failure handler of @{}", nm.text), Some(&fname), Some(&ftok_));
+                    let out = self.aspect_hook(&base, blk, &e, sig.ret.clone(), true, &format!("failure handler of @{}", nm.text), Some(&fname), Some(&ftok_));
+                    escaping = if escaping.open || !escaping.identities.is_empty() { out.failures } else { FailureSet::default() };
                 }
                 handler_names.push(nm.text.clone());
             }
         }
-        if !target_try {
+        self.eff.failures = escaping;
+        if !target_try && !self.eff.failures.open && self.eff.failures.identities.is_empty() {
             self.eff.remove("fail");
         }
         self.elaborations.push(format!("{label}: before {:?} -> body -> after {:?}; on failure {:?} (innermost first)", before_names, after_names, handler_names));
@@ -365,9 +400,14 @@ impl<'a> Typer<'a> {
         self.rec(code, msg, rule, tok, Json::obj([("frame_field", Json::str(fld)), ("exit_path", Json::str(exit_path))]));
     }
 
+    /// A `capture` or `record` expression is pure (13): every effect it causes counts, its temporaries' destruction
+    /// included, so it is typed as a statement of its own whose temporaries are destroyed, and charged, before the
+    /// effects it added are measured (7.9, 11.3; R28, X-862; v0.2.0-rc.3 A1).
     pub fn pure_snapshot(&mut self, e: Option<N<'a>>, env: &Env, expected: Option<&Type>, what: &str, tok: &Token, fld: &str) -> Type {
         let before = self.eff.effect_set();
+        let outer_tag = self.begin_statement();
         let t = self.infer(e, env, expected);
+        self.end_statement(outer_tag);
         let new: BTreeSet<String> = self.eff.effect_set().difference(&before).cloned().collect();
         let bad: Vec<String> = new.into_iter().filter(|x| ["io", "mutate", "nondet", "suspend", "fail", "block"].contains(&x.as_str())).collect();
         if !bad.is_empty() {
@@ -432,6 +472,7 @@ impl<'a> Typer<'a> {
     }
 
     pub fn record_stmt(&mut self, inner: N<'a>, env: &Env) {
+        if crate::effects::lowering_allocates("diagnostic_event") { self.eff.add("alloc", "proved", inner.tokens().first().copied()); }
         let ts = inner.direct_tokens();
         let nm = ts[1].clone();
         let al = inner.find("argList");
@@ -634,11 +675,14 @@ impl<'a> Typer<'a> {
         }
         self.defer_depth += 1;
         let saved_try = self.in_try;
+        let saved_own = self.own.copy();
+        self.own.end_block(self.depth); // the block's own loans end before its defers (12.1, X-754)
         self.in_try = true;
         self.walk_block(blk, env);
         self.in_try = saved_try;
         self.defer_depth -= 1;
         self.facts = saved_facts;
+        self.own = saved_own;
     }
 
     pub fn fresh_activation(&mut self) {

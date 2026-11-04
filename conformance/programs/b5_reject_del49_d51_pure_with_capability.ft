@@ -1,0 +1,16 @@
+// reject: E-EFF-001, E-EFF-050
+// B5 verified D-51.3 on both checkers and all three backends.
+import fortis.host { Host, Clock }
+
+pure func stamp(clock: Clock) Int => 1
+
+contract Timed {
+  requires capability Clock
+}
+
+Timed pure func both(clock: Clock) Int => 2
+
+export func main(args: List[String]) Void {
+  let caps = Host.capabilities()
+  discard stamp(caps.clock)
+}

@@ -1,0 +1,20 @@
+import acme.mutants.prices { discount, total }
+import acme.mutants.notes { announce }
+import fortis.host { Console }
+
+test "small orders" {
+  expect discount(3) == 0
+}
+
+test "large orders" {
+  expect discount(12) == 10
+}
+
+test "totals" {
+  expect total(100, 3) == 300
+}
+
+test "announces" (console: Console) {
+  announce(console, 1)
+  expect console.printed() == List.of("start", "positive")
+}

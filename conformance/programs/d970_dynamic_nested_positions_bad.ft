@@ -1,0 +1,55 @@
+// reject: E-EFF-020 (at the marked lines)
+// covers: LANG-11-01, LANG-09-07
+// D-970, the owner's rule (X-875), at every position: a value becomes `dynamic I` inside an optional it is injected
+// into without `present`, as a tuple element and as a record field by the same conversion as the value itself, so a
+// value whose destruction may block is E-EFF-020 there too. Before K4 both checkers accepted these (they tested only
+// an expected type that was exactly `dynamic I`), and the `async` function `dropIt` owned a value whose cleanup blocks
+// the executor's thread; the interpreter and the VM deadlocked on the held mutex.
+import fortis.host { Console }
+
+class Locker {
+    m: Shared[Mutex[Int]]
+    cleanup(editable self) {
+        let g = self.m.lockBlocking() catch e {
+            report e
+            return
+        }
+    }
+}
+
+interface Getter {
+    pure func get(self) Int
+}
+
+implement Getter for Locker {
+    export pure func get(self) Int => 2
+}
+
+func lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain())
+
+func mkO(m: Shared[Mutex[Int]]) dynamic Getter? {
+    let d: dynamic Getter? = lk(m)                        // reject: E-EFF-020 — inside an optional
+    return move d
+}
+
+func mkT(m: Shared[Mutex[Int]]) (dynamic Getter, Int) => (lk(m), 1)                       // reject: E-EFF-020 — a tuple element
+
+func mkR(m: Shared[Mutex[Int]]) { g: dynamic Getter, n: Int } => { g: lk(m), n: 1 }        // reject: E-EFF-020 — a record field
+
+func mkN(m: Shared[Mutex[Int]]) ((dynamic Getter)?, Int) => (lk(m), 2)                    // reject: E-EFF-020 — nested
+
+async try func dropIt(m: Shared[Mutex[Int]], out: Console) Int {
+    let g = await m.lock() or fail
+    let d = mkO(m)
+    let (t, n) = mkT(m)
+    return n
+}
+
+async func main(out: Console) {
+    let m = Shared.create(Mutex.create(1))
+    let v = await dropIt(m, out) catch e {
+        report e
+        recover -1
+    }
+    out.print("v ${v}")
+}

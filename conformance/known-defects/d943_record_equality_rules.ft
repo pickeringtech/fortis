@@ -1,0 +1,31 @@
+// D-943: the checkers disagree with themselves about whether an anonymous record is Equatable. `derive Equatable`
+// on a class with a record field is accepted by both checkers (a record is Equatable when its fields are, the
+// derivation rule of 6.10), and the derived `==` runs on all three backends (`equal true`). But `==` on two records
+// of the same Equatable fields, `a == b` below, is refused by both checkers with E-TYP-040 ("`==` needs Equatable;
+// { x: Int, y: Int } does not implement it"). One rule should decide both: either records are Equatable when
+// their fields are, for `==` as for the derivation, or a record field makes `derive Equatable` E-TYP-090.
+// `Hashable` splits the same way: `derive Equatable, Hashable` on `Key`, whose field is a record, is accepted by both
+// checkers and `Key`'s derived `==` runs on all three backends, but `Set[Key]` below, like a `Map` keyed by `Key`, is
+// refused by both checkers with E-TYP-090 ("needs a key that implements Hashable and Equatable; Key does not"). The
+// derivation and the key rule should agree too. Both checkers give this program both refusals.
+import fortis.host { Console }
+
+class Point derive Equatable {
+    at: { x: Int, y: Int }
+}
+
+class Key derive Equatable, Hashable {
+    at: { x: Int, y: Int }
+}
+
+func main(out: Console) {
+    let p = Point(at: { x: 1, y: 2 })
+    let q = Point(at: { x: 1, y: 2 })
+    out.print("equal ${p == q}")
+    let a: { x: Int, y: Int } = { x: 1, y: 2 }
+    let b: { x: Int, y: Int } = { x: 1, y: 2 }
+    out.print("records ${a == b}")
+    let mut keys: Set[Key] = Set.default()
+    discard keys.add(Key(at: { x: 1, y: 2 }))
+    out.print("keys ${keys.count()}")
+}

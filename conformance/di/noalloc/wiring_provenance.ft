@@ -1,8 +1,9 @@
 // execute: 23|23
 // The wiring of wiring.ft with live provenance: the module imports fortis.di.provenance and passes the Supervisor,
-// so the generated code records an event per creation, injection and disposal, trivial values only; `handle` is the
-// same `noalloc async` handler, measured by the allocator probe. (A scope with live provenance is created by a
-// function holding the Supervisor, so this variant has no `build`.)
+// so the generated code records an event per creation, injection and disposal, trivial values only. Each record
+// queues its own encoded bytes under v0.2's native target plan (X-814), so `handle`, which asks the wiring for a
+// consumer, allocates and is not `noalloc` (D-902); the di check confirms that both checkers refuse that claim.
+// (A scope with live provenance is created by a function holding the Supervisor, so this variant has no `build`.)
 import fortis.host { Host, Clock, Supervisor, Capabilities }
 import fortis.di.provenance
 
@@ -32,7 +33,7 @@ context Production(percent: Int) {
   provide Calculator
 }
 
-noalloc async func handle(app: owned ProductionApplication, clock: owned Shared[Clock], n: Int<0..1000>) Int {
+async func handle(app: owned ProductionApplication, clock: owned Shared[Clock], n: Int<0..1000>) Int {
   let c = app.calculator()
   await clock.sleep(1ms)
   return c.apply(n)

@@ -1,0 +1,21 @@
+// accept
+// execute: value 2|drop 2|drop 1
+// requires: runtime
+// covers: LANG-07-01, LANG-07-06, LANG-07-07
+// X-754, D-767: explicit moves transfer the owned constituent beside a retained loan.
+import fortis.host { Console }
+class Cell {
+  value: Int
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("drop ${self.value}") }
+}
+func first(xs: List[Cell], console: Shared[Console]) ((alias Cell from xs)?, Cell) {
+  let own = Cell(value: 2, console: console.retain())
+  return (xs.get(0), move own)
+}
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let xs = List.of(Cell(value: 1, console: console.retain()))
+  let pair = first(xs, console)
+  console.print("value ${pair.1.value}")
+}

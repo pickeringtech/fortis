@@ -1,9 +1,8 @@
 // The sibling module: the module under test (calc) imports these functions. Its own test stays with it: a test
 // run of one module of the package runs that module's tests and no other module's (D-54 item 9).
 
-// The alias calc's observation records: the plan step resolves it through the package as the checker resolves it
-// (an alias of Int is trivial); a standalone plan context cannot see it and would wrongly hold the field
-// allocating (E-EFF-030 on a checked program).
+// The alias calc's observation records. Its field type resolves through the package context.
+// The native observation frame itself allocates even though this alias is trivial (X-761).
 export type Kind = Int
 
 // Exported so another module can carry it. Its field type is resolved in this module: Kind is an alias of Int.

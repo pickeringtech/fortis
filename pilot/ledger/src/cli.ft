@@ -188,7 +188,7 @@ export pure func usageProblemText(problem: UsageProblem) StringView from static 
 }
 
 // A one-line description of a command, for tests and messages.
-export pure func describeCommand(command: Command) String {
+pure func describeCommand(command: Command) String {
   return match command {
     All => "all"
     Balance => "balance"

@@ -223,6 +223,94 @@ pub fn closure_conflict(have: &Type, want: &Type) -> bool {
     }
 }
 
+/// Whether this value conversion creates a dynamic callable box (8.4, X-761).
+/// Function parameter and result types describe later calls, not values boxed here.
+pub fn boxes_callable(have: &Type, want: &Type) -> bool {
+    match (strip(have), strip(want)) {
+        (Type::Optional(h), Type::Optional(w)) => boxes_callable(h, w),
+        (h, Type::Optional(w)) => boxes_callable(h, w),
+        (Type::Fn { dynamic: h, .. }, Type::Fn { dynamic: w, .. }) => *w && !*h,
+        (Type::Tuple(h), Type::Tuple(w)) => h.iter().zip(w).any(|(a, b)| boxes_callable(a, b)),
+        (Type::Record(h), Type::Record(w)) => h.iter().any(|(k, t)| w.iter().any(|(l, u)| k == l && boxes_callable(t, u))),
+        (Type::Named(h), Type::Named(w)) if h.name == w.name && h.package == w.package && h.origin == w.origin => h.args.iter().zip(&w.args).any(|(a, b)| boxes_callable(a, b)),
+        _ => false,
+    }
+}
+
+/// The positions where a closure becomes a `dynamic fn` in this conversion, as (closure, `dynamic fn`) pairs: the
+/// positions `boxes_callable` charges (8.4, X-761), each judged by X-881.
+pub fn callable_boxings(have: &Type, want: &Type) -> Vec<(Type, Type)> {
+    match (strip(have), strip(want)) {
+        (Type::Optional(h), Type::Optional(w)) => callable_boxings(h, w),
+        (h, Type::Optional(w)) => callable_boxings(h, w),
+        (h @ Type::Fn { dynamic: hd, .. }, w @ Type::Fn { dynamic: wd, .. }) => if *wd && !*hd { vec![(h.clone(), w.clone())] } else { vec![] },
+        (Type::Tuple(h), Type::Tuple(w)) => h.iter().zip(w).flat_map(|(a, b)| callable_boxings(a, b)).collect(),
+        (Type::Record(h), Type::Record(w)) => h.iter().flat_map(|(k, t)| w.iter().filter(|(l, _)| k == l).flat_map(|(_, u)| callable_boxings(t, u)).collect::<Vec<_>>()).collect(),
+        (Type::Named(h), Type::Named(w)) if h.name == w.name && h.package == w.package && h.origin == w.origin => h.args.iter().zip(&w.args).flat_map(|(a, b)| callable_boxings(a, b)).collect(),
+        _ => vec![],
+    }
+}
+
+fn is_never(t: &Type) -> bool {
+    matches!(t, Type::Named(n) if n.package.is_empty() && n.name == "Never")
+}
+
+/// A type argument that is a concrete type where a `dynamic I` is expected (`List[C]` against `List[dynamic I]`).
+pub fn dynamic_argument(have: &Type, want: &Type) -> bool {
+    let (h, w) = (strip(have), strip(want));
+    matches!(w, Type::Dynamic(_)) && matches!(h, Type::Named(_) | Type::Refined { .. } | Type::TypeParam(_)) && !is_never(h)
+}
+
+/// Every position where this conversion makes a `dynamic I` value, as (value, `dynamic I`) pairs (9.5; D-970, X-880):
+/// the value itself, the inside of an optional it is injected into without `present`, a tuple element and a record
+/// field, at any depth. One rule judges each of them as it judges the value itself. A type argument is not such a
+/// position: `List[C]` is not `List[dynamic I]` (`assignable`), so a collection's elements become `dynamic` one at a
+/// time, where each is made. A loan makes no value, so only a loan of the whole value is judged, as before.
+pub fn dynamic_positions(have: &Type, want: &Type) -> Vec<(Type, Type)> {
+    positions_at(have, want, false)
+}
+
+fn positions_at(have: &Type, want: &Type, nested: bool) -> Vec<(Type, Type)> {
+    let (h, w) = (strip(have), strip(want));
+    if nested && is_never(h) {
+        return vec![]; // `null`, or an expression that never yields a value, converts nothing
+    }
+    if matches!(w, Type::Dynamic(_)) {
+        return vec![(have.clone(), want.clone())];
+    }
+    if matches!(want, Type::Loan { .. }) || matches!(have, Type::Loan { .. }) {
+        return vec![];
+    }
+    match (h, w) {
+        (h, Type::Optional(wi)) => match h {
+            Type::Optional(hi) => positions_at(hi, wi, true),
+            _ => positions_at(h, wi, true),
+        },
+        (Type::Tuple(hs), Type::Tuple(ws)) if hs.len() == ws.len() => hs.iter().zip(ws).flat_map(|(a, b)| positions_at(a, b, true)).collect(),
+        (Type::Record(hs), Type::Record(ws)) => hs.iter().flat_map(|(k, t)| ws.iter().find(|(l, _)| k == l).map(|(_, u)| positions_at(t, u, true)).unwrap_or_default()).collect(),
+        _ => vec![],
+    }
+}
+
+/// `have` once each of its `dynamic_positions` has become the `dynamic` type `want` names there (9.5, X-880): the
+/// rest of the value is judged by `assignable` as written.
+pub fn converted(have: &Type, want: &Type) -> Type {
+    let (h, w) = (strip(have), strip(want));
+    if is_never(h) {
+        return have.clone();
+    }
+    match (h, w) {
+        (h, Type::Dynamic(_)) => if matches!(h, Type::Dynamic(_)) { have.clone() } else { w.clone() },
+        (h, Type::Optional(wi)) => match h {
+            Type::Optional(hi) => Type::Optional(Box::new(converted(hi, wi))),
+            _ => converted(h, wi),
+        },
+        (Type::Tuple(hs), Type::Tuple(ws)) if hs.len() == ws.len() => Type::Tuple(hs.iter().zip(ws).map(|(a, b)| converted(a, b)).collect()),
+        (Type::Record(hs), Type::Record(ws)) => Type::Record(hs.iter().map(|(k, t)| (k.clone(), ws.iter().find(|(l, _)| k == l).map_or_else(|| t.clone(), |(_, u)| converted(t, u)))).collect()),
+        _ => have.clone(),
+    }
+}
+
 pub fn contains_dynamic_fn(t: &Type) -> bool {
     match strip(t) {
         Type::Fn { dynamic, params, ret, .. } => *dynamic || params.iter().any(contains_dynamic_fn) || contains_dynamic_fn(ret),
@@ -399,7 +487,7 @@ pub fn assignable(have: &Type, want: &Type) -> Verdict {
     }
     let have = strip(have);
     let want = strip(want);
-    if matches!(have, Type::Unknown(_) | Type::TypeParam(_)) || matches!(want, Type::Unknown(_) | Type::TypeParam(_)) {
+    if matches!(have, Type::Unknown(_)) || matches!(want, Type::Unknown(_)) {
         return unknown_v();
     }
     let clash = origin_clash(have, want);
@@ -418,6 +506,10 @@ pub fn assignable(have: &Type, want: &Type) -> Verdict {
     }
     if have.is_named("Never") {
         return yes();
+    }
+    if matches!(have, Type::TypeParam(_)) || matches!(want, Type::TypeParam(_)) {
+        // Body parameters are rigid. Call inference substitutes its parameters first (X-750).
+        return if have == want { yes() } else { no(format!("{} is not {} (rigid type parameter, 6.10)", have.show(), want.show())) };
     }
     if is_strlit(have) {
         if let Type::Refined { base: wb, lo: wlo, hi: whi, kind: wk } = want {
@@ -534,6 +626,11 @@ pub fn assignable(have: &Type, want: &Type) -> Verdict {
                 if !found.is_empty() {
                     return no(found);
                 }
+                if dynamic_argument(a, b) {
+                    // a type argument is not a conversion position (9.5; D-970, X-880): a collection's elements become
+                    // `dynamic` one at a time, where each is made, so every one is judged by the one conversion rule
+                    return no(format!("type arguments are invariant: {} is not {}; a value becomes `dynamic` where it is made, so make the elements `dynamic` as they are added (6.1, 9.5)", strip(a).show(), strip(b).show()));
+                }
                 let (verdict, why) = assignable(a, b);
                 if verdict == Some(false) {
                     return no(why);
@@ -602,8 +699,14 @@ pub fn assignable(have: &Type, want: &Type) -> Verdict {
                 return no(format!("the closure is `{weak}` but the position is not"));
             }
         }
+        if !failure_set(have).subset(&failure_set(want)) { return (Some(false), "callable failures exceed the written bound (8.4)".into()); }
+        if dynamic_argument(hr, wr) {
+            // a callable's result is not a conversion position either (9.5; D-970, X-880): the callee made a concrete
+            // value, which nothing boxes on the way out
+            return no(format!("result {} is not {}: a callable's result does not become `dynamic`; return the `dynamic` type from the callable itself (9.5)", strip(hr).show(), strip(wr).show()));
+        }
         let r = assignable(hr, wr);
-        return if r.0 != Some(false) { yes() } else { no(format!("result {}", r.1)) };
+        return if r.0 != Some(false) { r } else { no(format!("result {}", r.1)) };
     }
     let pairs: Vec<(&Type, &Type)> = match (have, want) {
         (Type::Tuple(xs), Type::Tuple(ys)) => {
@@ -631,6 +734,12 @@ pub fn assignable(have: &Type, want: &Type) -> Verdict {
         return no(format!("{} is optional; {} is not (6.8)", have.show(), want.show()));
     }
     if std::mem::discriminant(have) != std::mem::discriminant(want) {
+        if matches!(want, Type::Dynamic(_)) && matches!(have, Type::Named(_) | Type::Refined { .. } | Type::TypeParam(_)) {
+            // never "unknown" (9.5; D-970, X-882): a value becomes `dynamic` only where `expect_type` converts it, with
+            // every check, so a class value paired with a `dynamic I` anywhere else (inside a type argument or a
+            // callable's result, at any depth) is a mismatch
+            return no(format!("{} is not {}: a value becomes `dynamic` only where it is made, never inside a type argument or a callable's result (9.5)", have.show(), want.show()));
+        }
         if matches!(have, Type::Dynamic(_)) || matches!(want, Type::Dynamic(_)) {
             return unknown_v();
         }

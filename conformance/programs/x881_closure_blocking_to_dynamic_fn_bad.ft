@@ -1,0 +1,37 @@
+// reject: E-EFF-020 (at the marked lines)
+// covers: LANG-11-01, LANG-08-04
+// X-881 (D-970, the owner's rule X-875, for closures): destroying a `dynamic fn` is charged as a foreign cleanup
+// without `block`, as a `dynamic I` is, so a closure whose environment's destruction may block (a capture's cleanup
+// has `block`) cannot become a `dynamic fn`: E-EFF-020 where it is boxed, or, for an owned callable parameter boxed in
+// a body, where that function is instantiated.
+import fortis.host { Console }
+
+class Locker {
+    m: Shared[Mutex[Int]]
+    n: Int
+    cleanup(editable self) {
+        let g = self.m.lockBlocking() catch e {
+            report e
+            return
+        }
+    }
+}
+
+func lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)
+
+func mkF(m: Shared[Mutex[Int]]) dynamic fn() Int {
+    let l = lk(m)
+    return fn [move l]() Int => l.n                       // reject: E-EFF-020 — a closure boxed as `dynamic fn`
+}
+
+func boxIt(f: owned fn() Int) dynamic fn() Int => move f
+
+func viaBox(m: Shared[Mutex[Int]]) Int {
+    let l = lk(m)
+    let f = boxIt(fn [move l]() Int => l.n)               // reject: E-EFF-020 — boxed in the callee's body
+    return 1
+}
+
+func main(out: Console) {
+    out.print("made")
+}

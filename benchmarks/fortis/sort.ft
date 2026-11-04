@@ -1,5 +1,5 @@
 // A user-written bottom-up merge sort of four million pseudo-random integers.
-import fortis.host { Host }
+import fortis.host { Console }
 
 func sorted(items: List[Int]) List[Int] {
   let n = items.count()
@@ -27,10 +27,10 @@ func sorted(items: List[Int]) List[Int] {
         let a = current.get(i) ?? 0
         let b = current.get(j) ?? 0
         if j >= hi2 || i < mid2 && a <= b {
-          editable next.push(a)
+          next.push(a)
           i = Int.saturatingAdd(i, 1)
         } else {
-          editable next.push(b)
+          next.push(b)
           j = Int.saturatingAdd(j, 1)
         }
       }
@@ -39,17 +39,16 @@ func sorted(items: List[Int]) List[Int] {
     current = move next
     width = Int.saturatingMul(width, 2)
   }
-  return move current
+  return current
 }
 
-export func main(args: List[String]) Void {
-  let caps = Host.capabilities()
+func main(console: Console) {
   let mut items: List[Int] = List.default()
   let mut seed = 12345
   for i in 0..<4_000_000 {
     seed = Int.wrappingAdd(Int.wrappingMul(seed, 1103515245), 12345) % 2147483648
-    editable items.push(seed % 1000000)
+    items.push(seed % 1000000)
   }
   let s = sorted(items)
-  caps.console.print("${s.count()} ${s.get(0) ?? 0} ${s.get(2000000) ?? 0} ${s.get(3999999) ?? 0}")
+  console.print("${s.count()} ${s.get(0) ?? 0} ${s.get(2000000) ?? 0} ${s.get(3999999) ?? 0}")
 }

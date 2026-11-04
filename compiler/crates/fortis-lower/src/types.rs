@@ -20,7 +20,7 @@ pub fn dyn_name(n: &fortis_types::types::NamedT, prog: &Program) -> String {
     }
 }
 
-fn mentions_param(t: &Type, p: &str) -> bool {
+pub(crate) fn mentions_param(t: &Type, p: &str) -> bool {
     match t {
         Type::TypeParam(x) => x == p,
         Type::Named(n) => n.name == p || n.args.iter().any(|a| mentions_param(a, p)),
@@ -77,6 +77,7 @@ pub fn trait_args_lt(prog: &Program, i: &str, args: &[Type], lt: Option<&str>) -
                     None => format!("dyn {}", dyn_name(n, prog)),
                 }
             }
+            Type::Fn { .. } => boxed_callable_ty(a, prog),
             _ => rust_ty(a, prog),
         })
         .collect();
@@ -246,7 +247,7 @@ pub fn loan_is_value(t: &Type, prog: &Program) -> bool {
     match t {
         Type::Loan { inner, origin, .. } => {
             trivial(inner, prog)
-                || name_of(inner) == Some("ListCursor")
+                || matches!(name_of(inner), Some("ListCursor" | "MutexGuard")) && !name_of(inner).is_some_and(|n| user_type(n, prog))
                 || name_of(inner).and_then(|n| prog.type_def(n)).map_or(false, |d| !d.lifetimes.is_empty())
                 || ((origin.is_empty() || origin == "static") && is_string(inner, prog))
         }
@@ -259,6 +260,24 @@ pub fn user_type(n: &str, prog: &Program) -> bool {
     prog.types.iter().any(|t| t.name == n && is_user_module(&t.module) && matches!(t.kind, TypeKind::Class { .. } | TypeKind::Enum { .. }))
 }
 
+/// Concrete callable fields become hidden environment parameters of the native class.
+/// The source class remains nominal; no allocation or type erasure is introduced.
+pub fn callable_fields(t: &TypeDef) -> Vec<(String, Type)> {
+    match &t.kind {
+        TypeKind::Class { fields } => fields.iter().filter(|f| matches!(strip(&f.ty), Type::Fn { dynamic: false, .. }))
+            .map(|f| (f.name.clone(), f.ty.clone())).collect(),
+        _ => vec![],
+    }
+}
+
+pub fn callable_generics(t: &TypeDef, prog: &Program) -> Vec<(String, String)> {
+    callable_fields(t).iter().enumerate().map(|(i, (_, ty))| {
+        let n = format!("__Callable{i}");
+        let bound = param_ty(ty, Mode::Owned, prog).trim_start_matches("impl ").to_string();
+        (n.clone(), format!("{n}: {bound}"))
+    }).collect()
+}
+
 /// The Rust type of a Fortis value type (owned form).
 pub fn rust_ty(t: &Type, prog: &Program) -> String {
     rust_ty_in(t, prog, false)
@@ -268,6 +287,28 @@ pub fn rust_ty(t: &Type, prog: &Program) -> String {
 /// Rust permits `Vec<impl Fn()>`, and the caller infers that one concrete environment type.
 pub fn result_ty(t: &Type, prog: &Program) -> String {
     rust_ty_in(t, prog, true)
+}
+
+/// A returned optional has its own tag, with a loan inside it (LR 6.8, X-823).
+/// Keep an existing optional payload loan intact: `Option<&Option<T>>` lends
+/// the element of `List[T?]`, rather than manufacturing another borrowed tag.
+pub(crate) fn optional_loan_repr(t: &mut Type) {
+    match t {
+        Type::Loan { inner, mode, origin } if mode != "editable" => {
+            if let Type::Optional(payload) = &**inner {
+                *t = Type::Optional(Box::new(Type::Loan {
+                    inner: payload.clone(), mode: mode.clone(), origin: origin.clone(),
+                }));
+            }
+        }
+        Type::Fn { params, ret, .. } => {
+            params.iter_mut().for_each(optional_loan_repr);
+            optional_loan_repr(ret);
+        }
+        Type::Tuple(ts) => ts.iter_mut().for_each(optional_loan_repr),
+        Type::Record(fs) => fs.iter_mut().for_each(|(_, t)| optional_loan_repr(t)),
+        _ => {}
+    }
 }
 
 fn rust_ty_in(t: &Type, prog: &Program, result: bool) -> String {
@@ -288,6 +329,14 @@ fn rust_ty_in(t: &Type, prog: &Program, result: bool) -> String {
             // that implements `Iterable` returns (5.3, D-545), is the cursor, not a reference to one
             if name_of(inner) == Some("ListCursor") {
                 return rust_ty_in(inner, prog, result);
+            }
+            // A guard owns the lock handle and stores the loan of its mutex
+            // inside it (LR 12.7, D-346). Borrowing the guard would return a
+            // reference to the temporary produced by lockBlocking.
+            if name_of(inner) == Some("MutexGuard") && !user_type("MutexGuard", prog) {
+                let lt = if origin.is_empty() || origin == "self" { "'_".to_string() }
+                    else { format!("'{}", ident(origin)) };
+                return rust_ty_in(inner, prog, result).replace("'_", &lt);
             }
             if (origin.is_empty() || origin == "static") && is_string(inner, prog) {
                 return "String".into();
@@ -311,16 +360,21 @@ fn rust_ty_in(t: &Type, prog: &Program, result: bool) -> String {
         }
         Type::Optional(i) => return format!("Option<{}>", rust_ty_in(i, prog, result)),
         Type::Tuple(ts) => return format!("({})", ts.iter().map(|x| rust_ty_in(x, prog, result)).collect::<Vec<_>>().join(", ") + if ts.len() == 1 { "," } else { "" }),
-        Type::Record(fs) => return record_name(fs),
-        Type::Fn { params, param_modes, ret, kind, dynamic, .. } => {
-            if result && !dynamic { return param_ty(t, Mode::Owned, prog); }
+        Type::Record(fs) => {
+            let mut fields = fs.clone();
+            fields.sort_by(|a, b| a.0.cmp(&b.0));
+            let args = fields.iter().map(|(_, t)| rust_ty_in(t, prog, result)).collect::<Vec<_>>();
+            return if args.is_empty() { record_name(fs) } else { format!("{}<{}>", record_name(fs), args.join(", ")) };
+        },
+        Type::Fn { params, param_modes, ret, kind, dynamic, modifiers, .. } => {
+            if !dynamic { return param_ty(t, Mode::Owned, prog); }
             let ps: Vec<String> = params.iter().enumerate().map(|(i, p)| param_ty_in_fn(p, fn_param_mode(param_modes, i), prog)).collect();
             let tr = match kind.as_str() {
                 "fn mut" => "FnMut",
                 "fn once" => "FnOnce",
                 _ => "Fn",
             };
-            return format!("::std::boxed::Box<dyn {tr}({}) -> {}>", ps.join(", "), rust_ty(ret, prog));
+            return format!("::std::boxed::Box<dyn {tr}({}) -> {}>", ps.join(", "), callable_result(ret, modifiers, prog));
         }
         Type::Dynamic(n) => return format!("::std::boxed::Box<dyn {}>", dyn_name(n, prog)),
         Type::TypeParam(p) => return ident(p),
@@ -346,12 +400,17 @@ fn rust_ty_in(t: &Type, prog: &Program, result: bool) -> String {
     }
     if user_type(n, prog) && !standard {
         let lts = prog.type_def(n).map_or(0, |d| d.lifetimes.len());
-        return if a.is_empty() && lts > 0 {
+        let mut concrete = a.iter().map(|x| rust_ty_in(x, prog, result)).collect::<Vec<_>>();
+        if let Some(d) = prog.type_def(n) {
+            let subst = d.type_params.iter().cloned().zip(a.iter().cloned()).collect();
+            concrete.extend(callable_fields(d).iter().map(|(_, ft)| param_ty(&crate::subst_tparams(ft, &subst), Mode::Owned, prog)));
+        }
+        return if concrete.is_empty() && lts > 0 {
             format!("{}<'_>", ident(n))
-        } else if a.is_empty() {
+        } else if concrete.is_empty() {
             ident(n)
         } else {
-            format!("{}<{}>", ident(n), a.iter().map(|x| rust_ty_in(x, prog, result)).collect::<Vec<_>>().join(", "))
+            format!("{}<{}>", ident(n), concrete.join(", "))
         };
     }
     match n {
@@ -394,6 +453,9 @@ fn rust_ty_in(t: &Type, prog: &Program, result: bool) -> String {
         // a task names its scope; a task stored in a declaration outlives every local scope (a parameter's is
         // elided, see `param_ty`)
         "Task" => format!("rt::task::Task<'static, 'static, {}>", arg(0)),
+        // Static futures keep the concrete inline state. Rust infers locals and
+        // generic holders; parameter and result positions use an opaque bound.
+        "Future" => format!("impl ::std::future::Future<Output = rt::task::Async<{}>>", arg(0)),
         "Must" => "()".into(),
         "VariantMap" => format!("Vec<({}, {})>", arg(0), arg(1)),
         _ => {
@@ -422,6 +484,8 @@ fn record_type_key(t: &Type) -> Type {
         Type::Named(n) | Type::Dynamic(n) => {
             let mut n = n.clone();
             n.origin.clear();
+            n.failures = None;
+            n.deferred = None;
             n.args = n.args.iter().map(record_type_key).collect();
             if matches!(t, Type::Dynamic(_)) { Type::Dynamic(n) } else { Type::Named(n) }
         }
@@ -433,6 +497,21 @@ fn record_type_key(t: &Type) -> Type {
         Type::Optional(t) => Type::Optional(Box::new(record_type_key(t))),
         Type::Tuple(ts) => Type::Tuple(ts.iter().map(record_type_key).collect()),
         Type::Loan { inner, mode, origin } => Type::Loan { inner: Box::new(record_type_key(inner)), mode: mode.clone(), origin: origin.clone() },
+        Type::Fn { .. } => {
+            let mut out = t.clone();
+            if let Type::Fn { params, ret, failures, identity, modifiers, deferred, .. } = &mut out {
+                identity.clear(); // the record takes its concrete callable environment as a Rust type parameter
+                *params = params.iter().map(record_type_key).collect();
+                *ret = Box::new(record_type_key(ret));
+                *failures = None;
+                // only `try` and `async` change a callable's Rust form; an effect a lambda's body lets the checker
+                // infer (`pure`) does not make its record another type (D-942)
+                modifiers.retain(|m| m == "try" || m == "async");
+                modifiers.sort();
+                *deferred = Default::default();
+            }
+            out
+        }
         _ => t.clone(),
     }
 }
@@ -524,6 +603,21 @@ fn mentions_tparam(t: &Type) -> bool {
     }
 }
 
+/// The existing erased representation at nested callable and interface boundaries.
+pub fn boxed_callable_ty(t: &Type, prog: &Program) -> String {
+    let mut boxed = strip(t).clone();
+    if let Type::Fn { dynamic, .. } = &mut boxed { *dynamic = true; }
+    rust_ty(&boxed, prog)
+}
+
+/// The public result of one invocation, before the async cancellation envelope.
+pub fn callable_result(ret: &Type, modifiers: &[String], prog: &Program) -> String {
+    // A closure result needs the established boxed representation: Rust cannot name
+    // an opaque callable in another callable's Output bound (D-34).
+    let value = if matches!(strip(ret), Type::Fn { .. }) { boxed_callable_ty(ret, prog) } else { rust_ty(ret, prog) };
+    if modifiers.iter().any(|m| m == "try") { format!("rt::Outcome<{value}>") } else { value }
+}
+
 /// A concrete plain `fn` as a Rust function pointer. A function item does not implement the bounds on a
 /// generic parameter (`PartialEq`, `Show`); the pointer does, and it is still callable. A `dynamic` fn, an
 /// `async` fn, `fn mut` / `fn once`, or a signature that still names a type parameter is left as it is.
@@ -533,10 +627,7 @@ pub fn fn_pointer_ty(t: &Type, prog: &Program) -> Option<String> {
         return None;
     }
     let ps: Vec<String> = params.iter().enumerate().map(|(i, p)| param_ty_in_fn(p, fn_param_mode(param_modes, i), prog)).collect();
-    let ret_s = match strip(ret) {
-        Type::Named(n) if n.name == "Void" => "()".to_string(),
-        other => rust_ty(other, prog),
-    };
+    let ret_s = callable_result(ret, modifiers, prog);
     Some(format!("fn({}) -> {ret_s}", ps.join(", ")))
 }
 
@@ -546,7 +637,7 @@ pub fn fn_pointer_ty(t: &Type, prog: &Program) -> Option<String> {
 pub fn param_ty(t: &Type, mode: Mode, prog: &Program) -> String {
     if let Type::Fn { params, param_modes, ret, kind, modifiers, .. } = strip(t) {
         let ps: Vec<String> = params.iter().enumerate().map(|(i, p)| param_ty_in_fn(p, fn_param_mode(param_modes, i), prog)).collect();
-        let pre = if mode == Mode::Editable {
+        let pre = if mode == Mode::Editable || (mode == Mode::Read && kind == "fn mut") {
             "&mut "
         } else if mode == Mode::Read && kind == "fn" {
             "&"
@@ -560,17 +651,15 @@ pub fn param_ty(t: &Type, mode: Mode, prog: &Program) -> String {
                 "fn once" => "AsyncFnOnce",
                 _ => "AsyncFn",
             };
-            return format!("{pre}impl {tr}({}) -> rt::task::Async<{}>", ps.join(", "), rust_ty(ret, prog));
+            return format!("{pre}impl {tr}({}) -> rt::task::Async<{}>", ps.join(", "), callable_result(ret, modifiers, prog));
         }
         let tr = match kind.as_str() {
             "fn mut" => "FnMut",
             "fn once" => "FnOnce",
             _ => "Fn",
         };
-        let r = match &**ret {
-            Type::Named(n) if n.name == "Void" => String::new(),
-            other => format!(" -> {}", rust_ty(other, prog)),
-        };
+        let result = callable_result(ret, modifiers, prog);
+        let r = if result == "()" { String::new() } else { format!(" -> {result}") };
         return format!("{pre}impl {tr}({}){r}", ps.join(", "));
     }
     if let Type::Loan { inner, .. } = t {
@@ -611,7 +700,7 @@ pub fn opt_read_inner(t: &Type, prog: &Program) -> Option<Type> {
     match strip(t) {
         // a type parameter's optional (`value: T?` of `Optional.map`) is `Option<&T>` too: the caller lends its place (X-479)
         Type::Optional(inner) if !trivial(t, prog) && (fortis_types::types::known(inner) || matches!(strip(inner), Type::TypeParam(_))) => match strip(inner) {
-            Type::Loan { .. } | Type::Optional(_) | Type::Fn { .. } | Type::Dynamic(_) | Type::Unknown(_) => None,
+            Type::Loan { .. } | Type::Fn { .. } | Type::Unknown(_) => None,
             _ if matches!(name_of(inner), Some("Task") | Some("Future")) => None,
             _ => Some((**inner).clone()),
         },
@@ -623,6 +712,8 @@ pub fn opt_read_inner(t: &Type, prog: &Program) -> Option<Type> {
 pub fn opt_read_ty(inner: &Type, prog: &Program) -> String {
     if is_string(inner, prog) {
         "Option<&str>".into()
+    } else if let Type::Dynamic(n) = strip(inner) {
+        format!("Option<&dyn {}>", dyn_name(n, prog))
     } else {
         format!("Option<&{}>", rust_ty(inner, prog))
     }
@@ -669,8 +760,19 @@ mod record_shape_tests {
     use fortis_types::types::{int, boolean, optional, refined, nt};
 
     #[test]
+    fn mutable_callback_parameter_borrows_exclusively() {
+        let ty = Type::Fn { deferred: Default::default(), failures: None, params: vec![], param_modes: vec![], ret: Box::new(fortis_types::types::void()),
+            kind: "fn mut".into(), modifiers: vec![], origin: String::new(), dynamic: false, identity: String::new(), capture_origins: vec![] };
+        let prog = Program::default();
+        assert_eq!(param_ty(&ty, Mode::Read, &prog), "&mut impl FnMut()");
+        assert_eq!(param_ty(&ty, Mode::Owned, &prog), "impl FnMut()");
+        assert_eq!(param_ty(&ty, Mode::Editable, &prog), "&mut impl FnMut()");
+    }
+
+    #[test]
     fn fields_and_types_both_identify_records() {
-        assert_ne!(record_name(&[("n".into(), int())]), record_name(&[("n".into(), optional(int()))]));
+        let prog = Program::default();
+        assert_ne!(rust_ty(&Type::Record(vec![("n".into(), int())]), &prog), rust_ty(&Type::Record(vec![("n".into(), optional(int()))]), &prog));
         assert_ne!(record_name(&[("n_x".into(), int())]), record_name(&[("n".into(), int()), ("x".into(), int())]));
     }
 
@@ -680,5 +782,13 @@ mod record_shape_tests {
         let b = vec![("b".into(), boolean()), ("n".into(), refined(nt("Int"), Some(0), Some(3), "range"))];
         assert_eq!(record_name(&a), record_name(&b));
         assert_eq!(record_name(&[("inner".into(), Type::Record(a))]), record_name(&[("inner".into(), Type::Record(b))]));
+    }
+
+    #[test]
+    fn failure_provenance_does_not_change_record_representation() {
+        use fortis_types::types::{named, with_failures, FailureSet};
+        let a = named("Failure");
+        let b = with_failures(a.clone(), FailureSet::singleton("A@sample".into()));
+        assert_eq!(record_name(&[("failure".into(), a)]), record_name(&[("failure".into(), b)]));
     }
 }

@@ -1,0 +1,5 @@
+import tests.worklist.leaf { Item, make, allocate }
+
+export pure func wrapped() Item => make()
+
+export func other() String => allocate()

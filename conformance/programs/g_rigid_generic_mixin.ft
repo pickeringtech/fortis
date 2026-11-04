@@ -1,0 +1,4 @@
+// reject: E-TYP-040
+// covers: LANG-06-12, LANG-09-03
+mixin Convert { export func cast[T](self, x: owned T) Int => move x }
+class Box with Convert {}

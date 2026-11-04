@@ -70,7 +70,7 @@ func main(out: Console) {
     console.print("after owned")
   }
   {
-    let p = Plain(label: "copy" as String)
+    let p = Plain(label: "copy")
     take(console, (copy p))
     console.print("still ${p.label}")
   }

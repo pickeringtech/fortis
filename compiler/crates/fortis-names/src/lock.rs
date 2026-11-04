@@ -265,7 +265,7 @@ fn nf(name: &str, cands: Vec<String>) -> Json {
 impl Package {
     /// The manifest facts resolution needs, without the modules.
     fn clone_light(&self) -> Package {
-        Package { dir: self.dir.clone(), name: self.name.clone(), version: self.version.clone(), exports: vec![], entry: None, root: None, dependencies: self.dependencies.clone(), modules: BTreeMap::new() }
+        Package { lint: self.lint, dir: self.dir.clone(), name: self.name.clone(), version: self.version.clone(), exports: vec![], entry: None, root: None, dependencies: self.dependencies.clone(), modules: BTreeMap::new(), include_tests: false, test_paths: Default::default(), ignored: vec![] }
     }
 }
 

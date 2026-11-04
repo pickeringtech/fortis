@@ -1,0 +1,116 @@
+[
+ {
+  "name": "direct_parameter",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Resource { label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") } }\nclass Holder { r: Resource }\nfunc count[T](value: owned T) Int => 1\nfunc main(out: Console) {\n let console = Shared.create(move out)\n console.print(\"${count(Resource(label: \"generic\", console: console.retain()))}\")\n}\n",
+   "trace": [
+    "drop Resource"
+   ],
+   "generic_drops": 1
+  },
+  "expect": [
+   "cleanup generic",
+   "1"
+  ]
+ },
+ {
+  "name": "parameter_order",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Resource { label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") } }\nclass Holder { r: Resource }\nfunc gen[T](first: owned Resource, value: owned T) Int => 2\nfunc main(out: Console) {\n let console = Shared.create(move out)\n console.print(\"${gen(Resource(label: \"first\", console: console.retain()), Resource(label: \"generic\", console: console.retain()))}\")\n}\n",
+   "trace": [
+    "drop Resource",
+    "drop Resource"
+   ],
+   "generic_drops": 1
+  },
+  "expect": [
+   "cleanup generic",
+   "cleanup first",
+   "2"
+  ]
+ },
+ {
+  "name": "present_optional",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Resource { label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") } }\nclass Holder { r: Resource }\nfunc count[T](value: owned T) Int => 1\nfunc main(out: Console) {\n let console = Shared.create(move out)\n console.print(\"${count(present(Resource(label: \"optional\", console: console.retain())))}\")\n}\n",
+   "trace": [
+    "drop Resource"
+   ],
+   "generic_drops": 1
+  },
+  "expect": [
+   "cleanup optional",
+   "1"
+  ]
+ },
+ {
+  "name": "absent_optional",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Resource { label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") } }\nclass Holder { r: Resource }\nfunc count[T](value: owned T) Int => 1\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let none: Resource? = null\n console.print(\"${count(move none)}\")\n}\n",
+   "trace": [],
+   "generic_drops": 1
+  },
+  "expect": [
+   "1"
+  ]
+ },
+ {
+  "name": "holder_field_silent",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Resource { label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") } }\nclass Holder { r: Resource }\nfunc count[T](value: owned T) Int => 1\nfunc main(out: Console) {\n let console = Shared.create(move out)\n console.print(\"${count(Holder(r: Resource(label: \"held\", console: console.retain())))}\")\n}\n",
+   "trace": [],
+   "generic_drops": 1
+  },
+  "expect": [
+   "cleanup held",
+   "1"
+  ]
+ },
+ {
+  "name": "list_elements_silent",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Resource { label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") } }\nclass Holder { r: Resource }\nfunc count[T](value: owned T) Int => 1\nfunc main(out: Console) {\n let console = Shared.create(move out)\n console.print(\"${count(List.of(Resource(label: \"element\", console: console.retain())))}\")\n}\n",
+   "trace": [],
+   "generic_drops": 1
+  },
+  "expect": [
+   "cleanup element",
+   "1"
+  ]
+ },
+ {
+  "name": "generic_local_order",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Resource { label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") } }\nclass Holder { r: Resource }\nfunc keep[T](value: owned T, console: Shared[Console]) Int {\n let a = Resource(label: \"before\", console: console.retain())\n let b = move value\n let c = Resource(label: \"after\", console: console.retain())\n return 3\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n console.print(\"${keep(Resource(label: \"moved\", console: console.retain()), console)}\")\n}\n",
+   "trace": [
+    "drop Resource",
+    "drop Resource",
+    "drop Resource"
+   ],
+   "generic_drops": 1
+  },
+  "expect": [
+   "cleanup after",
+   "cleanup moved",
+   "cleanup before",
+   "3"
+  ]
+ },
+ {
+  "name": "moved_on_one_path",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Resource { label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") } }\nclass Holder { r: Resource }\nfunc sink[T](value: owned T) {}\nfunc maybe[T](value: owned T, hand: Bool) Int {\n if hand {\n  sink(move value)\n  return 1\n }\n return 0\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n console.print(\"${maybe(Resource(label: \"given\", console: console.retain()), true)}\")\n console.print(\"${maybe(Resource(label: \"kept\", console: console.retain()), false)}\")\n}\n",
+   "trace": [
+    "drop Resource",
+    "drop Resource"
+   ],
+   "generic_drops": 2
+  },
+  "expect": [
+   "cleanup given",
+   "1",
+   "cleanup kept",
+   "0"
+  ]
+ }
+]

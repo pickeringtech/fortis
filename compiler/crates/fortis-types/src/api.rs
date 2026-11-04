@@ -25,29 +25,76 @@ const EFFECTS: &[&str] = &["async", "try", "recovers"];
 
 /// The module's exported functions and the exported methods of its exported types.
 pub fn exported(parsed: &Parsed, file: &str) -> BTreeMap<String, ApiFn> {
-    let (_, out) = crate::check::check_parsed_with(parsed, file, |ty| {
-        let mut sigs = Vec::new();
-        for (name, d) in ty.dc.table.decls.iter() {
-            if !d.exported || d.module != "main" {
-                continue;
+    crate::check::check_parsed_with(parsed, file, exported_typer).1
+}
+
+fn signatures<'t, 'a>(ty: &'t crate::typer::Typer<'a>) -> Vec<(String, &'t crate::decls::Sig<'a>, String)> {
+    let mut sigs = Vec::new();
+    for (name, d) in ty.dc.table.decls.iter() {
+        if !d.exported || d.module != ty.module { continue; }
+        if let Some(sig) = d.sig.as_ref().filter(|_| d.kind == "func") {
+            sigs.push((name.clone(), sig, ty.function_label(d)));
+        }
+        for (member, sig) in d.methods.iter() {
+            if sig.exported || d.kind == "interface" {
+                sigs.push((format!("{name}.{member}"), sig, ty.method_label(d, member)));
             }
-            if let Some(sig) = d.sig.as_ref().filter(|_| d.kind == "func") {
-                sigs.push((name.clone(), sig));
-            }
-            for (m, sig) in d.methods.iter() {
-                if sig.exported {
-                    sigs.push((format!("{name}.{m}"), sig));
+        }
+    }
+    sigs.sort_by(|a, b| a.0.cmp(&b.0));
+    sigs
+}
+
+fn position(sig: &crate::decls::Sig<'_>) -> (usize, usize) {
+    sig.node.and_then(|n| n.direct_tokens().into_iter().find(|t| t.text == "func")).map_or((1,1), |t| (t.line,t.col))
+}
+
+/// Read claims from an already checked module, preserving its package and contract context.
+pub fn exported_typer(ty: &crate::typer::Typer<'_>) -> BTreeMap<String, ApiFn> {
+    signatures(ty).into_iter().map(|(name, sig, _)| {
+        let (line, column) = position(sig);
+        (name.clone(), ApiFn { name, modifiers: ty.expanded_mods(sig), line, column })
+    }).collect()
+}
+
+fn warning(code: &str, message: String, rule: &str, file: &str, pos: (usize, usize), required: &str, effect: &str, witness: &str) -> Record {
+    let mut r = Record::new(code, message, rule, file, pos.0, pos.1, Json::obj([
+        ("required_contract", Json::str(required)), ("violating_effect", Json::str(effect)), ("witness_path", Json::str(witness)),
+    ]));
+    r.severity = "warning";
+    r
+}
+
+/// Optional diagnostics over the final summary and written bindings; never a typing rule.
+pub fn lints(ty: &crate::typer::Typer<'_>, tree: fortis_syntax::view::N<'_>, strict: bool, local: bool) -> Vec<Record> {
+    let mut out = Vec::new();
+    if strict && !ty.dc.records.iter().any(|r| r.severity == "error") {
+        let marked = crate::effect_report::observed(ty);
+        for (name, sig, label) in signatures(ty) {
+            let Some(summary) = ty.summaries.get(&label).filter(|_| sig.body.is_some()) else { continue };
+            let mods = ty.expanded_mods(sig);
+            // the effect report's rule (R30): a dependent operation is not an unconditional proof for a new API
+            // claim, and the plan rejects `noalloc` on an observed function (D-964)
+            let proved = crate::effect_report::supported(ty, sig, Some(summary), marked.contains(&name));
+            for claim in CLAIMS {
+                if !mods.contains(*claim) && proved.iter().any(|c| c == claim) {
+                    out.push(warning("E-EFF-070", format!("exported `{name}` supports `{claim}` but does not write the claim"),
+                        "LANG-11-05", &ty.dc.file, position(sig), claim, claim, &name));
                 }
             }
         }
-        let mut out = BTreeMap::new();
-        for (name, sig) in sigs {
-            let mods = ty.expanded_mods(sig);
-            let tok = sig.node.and_then(|n| n.direct_tokens().into_iter().find(|t| t.text == "func"));
-            out.insert(name.clone(), ApiFn { name, modifiers: mods, line: tok.map_or(1, |t| t.line), column: tok.map_or(1, |t| t.col) });
+    }
+    if local {
+        for node in tree.find_all("letStmt") {
+            let ts = node.direct_tokens();
+            if ts.iter().any(|t| t.text == "mut") {
+                let tok = ts.iter().find(|t| t.text == "let").unwrap();
+                out.push(warning("E-EFF-080", "`let mut` warns under the no-local-mutation lint: bind a fresh name for each new value, or compute it with a fold (11.2; D-915)".into(),
+                    "LANG-11-02", &ty.dc.file, (tok.line, tok.col), "no-local-mutation", "no-local-mutation", "let mut"));
+            }
         }
-        out
-    });
+    }
+    out.sort_by_key(|r| (r.line,r.column));
     out
 }
 
@@ -111,5 +158,56 @@ mod tests {
     #[test]
     fn private_functions_are_not_api() {
         assert!(api("pure func hidden(x: Int) Int => x\n").is_empty());
+    }
+}
+
+/// Command options for warning-only analysis. The default invokes no extra checking.
+#[derive(Clone, Debug, Default)]
+pub struct WarningOptions {
+    pub baseline: Option<String>,
+    pub strict: bool,
+    pub local: bool,
+    pub level_explicit: bool,
+    pub enable_explicit: bool,
+}
+static RUN_OVERRIDE: std::sync::Mutex<Option<WarningOptions>> = std::sync::Mutex::new(None);
+
+/// The flags of this run: a project-linted check made later in the same run (test, run, build) honours them.
+pub fn set_run_options(options: &WarningOptions) { *RUN_OVERRIDE.lock().unwrap() = Some(options.clone()); }
+pub fn run_options() -> WarningOptions { RUN_OVERRIDE.lock().unwrap().clone().unwrap_or_default() }
+
+impl WarningOptions {
+    pub fn with_project(&self, settings: fortis_names::project::LintSettings) -> Self {
+        let mut out = self.clone();
+        if !self.level_explicit { out.strict = settings.strict; }
+        if !self.enable_explicit { out.local = settings.local; }
+        out
+    }
+    pub fn parse(args: &[String]) -> Result<(Self, Vec<String>), String> {
+        let mut out = Self::default();
+        let mut rest = Vec::new();
+        let mut i = 0;
+        while i < args.len() {
+            let arg = args[i].as_str();
+            if !["--api-baseline", "--lint-level", "--lint"].contains(&arg) {
+                rest.push(args[i].clone()); i += 1; continue;
+            }
+            let value = args.get(i + 1).filter(|v| !v.starts_with("--")).ok_or_else(|| format!("{arg} needs a value"))?;
+            match arg {
+                "--api-baseline" => out.baseline = Some(value.clone()),
+                "--lint-level" => {
+                    if !["baseline", "strict"].contains(&value.as_str()) { return Err("--lint-level must be baseline or strict".into()); }
+                    out.strict = value == "strict";
+                    out.level_explicit = true;
+                }
+                _ => {
+                    if value != "no-local-mutation" { return Err("--lint supports no-local-mutation".into()); }
+                    out.local = true;
+                    out.enable_explicit = true;
+                }
+            }
+            i += 2;
+        }
+        Ok((out, rest))
     }
 }

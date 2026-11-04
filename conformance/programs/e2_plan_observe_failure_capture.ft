@@ -1,0 +1,35 @@
+// reject: E-EFF-030
+// covers: LANG-11-03, LANG-13-02, LANG-10-01
+import fortis.host { Console }
+
+export error TooBig {
+  code: "demo.too_big"
+
+}
+
+observation Check {
+  input: Int        required: all
+  result: Int       required: success
+  limit: Int        required: failure
+}
+
+@observe(Check)
+noalloc try func checked(n: Int<0..1000>) Int {
+  capture input = n
+  if n > 100 {
+    capture limit = 100
+    fail TooBig()
+  }
+  capture result = n
+  return n
+}
+
+recovers func main(console: Console) {
+  let a = checked(42) or recover -1
+  console.print("${a}")
+  let b = checked(500) catch e {
+    console.print("caught ${e.code}")
+    recover -1
+  }
+  discard b
+}

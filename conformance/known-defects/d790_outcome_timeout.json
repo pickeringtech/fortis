@@ -1,0 +1,92 @@
+{
+  "version": 1,
+  "revision": "ef5a538129e2ecfc747fc4fe4f613dae4fa5ba95",
+  "reduced": {
+    "seed": 775,
+    "index": 99,
+    "family": "outcomes",
+    "expr": {
+      "rule": "*",
+      "value": 30,
+      "low": 30,
+      "high": 30,
+      "children": [
+        {
+          "rule": "literal",
+          "value": 5,
+          "low": 5,
+          "high": 5,
+          "children": [],
+          "type": "Int"
+        },
+        {
+          "rule": "literal",
+          "value": 6,
+          "low": 6,
+          "high": 6,
+          "children": [],
+          "type": "Int"
+        }
+      ],
+      "type": "Int"
+    },
+    "present": true,
+    "failure": false,
+    "depth": 2,
+    "violation": null
+  },
+  "reduced_source": "// D-790: the interpreter exceeded 20 seconds in the generated campaign; replay later agreed.\n// Reduction exhausted its deadline without reproducing a smaller timeout.\nimport fortis.host { Console }\nerror Broken {\n  code: \"generated.broken\"\n}\ntry func attempt(n: Int, broken: Bool) Int {\n  if broken { fail Broken() }\n  return n\n}\nrecovers func main(console: Console) {\n  let pending = attempt((5 * 6), false)\n  let result = pending or recover 0\n  console.print(\"${result}\")\n}\n",
+  "original_signature": {
+    "findings": [
+      "backend-error",
+      "backend-disagreement"
+    ],
+    "checks": {
+      "python": [
+        true,
+        [],
+        null
+      ],
+      "rust": [
+        true,
+        [],
+        null
+      ]
+    },
+    "backends": {
+      "interpreter": [
+        -9,
+        "timeout"
+      ],
+      "vm": [
+        0,
+        null
+      ],
+      "native": [
+        0,
+        null
+      ]
+    },
+    "agreement": [
+      [
+        "interpreter",
+        "vm",
+        false
+      ],
+      [
+        "interpreter",
+        "native",
+        false
+      ],
+      [
+        "vm",
+        "native",
+        true
+      ]
+    ]
+  },
+  "reduction": {
+    "attempts": 0,
+    "exhausted": true
+  }
+}

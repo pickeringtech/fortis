@@ -1,0 +1,30 @@
+[
+  {
+    "name": "numeric_and_array",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc arrayCount() Int { let values = Array[Int, 4].filled(1)\nreturn values.count() }\nfunc rounded(a: Decimal) Decimal => Decimal.round(a, 1, RoundingMode.HalfEven)\nfunc main(console: Console) { let n = arrayCount()\nlet d = rounded(1.25d)\nconsole.print(\"${n}|${d}\") }\n"
+    },
+    "expect": [
+      "4|1.2"
+    ]
+  },
+  {
+    "name": "failure_payload",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Broken { code: \"audit.broken\"\npayload { n: Int }\n}\ntry func failWithPayload() Int { fail Broken(n: 1) }\nrecovers func main(console: Console) { let result = failWithPayload() catch problem { console.print(\"caught\")\nrecover 7 }\nconsole.print(\"${result}\") }\n"
+    },
+    "expect": [
+      "caught",
+      "7"
+    ]
+  },
+  {
+    "name": "atomic_read",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) { let cell = AtomicInt.create(1)\nlet first = cell.load()\ncell.store(2)\nlet second = cell.load()\nconsole.print(\"${first}|${second}\") }\n"
+    },
+    "expect": [
+      "1|2"
+    ]
+  }
+]

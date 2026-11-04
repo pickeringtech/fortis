@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
-from checker.types import (BOOL, DECIMAL, DURATION, FLOAT, INT, INT_TYPES, STRING, STRING_VIEW, DynamicT, FnT, LoanT, Named, OptionalT,
+from checker.types import (failure_set, BOOL, DECIMAL, DURATION, FLOAT, INT, INT_TYPES, STRING, STRING_VIEW, DynamicT, FnT, LoanT, Named, OptionalT,
                            RecordT, Refined, TupleT, Type, TypeParam, Unknown, int_bounds)
 
 STRLIT = Named("$strlit")
@@ -63,7 +63,7 @@ def negate(t: Type) -> Type:
 
 
 def known(t: Type) -> bool:
-    return not isinstance(t, (Unknown, TypeParam))
+    return not isinstance(t, Unknown)
 
 
 def strip(t: Type) -> Type:
@@ -134,6 +134,97 @@ def closure_conflict(have: Type, want: Type) -> bool:
         wm = dict(want.fields)
         return any(k in wm and closure_conflict(ft, wm[k]) for k, ft in have.fields)
     return False
+
+
+def boxes_callable(have: Type, want: Type) -> bool:
+    """Whether this value conversion creates any dynamic callable box (8.4, X-761).
+
+    Function parameter and result types describe later calls, not values boxed here.
+    """
+    h, w = strip(have), strip(want)
+    if isinstance(w, OptionalT):
+        return boxes_callable(h.inner if isinstance(h, OptionalT) else h, w.inner)
+    if isinstance(h, FnT) and isinstance(w, FnT):
+        return w.dynamic and not h.dynamic
+    if isinstance(h, TupleT) and isinstance(w, TupleT):
+        return any(boxes_callable(a, b) for a, b in zip(h.items, w.items))
+    if isinstance(h, RecordT) and isinstance(w, RecordT):
+        wm = dict(w.fields)
+        return any(k in wm and boxes_callable(t, wm[k]) for k, t in h.fields)
+    if isinstance(h, Named) and isinstance(w, Named) and (h.name, h.package, h.origin) == (w.name, w.package, w.origin):
+        return any(boxes_callable(a, b) for a, b in zip(h.args, w.args))
+    return False
+
+
+def callable_boxings(have: Type, want: Type) -> list:
+    """The positions where a closure becomes a `dynamic fn` in this conversion, as (closure, `dynamic fn`) pairs: the
+    positions `boxes_callable` charges (8.4, X-761), each judged by X-881."""
+    h, w = strip(have), strip(want)
+    if isinstance(w, OptionalT):
+        return callable_boxings(h.inner if isinstance(h, OptionalT) else h, w.inner)
+    if isinstance(h, FnT) and isinstance(w, FnT):
+        return [(h, w)] if w.dynamic and not h.dynamic else []
+    if isinstance(h, TupleT) and isinstance(w, TupleT):
+        return [p for a, b in zip(h.items, w.items) for p in callable_boxings(a, b)]
+    if isinstance(h, RecordT) and isinstance(w, RecordT):
+        wm = dict(w.fields)
+        return [p for k, t in h.fields if k in wm for p in callable_boxings(t, wm[k])]
+    if isinstance(h, Named) and isinstance(w, Named) and (h.name, h.package, h.origin) == (w.name, w.package, w.origin):
+        return [p for a, b in zip(h.args, w.args) for p in callable_boxings(a, b)]
+    return []
+
+
+def is_never(t: Type) -> bool:
+    return isinstance(t, Named) and not t.package and t.name == "Never"
+
+
+def dynamic_argument(have: Type, want: Type) -> bool:
+    """A type argument that is a concrete type where a `dynamic I` is expected (`List[C]` against `List[dynamic I]`)."""
+    h, w = strip(have), strip(want)
+    return isinstance(w, DynamicT) and isinstance(h, (Named, Refined, TypeParam)) and not is_never(h)
+
+
+def dynamic_positions(have: Type, want: Type, nested: bool = False) -> list:
+    """Every position where this conversion makes a `dynamic I` value, as (value, `dynamic I`) pairs (9.5; D-970, X-880):
+    the value itself, the inside of an optional it is injected into without `present`, a tuple element and a record
+    field, at any depth. One rule judges each of them as it judges the value itself. A type argument is not such a
+    position: `List[C]` is not `List[dynamic I]` (`assignable`), so a collection's elements become `dynamic` one at a
+    time, where each is made. A loan makes no value, so only a loan of the whole value is judged, as before."""
+    h, w = strip(have), strip(want)
+    if nested and is_never(h):
+        return []                       # `null`, or an expression that never yields a value, converts nothing
+    if isinstance(w, DynamicT):
+        return [(have, want)]
+    if isinstance(want, LoanT) or isinstance(have, LoanT):
+        return []
+    if isinstance(w, OptionalT):
+        return dynamic_positions(h.inner if isinstance(h, OptionalT) else h, w.inner, True)
+    if isinstance(h, TupleT) and isinstance(w, TupleT) and len(h.items) == len(w.items):
+        return [p for a, b in zip(h.items, w.items) for p in dynamic_positions(a, b, True)]
+    if isinstance(h, RecordT) and isinstance(w, RecordT):
+        wm = dict(w.fields)
+        return [p for k, t in h.fields if k in wm for p in dynamic_positions(t, wm[k], True)]
+    return []
+
+
+def converted(have: Type, want: Type) -> Type:
+    """`have` once each of its `dynamic_positions` has become the `dynamic` type `want` names there (9.5, X-880): the
+    rest of the value is judged by `assignable` as written."""
+    h, w = strip(have), strip(want)
+    if is_never(h):
+        return have
+    if isinstance(w, DynamicT):
+        return have if isinstance(h, DynamicT) else w
+    if isinstance(w, OptionalT):
+        if isinstance(h, OptionalT):
+            return OptionalT(converted(h.inner, w.inner))
+        return converted(h, w.inner)
+    if isinstance(h, TupleT) and isinstance(w, TupleT) and len(h.items) == len(w.items):
+        return TupleT(tuple(converted(a, b) for a, b in zip(h.items, w.items)))
+    if isinstance(h, RecordT) and isinstance(w, RecordT):
+        wm = dict(w.fields)
+        return RecordT(tuple((k, converted(t, wm[k]) if k in wm else t) for k, t in h.fields))
+    return have
 
 
 def contains_dynamic_fn(t: Type) -> bool:
@@ -330,7 +421,7 @@ def assignable(dc, have: Type, want: Type) -> Tuple[Optional[bool], str]:
         if (contains_structural(have) or contains_structural(want)) and not (isinstance(core, Refined) and core.kind == "length"):
             return invariant_assignable(dc, core, strip(want))
     have, want = strip(have), strip(want)
-    if isinstance(have, (Unknown, TypeParam)) or isinstance(want, (Unknown, TypeParam)):
+    if isinstance(have, Unknown) or isinstance(want, Unknown):
         return None, ""
     if found := origin_clash(have, want):
         return False, found
@@ -344,6 +435,9 @@ def assignable(dc, have: Type, want: Type) -> Tuple[Optional[bool], str]:
         return assignable(dc, have, want.inner)
     if isinstance(have, Named) and not have.package and have.name == "Never":
         return True, ""
+    if isinstance(have, TypeParam) or isinstance(want, TypeParam):
+        # Body parameters are rigid. Call inference substitutes its parameters before this judgement (X-750).
+        return (True, "") if have == want else (False, f"{have.show()} is not {want.show()} (rigid type parameter, 6.10)")
     if is_strlit(have):
         if isinstance(want, Refined) and want.kind == "scalars" and want.base in (STRING, STRING_VIEW) and isinstance(have, Refined):
             lo, hi = want.lo if want.lo is not None else 0, want.hi if want.hi is not None else have.hi
@@ -397,7 +491,7 @@ def assignable(dc, have: Type, want: Type) -> Tuple[Optional[bool], str]:
         if have.name == want.name and have.origin == want.origin and have.package == want.package:
             # arguments are invariant in the proved direction: one false argument makes the whole type false,
             # so `List[Bool]` is not `List[Int]` even when another argument is still a type parameter (6.1, 6.7).
-            # Unknown stays unknown only while an argument itself is unproved (a type parameter, a tuple).
+            # Unknown stays unknown only while an argument itself is incomplete or a refinement is unproved.
             if len(have.args) != len(want.args):
                 # A constructor's result names the class (`Hold`) while the signature names `Hold[Tree]`,
                 # and those argument counts were never proved apart. Same-arity arguments are folded below,
@@ -408,6 +502,10 @@ def assignable(dc, have: Type, want: Type) -> Tuple[Optional[bool], str]:
                 found = origin_clash(a, b)
                 if found:
                     return False, found
+                if dynamic_argument(a, b):
+                    # a type argument is not a conversion position (9.5; D-970, X-880): a collection's elements become
+                    # `dynamic` one at a time, where each is made, so every one is judged by the one conversion rule
+                    return False, f"type arguments are invariant: {strip(a).show()} is not {strip(b).show()}; a value becomes `dynamic` where it is made, so make the elements `dynamic` as they are added (6.1, 9.5)"
                 verdict, why = assignable(dc, a, b)
                 if verdict is False:
                     return False, why
@@ -464,11 +562,22 @@ def assignable(dc, have: Type, want: Type) -> Tuple[Optional[bool], str]:
         for weak in ("try", "async", "recovers"):
             if weak in hm and weak not in wm:
                 return False, f"the closure is `{weak}` but the position is not"
+        if not failure_set(have).subset(failure_set(want)):
+            return False, "callable failures exceed the written bound (8.4)"
+        if dynamic_argument(have.ret, want.ret):
+            # a callable's result is not a conversion position either (9.5; D-970, X-880): the callee made a concrete
+            # value, which nothing boxes on the way out
+            return False, f"result {strip(have.ret).show()} is not {strip(want.ret).show()}: a callable's result does not become `dynamic`; return the `dynamic` type from the callable itself (9.5)"
         r = assignable(dc, have.ret, want.ret)
-        return (True, "") if r[0] is not False else (False, "result " + r[1])
+        return r if r[0] is not False else (False, "result " + r[1])
     if isinstance(have, OptionalT) and not isinstance(want, OptionalT):
         return False, f"{have.show()} is optional; {want.show()} is not (6.8)"
     if type(have) is not type(want):
+        if isinstance(want, DynamicT) and isinstance(have, (Named, Refined, TypeParam)):
+            # never "unknown" (9.5; D-970, X-882): a value becomes `dynamic` only where `expect_type` converts it, with
+            # every check, so a class value paired with a `dynamic I` anywhere else (inside a type argument or a
+            # callable's result, at any depth) is a mismatch
+            return False, f"{have.show()} is not {want.show()}: a value becomes `dynamic` only where it is made, never inside a type argument or a callable's result (9.5)"
         if isinstance(want, DynamicT) or isinstance(have, DynamicT): return None, ""
         # two known types of different kinds (`Light` against `fn`, `fn` against `Never?`) are not the same type (6.1)
         return False, f"{have.show()} is not {want.show()}"

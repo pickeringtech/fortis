@@ -18,12 +18,12 @@ export class Item {
 
 func noisy(console: Console, label: StringView) String {
   console.print("fallback ${label}")
-  return "fb" as String
+  return "fb"
 }
 
 func noisyItem(console: Console) Item {
   console.print("fallback item")
-  return Item(name: "fb" as String)
+  return Item(name: "fb")
 }
 
 try func boom(console: Console) String {
@@ -49,7 +49,7 @@ func interpNest(console: Console, xs: List[String], ys: List[String]) {
 
 try func nestFail(console: Console, xs: List[String], ys: List[String]) String {
   show(console, "nf", xs.get(0) ?? ys.get(0) ?? (boom(console) or fail))
-  return "kept" as String
+  return "kept"
 }
 
 func items(console: Console, xs: List[Item], ys: List[Item]) {
@@ -115,14 +115,14 @@ recovers func main(console: Console) {
   items(console, noItems, noItems)
   three(console, none, none, ys)
   three(console, none, none, none)
-  param(console, "p" as String, ys)
+  param(console, "p", ys)
   param(console, null, ys)
   param(console, null, none)
   maps(console, m, ys)
   maps(console, noMap, ys)
   maps(console, noMap, none)
-  place(console, none, ys, "dd" as String)
-  place(console, none, none, "dd" as String)
+  place(console, none, ys, "dd")
+  place(console, none, none, "dd")
   console.print("first ${first(xs) ?? "none"}")
   console.print("first ${first(none) ?? "none"}")
 }

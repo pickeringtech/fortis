@@ -1,0 +1,14 @@
+// accept
+// requires: runtime
+// execute: 16
+// B5 verified D-404 on both checkers and all three backends.
+import fortis.host { Console }
+
+try func shifted(a: Int, b: Int) Int {
+  return Int.shiftLeft(a, b) or fail
+}
+
+try func main(console: Console) {
+  let v = shifted(4, 2) or fail
+  console.print("${v}")
+}

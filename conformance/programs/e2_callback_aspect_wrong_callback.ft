@@ -1,0 +1,6 @@
+// reject: E-TYP-150
+// covers: LANG-08-04, LANG-11-03, LANG-11-09
+aspect start(cb: fn(Int) Int) { before { discard cb(1) } }
+pure noalloc func work() {}
+@start(work)
+func caller() {}

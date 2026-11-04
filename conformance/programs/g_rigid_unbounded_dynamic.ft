@@ -1,0 +1,4 @@
+// reject: E-TYP-040
+// covers: LANG-06-12, LANG-09-03
+interface Labelled { func label(self) Int }
+func box[T](x: owned T) dynamic Labelled => move x

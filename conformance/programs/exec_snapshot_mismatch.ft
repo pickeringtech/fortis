@@ -1,0 +1,14 @@
+// execute: 0 passed, 2 failed
+// tests: run
+// requires: runtime
+// covers: LANG-14-07
+// A snapshot that differs fails with a line diff in the evidence, and a missing one fails naming
+// `fortis test --update-snapshots`: the runner never creates a snapshot implicitly (14, X-861).
+test "a changed line" {
+  let lines: List[String] = List.of("one", "two", "three")
+  expect lines matches snapshot "changed"
+}
+
+test "no snapshot yet" {
+  expect "new text" matches snapshot "absent"
+}

@@ -1,0 +1,4 @@
+// reject: E-TYP-090
+// X-802, D-590: structural values do not satisfy interface bounds.
+func accepts[T](value: T) Int where T implements Copyable => 1
+func use() { discard accepts({ a: 1, b: 2 }) }

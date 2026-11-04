@@ -1,0 +1,7 @@
+// accept
+// covers: LANG-11-01, LANG-11-02, LANG-11-03
+// X-755 to X-758: forward chain.
+pure func first() Int => second()
+func second() Int => third()
+func third() Int => fourth()
+func fourth() Int => 1

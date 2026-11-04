@@ -1,0 +1,16 @@
+// accept
+// requires: runtime
+// execute: 7
+// D-831: generic optional results lend their payload and retain both layers.
+// covers: LANG-06-08, LANG-06-11
+import fortis.host { Console }
+func classify(x: (Int?)?) Int {
+  return match x { present(y) => match y { present(n) => n
+    null => 7 }
+    null => 9 }
+}
+func first[T](xs: List[T]) T? from xs { return xs.get(0) }
+func main(console: Console) {
+  let xs: List[Int?] = List.of(null)
+  console.print("${classify(first(alias xs))}")
+}

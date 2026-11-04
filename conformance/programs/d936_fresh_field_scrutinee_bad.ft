@@ -1,0 +1,46 @@
+// reject: E-EFF-001 (at the marked lines)
+// covers: LANG-11-01
+// D-936: a `match` or a `for` over a field of a fresh value destroys the whole value, not only the field it walks:
+// `mkPair(src)` is dropped with the statement, so its Resource's cleanup is charged to the function.
+import fortis.host { Console }
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Pair {
+  r: Resource
+  n: Int
+}
+
+class ListPair {
+  r: Resource
+  n: List[Int]
+}
+
+pure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())
+pure func mkPair(src: Resource) Pair => Pair(r: mk(src, "pair"), n: 1)
+pure func mkListPair(src: Resource) ListPair => ListPair(r: mk(src, "lp"), n: List.of(1, 2))
+
+pure func probe(src: Resource) Int {
+  return match mkPair(src).n {                                               // reject: E-EFF-001 — the match drops the Pair
+    1 => 1
+    otherwise => 2
+  }
+}
+
+pure func walk(src: Resource) Int {
+  let mut k = 0
+  for i in mkListPair(src).n {                                               // reject: E-EFF-001 — the loop drops the ListPair
+    k = i
+  }
+  return k
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let src = Resource(label: "src", console: console.retain())
+  console.print("after ${probe(src)} ${walk(src)}")
+}

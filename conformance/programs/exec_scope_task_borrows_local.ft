@@ -49,12 +49,12 @@ async func main(out: Console) {
   }
   scope tasks {
     let a = Res(console: console.retain(), label: "a")
-    let t = tasks.launch(make(console.retain(), "b" as String))
+    let t = tasks.launch(make(console.retain(), "b"))
     let b = await t
     let c = Res(console: console.retain(), label: "c")
   }
   scope tasks {
-    let boxed = Boxed(text: "abc" as String, guard: Res(console: console.retain(), label: "boxed"))
+    let boxed = Boxed(text: "abc", guard: Res(console: console.retain(), label: "boxed"))
     let Boxed(text: word, guard: g) = move boxed
     let t = tasks.launch(size(word))
     let n = await t

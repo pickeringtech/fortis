@@ -1,0 +1,6 @@
+{
+  "args": [
+    "--lint",
+    "no-local-mutation"
+  ]
+}

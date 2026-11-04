@@ -1,0 +1,4 @@
+contract Tight { pure
+  noalloc
+}
+export Tight pure noalloc func value() Int => 1

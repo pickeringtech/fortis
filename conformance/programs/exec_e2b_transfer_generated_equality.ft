@@ -1,0 +1,10 @@
+// execute: true
+// requires: runtime
+// covers: LANG-11-03
+import fortis.host { Console }
+class Value derive Equatable { value: Decimal }
+func equal(a: Value, b: Value) Bool => a == b
+func main(console: Console) { let a = Value(value: 1.25d)
+  let b = Value(value: 1.250d)
+  let result = equal(a, b)
+  console.print("${result}") }

@@ -1,0 +1,75 @@
+// reject: E-EFF-020 (at the marked lines)
+// covers: LANG-11-01, LANG-09-07
+// D-970, the owner's rule (X-875): destroying a `dynamic I` value is charged as a foreign cleanup without `block`
+// (X-862), so a value whose destruction may block (its class's `cleanup`, or a field's drop, has `block`) cannot
+// become a `dynamic` value: converting one, as a return, binding, argument, field, collection element or through a
+// generic instantiation, is E-EFF-020. Before the fix both checkers accepted `mkD`, so the `async` function
+// `dropDynamic` could own a value whose cleanup blocks the executor's thread.
+import fortis.host { Console }
+
+class Locker {
+    m: Shared[Mutex[Int]]
+    cleanup(editable self) {
+        let g = self.m.lockBlocking() catch e {
+            report e
+            return
+        }
+    }
+}
+
+class Outer {
+    inner: Locker
+}
+
+interface Getter {
+    pure func get(self) Int
+}
+
+implement Getter for Locker {
+    export pure func get(self) Int => 2
+}
+
+implement Getter for Outer {
+    export pure func get(self) Int => 3
+}
+
+class Holder {
+    g: dynamic Getter
+}
+
+func mkD(m: Shared[Mutex[Int]]) dynamic Getter => Locker(m: m.retain())          // reject: E-EFF-020 — a return
+
+async func dropDynamic(m: Shared[Mutex[Int]]) Int {
+    let d = mkD(m)
+    return 3
+}
+
+func viaBinding(m: Shared[Mutex[Int]]) Int {
+    let d: dynamic Getter = Locker(m: m.retain())         // reject: E-EFF-020 — a binding
+    return d.get()
+}
+
+func take(d: owned dynamic Getter) Int => d.get()
+
+func viaArgument(m: Shared[Mutex[Int]]) Int => take(Locker(m: m.retain()))      // reject: E-EFF-020 — an argument
+
+func viaField(m: Shared[Mutex[Int]]) Holder => Holder(g: Locker(m: m.retain()))  // reject: E-EFF-020 — a field
+
+func viaElement(m: Shared[Mutex[Int]]) Int {
+    let xs: List[dynamic Getter] = List.of(Locker(m: m.retain()))   // reject: E-EFF-020 — an element
+    return xs.count()
+}
+
+func viaOuter(m: Shared[Mutex[Int]]) dynamic Getter {
+    return Outer(inner: Locker(m: m.retain()))            // reject: E-EFF-020 — a field's drop blocks
+}
+
+func boxIt[T](x: owned T) dynamic Getter where T implements Getter => move x
+
+func viaGeneric(m: Shared[Mutex[Int]]) dynamic Getter {
+    return boxIt(Locker(m: m.retain()))                   // reject: E-EFF-020 — a type argument
+}
+
+func main(out: Console) {
+    out.print("made")
+}

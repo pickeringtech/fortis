@@ -1,0 +1,14 @@
+// accept
+// covers: LANG-10-01, LANG-11-09, LANG-13-01
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+observation Trace { tier: Int required: none
+}
+aspect change[R]() { on failure(f: Failure) R { report f
+  fail B() } }
+@observe(Trace)
+@change()
+try func work() Int fails B { capture tier = 1
+  fail A() }

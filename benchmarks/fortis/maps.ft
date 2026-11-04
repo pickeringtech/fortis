@@ -1,13 +1,12 @@
 // Maps: count ten million keys over a thousand buckets.
-import fortis.host { Host }
+import fortis.host { Console }
 
-export func main(args: List[String]) Void {
-  let caps = Host.capabilities()
+func main(console: Console) {
   let mut counts: Map[Int, Int] = Map.default()
   for i in 0..<10_000_000 {
     let key = Int.wrappingMul(i, 7919) % 1000
     let seen = counts.get(key) ?? 0
-    editable counts.set(key, Int.wrappingAdd(seen, 1))
+    counts.set(key, Int.wrappingAdd(seen, 1))
   }
-  caps.console.print("${counts.count()} ${counts.get(17) ?? 0}")
+  console.print("${counts.count()} ${counts.get(17) ?? 0}")
 }

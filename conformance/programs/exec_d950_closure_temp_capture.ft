@@ -1,0 +1,95 @@
+// accept
+// requires: runtime
+// execute: cleanup called|value 3|cleanup local|-- calledAtOnce 3|cleanup discarded|discarded|cleanup local|-- discarded 1|cleanup failing|cleanup local|-- failing 0|lent 3|cleanup lent|literal 4|cleanup literal|cleanup local|-- literals|bound 1|field 2|pushed 1|returned 5|cleanup returned|read 2|cleanup read|cleanup owned|owned 4|captured 6|cleanup captured|cleanup pushed|cleanup field|cleanup bound|-- owners
+// execute-trace: loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource
+// D-950: a closure that owns a capture and is never bound (a call's result called at once, `makeCap(...)(3)`, or
+// discarded; a lambda called at once or lent for a call) is a temporary of its statement: the statement's end, or
+// an exit from it, destroys it with the captures it owns, before the block's locals, on every backend (7.9; X-865). A
+// closure that a binding, a field, a list or an owned parameter takes is destroyed by that owner.
+// covers: LANG-07-07
+import fortis.host { Console }
+
+export error Bad {
+    code: "demo.bad"
+}
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Box {
+    f: fn(Int) Int
+}
+
+try func risky() Int {
+    fail Bad()
+}
+
+func mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())
+
+func makeCap(r: owned Resource) fn(Int) Int => fn[move r](n: Int) Int => n
+
+func outer(r: owned Resource) fn(Int) Int => makeCap(move r)
+
+func apply(f: fn(Int) Int, n: Int) Int => f(n)
+
+func applyOwned(f: owned fn(Int) Int, n: Int) Int => f(n)
+
+func calledAtOnce(c: Shared[Console]) Int {
+    let local = mk(c, "local")
+    let k = makeCap(mk(c, "called"))(3)
+    c.print("value ${k}")
+    return k
+}
+
+func discarded(c: Shared[Console]) Int {
+    let local = mk(c, "local")
+    discard makeCap(mk(c, "discarded"))
+    c.print("discarded")
+    return 1
+}
+
+try func failing(c: Shared[Console]) Int {
+    let local = mk(c, "local")
+    let k = makeCap(mk(c, "failing"))(risky() or fail)
+    return k
+}
+
+func literals(c: Shared[Console]) {
+    let local = mk(c, "local")
+    let r = mk(c, "lent")
+    c.print("lent ${apply(fn[move r](n: Int) Int => n, 3)}")
+    let q = mk(c, "literal")
+    c.print("literal ${(fn[move q](n: Int) Int => n)(4)}")
+}
+
+func owners(c: Shared[Console]) {
+    let f = makeCap(mk(c, "bound"))
+    c.print("bound ${f(1)}")
+    let b = Box(f: makeCap(mk(c, "field")))
+    let bf = alias b.f
+    c.print("field ${bf(2)}")
+    let mut fs: List[fn(Int) Int] = List.of()
+    fs.push(makeCap(mk(c, "pushed")))
+    c.print("pushed ${fs.count()}")
+    c.print("returned ${outer(mk(c, "returned"))(5)}")
+    c.print("read ${apply(makeCap(mk(c, "read")), 2)}")
+    c.print("owned ${applyOwned(makeCap(mk(c, "owned")), 4)}")
+    let j = makeCap(mk(c, "captured"))
+    let g = fn[move j](n: Int) Int => j(n)
+    c.print("captured ${g(6)}")
+}
+
+recovers func main(out: Console) {
+    let console = Shared.create(move out)
+    console.print("-- calledAtOnce ${calledAtOnce(console.retain())}")
+    console.print("-- discarded ${discarded(console.retain())}")
+    let n = failing(console.retain()) or recover 0
+    console.print("-- failing ${n}")
+    literals(console.retain())
+    console.print("-- literals")
+    owners(console.retain())
+    console.print("-- owners")
+}

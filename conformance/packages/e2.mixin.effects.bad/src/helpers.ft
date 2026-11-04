@@ -1,0 +1,8 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+// D-778: private helpers of an applied mixin reach a fixed point.
+func first() { second() }
+func second() { third() }
+func third() { fourth() }
+func fourth() { discard String.from("x") }
+export mixin Worker { export noalloc func run(self) { first() } }

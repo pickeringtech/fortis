@@ -7,14 +7,14 @@
 // fixture.)
 export class Tally {
   export order: List[String]
-  export func add(editable self, word: StringView) Void {
-    self.order.push(String.from(word))
+  export func add(editable self, word: StringView) {
+    self.order.push(word as String)
   }
 }
 
 export trivial class Point {
   export x: Int
-  export func shift(editable self) Void {
+  export func shift(editable self) {
     self.x = Int.saturatingAdd(self.x, 1)
   }
 }
@@ -28,7 +28,7 @@ func loanBinding() Int {
     }
     discard r.order.count()
     r.add("x")
-    editable r.add("y")
+    r.add("y")
   }
   return t.order.count()
 }

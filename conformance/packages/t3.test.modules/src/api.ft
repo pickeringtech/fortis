@@ -1,0 +1,7 @@
+// accept
+import t3.test.modules.tests.fixtures { expected }
+export func price() Int => 7
+func privatePrice() Int => 9
+func main() {}
+test "white box" { expect privatePrice() == 9
+  expect expected() == price() }

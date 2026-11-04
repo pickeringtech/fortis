@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from support import forall, read_cases, table_tests
 from checker import conversions, intervals
-from checker.types import Named, Refined, OptionalT, TupleT, RecordT, TypeParam
+from checker.types import Named, Refined, OptionalT, TupleT, RecordT, TypeParam, FnT, Unknown
 from checker.literals import assignable
 from checker.decls import DeclChecker
 from checker.typer import Typer
@@ -14,6 +14,10 @@ def typ(value):
     if isinstance(value, str):
         return Named(value)
     tag, *args = value
+    if tag == 'unknown':
+        return Unknown()
+    if tag == 'fn':
+        return FnT(tuple(map(typ, args[0])), typ(args[1]), modifiers=tuple(args[2]))
     if tag == 'ref':
         return Refined(Named(args[0]), args[1], args[2], args[3] if len(args) > 3 else 'range')
     if tag == 'opt':

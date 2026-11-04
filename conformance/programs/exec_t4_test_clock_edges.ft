@@ -1,0 +1,25 @@
+// accept
+// covers: LANG-14-06
+// tests: run
+// execute: 2 passed, 1 failed
+import fortis.host { Clock }
+
+test "negative and derived sleep" (clock: Clock) {
+  let other = clock.frozen(Timestamp.epoch())
+  await other.sleep(Duration.seconds(1))
+  expect clock.now() == Timestamp.epoch()
+  expect other.now() == Timestamp.epoch()
+  await clock.sleep(Duration.sub(Duration.seconds(0), Duration.seconds(1)))
+  expect clock.now() == Timestamp.epoch()
+}
+
+test "virtual time overflow" (clock: Clock) {
+  await clock.sleep(Duration.seconds(5000000000))
+  await clock.sleep(Duration.seconds(5000000000))
+}
+
+test "elapsed duration overflow" (clock: Clock) {
+  let earlier = Timestamp.add(Timestamp.epoch(), Duration.multiply(Duration.seconds(5000000000), -1))
+  await clock.sleep(Duration.seconds(5000000000))
+  expect clock.elapsedSince(earlier) fails
+}

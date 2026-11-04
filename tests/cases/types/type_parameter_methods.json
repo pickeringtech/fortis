@@ -1,0 +1,80 @@
+[
+ {
+  "name": "unbounded_free_function",
+  "input": {
+   "source": "pure func n[T](value: T) Int => value.count()\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "which no bound in scope declares"
+  }
+ },
+ {
+  "name": "unbounded_called_with_int",
+  "input": {
+   "source": "pure func n[T](value: T) Int => value.count()\nfunc main() {\n  let k = n(3)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "add `where T implements I`"
+  }
+ },
+ {
+  "name": "bounded_free_function",
+  "input": {
+   "source": "interface Sized {\n  func size(self) Int\n}\npure func n[T](value: T) Int where T implements Sized => value.size()\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "bound_lacks_method",
+  "input": {
+   "source": "interface Sized {\n  func size(self) Int\n}\npure func n[T](value: T) Int where T implements Sized => value.count()\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "which no bound in scope declares"
+  }
+ },
+ {
+  "name": "unbounded_class_parameter",
+  "input": {
+   "source": "class Box[T] {\n  item: T\n  func size(self) Int => self.item.count()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "which no bound in scope declares"
+  }
+ },
+ {
+  "name": "fails_bound_open_conversion",
+  "input": {
+   "source": "export error BadLine {\n  code: \"demo.bad\"\n}\npure try func parse(text: StringView) Int fails BadLine {\n  return text.trim() as Int<1..9> or fail\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-060"
+   ],
+   "message": "no writable name"
+  }
+ },
+ {
+  "name": "fails_omitted_open_conversion",
+  "input": {
+   "source": "pure try func parse(text: StringView) Int {\n  return text.trim() as Int<1..9> or fail\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

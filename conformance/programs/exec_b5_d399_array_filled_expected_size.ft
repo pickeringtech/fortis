@@ -1,0 +1,18 @@
+// accept
+// requires: runtime
+// execute: arr 3|r 2|q 3
+// B5 verified D-399 on both checkers and all three backends.
+import fortis.host { Console }
+
+func viaReturn() Array[Int, 2] {
+  return Array.filled(9)
+}
+
+func main(console: Console) {
+  let arr: Array[Int, 3] = Array.filled(7)
+  console.print("arr ${arr.count()}")
+  let r = viaReturn()
+  console.print("r ${r.count()}")
+  let q = Array[Int, 3].filled(7)
+  console.print("q ${q.count()}")
+}

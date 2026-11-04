@@ -1,0 +1,253 @@
+[
+  {
+    "name": "string",
+    "input": {
+      "source": "test \"t\" { expect \"hello\" matches snapshot \"greeting\" }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "string_value",
+    "input": {
+      "source": "func greet(name: String) String => \"hello ${name}\"\ntest \"t\" { expect greet(\"Ann\") matches snapshot \"greeting\" }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "lines",
+    "input": {
+      "source": "import fortis.host { Console }\ntest \"t\" (console: Console) { console.print(\"a\")\nexpect console.printed() matches snapshot \"lines\" }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "lines_binding",
+    "input": {
+      "source": "test \"t\" { let xs: List[String] = List.of(\"a\", \"b\")\nexpect xs matches snapshot \"lines\" }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "display_class",
+    "input": {
+      "source": "class Point derive Displayable {\n  x: Int\n  y: Int\n}\ntest \"t\" { expect Point(x: 1, y: 2) matches snapshot \"point\" }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "display_int",
+    "input": {
+      "source": "test \"t\" { expect 40 + 2 matches snapshot \"answer\" }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "display_list",
+    "input": {
+      "source": "test \"t\" { let xs: List[Int] = List.of(1, 2)\nexpect xs matches snapshot \"numbers\" }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "name_characters",
+    "input": {
+      "source": "test \"t\" { expect \"a\" matches snapshot \"v1.report-2_b\" }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "names_in_two_tests",
+    "input": {
+      "source": "test \"a\" { expect \"a\" matches snapshot \"a\" }\ntest \"b\" { expect \"b\" matches snapshot \"b\" }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "lambda_in_test",
+    "input": {
+      "source": "test \"t\" { let check = fn(s: String) { expect s matches snapshot \"inner\" }\ncheck(\"a\") }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "contextual_words",
+    "input": {
+      "source": "func snapshot(n: Int) Int => n\ntest \"t\" { let matches = snapshot(1)\nexpect matches == 1 }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fails_still_parses",
+    "input": {
+      "source": "export error Bad {\n  code: \"demo.bad\"\n}\ntry func f() Int {\n  fail Bad()\n}\ntest \"t\" { expect f() fails Bad }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refuse_cases",
+    "input": {
+      "source": "test \"t\" cases {\n\"a\": { n: 1 }\n} as row { expect \"${row.n}\" matches snapshot \"row\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-003"
+      ]
+    }
+  },
+  {
+    "name": "refuse_property",
+    "input": {
+      "source": "property \"p\" forall (n: Int<0..3>) { expect \"${n}\" matches snapshot \"prop\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-003"
+      ]
+    }
+  },
+  {
+    "name": "refuse_examples",
+    "input": {
+      "source": "func f() Int => 1\nexamples {\ntest \"t\" { expect \"${f()}\" matches snapshot \"example\" }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-003"
+      ]
+    }
+  },
+  {
+    "name": "refuse_duplicate",
+    "input": {
+      "source": "test \"a\" { expect \"a\" matches snapshot \"same\" }\ntest \"b\" { expect \"b\" matches snapshot \"same\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-003"
+      ]
+    }
+  },
+  {
+    "name": "refuse_name_space",
+    "input": {
+      "source": "test \"t\" { expect \"a\" matches snapshot \"a b\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-003"
+      ]
+    }
+  },
+  {
+    "name": "refuse_name_dot_first",
+    "input": {
+      "source": "test \"t\" { expect \"a\" matches snapshot \".hidden\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-003"
+      ]
+    }
+  },
+  {
+    "name": "refuse_name_slash",
+    "input": {
+      "source": "test \"t\" { expect \"a\" matches snapshot \"a/b\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-003"
+      ]
+    }
+  },
+  {
+    "name": "refuse_name_empty",
+    "input": {
+      "source": "test \"t\" { expect \"a\" matches snapshot \"\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-003"
+      ]
+    }
+  },
+  {
+    "name": "refuse_name_non_ascii",
+    "input": {
+      "source": "test \"t\" { expect \"a\" matches snapshot \"café\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-003"
+      ]
+    }
+  },
+  {
+    "name": "refuse_name_interpolated",
+    "input": {
+      "source": "test \"t\" { let n = \"x\"\nexpect \"a\" matches snapshot \"s${n}\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-003"
+      ]
+    }
+  },
+  {
+    "name": "refuse_name_escape",
+    "input": {
+      "source": "test \"t\" { expect \"a\" matches snapshot \"a\\tb\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-003"
+      ]
+    }
+  },
+  {
+    "name": "refuse_function_value",
+    "input": {
+      "source": "func f() Int => 1\ntest \"t\" { expect f matches snapshot \"fn\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "refuse_outside_test",
+    "input": {
+      "source": "func f() { expect \"a\" matches snapshot \"a\" }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  }
+]

@@ -1,0 +1,180 @@
+[
+  {
+    "name": "try_argument",
+    "input": {
+      "source": "import fortis.host { Console }\ntry func parse(s: String) Int => s as Int or fail\ntry func apply(op: try fn(String) Int, s: String) Int => op(s) or fail\ntry func main(console: Console) {\n  let n = apply(parse, \"3\") or fail\n  console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "try_record_alias",
+    "input": {
+      "source": "import fortis.host { Console }\ntry func parse(s: String) Int => s as Int or fail\ntry func main(console: Console) {\n  let holder = { work: parse }\n  let f = alias holder.work\n  let n = f(\"3\") or fail\n  console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "record_call",
+    "input": {
+      "source": "import fortis.host { Console }\ntry func parse(s: String) Int => s as Int or fail\ntry func main(console: Console) {\n  let holder = { work: parse }\n  let n = holder.work(\"3\") or fail\n  console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "plain_record",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc parse(s: String) Int => 3\nfunc main(console: Console) {\n  let holder = { work: parse }\n  let f = alias holder.work\n  console.print(\"${f(\"3\")}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "generic_record",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc wrap[T](x: owned T) { value: T } => { value: move x }\nfunc main(console: Console) {\n  let wrapped = wrap(6)\n  let { value: n } = move wrapped\n  console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "6"
+    ]
+  },
+  {
+    "name": "generic_move",
+    "input": {
+      "source": "// D-583: the interpreter resolves a moved function value as a local place.\nimport fortis.host { Console }\npure func store[T](value: owned T) Int {\n  let xs = List.of(move value)\n  return xs.count()\n}\nfunc main(console: Console) {\n  let f: pure fn(owned Int) Int = move store\n  console.print(\"${f(4)}\")\n}\n"
+    },
+    "expect": [
+      "1"
+    ]
+  },
+  {
+    "name": "return_choices",
+    "input": {
+      "source": "// LR 8.4's first paragraph types each return by signature; the heterogeneous-collection\n// sentence does not mention returns. Recorded only if both checkers still accept it.\nimport fortis.host { Console }\n\nfunc make(b: Bool) fn(Int) Int {\n  if b {\n    return pure noalloc fn(x: Int) Int => x\n  }\n  return pure noalloc fn(x: Int) Int => Int.saturatingAdd(x, 1)\n}\n\nfunc main(console: Console) {\n  let a = make(true)\n  let b = make(false)\n  console.print(\"${a(1)} ${b(1)}\")\n}\n"
+    },
+    "expect": [
+      "1 2"
+    ]
+  },
+  {
+    "name": "class_capture",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export work: fn() Int }\nfunc field() Holder {\n  let s = \"hello\" as String\n  return Holder(work: fn[move s]() Int => s.byteCount())\n}\nfunc main(console: Console) {\n  let h = field()\n  console.print(\"${(h.work)()}\")\n}\n"
+    },
+    "expect": [
+      "5"
+    ]
+  },
+  {
+    "name": "dynamic_field",
+    "input": {
+      "source": "import fortis.host { Host }\n\nclass Step {\n  export run: dynamic fn(Int) Int\n}\n\nexport func main(args: List[String]) Void {\n  let caps = Host.capabilities()\n  let step = Step(run: fn(n: Int) Int => Int.saturatingMul(n, 2))\n  let f = alias step.run\n  caps.console.print(\"${f(4)}\")\n}\n"
+    },
+    "expect": [
+      "8"
+    ]
+  },
+  {
+    "name": "dynamic_list",
+    "input": {
+      "source": "import fortis.host { Host }\n\nfunc applyAll(steps: List[dynamic fn(Int) Int], start: Int) Int {\n  let mut value = start\n  for step in steps {\n    value = step(value)\n  }\n  return value\n}\n\nexport func main(args: List[String]) Void {\n  let caps = Host.capabilities()\n  let bonus = 10\n  let double: dynamic fn(Int) Int = fn(n: Int) Int => Int.saturatingMul(n, 2)\n  let addBonus: dynamic fn(Int) Int = fn[bonus](n: Int) Int => Int.saturatingAdd(n, bonus)\n  let steps = List.of(move double, move addBonus)\n  caps.console.print(\"${applyAll(steps, 5)}\")\n}\n"
+    },
+    "expect": [
+      "20"
+    ]
+  },
+  {
+    "name": "associated_owner",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Marker {}\nclass Box[T] { export func answer() Int => 7 }\nfunc main(console: Console) { let f = Box[Int].answer\n console.print(\"${f()} ${Box[Int].answer()} ${Box[Marker].answer()}\") }\n"
+    },
+    "expect": [
+      "7 7 7"
+    ]
+  },
+  {
+    "name": "plain_as_try",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc plain(x: Int) Int => x\ntry func apply(op: try fn(Int) Int) Int => op(3) or fail\nfunc get() try fn(Int) Int => move plain\ntry func main(console: Console) { let f: try fn(Int) Int = plain\nlet n = f(3) or fail\nlet g = get()\nlet m = g(4) or fail\nlet k = apply(plain) or fail\nconsole.print(\"${n} ${m} ${k}\") }\n"
+    },
+    "expect": [
+      "3 4 3"
+    ]
+  },
+  {
+    "name": "async_as_try",
+    "input": {
+      "source": "import fortis.host { Console }\nasync func plain(x: Int) Int => x\nasync try func apply(op: async try fn(Int) Int) Int => await op(3) or fail\nfunc get() async try fn(Int) Int => move plain\nasync try func main(console: Console) { let f: async try fn(Int) Int = plain\nlet n = await f(3) or fail\nlet g = get()\nlet m = await g(4) or fail\nlet k = await apply(plain) or fail\nconsole.print(\"${n} ${m} ${k}\") }\n"
+    },
+    "expect": [
+      "3 4 3"
+    ]
+  },
+  {
+    "name": "field_order",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc make(console: Console) { work: fn(Int, Int) Int } { console.print(\"receiver\")\n return { work: fn(a: Int, b: Int) Int => Int.saturatingSub(a, b) } }\nfunc arg(console: Console, n: Int) Int { console.print(\"${n}\")\nreturn n }\nfunc main(console: Console) { let n = make(console).work(arg(console, 7), arg(console, 2))\nconsole.print(\"${n}\") }\n"
+    },
+    "expect": [
+      "receiver",
+      "7",
+      "2",
+      "5"
+    ]
+  },
+  {
+    "name": "failure_once",
+    "input": {
+      "source": "import fortis.host { Console }\ntry func parse(s: String) Int => s as Int or fail\nfunc make() try fn(String) Int => move parse\nrecovers func main(console: Console) {\n  let f = make()\n  let good = f(\"3\") or recover 99\n  let bad = f(\"bad\") or recover 99\n  console.print(\"${good} ${bad}\")\n}\n"
+    },
+    "expect": [
+      "3 99"
+    ]
+  },
+  {
+    "name": "async_failure_once",
+    "input": {
+      "source": "import fortis.host { Console }\nasync try func parse(s: String) Int => s as Int or fail\nfunc make() async try fn(String) Int => move parse\nasync recovers func main(console: Console) {\n  let f = make()\n  let good = await f(\"3\") or recover 99\n  let bad = await f(\"bad\") or recover 99\n  console.print(\"${good} ${bad}\")\n}\n"
+    },
+    "expect": [
+      "3 99"
+    ]
+  },
+  {
+    "name": "mutable_field_state",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export work: fn mut(Int) Int }\nfunc main(console: Console) {\n  let mut count = 0\n  let mut h = Holder(work: fn mut[move count](n: Int) Int { count = Int.saturatingAdd(count, n)\n    return count })\n  console.print(\"${(h.work)(3)} ${(h.work)(4)}\")\n}\n"
+    },
+    "expect": [
+      "3 7"
+    ]
+  },
+  {
+    "name": "class_cleanup",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder {\n  export work: fn() Int\n  cleanup(editable self) { log.info(\"holder dropped\") }\n}\nfunc main(console: Console) {\n  let h = Holder(work: fn() Int => 3)\n  console.print(\"${(h.work)()}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "record_capture_cleanup_order",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Token { n: Int\n  cleanup(editable self) { log.info(\"drop ${self.n}\") }\n}\nfunc main(console: Console) {\n  let first = Token(n: 1)\n  let second = Token(n: 2)\n  let r = { z: fn[move first]() Int => first.n, a: fn[move second]() Int => second.n }\n  console.print(\"${r.z()} ${r.a()}\")\n}\n",
+      "reports": [
+        "drop 1",
+        "drop 2"
+      ]
+    },
+    "expect": [
+      "1 2"
+    ]
+  }
+]

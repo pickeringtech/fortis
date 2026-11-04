@@ -1,0 +1,449 @@
+[
+  {
+    "name": "examples_function",
+    "input": {
+      "source": "func answer() Int { return 42 }\nexamples { test \"attached\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_constant",
+    "input": {
+      "source": "const answer = 42\nexamples { test \"attached\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_newtype",
+    "input": {
+      "source": "type Count = Int\nexamples { test \"attached\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_class",
+    "input": {
+      "source": "class Box { export value: Int }\nexamples { test \"attached\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_enum",
+    "input": {
+      "source": "enum Choice { Yes }\nexamples { test \"attached\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_error",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\nexamples { test \"attached\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_interface",
+    "input": {
+      "source": "interface Named { func name(self) StringView from static }\nexamples { test \"attached\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_mixin",
+    "input": {
+      "source": "mixin Named { func value(self) Int { return 1 } }\nexamples { test \"attached\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_contract",
+    "input": {
+      "source": "contract Clean { pure }\nexamples { test \"attached\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_aspect",
+    "input": {
+      "source": "aspect tag() { metadata }\nexamples { test \"attached\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_observation",
+    "input": {
+      "source": "observation Event { version: 1 }\nexamples { test \"attached\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_call",
+    "input": {
+      "source": "func answer() Int { return 42 }\nexamples { test \"call\" { expect answer() == 42 } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_scope",
+    "input": {
+      "source": "func answer(n: Int) Int { return n }\nexamples { test \"scope\" { expect n == 42 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "examples_generic",
+    "input": {
+      "source": "func same[T](x: T) T { return copy x }\nexamples { property \"scope\" forall (x: T) { expect true } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001",
+        "E-OWN-002",
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "examples_method",
+    "input": {
+      "source": "class Box {\n export value: Int\n func get(self) Int { return self.value }\n examples { test \"member\" { let b = Box(value: 3)\n expect b.get() == 3 } }\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_no_self",
+    "input": {
+      "source": "class Box {\n func get(self) Int { return 3 }\n examples { test \"member\" { expect self.get() == 3 } }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "examples_cases",
+    "input": {
+      "source": "const answer = 42\nexamples { test \"rows\" cases { \"one\": { n: 42 } } as row { expect row.n == answer } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_property",
+    "input": {
+      "source": "const answer = 42\nexamples { property \"identity\" forall (n: Int<0..5>) { expect n == n } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fails_any",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { expect bad() fails }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fails_named",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { expect bad() fails Bad }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fails_grouped",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { expect (bad()) fails }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fails_stored",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { let o = bad()\n expect o fails Bad }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fails_annotated",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { let o: Outcome[Int] = bad()\n expect o fails }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fails_conversion",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { expect \"bad\" as Int fails }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "implied_conversion",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { let n = \"42\" as Int\n expect n == 42 }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "implied_conversion_expect",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { expect (\"42\" as Int) == 42 }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fails_total",
+    "input": {
+      "source": "test \"total\" { expect 3 fails }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "fails_bool",
+    "input": {
+      "source": "test \"bool\" { expect true fails }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "fails_non_error",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\nclass Other {}\ntest \"wrong\" { expect bad() fails Other }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "fails_unknown",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"unknown\" { expect bad() fails Missing }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "fails_twice",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"twice\" { let o = bad()\n expect o fails\n expect o fails }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-020"
+      ]
+    }
+  },
+  {
+    "name": "fails_outside",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\nfunc outside() { expect bad() fails }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "fails_lambda",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"lambda\" { let f = fn() { expect bad() fails Bad }\n f() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fails_linear_success",
+    "input": {
+      "source": "try func nested() Failure { fail Bad() }\nerror Bad {\n code: \"test.bad\"\n}\ntest \"linear\" { expect nested() fails }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "test_no_self",
+    "input": {
+      "source": "test \"no receiver\" { expect self.missing() == 1 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "table_declared_conversion",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\nclass Drink {\n  export amount: Int\n  export try convert from StringView(text) {\n    if text == \"bad\" { fail Bad() }\n    return Drink(amount: 1)\n  }\n}\ntest \"drink\" cases {\n  \"bad drink\": { line: \"bad\" }\n} as row { expect row.line as Drink fails Bad }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fails_table_total",
+    "input": {
+      "source": "test \"total row\" cases { \"one\": { value: 1 } } as row { expect row.value fails }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "fails_table_total_conversion",
+    "input": {
+      "source": "test \"total conversion\" cases { \"one\": { value: \"hello\" } } as row { expect row.value as String fails }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "checked_arithmetic",
+    "input": {
+      "source": "func number(n: Int) Int { return n }\ntest \"division\" { expect 1 / number(0) fails }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_member_constant",
+    "input": {
+      "source": "class Box {\n const n = 3\n examples { test \"constant\" { expect Box.n == 3 } }\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_conversion",
+    "input": {
+      "source": "class Box {\n export n: Int\n convert from Int(n) { return Box(n: n) }\n examples { test \"conversion\" { let b = 3 as Box\n expect b.n == 3 } }\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_member_generic",
+    "input": {
+      "source": "class Box[T] {\n func value(self) Int { return 3 }\n examples { property \"scope\" forall (x: T) { expect true } }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001",
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "fails_total_arithmetic",
+    "input": {
+      "source": "test \"total\" { expect 1 + 2 fails }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "examples_enum_member",
+    "input": {
+      "source": "enum Choice {\n Yes\n func value(self) Int { return 1 }\n examples { test \"member\" { let c = Choice.Yes\n expect c.value() == 1 } }\n}\nexamples { test \"owner\" { expect true } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "contextual_bindings",
+    "input": {
+      "source": "func value() Int { return 1 }\ntest \"old names\" { let fails = true\n expect fails\n let examples = value()\n expect examples == 1 }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "contextual_call",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func fails() Int { fail Bad() }\nexamples { test \"new and old\" { expect fails() fails Bad } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

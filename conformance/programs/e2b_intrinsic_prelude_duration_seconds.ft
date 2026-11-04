@@ -1,0 +1,2 @@
+// reject: E-EFF-001
+noalloc func make(n: Int<0..>) Duration => Duration.seconds(n)

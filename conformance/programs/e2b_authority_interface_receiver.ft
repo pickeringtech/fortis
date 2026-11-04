@@ -1,0 +1,5 @@
+// reject: E-EFF-001
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+interface Run { func run(self) }
+NoConsole func denied[T](runner: T) where T implements Run { runner.run() }

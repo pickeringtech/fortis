@@ -1,0 +1,338 @@
+[
+  {
+    "name": "examples_function",
+    "input": {
+      "source": "func answer() Int { return 42 }\nexamples { test \"attached\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_constant",
+    "input": {
+      "source": "const answer = 42\nexamples { test \"attached\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_newtype",
+    "input": {
+      "source": "type Count = Int\nexamples { test \"attached\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_class",
+    "input": {
+      "source": "class Box { export value: Int }\nexamples { test \"attached\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_enum",
+    "input": {
+      "source": "enum Choice { Yes }\nexamples { test \"attached\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_error",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\nexamples { test \"attached\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_interface",
+    "input": {
+      "source": "interface Named { func name(self) StringView from static }\nexamples { test \"attached\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_mixin",
+    "input": {
+      "source": "mixin Named { func value(self) Int { return 1 } }\nexamples { test \"attached\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_contract",
+    "input": {
+      "source": "contract Clean { pure }\nexamples { test \"attached\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_aspect",
+    "input": {
+      "source": "aspect tag() { metadata }\nexamples { test \"attached\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_observation",
+    "input": {
+      "source": "observation Event { version: 1 }\nexamples { test \"attached\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_call",
+    "input": {
+      "source": "func answer() Int { return 42 }\nexamples { test \"call\" { expect answer() == 42 } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_scope",
+    "input": {
+      "source": "func answer(n: Int) Int { return n }\nexamples { test \"scope\" { expect n == 42 } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_generic",
+    "input": {
+      "source": "func same[T](x: T) T { return copy x }\nexamples { property \"scope\" forall (x: T) { expect true } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_method",
+    "input": {
+      "source": "class Box {\n export value: Int\n func get(self) Int { return self.value }\n examples { test \"member\" { let b = Box(value: 3)\n expect b.get() == 3 } }\n}\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_no_self",
+    "input": {
+      "source": "class Box {\n func get(self) Int { return 3 }\n examples { test \"member\" { expect self.get() == 3 } }\n}\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_cases",
+    "input": {
+      "source": "const answer = 42\nexamples { test \"rows\" cases { \"one\": { n: 42 } } as row { expect row.n == answer } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "examples_property",
+    "input": {
+      "source": "const answer = 42\nexamples { property \"identity\" forall (n: Int<0..5>) { expect n == n } }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_any",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { expect bad() fails }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_named",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { expect bad() fails Bad }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_grouped",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { expect (bad()) fails }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_stored",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { let o = bad()\n expect o fails Bad }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_annotated",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { let o: Outcome[Int] = bad()\n expect o fails }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_conversion",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { expect \"bad\" as Int fails }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "implied_conversion",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { let n = \"42\" as Int\n expect n == 42 }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "implied_conversion_expect",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" { expect (\"42\" as Int) == 42 }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_total",
+    "input": {
+      "source": "test \"total\" { expect 3 fails }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_bool",
+    "input": {
+      "source": "test \"bool\" { expect true fails }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_non_error",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\nclass Other {}\ntest \"wrong\" { expect bad() fails Other }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_unknown",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"unknown\" { expect bad() fails Missing }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_twice",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"twice\" { let o = bad()\n expect o fails\n expect o fails }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_outside",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\nfunc outside() { expect bad() fails }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "fails_lambda",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"lambda\" { let f = fn() { expect bad() fails Bad }\n f() }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "unattached",
+    "input": {
+      "source": "examples { test \"x\" { expect true } }\n",
+      "start": "module"
+    },
+    "expect": false
+  },
+  {
+    "name": "after_test",
+    "input": {
+      "source": "test \"x\" { expect true }\nexamples {}\n",
+      "start": "module"
+    },
+    "expect": false
+  },
+  {
+    "name": "bare_statement",
+    "input": {
+      "source": "const x = 1\nexamples { expect true }\n",
+      "start": "module"
+    },
+    "expect": false
+  },
+  {
+    "name": "setup_declaration",
+    "input": {
+      "source": "const x = 1\nexamples { func helper() {} }\n",
+      "start": "module"
+    },
+    "expect": false
+  },
+  {
+    "name": "twice",
+    "input": {
+      "source": "const x = 1\nexamples {}\nexamples {}\n",
+      "start": "module"
+    },
+    "expect": false
+  },
+  {
+    "name": "field",
+    "input": {
+      "source": "class Box {\n x: Int\n examples {}\n}\n",
+      "start": "module"
+    },
+    "expect": false
+  },
+  {
+    "name": "fails_constructor",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"x\" { expect bad() fails Bad() }\n",
+      "start": "module"
+    },
+    "expect": false
+  },
+  {
+    "name": "contextual_bindings",
+    "input": {
+      "source": "func value() Int { return 1 }\ntest \"old names\" { let fails = true\n expect fails\n let examples = value()\n expect examples == 1 }\n",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "contextual_call",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func fails() Int { fail Bad() }\nexamples { test \"new and old\" { expect fails() fails Bad } }\n",
+      "start": "module"
+    },
+    "expect": true
+  }
+]

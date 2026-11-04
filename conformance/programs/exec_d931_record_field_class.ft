@@ -1,0 +1,37 @@
+// accept
+// requires: runtime
+// execute: n 3|t 4|equal true|cleanup tuple|cleanup rec
+// D-931: a class field of anonymous-record or tuple type that holds a class which is not Equatable builds natively:
+// the lowered record and tuple are Equatable only when every field is, as a class is, so the class that holds one
+// does not claim an equality its fields lack. A record of Equatable fields still compares (6.10, 7.9).
+// covers: LANG-06-01
+import fortis.host { Console }
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Wrap {
+    rec: { r: Resource, n: Int }
+}
+
+class Twin {
+    pair: (Resource, Int)
+}
+
+class Point derive Equatable {
+    at: { x: Int, y: Int }
+}
+
+func main(out: Console) {
+    let console = Shared.create(move out)
+    let w = Wrap(rec: { r: Resource(label: "rec", console: console.retain()), n: 3 })
+    console.print("n ${w.rec.n}")
+    let t = Twin(pair: (Resource(label: "tuple", console: console.retain()), 4))
+    console.print("t ${t.pair.1}")
+    let p = Point(at: { x: 1, y: 2 })
+    let q = Point(at: { x: 1, y: 2 })
+    console.print("equal ${p == q}")
+}

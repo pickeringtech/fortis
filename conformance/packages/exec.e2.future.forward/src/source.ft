@@ -1,0 +1,1 @@
+export pure noalloc func passthrough(value: owned Future[Int]) Future[Int] => move value

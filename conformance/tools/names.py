@@ -10,6 +10,7 @@ the known class's associated functions when the left side is known.
 from __future__ import annotations
 
 import os
+from contextvars import ContextVar
 import sys
 from typing import Dict, List, Optional, Set
 
@@ -18,6 +19,7 @@ import diagnostics  # noqa: E402
 import lexer        # noqa: E402
 import reading      # noqa: E402
 import tree         # noqa: E402
+import project      # noqa: E402
 from tree import children, name, tokens, direct_tokens, find, find_all  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -36,6 +38,19 @@ UNINSTALLED_HEADS = {
     "view": ("Web UI", "fortis.web.ssr"),
     "component": ("Web UI", "fortis.web.components"),
 }
+
+
+_IMPORT_LINTS = ContextVar('import_lints', default=None)
+
+def with_import_lints(strict, check):
+    """Collect lints alongside a check without making them stop an intermediate pass."""
+    records = []
+    token = _IMPORT_LINTS.set((strict, records))
+    try:
+        errors = check()
+        return errors if any(r.get("severity") == "error" for r in errors) else errors + records
+    finally:
+        _IMPORT_LINTS.reset(token)
 
 
 class LibraryModule:
@@ -95,6 +110,7 @@ def members_of(node) -> Set[str]:
 class Library:
     def __init__(self, rec):
         self.rec = rec
+        self.test_modules = set()
         self.modules: Dict[str, LibraryModule] = {}
         for m in CORE_MODULES:
             p = os.path.join(LIB, m + ".ft")
@@ -135,6 +151,28 @@ class Resolver:
         # (resolve.py `check_entry`), so the package pipelines construct the resolver without it (D-51.2).
         self.entry = entry
         self.records: List[dict] = []
+        self.import_bindings = []
+        self.test_scope = False
+        self.test_module = False
+        self.defer_import_lints = False
+        self.class_patterns = []
+        self.bare_names = []             # undeclared bare names the typer may read as variants of their expected enum
+
+    def use(self, scope, name, tok=None):
+        info = scope.lookup(name)
+        if info is not None:
+            info['used'] = True
+            if info.get('test_only') and not (self.test_scope or self.test_module) and tok is not None:
+                path = info.get('path') or info.get('origin')
+                self.rec("E-TYP-120", f"test-only import `{name}` from {path} used outside a test or property body", "LANG-14-04", tok,
+                         {"expected_type": "a test or property body", "actual_type": "program code", "primary_span": name, "import": path})
+        return info
+
+    def unused_imports(self, strict=False):
+        return [diagnostics.make('E-NAM-007', f"unused import `{n}` from {path}",
+                    'LANG-04-03', self.file, tok.line, tok.col,
+                    {'name': n, 'candidates': [path]}, severity='error' if strict else 'warning')
+                for n, path, tok, info in self.import_bindings if not info.get('used')]
 
     def rec(self, code, msg, rule, tok, fields):
         self.records.append(diagnostics.make(code, msg, rule, self.file, tok.line, tok.col, fields))
@@ -223,17 +261,30 @@ class Resolver:
         for imp in tree.imports(mtree):
             path = ".".join(imp["path"])
             libmod = self.lib.modules.get(path)
+            test_only = path in getattr(self.lib, "test_modules", ())
+            # a program projection strips the test bodies that use a test-only import, and program code may not use
+            # one (E-TYP-120), so it is not linted there: the full check judges it (D-914)
+            linted = not (test_only and not project.test_modules_included())
+            if libmod is None and not test_only and imp["path"][0] == "fortis":
+                # every program depends on the standard library, and the toolchain holds all of it: a module path in the
+                # `fortis` package that names none of its modules imports nothing (4.3; D-953, X-863)
+                self.rec("E-NAM-001", f"there is no module {path}: the fortis package does not declare it (4.3)", "LANG-04-03", imp["token"],
+                         {"name": path, "candidates": sorted(k for k in self.lib.modules if k.startswith("fortis."))})
             if imp["members"] is None:
                 alias = imp["alias"] or imp["path"][-1]
                 self.bind_import(bound, alias, path, imp["token"])
-                mod.declare(alias, {"kind": "module", "module": libmod, "path": path})
+                mod.declare(alias, {"kind": "module", "module": libmod, "path": path, "test_only": test_only})
+                if linted:
+                    self.import_bindings.append((alias, path, imp["token"], mod.names[alias]))
             else:
                 for m in imp["members"]:
                     if libmod is not None and m not in libmod.decls:
                         self.rec("E-NAM-001", f"{path} declares no {m}", "LANG-04-03", imp["token"], {"name": m, "candidates": sorted(libmod.decls)})
                     self.bind_import(bound, m, path, imp["token"])
                     d = libmod.decls.get(m) if libmod else None
-                    mod.declare(m, {"kind": d["kind"] if d else "imported", "members": d["members"] if d else set(), "origin": path})
+                    mod.declare(m, {"kind": d["kind"] if d else "imported", "members": d["members"] if d else set(), "origin": path, "test_only": test_only})
+                    if linted:
+                        self.import_bindings.append((m, path, imp["token"], mod.names[m]))
                     if d and d["kind"] == "enum":
                         self.enum_variants |= d["members"]
         # declarations
@@ -247,13 +298,54 @@ class Resolver:
                     self.enum_variants |= members_of(d["node"])
         self.check_entry()
         for d in self.decls:
+            self.test_scope = d["kind"] in ("test", "property")
             self.resolve_decl(d)
+        self.test_scope = False
+        if not self.defer_import_lints:
+            self.publish_import_lints()
         return self.records
+
+    def publish_import_lints(self):
+        lint = _IMPORT_LINTS.get()
+        if lint is not None and not self.records:
+            lint[1].extend(self.unused_imports(lint[0]))
+
+    def finish_bare_variants(self, resolved, compared):
+        """A bare variant uses the import that binds its enum, by identity, not by spelling: `resolved` maps each bare
+        name the typer read as a variant of its expected enum (9.7) to that enum's (module, name). An operand of `==`
+        or `!=` (`compared`) takes its enum from the other operand, so it is declared whether or not this module
+        imports the enum (D-905)."""
+        before = len(self.records)
+        for at, record in self.bare_names:
+            if at not in compared:
+                self.records.append(record)
+        self.bare_names = []
+        enums = set(resolved.values())
+        for n, path, _tok, info in self.import_bindings:
+            bound = self.lib.modules.get(path)
+            for module, enum in enums:
+                if n == enum and (path == module or (bound is not None and bound is self.lib.modules.get(module))):
+                    info["used"] = True
+        return self.records[before:]
+
+    def finish_class_patterns(self, resolved):
+        """The typed walk distinguishes a class destructure from an enum variant (D-855)."""
+        before = len(self.records)
+        saved = self.test_scope
+        for scope, tok, test_scope in self.class_patterns:
+            if (tok.line, tok.col) in resolved:
+                self.test_scope = test_scope
+                self.use(scope, tok.text, tok)
+        self.test_scope = saved
+        self.publish_import_lints()
+        return self.records[before:]
 
     def resolve_decl(self, d):
         node = d["node"]
         kind = d["kind"]
         scope = Scope(self.module_scope)
+        for aspect in d.get('aspects', []):
+            self.use_aspect(aspect, scope)
         for tp in find_all(node, "typeParams"):
             for t in tokens(tp):
                 if t.kind == "UPPER":
@@ -290,6 +382,13 @@ class Resolver:
             for cr in find_all(node, "caseRow"):
                 self.resolve_expr(find(cr, "recordLit"), s2)
             return
+        if kind == "contract":
+            # `requires capability C` and `excludes capability C` name an authority type: a use of the binding that
+            # names it, an import included (LR 4.3: a use in a contract counts; 11.5)
+            for item in find_all(node, "contractItem"):
+                ts = tokens(item)
+                if len(ts) == 3 and ts[1].text == "capability" and ts[2].kind == "UPPER":
+                    self.use(scope, ts[2].text, ts[2])
         # const, type, error, contract, observation
         self.check_types_beside(node, scope)
         for e in [c for c in children(node) if name(c) in ("constExpr", "expr")]:
@@ -339,7 +438,19 @@ class Resolver:
         self.rec("E-NAM-034", f"`{word.text}` is a head of the {kit} kit{where}, which this toolchain does not install: the declaration can be "
                  f"neither validated nor elaborated, so it is not accepted (LR 16)", "PROG-DEL-04", word, {"name": word.text, "candidates": [package] if package else []})
 
+    def use_aspect(self, node, scope):
+        # Aspect validity belongs to the declaration checker; resolve its imported head and arguments here.
+        for tok in direct_tokens(node):
+            if tok.kind == 'LOWER':
+                self.use(scope, tok.text, tok)
+                break
+        for arg in find_all(node, 'arg'):
+            self.resolve_expr(arg, scope)
+
     def resolve_member(self, m, scope):
+        for aspect in children(m):
+            if name(aspect) == "aspectUse":
+                self.use_aspect(aspect, scope)
         s = Scope(scope)
         head = find(m, "methodHead")
         if head is not None:
@@ -441,12 +552,15 @@ class Resolver:
             self.declare_params(pl, s)
         mods = find(head, "modifiers")
         for t in (tokens(mods) if mods is not None else []):
-            if t.kind == "UPPER" and scope.lookup(t.text) is None:     # a named contract in the modifier position (11.5)
+            if t.kind == "UPPER" and self.use(scope, t.text, t) is None:     # a named contract in the modifier position (11.5)
                 self.rec("E-NAM-001", f"contract `{t.text}` is not declared", "LANG-04-05", t, {"name": t.text, "candidates": []})
         if sig is not None:
             rt = find(sig, "returnType")
             if rt is not None:
                 self.check_types_in(rt, s)
+            fc = find(sig, "failureClause")
+            if fc is not None:
+                self.check_types_in(fc, s)
             wc = find(sig, "whereClause")
             if wc is not None:
                 self.check_types_in(wc, s)
@@ -487,7 +601,7 @@ class Resolver:
             return
         if n == "letStmt":
             ts = direct_tokens(inner)
-            pat = next((c for c in children(inner) if name(c) == "pattern"), None)
+            pat = next((c for c in children(inner) if name(c) in ("pattern", "destructurePattern")), None)
             for e in [c for c in children(inner) if name(c) in ("expr", "type")]:
                 if name(e) == "expr":
                     self.resolve_expr(e, scope)
@@ -538,6 +652,11 @@ class Resolver:
             al = find(inner, "argList")
             if al is not None:
                 self.resolve_expr(al, scope)
+        elif n == "expectStmt":
+            self.resolve_expr(tree.child(inner, "expr"), scope)
+            tr = tree.child(inner, "typeRef")
+            if tr is not None:
+                self.check_types_in(tr, scope)
         elif n == "block":
             self.resolve_block(inner, scope)
         else:
@@ -562,8 +681,14 @@ class Resolver:
         out = []
         ts = direct_tokens(pat)
         words = [t.text for t in ts]
-        if words and words[0] in ("present", "success", "failure", "("):
-            pass
+        # Resolve pattern references by binding identity, not the spelling of a variant (D-855).
+        if words and words[0] == "is" and len(ts) > 1:
+            self.use(scope, ts[1].text, ts[1])
+        elif ts and ts[0].kind == "UPPER":
+            self.class_patterns.append((scope, ts[0], self.test_scope))
+        range_ = tree.child(pat, "rangePattern")
+        if range_ is not None:
+            self.resolve_expr(range_, scope)
         if "as" in words:
             out.append(ts[words.index("as") + 1])
         if words and words[0] == "otherwise" and len(ts) >= 3:
@@ -614,7 +739,7 @@ class Resolver:
             self.rec("E-NAM-004", f"{info['path']} does not export `{tok.text}`", "LANG-04-05", tok, {"name": tok.text, "candidates": exported(info["module"])})
 
     def check_root(self, tok, scope, members: Optional[List] = None):
-        info = scope.lookup(tok.text)
+        info = self.use(scope, tok.text, tok)
         if info is None:
             outer = self.lambda_outer(scope)
             if outer is not None:
@@ -653,7 +778,14 @@ class Resolver:
         """Every typeRef root (and origin) under node must resolve to a type-like name."""
         for tr in self.typerefs(node, skip_rules):
             self.check_typeref(tr, scope)
+        self.check_refinements(node, scope, skip_rules)
         self.check_origins(node, scope, skip_rules)
+
+    def check_refinements(self, node, scope, skip_rules=frozenset()):
+        for refinement in self.find_all_skipping(node, "refinement", skip_rules):
+            range_ = find(refinement, "range")
+            if range_ is not None:
+                self.resolve_expr(range_, scope)
 
     def check_types_beside(self, node, scope):
         """The types of a declaration with an initialiser (a field, a constant, a parameter): every child but its own
@@ -667,7 +799,7 @@ class Resolver:
         ts = direct_tokens(tr)
         # [lowerIdent "."] upperIdent
         if len(ts) >= 2 and ts[0].kind == "LOWER" and ts[1].text == ".":
-            mod = scope.lookup(ts[0].text)
+            mod = self.use(scope, ts[0].text, ts[0])
             if mod is None:
                 self.rec("E-NAM-001", f"module alias `{ts[0].text}` is not imported", "LANG-04-03", ts[0], {"name": ts[0].text, "candidates": []})
             else:
@@ -675,7 +807,7 @@ class Resolver:
             return
         up = next((t for t in ts if t.kind == "UPPER"), None)
         if up is not None and up.text != "Self":
-            info = scope.lookup(up.text)
+            info = self.use(scope, up.text, up)
             if info is None:
                 self.rec("E-NAM-001", f"type `{up.text}` is not declared", "LANG-04-05", up, {"name": up.text, "candidates": []})
 
@@ -703,7 +835,7 @@ class Resolver:
         return self.find_all_skipping(node, "typeRef", skip_rules)
 
     def interpolation_holes(self, tok):
-        """The expressions of a string literal's `${…}` holes (3.6), each parsed on its own."""
+        """The source and expression of each of a string literal's `${…}` holes (3.6), each parsed on its own."""
         body, i, out = tok.text[1:-1], 0, []
         while i < len(body):
             if body[i] == "\\":
@@ -715,7 +847,7 @@ class Resolver:
                     depth += {"{": 1, "}": -1}.get(body[j], 0)
                     j += 1
                 try:
-                    out.append(self.lib.rec.parse(lexer.lex(body[i + 2:j - 1]), "expr"))
+                    out.append((body[i + 2:j - 1], self.lib.rec.parse(lexer.lex(body[i + 2:j - 1]), "expr")))
                 except Exception:  # noqa: BLE001  (a malformed hole is the lexer's and parser's finding)
                     pass
                 i = j
@@ -726,11 +858,20 @@ class Resolver:
     def resolve_expr(self, node, scope):
         """Walk an expression; check roots; handle lambdas, matches, if-expressions, blocks."""
         if isinstance(node, lexer.Token) and node.kind == "STR" and "${" in node.text:
-            for hole in self.interpolation_holes(node):     # names inside interpolations resolve like any other (3.6)
-                before = len(self.records)
+            places = list(getattr(node, "interps", None) or [])
+            for src, hole in self.interpolation_holes(node):     # names inside interpolations resolve like any other (3.6)
+                before, deferred = len(self.records), len(self.bare_names)
                 self.resolve_expr(hole, scope)
                 for r in self.records[before:]:
                     r["line"], r["column"] = node.line, node.col
+                # the typer reads a hole's tokens moved to the hole's place in the file (typer `hole_tokens`, D-143)
+                at = next((k for k, p in enumerate(places) if p[0] == src), None)
+                line, col = (places[at][1], places[at][2]) if at is not None else (node.line, node.col)
+                del places[:0 if at is None else at + 1]
+                for k in range(deferred, len(self.bare_names)):
+                    (l, c), r = self.bare_names[k]
+                    r["line"], r["column"] = node.line, node.col
+                    self.bare_names[k] = ((l + line - 1, c + (col - 1 if l == 1 else 0)), r)
             return
         if node is None or isinstance(node, lexer.Token):
             return
@@ -817,7 +958,7 @@ class Resolver:
             return
         if n == "primaryExpr":
             ts = direct_tokens(node)
-            if ts and ts[0].kind == "LOWER":
+            if ts and (ts[0].kind == "LOWER" or ts[0].text == "self"):
                 info = self.check_root(ts[0], scope)
                 return
             tr = find(node, "typeRef")
@@ -827,7 +968,7 @@ class Resolver:
                 if len(trs) >= 2 and trs[0].kind == "LOWER" and trs[1].text == ".":
                     self.check_typeref(tr, scope)      # the head only: its type arguments follow, its arguments below
                 elif up is not None:
-                    info = scope.lookup(up.text)
+                    info = self.use(scope, up.text, up)
                     member = None
                     kids_ = children(node)
                     for i, k in enumerate(kids_):
@@ -840,7 +981,13 @@ class Resolver:
                         if member is None and up.text in self.enum_variants:
                             pass
                         else:
-                            self.rec("E-NAM-001", f"`{up.text}` is not declared", "LANG-04-05", up, {"name": up.text, "candidates": sorted(v for v in self.enum_variants if v.startswith(up.text[:1]))[:6]})
+                            record = diagnostics.make("E-NAM-001", f"`{up.text}` is not declared", "LANG-04-05", self.file, up.line, up.col,
+                                                      {"name": up.text, "candidates": sorted(v for v in self.enum_variants if v.startswith(up.text[:1]))[:6]})
+                            if member is None and self.defer_import_lints:
+                                # the expected type may name an enum this module does not import (9.7, D-905): the typer decides
+                                self.bare_names.append(((up.line, up.col), record))
+                            else:
+                                self.records.append(record)
                     elif member is not None and info.get("members") and member.text not in info["members"] and info.get("kind") in ("class", "enum") and info.get("origin") in ("prelude", "module") or (member is not None and info.get("members") and member.text not in info["members"] and str(info.get("origin", "")).startswith("fortis.")):
                         # Eligibility and identity are checked by the typer: `from` may be supplied by an
                         # implement block outside the declaration's own member list (6.13, X-552).
@@ -850,6 +997,7 @@ class Resolver:
                 for sub in find_all(tr, "typeRef"):
                     if sub is not tr:
                         self.check_typeref(sub, scope)
+                self.check_refinements(tr, scope)
                 self.check_origins(tr, scope)
                 for c in children(node):
                     if name(c) == "argList":
@@ -893,6 +1041,7 @@ class Resolver:
                 for sub in find_all(tr, "typeRef"):
                     if sub is not tr:
                         self.check_typeref(sub, scope)
+                self.check_refinements(tr, scope)
                 self.check_origins(tr, scope)
                 for c in children(node)[1:]:
                     self.resolve_expr(c, scope)
@@ -900,7 +1049,7 @@ class Resolver:
             if ts and ts[0].kind == "LOWER" and not (len(ts) > 1 and ts[1].text == "."):
                 self.module_value(self.check_root(ts[0], scope), ts[0])
                 return
-            if ts and ts[0].kind == "LOWER":
+            if ts and (ts[0].kind == "LOWER" or ts[0].text == "self"):
                 info = self.check_root(ts[0], scope)
                 mn = next((c for c in children(node) if name(c) == "memberName"), None)
                 if mn is not None:

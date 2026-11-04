@@ -1,0 +1,149 @@
+[
+  {
+    "name": "await_named",
+    "input": {
+      "source": "contract Later { async }\nLater func work() Int => 3\nasync func caller() Int => await work()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "missing_await",
+    "input": {
+      "source": "contract Later { async }\nLater func work() Int => 3\nfunc caller() Int => work()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "contract_declared_later",
+    "input": {
+      "source": "Later func work() Int => 3\ncontract Later { async }\nasync func caller() Int => await work()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "named_value",
+    "input": {
+      "source": "contract Later { async }\nLater func work() Int => 3\nasync func caller() Int { let f = work\n return await f() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "sync_value_rejected",
+    "input": {
+      "source": "contract Later { async }\nLater func work() Int => 3\nfunc caller() { let f: fn() Int = work\n discard f() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "explicit_async",
+    "input": {
+      "source": "contract Later { async }\nLater async func work() Int => 3\nasync func caller() Int => await work()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic_call",
+    "input": {
+      "source": "contract Later { async }\nLater func work[T](value: owned T) T => move value\nasync func caller() Int => await work(3)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "associated_call",
+    "input": {
+      "source": "contract Later { async }\nclass Worker { export Later func work() Int => 3 }\nasync func caller() Int => await Worker.work()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "method_call",
+    "input": {
+      "source": "contract Later { async }\nclass Worker { export Later func work(self) Int => 3 }\nasync func caller(w: Worker) Int => await w.work()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "interface_call",
+    "input": {
+      "source": "contract Later { async }\ninterface Work { Later func work(self) Int }\nclass Worker implements Work { export Later func work(self) Int => 3 }\nasync func caller[T](w: T) Int where T implements Work => await w.work()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "contract_try",
+    "input": {
+      "source": "contract Fallible { try }\nFallible func work() Int => 3\ntry func caller() Int => work() or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "contract_async_try",
+    "input": {
+      "source": "contract Later { async }\ncontract Fallible { try }\nLater Fallible func work() Int => 3\nasync try func caller() Int => await work() or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "contract_main",
+    "input": {
+      "source": "contract Later { async }\nLater func work() Int => 3\nLater func main() { discard await work() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "qualified_import",
+    "input": {
+      "source": "import sample.work as w\nasync func caller() Int => await w.work()\n",
+      "modules": {
+        "sample.work": "export contract Later { async }\nexport Later func work() Int => 3\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "import_contract_identity",
+    "input": {
+      "source": "import sample.work { work }\ncontract Later { noalloc }\nasync func caller() Int => await work()\n",
+      "modules": {
+        "sample.work": "export contract Later { async }\nexport Later func work() Int => 3\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

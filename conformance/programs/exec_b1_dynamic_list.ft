@@ -1,0 +1,20 @@
+// execute: 20
+// requires: runtime
+// covers: LANG-08-04
+import fortis.host { Console }
+
+func applyAll(steps: List[dynamic fn(Int) Int], start: Int) Int {
+  let mut value = start
+  for step in steps {
+    value = step(value)
+  }
+  return value
+}
+
+func main(console: Console) {
+  let bonus = 10
+  let double: dynamic fn(Int) Int = fn(n: Int) Int => Int.saturatingMul(n, 2)
+  let addBonus: dynamic fn(Int) Int = fn[bonus](n: Int) Int => Int.saturatingAdd(n, bonus)
+  let steps = List.of(move double, move addBonus)
+  console.print("${applyAll(steps, 5)}")
+}

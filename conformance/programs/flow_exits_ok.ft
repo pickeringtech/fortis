@@ -1,5 +1,9 @@
 // accept
 // covers: LANG-05-05
+error OutsideRange {
+  code: "test.outside_range"
+}
+
 export enum Kind {
   Small
   Large
@@ -31,9 +35,7 @@ pure func byKind(kind: Kind) Int {
 
 try recovers func checked(n: Int) Int {
   if n < 0 {
-    fail Int.add(n, 1) catch e {
-      recover 0
-    }
+    fail OutsideRange()
   }
   return n
 }

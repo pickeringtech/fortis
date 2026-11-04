@@ -1,0 +1,4 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+class Key derive Equatable implements Hashable { export pure func hash(self, into: editable Hasher) { discard String.from("hash") } }
+noalloc func find(xs: Map[Key, Int], key: Key) { discard xs.get(key) }

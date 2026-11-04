@@ -1,0 +1,12 @@
+// reject: E-NAM-001 (at the marked lines)
+// covers: LANG-04-03
+// D-953: an import from a module the `fortis` package does not have (`fortis.fs`) imports nothing: both checkers
+// refuse it with E-NAM-001 (LR 4.3), as they refuse any other undeclared name. Before the fix both accepted it, the
+// interpreter ran it and the VM and native code refused it.
+import fortis.host { Console }
+import fortis.fs { Path }  // reject: E-NAM-001
+
+func main(out: Console) {
+    let p = Path.parse("a/b.txt")
+    out.print("path ${p}")
+}

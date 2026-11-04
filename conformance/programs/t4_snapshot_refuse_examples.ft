@@ -1,0 +1,9 @@
+// reject: E-TST-003
+// covers: LANG-14-07
+// Attached examples document a declaration with values written beside it; a snapshot there is refused (14, X-858).
+func double(n: Int<0..1000>) Int => n * 2
+examples {
+  test "double" {
+    expect "${double(2)}" matches snapshot "double"     // reject: E-TST-003
+  }
+}

@@ -1,0 +1,22 @@
+// accept
+// requires: runtime
+// execute: binding 9 literal 9 arg 9|two 7|eq true
+import fortis.host { Console }
+func classify(x: (Int?)?) Int {
+  return match x { present(y) => match y { present(n) => n
+    null => 7 }
+    null => 9 }
+}
+func depth3(x: ((Int?)?)?) Int {
+  return match x { present(y) => classify(y)
+    null => 5 }
+}
+func main(console: Console) {
+  let y: (Int?)? = null
+  let viaBinding: ((Int?)?)? = present(y)
+  let literal: ((Int?)?)? = present(null)
+  console.print("binding ${depth3(viaBinding)} literal ${depth3(literal)} arg ${depth3(present(null))}")
+  let two: (Int?)? = present(null)
+  console.print("two ${classify(two)}")
+  console.print("eq ${viaBinding == literal}")
+}

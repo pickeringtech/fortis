@@ -1,0 +1,4 @@
+// reject: E-TST-001
+// covers: LANG-14-05
+class Loop { export next: Loop }
+property "no finite value" forall (x: Loop) { expect true }

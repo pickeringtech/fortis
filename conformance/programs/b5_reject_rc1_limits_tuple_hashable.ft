@@ -1,0 +1,5 @@
+// reject: E-TYP-090
+// B5 verified D-590 on both checkers and all three backends.
+import fortis.host { Console }
+func accepts[K](key: K) Int where K implements Hashable => 1
+func main(console: Console) { console.print("${accepts((1, 2))}") }

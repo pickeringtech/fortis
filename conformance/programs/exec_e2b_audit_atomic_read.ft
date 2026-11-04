@@ -1,0 +1,9 @@
+// execute: 1|2
+// requires: runtime
+// covers: LANG-11-03
+import fortis.host { Console }
+func main(console: Console) { let cell = AtomicInt.create(1)
+  let first = cell.load()
+  cell.store(2)
+  let second = cell.load()
+  console.print("${first}|${second}") }

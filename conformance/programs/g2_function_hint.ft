@@ -1,0 +1,5 @@
+// reject: E-OWN-001
+// covers: LANG-07-01
+// X-754: the nearest invalid case stays rejected.
+try func parse(s: String) Int => s as Int or fail
+func use() { let ops: List[try fn(String) Int] = List.of(parse) }

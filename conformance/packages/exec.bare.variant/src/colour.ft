@@ -1,0 +1,13 @@
+// accept
+export enum Colour derive Equatable {
+  Red
+  Blue
+}
+
+export class Swatch {
+  export colour: Colour
+}
+
+export pure noalloc func favourite() Colour => Blue
+
+export pure noalloc func swatch() Swatch => Swatch(colour: Red)

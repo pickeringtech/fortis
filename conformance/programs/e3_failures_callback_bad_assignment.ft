@@ -1,0 +1,10 @@
+// reject: E-TYP-040
+// covers: LANG-10-01, LANG-11-01
+// X-805, X-806: escaping failure identities.
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+try func one() Int { fail B() }
+try func invoke(f: try fn() Int fails A) Int => f() or fail
+try func use() Int => invoke(one) or fail

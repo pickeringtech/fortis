@@ -1,7 +1,8 @@
 // accept
 // LANG-11-03 (D-133): every call's effect summary is its own callee's. A call through a function value carries what
 // its type permits (it may allocate); a variant constructor, a newtype's `as` conversion and a refinement's `as`
-// conversion called after it allocate nothing, so each `noalloc` function below proves itself.
+// conversion have their own summaries. A checked refinement conversion allocates a failure payload
+// under the current native target (X-812), so bounded makes no noalloc claim.
 export enum Shape {
   Dot(n: Int)
   Empty
@@ -19,4 +20,4 @@ noalloc try func small(n: Int) Small => n as Small or fail
 
 func callback3(g: fn() Int) Int => g()
 
-noalloc try func bounded(n: Int) Int<0..10> => n as Int<0..10> or fail
+try func bounded(n: Int) Int<0..10> => n as Int<0..10> or fail

@@ -1,0 +1,11 @@
+// execute: 1
+// requires: runtime
+// covers: LANG-08-04
+import fortis.host { Console }
+func identity[T](x: owned T) T => move x
+func apply(op: fn(owned Int) Int) Int => op(1)
+func main(console: Console) {
+  let mut f: fn(owned Int) Int = move identity
+  let n = apply(f)
+  console.print("${n}")
+}

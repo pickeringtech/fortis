@@ -1,0 +1,130 @@
+[
+  {
+    "name": "function",
+    "input": {
+      "source": "try func read() Int fails Missing, Bad { fail Missing() }",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "void_signature",
+    "input": {
+      "source": "try func read() fails Missing { fail Missing() }",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "expression",
+    "input": {
+      "source": "try func read() Int fails Missing => other() or fail",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "generic_where",
+    "input": {
+      "source": "try func read[T](x: T) Int fails Missing where T implements Copyable { fail Missing() }",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "interface",
+    "input": {
+      "source": "interface Reader { try func read(self) Int fails Missing }",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "method",
+    "input": {
+      "source": "class Reader { try func read(self) Int fails Missing { fail Missing() } }",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "function_type",
+    "input": {
+      "source": "try fn(Int) Int fails Missing, Bad",
+      "start": "type"
+    },
+    "expect": true
+  },
+  {
+    "name": "callback_parameter",
+    "input": {
+      "source": "try func call(f: try fn() Int fails Missing) Int fails Missing => f() or fail",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "qualified",
+    "input": {
+      "source": "try func read() fails store.Missing { fail store.Missing() }",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "lambda",
+    "input": {
+      "source": "try fn() Int fails Missing => fail Missing()",
+      "start": "expr"
+    },
+    "expect": true
+  },
+  {
+    "name": "lambda_void",
+    "input": {
+      "source": "try fn() fails Missing { fail Missing() }",
+      "start": "expr"
+    },
+    "expect": true
+  },
+  {
+    "name": "contextual_names",
+    "input": {
+      "source": "func fails(fails: Int) Int => fails\ntest \"old\" { let fails = fails(1)\n expect fails == 1 }",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "empty_clause",
+    "input": {
+      "source": "try func read() Int fails { return 1 }",
+      "start": "module"
+    },
+    "expect": false
+  },
+  {
+    "name": "trailing_comma",
+    "input": {
+      "source": "try func read() Int fails Missing, { return 1 }",
+      "start": "module"
+    },
+    "expect": false
+  },
+  {
+    "name": "old_signature",
+    "input": {
+      "source": "try func read() Int => fail Missing()",
+      "start": "module"
+    },
+    "expect": true
+  },
+  {
+    "name": "qualified_pattern",
+    "input": {
+      "source": "is errors.Missing as e",
+      "start": "pattern"
+    },
+    "expect": true
+  }
+]

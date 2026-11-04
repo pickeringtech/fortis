@@ -1,0 +1,387 @@
+[
+  {
+    "name": "unbounded_claim",
+    "input": {
+      "source": "pure noalloc func consume[T](value: owned T) Void {}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "plain_actual",
+    "input": {
+      "source": "pure func consume[T](value: owned T) Void {}\nfunc use() { consume(1) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "pure_actual_bad",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { log.info(\"drop\") } }\npure func consume[T](value: owned T) Void {}\nfunc use() { consume(Resource()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 3,
+      "argument": "Resource",
+      "effect": "io"
+    }
+  },
+  {
+    "name": "allocation_actual_bad",
+    "input": {
+      "source": "class Allocating { cleanup(editable self) { discard String.from(\"drop\") } }\nnoalloc func consume[T](value: owned T) Void {}\nfunc use() { consume(Allocating()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 3,
+      "argument": "Allocating",
+      "effect": "alloc"
+    }
+  },
+  {
+    "name": "pure_allocation_allowed",
+    "input": {
+      "source": "class Allocating { cleanup(editable self) { discard String.from(\"drop\") } }\npure func consume[T](value: owned T) Void {}\nfunc use() { consume(Allocating()) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "noalloc_io_allowed",
+    "input": {
+      "source": "import fortis.host { File }\nclass Resource { file: File\ncleanup(editable self) { editable self.file.close() } }\nnoalloc func consume[T](value: owned T) Void {}\nfunc use(file: owned File) { consume(Resource(file: move file)) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "renamed_term_bad",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { log.info(\"drop\") } }\npure func consume[T](value: owned T) Void {}\nfunc outer[U](v: owned U) { consume(move v) }\nfunc use() { outer(Resource()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 4,
+      "argument": "Resource",
+      "effect": "io"
+    }
+  },
+  {
+    "name": "nested_term_bad",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { log.info(\"drop\") } }\npure func consume[T](value: owned T) Void {}\nfunc outer[U](v: owned List[U]) { consume(move v) }\nfunc use() { outer(List.of(Resource())) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 4,
+      "argument": "Resource",
+      "effect": "io"
+    }
+  },
+  {
+    "name": "generic_value_bad",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { log.info(\"drop\") } }\npure func consume[T](value: owned T) Void {}\nfunc use() { let f: pure fn(owned Resource) Void = consume }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 3,
+      "argument": "Resource",
+      "effect": "io"
+    }
+  },
+  {
+    "name": "generic_value_good",
+    "input": {
+      "source": "pure func consume[T](value: owned T) Void {}\nfunc use() { let f: pure fn(owned Int) Void = consume\n f(1) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic_value_forwarded_bad",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { log.info(\"drop\") } }\npure func consume[T](value: owned T) Void {}\nfunc outer[U](v: owned U) { let f: pure fn(owned U) Void = consume\n f(move v) }\nfunc use() { outer(Resource()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 5,
+      "argument": "Resource",
+      "effect": "io"
+    }
+  },
+  {
+    "name": "contract_actual_bad",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { log.info(\"drop\") } }\ncontract P { pure }\nP func consume[T](v: owned T) Void {}\nfunc use() { consume(Resource()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 4,
+      "argument": "Resource",
+      "effect": "io"
+    }
+  },
+  {
+    "name": "contract_forbids_bad",
+    "input": {
+      "source": "class Allocating { cleanup(editable self) { discard String.from(\"drop\") } }\ncontract Small { forbids alloc }\nSmall func consume[T](v: owned T) Void {}\nfunc use() { consume(Allocating()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 4,
+      "argument": "Allocating",
+      "effect": "alloc"
+    }
+  },
+  {
+    "name": "bound_method_bad",
+    "input": {
+      "source": "interface Work { func work(self) Void }\nclass Worker implements Work { export func work(self) Void { discard String.from(\"x\") } }\nnoalloc func run[T](v: T) Void where T implements Work { v.work() }\nfunc use() { run(Worker()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 4,
+      "argument": "Worker",
+      "effect": "alloc"
+    }
+  },
+  {
+    "name": "bound_method_held",
+    "input": {
+      "source": "interface Work { func work(self) Void }\nclass Worker implements Work { export func work(self) Void { discard String.from(\"x\") } }\nnoalloc func run[T](v: T) Void where T implements Work { v.work() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "bound_method_good",
+    "input": {
+      "source": "interface Work { func work(self) Void }\nclass Worker implements Work { export func work(self) Void {} }\nnoalloc func run[T](v: T) Void where T implements Work { v.work() }\nfunc use() { run(Worker()) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "comparison_bad",
+    "input": {
+      "source": "class Item implements Equatable { export pure func equals(self, other: Item) Bool { discard String.from(\"x\")\n return true } }\nnoalloc func same[T](a:T,b:T) Bool where T implements Equatable => a == b\nfunc use() { discard same(Item(),Item()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 4,
+      "argument": "Item",
+      "effect": "alloc"
+    }
+  },
+  {
+    "name": "comparison_good",
+    "input": {
+      "source": "noalloc func same[T](a:T,b:T) Bool where T implements Equatable => a == b\nfunc use() { discard same(1,1) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "interface_member_instantiation_bad",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { log.info(\"drop\") } }\ninterface Sink[T] { pure func take(self, value: owned T) Void }\nclass SinkImpl implements Sink[Resource] { export pure func take(self, value: owned Resource) Void {} }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "module_forwarded_bad",
+    "input": {
+      "modules": {
+        "sample.api": "pure func consume[T](v: owned T) Void {}\nexport func outer[U](v: owned U) Void { consume(move v) }"
+      },
+      "source": "import sample.api { outer }\nclass Resource { cleanup(editable self) { log.info(\"drop\") } }\nfunc use() { outer(Resource()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "module_forwarded_good",
+    "input": {
+      "modules": {
+        "sample.api": "pure func consume[T](v: owned T) Void {}\nexport func outer[U](v: owned U) Void { consume(move v) }"
+      },
+      "source": "import sample.api { outer }\nfunc use() { outer(1) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "module_bound_bad",
+    "input": {
+      "modules": {
+        "sample.api": "export interface Work { func work(self) Void }\nexport noalloc func run[T](v: T) Void where T implements Work { v.work() }"
+      },
+      "source": "import sample.api { Work, run }\nclass Worker implements Work { export func work(self) Void { discard String.from(\"x\") } }\nfunc use() { run(Worker()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "module_cycle_bad",
+    "input": {
+      "modules": {
+        "sample.api": "import sample.peer { next }\npure func consume[T](v: owned T) Void {}\nexport func outer[U](v: owned U) Void { next(1)\n consume(move v) }",
+        "sample.peer": "import sample.api { outer }\nexport func next[T](v: owned T) Void { outer(move v) }"
+      },
+      "source": "import sample.peer { next }\nclass Resource { cleanup(editable self) { log.info(\"drop\") } }\nfunc use() { next(Resource()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "interface_specialisation_bad",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { log.info(\"drop\") } }\ninterface Sink[T] { pure func take(self, value: owned T) Void }\nclass Box[U] implements Sink[U] { export pure func take(self, value: owned U) Void {} }\nfunc use() { let box = Box[Resource]() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 4,
+      "argument": "Resource",
+      "effect": "io"
+    }
+  },
+  {
+    "name": "interface_specialisation_good",
+    "input": {
+      "source": "interface Sink[T] { pure func take(self, value: owned T) Void }\nclass Box[U] implements Sink[U] { export pure func take(self, value: owned U) Void {} }\nfunc use() { let box = Box[Int]() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "interface_forwarded_bad",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { log.info(\"drop\") } }\ninterface Sink[T] { pure func take(self, value: owned T) Void }\nclass Box[U] implements Sink[U] { export pure func take(self, value: owned U) Void {} }\nfunc outer[V](v: V) { let box = Box[V]() }\nfunc use() { outer(Resource()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 5,
+      "argument": "Resource",
+      "effect": "io"
+    }
+  },
+  {
+    "name": "generic_lambda_bad",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { log.info(\"drop\") } }\nfunc outer[U](v: owned U) { let f: pure fn(owned U) Void = pure fn(value) {}\n f(move v) }\nfunc use() { outer(Resource()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 4,
+      "argument": "Resource",
+      "effect": "io"
+    }
+  },
+  {
+    "name": "library_fold_bad",
+    "input": {
+      "source": "import fortis.collections { SortedSet }\nclass Resource { cleanup(editable self) { log.info(\"drop\") } }\nfunc use(xs: SortedSet[Int]) { let result = xs.fold(Resource(), fn(acc: Resource, n: Int) Resource => Resource()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 3,
+      "argument": "Resource",
+      "effect": "io"
+    }
+  },
+  {
+    "name": "inherited_bound_bad",
+    "input": {
+      "source": "interface Work { func work(self) Void }\ninterface Child requires Work {}\nclass Worker implements Work, Child { export func work(self) Void { discard String.from(\"x\") } }\nnoalloc func run[T](v: T) Void where T implements Child { v.work() }\nfunc use() { run(Worker()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 5,
+      "argument": "Worker",
+      "effect": "alloc"
+    }
+  },
+  {
+    "name": "display_bound_bad",
+    "input": {
+      "source": "class Item implements Displayable { export pure func display(self, into: editable Builder) { discard String.from(\"x\") } }\nnoalloc func paint[T](value: T, b: editable Builder) Void where T implements Displayable { value.display(editable b) }\nfunc use(b: editable Builder) { paint(Item(), editable b) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 3,
+      "argument": "Item",
+      "effect": "alloc"
+    }
+  },
+  {
+    "name": "hash_bound_bad",
+    "input": {
+      "source": "class Item implements Equatable, Hashable { export pure func equals(self, other: Item) Bool => true\n export pure func hash(self, into: editable Hasher) { discard String.from(\"x\") } }\nnoalloc func digest[T](value: T, h: editable Hasher) Void where T implements Hashable { value.hash(editable h) }\nfunc use(h: editable Hasher) { digest(Item(), editable h) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "site": 4,
+      "argument": "Item",
+      "effect": "alloc"
+    }
+  }
+]

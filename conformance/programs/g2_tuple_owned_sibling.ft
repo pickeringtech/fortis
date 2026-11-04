@@ -1,0 +1,7 @@
+// reject: E-OWN-001
+// covers: LANG-07-01
+// X-754: the nearest invalid case stays rejected.
+class Cell {
+  export value: Int
+}
+func first(xs: List[Cell]) ((alias Cell from xs)?, Cell) { return (xs.get(0), xs.get(0) ?? Cell(value: 1)) }

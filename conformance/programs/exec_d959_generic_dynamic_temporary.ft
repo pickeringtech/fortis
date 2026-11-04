@@ -1,0 +1,86 @@
+// accept
+// requires: runtime
+// execute: cleanup discard|-- discard 1|cleanup ident|-- ident 1|cleanup interp|-- g=interp|cleanup compare|-- compare false|cleanup dynamic|-- dynamic 2|cleanup dyndisc|wrap 3|cleanup wrap|bound 2 3|cleanup wbound|cleanup bound|cleanup local|-- dynamics|cleanup src
+// execute-trace: drop Resource|drop Resource|drop Resource|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource
+// D-959: a call result whose type is a type parameter or a `dynamic` interface, made and not bound (`discard f()`,
+// `discard ident(move x)`, an interpolation hole, an `==` operand, a method call on `mkD()`), is a temporary of its
+// statement: its end destroys it by what the value is at run time, and the class behind it announces its `drop`
+// when it declares `cleanup`, on every backend (7.9; X-865). A `dynamic` local is destroyed in its turn.
+// covers: LANG-07-07
+import fortis.host { Console }
+import fortis.text { Builder }
+
+class Resource implements Displayable, Equatable {
+    label: String
+    console: Shared[Console]
+    export pure func equals(self, other: Resource) Bool => self.label == other.label
+    export pure func display(self, into: editable Builder) {
+        into.append(self.label)
+    }
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Wrap {
+    r: Resource
+}
+
+interface Getter {
+    func get(self) Int
+}
+
+implement Getter for Resource {
+    export func get(self) Int => 2
+}
+
+implement Getter for Wrap {
+    export func get(self) Int => 3
+}
+
+func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())
+func mkD(src: Resource, label: String) dynamic Getter => mk(src, label)
+func mkW(src: Resource, label: String) dynamic Getter => Wrap(r: mk(src, label))
+
+func discardCall[T](f: fn() T) Int {
+    discard f()
+    return 1
+}
+
+func ident[T](x: owned T) T => move x
+
+func discardIdent[T](x: owned T) Int {
+    discard ident(move x)
+    return 1
+}
+
+func interpolate[T](f: fn() T) String where T implements Displayable {
+    let s = "g=${f()}"
+    return s
+}
+
+func compare[T](f: fn() T, b: T) Bool where T implements Equatable {
+    let r = f() == b
+    return r
+}
+
+func dynamicTemp(src: Resource) Int => mkD(src, "dynamic").get()
+
+func dynamics(src: Resource, c: Shared[Console]) {
+    discard mkD(src, "dyndisc")
+    c.print("wrap ${mkW(src, "wrap").get()}")
+    let local = mk(src, "local")
+    let d = mkD(src, "bound")
+    let w = mkW(src, "wbound")
+    c.print("bound ${d.get()} ${w.get()}")
+}
+
+func main(out: Console) {
+    let console = Shared.create(move out)
+    let src = Resource(label: "src", console: console.retain())
+    console.print("-- discard ${discardCall(fn() => mk(src, "discard"))}")
+    console.print("-- ident ${discardIdent(mk(src, "ident"))}")
+    console.print("-- ${interpolate(fn() => mk(src, "interp"))}")
+    console.print("-- compare ${compare(fn() => mk(src, "compare"), src)}")
+    console.print("-- dynamic ${dynamicTemp(src)}")
+    dynamics(src, console.retain())
+    console.print("-- dynamics")
+}

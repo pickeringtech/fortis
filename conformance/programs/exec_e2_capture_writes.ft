@@ -1,0 +1,19 @@
+// accept
+// execute: 1|2|3
+// covers: LANG-08-02, LANG-11-03
+import fortis.host { Console }
+func main(console: Console) {
+  let mut total = 0
+  let mut bump = noalloc fn mut[move total]() Int {
+    total = Int.saturatingAdd(total, 1)
+    return total
+  }
+  console.print("${editable bump()}")
+  console.print("${editable bump()}")
+  let mut step = 2
+  let finish = pure noalloc fn once[move step]() Int {
+    step = Int.saturatingAdd(step, 1)
+    return step
+  }
+  console.print("${move finish()}")
+}

@@ -1,0 +1,3 @@
+// reject: E-SYN-002
+// covers: LANG-03-04
+func show(from: Int) Int => from // expect: E-SYN-002

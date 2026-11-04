@@ -1,0 +1,13 @@
+[
+  {
+    "name": "persistent_and_once",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\n    let mut total = 0\n    let mut bump = noalloc fn mut[move total]() Int {\n        total = Int.saturatingAdd(total, 1)\n        return total\n    }\n    console.print(\"${editable bump()}\")\n    console.print(\"${editable bump()}\")\n    let mut step = 2\n    let finish = pure noalloc fn once[move step]() Int {\n        step = Int.saturatingAdd(step, 1)\n        return step\n    }\n    console.print(\"${move finish()}\")\n}\n"
+    },
+    "expect": [
+      "1",
+      "2",
+      "3"
+    ]
+  }
+]

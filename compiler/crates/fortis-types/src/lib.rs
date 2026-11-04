@@ -5,6 +5,8 @@ pub mod check;
 pub mod conversions;
 pub mod decls;
 pub mod effects;
+pub mod effect_report;
+pub mod effect_worklist;
 pub mod facts;
 pub mod incremental;
 pub mod owners;
@@ -16,3 +18,9 @@ pub mod journal;
 pub mod literals;
 pub mod migrate;
 pub mod types;
+
+pub mod testing;
+
+pub mod snapshots;
+
+pub mod future_effects;

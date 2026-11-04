@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-11-03
+class Value derive Equatable { value: Int }
+noalloc func equal(a: Value, b: Value) Bool => a == b

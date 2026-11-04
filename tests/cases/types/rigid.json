@@ -1,0 +1,1118 @@
+[
+  {
+    "name": "same",
+    "input": {
+      "have": [
+        "param",
+        "T"
+      ],
+      "want": [
+        "param",
+        "T"
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "opt_same",
+    "input": {
+      "have": [
+        "opt",
+        [
+          "param",
+          "T"
+        ]
+      ],
+      "want": [
+        "opt",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "tuple_same",
+    "input": {
+      "have": [
+        "tuple",
+        [
+          "param",
+          "T"
+        ],
+        "Bool"
+      ],
+      "want": [
+        "tuple",
+        [
+          "param",
+          "T"
+        ],
+        "Bool"
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "record_same",
+    "input": {
+      "have": [
+        "record",
+        [
+          "value",
+          [
+            "param",
+            "T"
+          ]
+        ]
+      ],
+      "want": [
+        "record",
+        [
+          "value",
+          [
+            "param",
+            "T"
+          ]
+        ]
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "list_same",
+    "input": {
+      "have": [
+        "named",
+        "List",
+        [
+          "param",
+          "T"
+        ]
+      ],
+      "want": [
+        "named",
+        "List",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "map_key_same",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        [
+          "param",
+          "T"
+        ],
+        "Int"
+      ],
+      "want": [
+        "named",
+        "Map",
+        [
+          "param",
+          "T"
+        ],
+        "Int"
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "map_value_same",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        "String",
+        [
+          "param",
+          "T"
+        ]
+      ],
+      "want": [
+        "named",
+        "Map",
+        "String",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "fn_result_same",
+    "input": {
+      "have": [
+        "fn",
+        [],
+        [
+          "param",
+          "T"
+        ],
+        []
+      ],
+      "want": [
+        "fn",
+        [],
+        [
+          "param",
+          "T"
+        ],
+        []
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "other",
+    "input": {
+      "have": [
+        "param",
+        "T"
+      ],
+      "want": [
+        "param",
+        "U"
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "opt_other",
+    "input": {
+      "have": [
+        "opt",
+        [
+          "param",
+          "T"
+        ]
+      ],
+      "want": [
+        "opt",
+        [
+          "param",
+          "U"
+        ]
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "tuple_other",
+    "input": {
+      "have": [
+        "tuple",
+        [
+          "param",
+          "T"
+        ],
+        "Bool"
+      ],
+      "want": [
+        "tuple",
+        [
+          "param",
+          "U"
+        ],
+        "Bool"
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "record_other",
+    "input": {
+      "have": [
+        "record",
+        [
+          "value",
+          [
+            "param",
+            "T"
+          ]
+        ]
+      ],
+      "want": [
+        "record",
+        [
+          "value",
+          [
+            "param",
+            "U"
+          ]
+        ]
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "list_other",
+    "input": {
+      "have": [
+        "named",
+        "List",
+        [
+          "param",
+          "T"
+        ]
+      ],
+      "want": [
+        "named",
+        "List",
+        [
+          "param",
+          "U"
+        ]
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "map_key_other",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        [
+          "param",
+          "T"
+        ],
+        "Int"
+      ],
+      "want": [
+        "named",
+        "Map",
+        [
+          "param",
+          "U"
+        ],
+        "Int"
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "map_value_other",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        "String",
+        [
+          "param",
+          "T"
+        ]
+      ],
+      "want": [
+        "named",
+        "Map",
+        "String",
+        [
+          "param",
+          "U"
+        ]
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "fn_result_other",
+    "input": {
+      "have": [
+        "fn",
+        [],
+        [
+          "param",
+          "T"
+        ],
+        []
+      ],
+      "want": [
+        "fn",
+        [],
+        [
+          "param",
+          "U"
+        ],
+        []
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "out",
+    "input": {
+      "have": [
+        "param",
+        "T"
+      ],
+      "want": "Int"
+    },
+    "expect": false
+  },
+  {
+    "name": "opt_out",
+    "input": {
+      "have": [
+        "opt",
+        [
+          "param",
+          "T"
+        ]
+      ],
+      "want": [
+        "opt",
+        "Int"
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "tuple_out",
+    "input": {
+      "have": [
+        "tuple",
+        [
+          "param",
+          "T"
+        ],
+        "Bool"
+      ],
+      "want": [
+        "tuple",
+        "Int",
+        "Bool"
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "record_out",
+    "input": {
+      "have": [
+        "record",
+        [
+          "value",
+          [
+            "param",
+            "T"
+          ]
+        ]
+      ],
+      "want": [
+        "record",
+        [
+          "value",
+          "Int"
+        ]
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "list_out",
+    "input": {
+      "have": [
+        "named",
+        "List",
+        [
+          "param",
+          "T"
+        ]
+      ],
+      "want": [
+        "named",
+        "List",
+        "Int"
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "map_key_out",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        [
+          "param",
+          "T"
+        ],
+        "Int"
+      ],
+      "want": [
+        "named",
+        "Map",
+        "Int",
+        "Int"
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "map_value_out",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        "String",
+        [
+          "param",
+          "T"
+        ]
+      ],
+      "want": [
+        "named",
+        "Map",
+        "String",
+        "Int"
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "fn_result_out",
+    "input": {
+      "have": [
+        "fn",
+        [],
+        [
+          "param",
+          "T"
+        ],
+        []
+      ],
+      "want": [
+        "fn",
+        [],
+        "Int",
+        []
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "rigid_in",
+    "input": {
+      "have": "Int",
+      "want": [
+        "param",
+        "T"
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "opt_in",
+    "input": {
+      "have": [
+        "opt",
+        "Int"
+      ],
+      "want": [
+        "opt",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "tuple_in",
+    "input": {
+      "have": [
+        "tuple",
+        "Int",
+        "Bool"
+      ],
+      "want": [
+        "tuple",
+        [
+          "param",
+          "T"
+        ],
+        "Bool"
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "record_in",
+    "input": {
+      "have": [
+        "record",
+        [
+          "value",
+          "Int"
+        ]
+      ],
+      "want": [
+        "record",
+        [
+          "value",
+          [
+            "param",
+            "T"
+          ]
+        ]
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "list_in",
+    "input": {
+      "have": [
+        "named",
+        "List",
+        "Int"
+      ],
+      "want": [
+        "named",
+        "List",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "map_key_in",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        "Int",
+        "Int"
+      ],
+      "want": [
+        "named",
+        "Map",
+        [
+          "param",
+          "T"
+        ],
+        "Int"
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "map_value_in",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        "String",
+        "Int"
+      ],
+      "want": [
+        "named",
+        "Map",
+        "String",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "fn_result_in",
+    "input": {
+      "have": [
+        "fn",
+        [],
+        "Int",
+        []
+      ],
+      "want": [
+        "fn",
+        [],
+        [
+          "param",
+          "T"
+        ],
+        []
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "unknown",
+    "input": {
+      "have": [
+        "unknown"
+      ],
+      "want": [
+        "param",
+        "T"
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "opt_unknown",
+    "input": {
+      "have": [
+        "opt",
+        [
+          "unknown"
+        ]
+      ],
+      "want": [
+        "opt",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "tuple_unknown",
+    "input": {
+      "have": [
+        "tuple",
+        [
+          "unknown"
+        ],
+        "Bool"
+      ],
+      "want": [
+        "tuple",
+        [
+          "param",
+          "T"
+        ],
+        "Bool"
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "record_unknown",
+    "input": {
+      "have": [
+        "record",
+        [
+          "value",
+          [
+            "unknown"
+          ]
+        ]
+      ],
+      "want": [
+        "record",
+        [
+          "value",
+          [
+            "param",
+            "T"
+          ]
+        ]
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "list_unknown",
+    "input": {
+      "have": [
+        "named",
+        "List",
+        [
+          "unknown"
+        ]
+      ],
+      "want": [
+        "named",
+        "List",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "map_key_unknown",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        [
+          "unknown"
+        ],
+        "Int"
+      ],
+      "want": [
+        "named",
+        "Map",
+        [
+          "param",
+          "T"
+        ],
+        "Int"
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "map_value_unknown",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        "String",
+        [
+          "unknown"
+        ]
+      ],
+      "want": [
+        "named",
+        "Map",
+        "String",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "fn_result_unknown",
+    "input": {
+      "have": [
+        "fn",
+        [],
+        [
+          "unknown"
+        ],
+        []
+      ],
+      "want": [
+        "fn",
+        [],
+        [
+          "param",
+          "T"
+        ],
+        []
+      ]
+    },
+    "expect": null
+  },
+  {
+    "name": "bottom",
+    "input": {
+      "have": "Never",
+      "want": [
+        "param",
+        "T"
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "opt_bottom",
+    "input": {
+      "have": [
+        "opt",
+        "Never"
+      ],
+      "want": [
+        "opt",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "tuple_bottom",
+    "input": {
+      "have": [
+        "tuple",
+        "Never",
+        "Bool"
+      ],
+      "want": [
+        "tuple",
+        [
+          "param",
+          "T"
+        ],
+        "Bool"
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "record_bottom",
+    "input": {
+      "have": [
+        "record",
+        [
+          "value",
+          "Never"
+        ]
+      ],
+      "want": [
+        "record",
+        [
+          "value",
+          [
+            "param",
+            "T"
+          ]
+        ]
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "list_bottom",
+    "input": {
+      "have": [
+        "named",
+        "List",
+        "Never"
+      ],
+      "want": [
+        "named",
+        "List",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "map_key_bottom",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        "Never",
+        "Int"
+      ],
+      "want": [
+        "named",
+        "Map",
+        [
+          "param",
+          "T"
+        ],
+        "Int"
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "map_value_bottom",
+    "input": {
+      "have": [
+        "named",
+        "Map",
+        "String",
+        "Never"
+      ],
+      "want": [
+        "named",
+        "Map",
+        "String",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "fn_result_bottom",
+    "input": {
+      "have": [
+        "fn",
+        [],
+        "Never",
+        []
+      ],
+      "want": [
+        "fn",
+        [],
+        [
+          "param",
+          "T"
+        ],
+        []
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "fn_param_same",
+    "input": {
+      "have": [
+        "fn",
+        [
+          [
+            "param",
+            "T"
+          ]
+        ],
+        "Int",
+        []
+      ],
+      "want": [
+        "fn",
+        [
+          [
+            "param",
+            "T"
+          ]
+        ],
+        "Int",
+        []
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "fn_param_other",
+    "input": {
+      "have": [
+        "fn",
+        [
+          [
+            "param",
+            "T"
+          ]
+        ],
+        "Int",
+        []
+      ],
+      "want": [
+        "fn",
+        [
+          [
+            "param",
+            "U"
+          ]
+        ],
+        "Int",
+        []
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "fn_param_out",
+    "input": {
+      "have": [
+        "fn",
+        [
+          [
+            "param",
+            "T"
+          ]
+        ],
+        "Int",
+        []
+      ],
+      "want": [
+        "fn",
+        [
+          "Int"
+        ],
+        "Int",
+        []
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "fn_param_in",
+    "input": {
+      "have": [
+        "fn",
+        [
+          "Int"
+        ],
+        "Int",
+        []
+      ],
+      "want": [
+        "fn",
+        [
+          [
+            "param",
+            "T"
+          ]
+        ],
+        "Int",
+        []
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "inject",
+    "input": {
+      "have": [
+        "param",
+        "T"
+      ],
+      "want": [
+        "opt",
+        [
+          "param",
+          "T"
+        ]
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "inject_wrong",
+    "input": {
+      "have": [
+        "param",
+        "T"
+      ],
+      "want": [
+        "opt",
+        [
+          "param",
+          "U"
+        ]
+      ]
+    },
+    "expect": false
+  }
+]

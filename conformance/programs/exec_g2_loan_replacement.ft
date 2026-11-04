@@ -1,0 +1,19 @@
+// accept
+// execute: none 2|released|drop item
+// requires: runtime
+// covers: LANG-07-02, LANG-07-05, LANG-07-07
+// X-754, D-363: an absent replacement ends the previous tuple loan before owner mutation.
+import fortis.host { Console }
+class Token {
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("drop item") }
+}
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let mut xs = List.of(Token(console: console.retain()))
+  let mut pair = (xs.get(0), 1)
+  pair = (null, 2)
+  console.print("${if pair.0 == null { give "none" } else { give "some" }} ${pair.1}")
+  let item = xs.pop()
+  console.print("released")
+}

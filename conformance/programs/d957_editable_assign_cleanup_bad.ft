@@ -1,0 +1,37 @@
+// reject: E-EFF-001 (at the marked lines)
+// covers: LANG-11-03
+// D-957: an assignment drops the value its place held (LR 5.1), through any place: an element or a field reached
+// through an `editable` parameter is charged like a local, so each `pure` function is E-EFF-001 (LR 11.3).
+import fortis.host { Console }
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Pair {
+    r: Resource
+    n: Int
+}
+
+pure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())
+
+pure func replaceElement(src: Resource, xs: editable List[Resource]) {
+    xs[0] = mk(src, "new element")  // reject: E-EFF-001
+}
+
+pure func replaceField(src: Resource, p: editable Pair) {
+    p.r = mk(src, "new field")  // reject: E-EFF-001
+}
+
+func main(out: Console) {
+    let console = Shared.create(move out)
+    let src = Resource(label: "src", console: console.retain())
+    let mut xs = List.of(mk(src, "old element"))
+    replaceElement(src, editable xs)
+    console.print("-- element ${xs.count()}")
+    let mut p = Pair(r: mk(src, "old field"), n: 1)
+    replaceField(src, editable p)
+    console.print("-- field ${p.n}")
+}

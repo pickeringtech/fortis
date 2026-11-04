@@ -1,0 +1,10 @@
+// accept
+// requires: runtime
+// execute: 1
+// D-186: native gave read and owned optionals incompatible representations for one generic T. Fixed in B5: native
+// lends each optional argument of such a type parameter in its read form.
+// covers: LANG-06-09
+import fortis.host { Console }
+pure func readBoth[T](x: T, y: T) Int => 1
+func size(s: String?, t: owned String?) Int => readBoth(s, t)
+func main(console: Console) { console.print("${size("a", "b")}") }

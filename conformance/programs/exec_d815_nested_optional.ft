@@ -1,0 +1,17 @@
+// accept
+// requires: runtime
+// execute: 7
+// D-815: a present inner absence is distinct from outer absence.
+// covers: LANG-06-08
+
+import fortis.host { Console }
+func main(console: Console) {
+  let inner: Int? = null
+  let outer: (Int?)? = present(inner)
+  let n = match outer {
+    present(v) => match v { present(x) => x
+      null => 7 }
+    null => 9
+  }
+  console.print("${n}")
+}

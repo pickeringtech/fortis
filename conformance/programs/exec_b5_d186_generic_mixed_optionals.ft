@@ -1,0 +1,50 @@
+// accept
+// requires: runtime
+// execute: 1 1|false true true|1 1|true true|false true
+// D-186 (LR 6.8): one type parameter read through several arguments, where one argument is a lent optional
+// (a read parameter, a binding of one, or a collection lookup) and another an optional the caller owns, is one
+// instantiation. Every backend compares the values; native lends each optional in its read form, so the owned one
+// is neither copied nor moved. Variants: either order, absent values, a class payload from a lookup, a nested
+// optional, a generic method, and a result that is stored and then returned.
+// covers: LANG-06-09
+import fortis.host { Console }
+
+class Token derive Equatable {
+  label: String
+}
+
+class Judge {
+  name: String
+  pure func agree[T](self, x: T, y: T) Bool where T implements Equatable => x == y
+}
+
+pure func readBoth[T](x: T, y: T) Int => 1
+
+pure func same[T](x: T, y: T) Bool where T implements Equatable => x == y
+
+func size(s: String?, t: owned String?) Int => readBoth(s, t)
+
+func flipped(s: String?, t: owned String?) Int => readBoth(t, s)
+
+func text(s: String?, t: owned String?) Bool {
+  let lent = alias s
+  let stored = same(lent, t)
+  return stored
+}
+
+func tokens(xs: List[Token], t: owned Token?) Int => readBoth(xs.get(0), t)
+
+func nested(s: (String?)?, t: owned (String?)?) Bool => same(t, s)
+
+func judged(j: Judge, s: String?, t: owned String?) Bool => j.agree(s, t)
+
+func main(console: Console) {
+  console.print("${size("a", "b")} ${flipped(null, "b")}")
+  console.print("${text("a", "b")} ${text("a", "a")} ${text(null, null)}")
+  let mut xs: List[Token] = List.default()
+  xs.push(Token(label: "k"))
+  console.print("${tokens(xs, Token(label: "k"))} ${tokens(xs, null)}")
+  console.print("${nested(present(null), present(null))} ${nested(null, null)}")
+  let j = Judge(name: "j")
+  console.print("${judged(j, "a", "b")} ${judged(j, null, null)}")
+}

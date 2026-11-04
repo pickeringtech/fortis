@@ -1,0 +1,337 @@
+[
+  {
+    "name": "tuple",
+    "input": {
+      "have": [
+        "tuple",
+        [
+          "optional",
+          [
+            "loan",
+            "alias",
+            "xs",
+            "String"
+          ]
+        ],
+        "Int"
+      ],
+      "want": [
+        "tuple",
+        [
+          "optional",
+          [
+            "loan",
+            "alias",
+            "xs",
+            "String"
+          ]
+        ],
+        "Int"
+      ]
+    },
+    "expect": []
+  },
+  {
+    "name": "record",
+    "input": {
+      "have": [
+        "record",
+        [
+          "optional",
+          [
+            "loan",
+            "alias",
+            "xs",
+            "String"
+          ]
+        ]
+      ],
+      "want": [
+        "record",
+        [
+          "optional",
+          [
+            "loan",
+            "alias",
+            "xs",
+            "String"
+          ]
+        ]
+      ]
+    },
+    "expect": []
+  },
+  {
+    "name": "nested",
+    "input": {
+      "have": [
+        "optional",
+        [
+          "tuple",
+          [
+            "record",
+            [
+              "optional",
+              [
+                "loan",
+                "alias",
+                "xs",
+                "String"
+              ]
+            ]
+          ],
+          "Int"
+        ]
+      ],
+      "want": [
+        "optional",
+        [
+          "tuple",
+          [
+            "record",
+            [
+              "optional",
+              [
+                "loan",
+                "alias",
+                "xs",
+                "String"
+              ]
+            ]
+          ],
+          "Int"
+        ]
+      ]
+    },
+    "expect": []
+  },
+  {
+    "name": "optional_injection",
+    "input": {
+      "have": [
+        "tuple",
+        [
+          "optional",
+          [
+            "loan",
+            "alias",
+            "xs",
+            "String"
+          ]
+        ],
+        "Int"
+      ],
+      "want": [
+        "optional",
+        [
+          "tuple",
+          [
+            "optional",
+            [
+              "loan",
+              "alias",
+              "xs",
+              "String"
+            ]
+          ],
+          "Int"
+        ]
+      ]
+    },
+    "expect": []
+  },
+  {
+    "name": "owned_tuple",
+    "input": {
+      "have": [
+        "tuple",
+        [
+          "optional",
+          [
+            "loan",
+            "alias",
+            "xs",
+            "String"
+          ]
+        ],
+        "Int"
+      ],
+      "want": [
+        "tuple",
+        [
+          "optional",
+          "String"
+        ],
+        "Int"
+      ]
+    },
+    "expect": [
+      "E-OWN-001"
+    ]
+  },
+  {
+    "name": "owned_record",
+    "input": {
+      "have": [
+        "record",
+        [
+          "optional",
+          [
+            "loan",
+            "alias",
+            "xs",
+            "String"
+          ]
+        ]
+      ],
+      "want": [
+        "record",
+        [
+          "optional",
+          "String"
+        ]
+      ]
+    },
+    "expect": [
+      "E-OWN-001"
+    ]
+  },
+  {
+    "name": "owned_sibling",
+    "input": {
+      "have": [
+        "tuple",
+        [
+          "optional",
+          [
+            "loan",
+            "alias",
+            "xs",
+            "String"
+          ]
+        ],
+        [
+          "loan",
+          "alias",
+          "xs",
+          "String"
+        ]
+      ],
+      "want": [
+        "tuple",
+        [
+          "optional",
+          [
+            "loan",
+            "alias",
+            "xs",
+            "String"
+          ]
+        ],
+        "String"
+      ]
+    },
+    "expect": [
+      "E-OWN-001"
+    ]
+  },
+  {
+    "name": "owned_whole",
+    "input": {
+      "have": [
+        "loan",
+        "alias",
+        "xs",
+        [
+          "tuple",
+          "String",
+          "Int"
+        ]
+      ],
+      "want": [
+        "tuple",
+        "String",
+        "Int"
+      ]
+    },
+    "expect": [
+      "E-OWN-001"
+    ]
+  },
+  {
+    "name": "trivial",
+    "input": {
+      "have": [
+        "tuple",
+        [
+          "loan",
+          "alias",
+          "xs",
+          "Int"
+        ],
+        "Int"
+      ],
+      "want": [
+        "tuple",
+        "Int",
+        "Int"
+      ]
+    },
+    "expect": []
+  },
+  {
+    "name": "owned_position",
+    "input": {
+      "have": [
+        "tuple",
+        [
+          "optional",
+          [
+            "loan",
+            "alias",
+            "xs",
+            "String"
+          ]
+        ],
+        "Int"
+      ],
+      "want": null
+    },
+    "expect": [
+      "E-OWN-001"
+    ]
+  },
+  {
+    "name": "owned_in_lent_slot",
+    "input": {
+      "have": [
+        "tuple",
+        [
+          "loan",
+          "alias",
+          "xs",
+          "String"
+        ],
+        "String"
+      ],
+      "want": [
+        "tuple",
+        [
+          "loan",
+          "alias",
+          "xs",
+          "String"
+        ],
+        [
+          "loan",
+          "alias",
+          "xs",
+          "String"
+        ]
+      ]
+    },
+    "expect": [
+      "E-OWN-051"
+    ]
+  }
+]

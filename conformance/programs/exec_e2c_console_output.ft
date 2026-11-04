@@ -1,0 +1,6 @@
+// execute: line
+// requires: runtime
+// covers: LANG-11-01, LANG-12-03
+// D-847, X-813: Console output is queued outside the executor.
+import fortis.host { Console }
+async func main(c: Console) { c.print("line") }

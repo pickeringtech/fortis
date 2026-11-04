@@ -1,0 +1,5 @@
+// reject: E-EFF-001
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+NoConsole func invoke(cb: fn() Void) { cb() }
+func main(c: Console) { invoke(fn[alias c]() { c.print("hidden") }) }

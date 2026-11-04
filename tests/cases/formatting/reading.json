@@ -1,0 +1,272 @@
+[
+  {
+    "name": "literal_return",
+    "input": "func f() String => \"Ann\" as String\n",
+    "expect": {
+      "text": "func f() String => \"Ann\"\n"
+    }
+  },
+  {
+    "name": "literal_optional",
+    "input": "func f() String? => \"Ann\" as String\n",
+    "expect": {
+      "text": "func f() String? => \"Ann\"\n"
+    }
+  },
+  {
+    "name": "literal_untyped_kept",
+    "input": "func f() { let name = \"Ann\" as String\n discard name }\n",
+    "expect": {
+      "text": "func f() { let name = \"Ann\" as String\n  discard name }\n"
+    }
+  },
+  {
+    "name": "literal_view_kept",
+    "input": "func f() StringView from static { return \"Ann\" }\n",
+    "expect": {
+      "text": "func f() StringView from static { return \"Ann\" }\n"
+    }
+  },
+  {
+    "name": "variant_right",
+    "input": "enum Size derive Equatable { Small\n Large }\nfunc f(s: Size) Bool => s == Size.Large\n",
+    "expect": {
+      "text": "enum Size derive Equatable { Small\n  Large }\nfunc f(s: Size) Bool => s == Large\n"
+    }
+  },
+  {
+    "name": "variant_left",
+    "input": "enum Size derive Equatable { Small\n Large }\nfunc f(s: Size) Bool => Size.Large != s\n",
+    "expect": {
+      "text": "enum Size derive Equatable { Small\n  Large }\nfunc f(s: Size) Bool => Large != s\n"
+    }
+  },
+  {
+    "name": "optional_scalar",
+    "input": "error Missing { code: \"reading.missing\"\n message: \"missing\"\n}\ntry func f(v: Int?) Int => match v {\n present(x) => x\n null => fail Missing()\n}\n",
+    "expect": {
+      "text": "error Missing { code: \"reading.missing\"\n  message: \"missing\"\n}\ntry func f(v: Int?) Int => v or fail Missing()\n"
+    }
+  },
+  {
+    "name": "optional_owned",
+    "input": "error Missing { code: \"reading.missing\"\n message: \"missing\"\n}\ntry func f(v: owned String?) String => match move v {\n present(x) => move x\n null => fail Missing()\n}\n",
+    "expect": {
+      "text": "error Missing { code: \"reading.missing\"\n  message: \"missing\"\n}\ntry func f(v: owned String?) String => move v or fail Missing()\n"
+    }
+  },
+  {
+    "name": "parse_refined",
+    "input": "try func f(s: StringView) Int<1..9> => (s as Int or fail) as Int<1..9> or fail\n",
+    "expect": {
+      "text": "try func f(s: StringView) Int<1..9> => s as Int<1..9> or fail\n"
+    }
+  },
+  {
+    "name": "numeric_refined_kept",
+    "input": "try func f(n: Int32) Int<1..9> => (n as Int) as Int<1..9> or fail\n",
+    "expect": {
+      "text": "try func f(n: Int32) Int<1..9> => (n as Int) as Int<1..9> or fail\n"
+    }
+  },
+  {
+    "name": "shift_left",
+    "input": "try func f(n: Int, bits: Int) Int => Int.shiftLeft(n, bits) or fail\n",
+    "expect": {
+      "text": "try func f(n: Int, bits: Int) Int => n << bits or fail\n"
+    }
+  },
+  {
+    "name": "shift_right",
+    "input": "try func f(n: Int, bits: Int) Int => Int.shiftRight(n, bits) or fail\n",
+    "expect": {
+      "text": "try func f(n: Int, bits: Int) Int => n >> bits or fail\n"
+    }
+  },
+  {
+    "name": "lambda_claims",
+    "input": "func f() { let predicate = pure noalloc fn(x: Int) Bool => x == 0\n discard predicate }\n",
+    "expect": {
+      "text": "func f() { let predicate = pure noalloc fn(x: Int) Bool => x == 0\n  discard predicate }\n"
+    }
+  },
+  {
+    "name": "parse_two_steps",
+    "input": "try func f(s: StringView) Int<1..9> {\n let parsed = s as Int or fail\n return parsed as Int<1..9> or fail\n}\n",
+    "expect": {
+      "text": "try func f(s: StringView) Int<1..9> {\n  return s as Int<1..9> or fail\n}\n"
+    }
+  },
+  {
+    "name": "lambda_contract",
+    "input": "contract Check { pure\n noalloc }\nfunc f() { let predicate = Check fn(x: Int) Bool => x == 0\n discard predicate }\n",
+    "expect": {
+      "text": "contract Check { pure\n  noalloc }\nfunc f() { let predicate = Check fn(x: Int) Bool => x == 0\n  discard predicate }\n"
+    }
+  },
+  {
+    "name": "parse_used_binding_kept",
+    "input": "try func f(s: StringView) Int {\n let parsed = s as Int or fail\n let quantity = parsed as Int<1..9> or fail\n return parsed\n}\n",
+    "expect": {
+      "text": "try func f(s: StringView) Int {\n  let parsed = s as Int or fail\n  let quantity = parsed as Int<1..9> or fail\n  return parsed\n}\n"
+    }
+  },
+  {
+    "name": "optional_copy_kept",
+    "input": "error Missing { code: \"missing\"\n message: \"missing\"\n}\ntry func f(value: String?) String => match value {\n present(x) => copy x\n null => fail Missing()\n}\n",
+    "expect": {
+      "text": "error Missing { code: \"missing\"\n  message: \"missing\"\n}\ntry func f(value: String?) String => match value {\n  present(x) => copy x\n  null => fail Missing()\n}\n"
+    }
+  },
+  {
+    "name": "optional_comment_kept",
+    "input": "error Missing { code: \"missing\"\n message: \"missing\"\n}\ntry func f(value: Int?) Int => match value {\n present(x) => x // keep the explanation\n null => fail Missing()\n}\n",
+    "expect": {
+      "text": "error Missing { code: \"missing\"\n  message: \"missing\"\n}\ntry func f(value: Int?) Int => match value {\n  present(x) => x // keep the explanation\n  null => fail Missing()\n}\n"
+    }
+  },
+  {
+    "name": "shift_shadow_kept",
+    "input": "class Int {\n export pure try func shiftLeft(a: String, bits: String) String => copy a\n}\ntry func f(a: String, b: String) String => Int.shiftLeft(a, b) or fail\n",
+    "expect": {
+      "text": "class Int {\n  export pure try func shiftLeft(a: String, bits: String) String => copy a\n}\ntry func f(a: String, b: String) String => Int.shiftLeft(a, b) or fail\n"
+    }
+  },
+  {
+    "name": "literal_shadow_kept",
+    "input": "class String { n: Int\n convert from StringView(s) { return String(n: s.scalarCount()) } }\nfunc f() String => \"Ann\" as String\n",
+    "expect": {
+      "text": "class String { n: Int\n  convert from StringView(s) { return String(n: s.scalarCount()) } }\nfunc f() String => \"Ann\" as String\n"
+    }
+  },
+  {
+    "name": "parse_literal",
+    "input": "try func f() Int<1..9> => (\"3\" as Int or fail) as Int<1..9> or fail\n",
+    "expect": {
+      "text": "try func f() Int<1..9> => \"3\" as Int<1..9> or fail\n"
+    }
+  },
+  {
+    "name": "literal_return_no_migrate",
+    "input": "func f() String => \"Ann\" as String\n",
+    "expect": {
+      "text": "func f() String => \"Ann\" as String\n",
+      "migrate": false
+    }
+  },
+  {
+    "name": "optional_scalar_no_migrate",
+    "input": "error Missing { code: \"reading.missing\"\n message: \"missing\"\n}\ntry func f(v: Int?) Int => match v {\n present(x) => x\n null => fail Missing()\n}\n",
+    "expect": {
+      "text": "error Missing { code: \"reading.missing\"\n  message: \"missing\"\n}\ntry func f(v: Int?) Int => match v {\n  present(x) => x\n  null => fail Missing()\n}\n",
+      "migrate": false
+    }
+  },
+  {
+    "name": "parse_refined_no_migrate",
+    "input": "try func f(s: StringView) Int<1..9> => (s as Int or fail) as Int<1..9> or fail\n",
+    "expect": {
+      "text": "try func f(s: StringView) Int<1..9> => (s as Int or fail) as Int<1..9> or fail\n",
+      "migrate": false
+    }
+  },
+  {
+    "name": "parse_two_steps_no_migrate",
+    "input": "try func f(s: StringView) Int<1..9> {\n let parsed = s as Int or fail\n return parsed as Int<1..9> or fail\n}\n",
+    "expect": {
+      "text": "try func f(s: StringView) Int<1..9> {\n  let parsed = s as Int or fail\n  return parsed as Int<1..9> or fail\n}\n",
+      "migrate": false
+    }
+  },
+  {
+    "name": "optional_binary_operand",
+    "input": "error Missing {\n  code: \"reading.missing\"\n  message: \"missing\"\n}\ntry func f(v: Int?, n: Int) Int => match v {\n present(x) => x\n null => fail Missing()\n} * n or fail\n",
+    "expect": {
+      "text": "error Missing {\n  code: \"reading.missing\"\n  message: \"missing\"\n}\ntry func f(v: Int?, n: Int) Int => (v or fail Missing()) * n or fail\n"
+    }
+  },
+  {
+    "name": "optional_boolean_operand",
+    "input": "error Missing {\n  code: \"reading.missing\"\n  message: \"missing\"\n}\ntry func f(v: Bool?, b: Bool) Bool => match v {\n present(x) => x\n null => fail Missing()\n} && b\n",
+    "expect": {
+      "text": "error Missing {\n  code: \"reading.missing\"\n  message: \"missing\"\n}\ntry func f(v: Bool?, b: Bool) Bool => (v or fail Missing()) && b\n"
+    }
+  },
+  {
+    "name": "optional_nested_failure",
+    "input": "error Missing {\n  code: \"reading.missing\"\n  message: \"missing\"\n}\ntry func errorValue() Failure => Missing()\ntry func f(v: Int?) Int => match v {\n present(x) => x\n null => fail (errorValue() or fail)\n}\n",
+    "expect": {
+      "text": "error Missing {\n  code: \"reading.missing\"\n  message: \"missing\"\n}\ntry func errorValue() Failure => Missing()\ntry func f(v: Int?) Int => v or fail (errorValue() or fail)\n"
+    }
+  },
+  {
+    "name": "parse_binary_operand",
+    "input": "try func f(s: StringView, n: Int) Int => ((s as Int or fail) as Int<1..9> or fail) * n or fail\n",
+    "expect": {
+      "text": "try func f(s: StringView, n: Int) Int => (s as Int<1..9> or fail) * n or fail\n"
+    }
+  },
+  {
+    "name": "parse_coalesce_operand",
+    "input": "try func f(s: StringView?) Int<1..9> => ((s ?? \"2\") as Int or fail) as Int<1..9> or fail\n",
+    "expect": {
+      "text": "try func f(s: StringView?) Int<1..9> => (s ?? \"2\") as Int<1..9> or fail\n"
+    }
+  },
+  {
+    "name": "parse_two_steps_coalesce",
+    "input": "try func f(s: StringView?) Int<1..9> {\n let parsed = (s ?? \"2\") as Int or fail\n return parsed as Int<1..9> or fail\n}\n",
+    "expect": {
+      "text": "try func f(s: StringView?) Int<1..9> {\n  return (s ?? \"2\") as Int<1..9> or fail\n}\n"
+    }
+  },
+  {
+    "name": "shift_nested_sum",
+    "input": "try func f(a: Int, b: Int, bits: Int) Int => Int.shiftLeft(Int.add(a, b) or fail, bits) or fail\n",
+    "expect": {
+      "text": "try func f(a: Int, b: Int, bits: Int) Int => a + b << bits or fail\n"
+    }
+  },
+  {
+    "name": "shift_nested_product",
+    "input": "try func f(a: Int, bits: Int, c: Int) Int => Int.mul(Int.shiftRight(a, bits) or fail, c) or fail\n",
+    "expect": {
+      "text": "try func f(a: Int, bits: Int, c: Int) Int => (a >> bits) * c or fail\n"
+    }
+  },
+  {
+    "name": "shift_left_associative",
+    "input": "try func f(a: Int, b: Int, c: Int) Int => Int.shiftRight(Int.shiftLeft(a, b) or fail, c) or fail\n",
+    "expect": {
+      "text": "try func f(a: Int, b: Int, c: Int) Int => a << b >> c or fail\n"
+    }
+  },
+  {
+    "name": "shift_right_associative",
+    "input": "try func f(a: Int, b: Int, c: Int) Int => Int.shiftLeft(a, Int.shiftRight(b, c) or fail) or fail\n",
+    "expect": {
+      "text": "try func f(a: Int, b: Int, c: Int) Int => a << (b >> c) or fail\n"
+    }
+  },
+  {
+    "name": "sum_nested_product",
+    "input": "try func f(a: Int, b: Int, c: Int) Int => Int.mul(Int.add(a, b) or fail, c) or fail\n",
+    "expect": {
+      "text": "try func f(a: Int, b: Int, c: Int) Int => (a + b) * c or fail\n"
+    }
+  },
+  {
+    "name": "literal_nested_argument",
+    "input": "func take(s: owned String) Int => 1\ntry func f(n: Int) Int => take(\"Ann\" as String) + n or fail\n",
+    "expect": {
+      "text": "func take(s: owned String) Int => 1\ntry func f(n: Int) Int => take(\"Ann\") + n or fail\n"
+    }
+  },
+  {
+    "name": "variant_nested_comparison",
+    "input": "enum Size derive Equatable {\n  Small\n  Large\n}\nfunc f(s: Size, b: Bool) Bool => !(s == Size.Large) || b\n",
+    "expect": {
+      "text": "enum Size derive Equatable {\n  Small\n  Large\n}\nfunc f(s: Size, b: Bool) Bool => !(s == Large) || b\n"
+    }
+  }
+]

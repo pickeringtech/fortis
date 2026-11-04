@@ -68,6 +68,7 @@ def check_authority(self,data,want):
 
 def check_footprint(self,data,want):
     t,env=typer(),Env();env.set('value',Named('Int'),kind=data['kind'])
+    if 'closure_kind' in data:t.lambda_kind.append(data['closure_kind'])
     place='value'
     if data['alias']:
         t.own.add_loan('value','editable','child',1,1);place='child'
@@ -199,3 +200,17 @@ class LazyMetadata(unittest.TestCase):
                 loader.assert_called_once_with()
         finally:
             effect_data.cache_clear()
+
+
+class SummaryText(unittest.TestCase):
+    pass
+
+def check_summary_text(test, data, expect):
+    summary = Summary()
+    for parameter, operation, claims in data['terms']:
+        summary.term(parameter, operation, claims)
+    test.assertEqual(summary.show(), expect)
+    from checker.effects import summaries_text
+    test.assertEqual(summaries_text({'function f': summary}), 'function f: ' + expect + ' authorities [] needs_auth False fails {}\n')
+
+table_tests(SummaryText, 'effects/summary_text.json', check_summary_text)

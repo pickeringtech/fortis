@@ -1,0 +1,19 @@
+import fortis.host { FileSystem, Path }
+observation Event { text: String<scalars: 0..512> required: none }
+async func flood() {
+  for i in 0..<512 {
+    record Event(text: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+  }
+}
+try func mark(fs: FileSystem) {
+  let p = Path.parse("marker") or fail
+  fs.writeAll(p, "ready") or fail
+}
+async try func main(fs: FileSystem) {
+  scope tasks {
+    let printer = tasks.launch(flood())
+    let marker = tasks.launchBlocking(fn once[move fs]() Outcome[Void] => mark(fs))
+    await marker or fail
+    await printer
+  }
+}

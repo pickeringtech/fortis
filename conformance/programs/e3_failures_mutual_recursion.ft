@@ -1,0 +1,11 @@
+// accept
+// covers: LANG-10-01, LANG-11-01
+// X-805, X-806: escaping failure identities.
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+try func one(stop: Bool) Int { if stop { fail A() }
+  return two(stop) or fail }
+try func two(stop: Bool) Int { if stop { fail B() }
+  return one(stop) or fail }

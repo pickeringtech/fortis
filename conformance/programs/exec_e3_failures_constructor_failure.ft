@@ -1,0 +1,19 @@
+// execute: 3 4
+// requires: runtime
+// covers: LANG-10-01, LANG-09-05
+// X-805, X-806: failure identity and closed-set execution.
+import fortis.host { Console }
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+func made() Outcome[Int] {
+  let f: Failure = A()
+  return Outcome.failure(move f)
+}
+func direct() Outcome[Int] => Outcome.failure(A())
+recovers func main(console: Console) {
+  let a = made() or recover 3
+  let b = direct() or recover 4
+  console.print("${a} ${b}")
+}

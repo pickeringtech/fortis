@@ -1,0 +1,6 @@
+// reject: E-EFF-001
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+class Holder { callback: dynamic fn() Void
+  NoConsole func invoke(self) { let cb = alias self.callback
+    cb() } }

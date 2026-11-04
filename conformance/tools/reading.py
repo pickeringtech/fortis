@@ -255,6 +255,10 @@ def outcome_lets(block):
             b = _bare_name(k[0])
             if b:
                 consumed.add(b)
+        elif rule == "expectStmt" and any(t.text == "fails" for t in direct_tokens(n)):
+            b = _bare_name(next((c for c in k if name(c) == "expr"), None))
+            if b:
+                consumed.add(b)
         elif rule == "matchExpr":
             s = next((c for c in k if name(c) in ("expr", "place")), None)
             b = _bare_name(s) if s is not None else None

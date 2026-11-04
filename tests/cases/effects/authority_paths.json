@@ -1,0 +1,467 @@
+[
+  {
+    "name": "forged_console",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main() { let c = Console()\n c.print(\"forged\") }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "forged_qualified_console",
+    "input": {
+      "source": "import fortis.host as host\nfunc main() { discard host.Console() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "ordinary_same_name",
+    "input": {
+      "source": "class Console {}\nfunc main() { discard Console() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "unregistered_authority",
+    "input": {
+      "source": "class Permit implements Authority {}\nfunc mint() Permit => Permit()"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "trivial_authority",
+    "input": {
+      "source": "trivial class Permit implements Authority {}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "enum_authority",
+    "input": {
+      "source": "enum Permit implements Authority { Granted }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "codec_authority",
+    "input": {
+      "source": "class Permit derive Codec implements Authority {}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "default_authority",
+    "input": {
+      "source": "class Permit derive Default implements Authority {}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "copy_authority",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc duplicate(c: Console) { discard copy c }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-002"
+      ]
+    }
+  },
+  {
+    "name": "copy_nested_authority",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export cap: Console }\nfunc duplicate(h: Holder) { discard copy h }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-002"
+      ]
+    }
+  },
+  {
+    "name": "source_adapter",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Permit implements Authority { source: Shared[Console] }\nfunc mint(c: Shared[Console]) Permit => Permit(source: c.retain())"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "source_adapter_hidden_path",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Permit implements Authority { source: Shared[Console] }\nclass Holder { export c: Shared[Console] }\nfunc mint(h: Holder) Permit => Permit(source: h.c.retain())"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "wrong_authority",
+    "input": {
+      "source": "import fortis.host { Clock, Capabilities }\nfunc print(c: Clock, caps: Capabilities) { caps.console.print(\"hidden\") }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "owned_cleanup_is_not_authority",
+    "input": {
+      "source": "import fortis.host { Console, Capabilities }\nclass Holder { export c: Console\n cleanup(editable self) {} }\nfunc print(h: owned Holder, caps: Capabilities) { discard caps.clock.now() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "shared_authority",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc print(c: Shared[Console]) { c.print(\"ok\") }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "receiver_authority",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export c: Shared[Console]\n func print(self) { self.c.print(\"ok\") } }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "diagnostic_report",
+    "input": {
+      "source": "error Bad { code: \"unit.bad\"\n }\ntry func bad() { fail Bad() }\nfunc reportIt() { bad() catch f { report f\n return } }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "host_value",
+    "input": {
+      "source": "import fortis.host { Host }\nfunc main() { let f = Host.capabilities\n discard f }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "entry_reference",
+    "input": {
+      "source": "func main() { main() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "adapter_source_operation",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Permit implements Authority { source: Shared[Console]\n func print(self) { self.source.print(\"ok\") } }\nfunc print(p: Permit) { p.print() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "authority_parameter_field",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Logger implements Authority { export console: Console }\nfunc print(l: Logger) { l.console.print(\"ok\") }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "lambda_hidden_authority",
+    "input": {
+      "source": "import fortis.host { Capabilities, Clock }\nfunc sneaky(c: Clock, caps: Capabilities) { let f = fn[alias caps]() { caps.console.print(\"bad\") }\n f() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "lambda_explicit_authority",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc print(c: Console) { let f = fn[alias c]() { c.print(\"ok\") }\n f() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "forged_shared",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main() { let c = Shared[Console]()\n c.print(\"bad\") }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "forged_shared_wrapper",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export c: Console }\nfunc main() { discard Shared[Holder]() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "newtype_copy",
+    "input": {
+      "source": "import fortis.host { Console }\ntype Permit = Console\nfunc duplicate(p: Permit) { discard copy p }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-002"
+      ]
+    }
+  },
+  {
+    "name": "newtype_codec",
+    "input": {
+      "source": "import fortis.host { Console }\ntype Permit = Console\nclass Holder derive Codec { export p: Permit }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "capability_implement_codec",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Permit implements Authority, Encodable { pure func encode(self, into: editable Encoder) {} }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "local_authority_marker",
+    "input": {
+      "source": "interface Authority {}\ntrivial class Permit implements Authority {}\nfunc make() { let p = Permit()\n discard copy p }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_codec_marker",
+    "input": {
+      "source": "interface Encodable {}\nclass Permit implements Authority, Encodable {}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "imported_authority_identity",
+    "input": {
+      "source": "import sample.a as a\nimport sample.b as b\nfunc useA(p: a.Permit) { p.print() }\nfunc wrong(p: b.Permit, h: a.Holder) { useA(h.p) }",
+      "modules": {
+        "sample.a": "export class Permit implements Authority { export func print(self) {} }\nexport class Holder { export p: Permit }",
+        "sample.b": "export class Permit implements Authority {}"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "imported_fake_marker",
+    "input": {
+      "source": "import sample.fake as fake\nimport fortis.host { Capabilities }\nfunc wrong(p: fake.Permit, caps: Capabilities) { caps.console.print(\"bad\") }",
+      "modules": {
+        "sample.fake": "export interface Authority {}\nexport class Permit implements Authority {}"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "own_cleanup",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export c: Shared[Console]\n cleanup(editable self) { self.c.print(\"drop\") } }\nfunc dropIt(h: owned Holder) {}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "host_loop",
+    "input": {
+      "source": "import fortis.host { Host }\nfunc main() { while false { discard Host.capabilities() } }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "host_twice",
+    "input": {
+      "source": "import fortis.host { Host }\nfunc main() { discard Host.capabilities()\n discard Host.capabilities() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "host_parameter",
+    "input": {
+      "source": "import fortis.host { Host, Console }\nfunc main(c: Console) { discard Host.capabilities() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "host_lambda",
+    "input": {
+      "source": "import fortis.host { Host }\nfunc main() { let f = fn() { discard Host.capabilities() }\n f() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "host_alias",
+    "input": {
+      "source": "import fortis.host as host\nfunc worker() { discard host.Host.capabilities() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "wrapper_newtype",
+    "input": {
+      "source": "import fortis.host { Console }\ntype Permit = Console\nfunc main() { discard Shared[Permit]() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "forged_shared_context",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main() { let c: Shared[Console] = Shared()\n c.print(\"bad\") }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "contract_nominal_requires",
+    "input": {
+      "source": "import sample.a { NeedsPermit }\nimport sample.b { Permit }\nNeedsPermit func wrong(p: Permit) {}",
+      "modules": {
+        "sample.a": "export class Permit implements Authority {}\nexport contract NeedsPermit { requires capability Permit }\nexport contract NoPermit { excludes capability Permit }",
+        "sample.b": "export class Permit implements Authority {}"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "contract_nominal_excludes",
+    "input": {
+      "source": "import sample.a { NoPermit }\nimport sample.b { Permit }\nNoPermit func ok(p: Permit) {}",
+      "modules": {
+        "sample.a": "export class Permit implements Authority {}\nexport contract NeedsPermit { requires capability Permit }\nexport contract NoPermit { excludes capability Permit }",
+        "sample.b": "export class Permit implements Authority {}"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "imported_marker_is_not_authority",
+    "input": {
+      "source": "import sample.fake { Permit }\npure func inspect(p: Permit) {}\nfunc duplicate(p: Permit) { discard copy p }",
+      "modules": {
+        "sample.fake": "export interface Authority {}\nexport class Permit implements Authority {}"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

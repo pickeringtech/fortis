@@ -1,0 +1,5 @@
+// accept
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+func allowed(c: Console) { let f = fn[alias c]() { c.print("ok") }
+  f() }

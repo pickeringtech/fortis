@@ -48,6 +48,14 @@ pub fn int_shift_left(a: i64, bits: i64) -> Outcome<i64> {
 }
 
 #[inline]
+pub fn int_shift_right(a: i64, bits: i64) -> Outcome<i64> {
+    if !(0..64).contains(&bits) {
+        return Err(Failure::new("numeric.shift_range", "").with("bits", Dyn::Int(bits as i128)));
+    }
+    Ok(a >> bits)
+}
+
+#[inline]
 pub fn dec(r: Result<Decimal, DecError>, op: &str) -> Outcome<Decimal> {
     r.map_err(|e| {
         let f = Failure::new(e.code(), "");

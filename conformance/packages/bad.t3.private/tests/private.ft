@@ -1,0 +1,3 @@
+// reject: E-NAM-001
+import bad.t3.private.api { secret }
+test "private" { expect secret() == 7 }

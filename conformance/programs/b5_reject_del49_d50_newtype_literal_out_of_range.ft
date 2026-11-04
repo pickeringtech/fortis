@@ -1,0 +1,16 @@
+// reject: E-REF-001, E-TYP-040
+// B5 verified D-50 on both checkers and all three backends.
+import fortis.host { Host }
+
+type Percent = Int<0..100>
+type CustomerId = Int<1..>
+type OrderId = Int<1..>
+
+pure func describe(customer: CustomerId) Int => 1
+
+export func main(args: List[String]) Void {
+  let caps = Host.capabilities()
+  let p = Percent(140)
+  let order = OrderId(7)
+  caps.console.print("${p} ${describe(order)}")
+}

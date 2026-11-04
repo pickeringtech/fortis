@@ -1,0 +1,35 @@
+// execute: 8 passed, 0 failed
+// tests: run
+// requires: runtime
+// covers: LANG-14-02, LANG-14-05, PROG-TST-02
+class Drink { export size: Int<1..100> }
+class Box[T] { export value: T }
+type Count = Int<1..10>
+enum Choice { Water
+  Tea(size: Int<1..10>)
+}
+enum Tree { Leaf
+  Branch(children: List[Tree])
+}
+property "class" forall (d: Drink) { expect d.size >= 1 }
+property "generic" forall (d: Box[Drink]) { expect d.value.size <= 100 }
+property "newtype" forall (n: Count) { expect (n as Int) >= 1 }
+property "enum" forall (d: Choice) {
+  match d {
+    Water => { expect true }
+    Tea(n) => { expect n >= 1 }
+  }
+}
+property "recursive" forall (tree: Tree) {
+  match tree {
+    Leaf => { expect true }
+    Branch(xs) => { expect xs.count() >= 0 }
+  }
+}
+property "tuple record" forall (pair: (Int<1..10>, Bool), row: { size: Int<1..10>, drink: Drink }) {
+  expect pair.0 >= 1
+  expect row.drink.size >= 1
+  expect row.size >= 1
+}
+property "refined text" forall (text: String<scalars: 2..4>) { expect text.scalarCount() >= 2 }
+property "nested list" forall (xs: List[Drink]<length: 1..3>) { expect xs.count() >= 1 }

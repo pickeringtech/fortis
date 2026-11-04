@@ -22,10 +22,10 @@ func make(name: owned String, console: Shared[Console]) Res {
 func main(out: Console) {
   let console = Shared.create(move out)
   let mut q: Deque[Res] = Deque.default()
-  q.pushBack(make("b" as String, console))
-  q.pushBack(make("c" as String, console))
-  q.pushFront(make("a" as String, console))
-  q.pushBack(make("d" as String, console))
+  q.pushBack(make("b", console))
+  q.pushBack(make("c", console))
+  q.pushFront(make("a", console))
+  q.pushBack(make("d", console))
   console.print("count ${q.count()}")
   match q.find(fn(r: Res) Bool => r.name == "c") {
     present(r) => {

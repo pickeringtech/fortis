@@ -1,0 +1,4 @@
+// reject: E-TYP-040
+// covers: LANG-06-12, LANG-09-03
+interface Source[T] { func get(self, x: owned T) Int }
+class Box[T] implements Source[T] { export func get(self, x: owned T) Int => move x }

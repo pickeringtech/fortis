@@ -1,0 +1,28 @@
+// execute: cleanup|1|0|done
+// requires: runtime
+// covers: LANG-11-01, LANG-11-03, LANG-11-07
+// X-757, D-771: unclaimed cleanup and valid generic specialisations keep their behaviour.
+import fortis.host { Console }
+import fortis.collections { SortedSet }
+
+class Resource {
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup") }
+}
+
+class Holder[T] { value: T }
+
+pure noalloc func consume[T](value: owned T) {}
+func count[T](value: owned T) Int => 1
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  console.print("${count(Holder[Resource](value: Resource(console: console.retain())))}")
+  let values = SortedSet[Int].default()
+  let total = values.fold(0, fn(a: Int, b: Int) => a)
+  console.print("${total}")
+  let f: pure fn(owned Int) Void = consume
+  f(2)
+  consume("value" as String)
+  console.print("done")
+}

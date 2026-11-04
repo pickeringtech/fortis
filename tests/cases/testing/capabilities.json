@@ -1,0 +1,370 @@
+[
+  {
+    "name": "clock",
+    "input": {
+      "source": "import fortis.host { Clock }\ntest \"cap\" (value: Clock) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "console",
+    "input": {
+      "source": "import fortis.host { Console }\ntest \"cap\" (value: Console) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "random",
+    "input": {
+      "source": "import fortis.host { Random }\ntest \"cap\" (value: Random) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "filesystem",
+    "input": {
+      "source": "import fortis.host { FileSystem }\ntest \"cap\" (value: FileSystem) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "environment",
+    "input": {
+      "source": "import fortis.host { Environment }\ntest \"cap\" (value: Environment) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refuse_network",
+    "input": {
+      "source": "import fortis.host { Network }\ntest \"cap\" (value: Network) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "refuse_process",
+    "input": {
+      "source": "import fortis.host { Process }\ntest \"cap\" (value: Process) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "refuse_rawsql",
+    "input": {
+      "source": "import fortis.host { RawSql }\ntest \"cap\" (value: RawSql) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "refuse_secretaccess",
+    "input": {
+      "source": "import fortis.host { SecretAccess }\ntest \"cap\" (value: SecretAccess) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "refuse_supervisor",
+    "input": {
+      "source": "import fortis.host { Supervisor }\ntest \"cap\" (value: Supervisor) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "all_capabilities",
+    "input": {
+      "source": "import fortis.host { Clock, Console, Random, FileSystem, Environment }\ntest \"all\" (clock: Clock, console: Console, random: Random, fs: FileSystem, env: Environment) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "table",
+    "input": {
+      "source": "import fortis.host { Clock }\ntest \"table\" (clock: Clock) cases {\n \"one\": { n: 1 }\n} as row { expect row.n == 1 }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples",
+    "input": {
+      "source": "import fortis.host { Clock }\nfunc f() Int => 1\nexamples { test \"example\" (clock: Clock) { expect f() == 1 } }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "empty",
+    "input": {
+      "source": "test \"none\" () { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "duplicate",
+    "input": {
+      "source": "import fortis.host { Clock }\ntest \"duplicate\" (a: Clock, b: Clock) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "non_capability",
+    "input": {
+      "source": "test \"ordinary\" (n: Int) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "optional",
+    "input": {
+      "source": "import fortis.host { Clock }\ntest \"optional\" (clock: Clock?) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "owned",
+    "input": {
+      "source": "import fortis.host { Clock }\ntest \"owned\" (clock: owned Clock) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "default",
+    "input": {
+      "source": "import fortis.host { Clock }\ntest \"default\" (clock: Clock = 1) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "lookalike",
+    "input": {
+      "source": "class Clock {}\ntest \"lookalike\" (clock: Clock) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "host_still_forbidden",
+    "input": {
+      "source": "import fortis.host { Host }\ntest \"no mint\" { let caps = Host.capabilities() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "property_authority",
+    "input": {
+      "source": "import fortis.host { Clock }\nproperty \"no generator\" forall (clock: Clock) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "deadline",
+    "input": {
+      "source": "import fortis.host { Clock }\nimport fortis.time { Timestamp }\nfunc isLate(clock: Clock, deadline: Timestamp) Bool => Timestamp.after(clock.now(), deadline)\ntest \"deadline\" (clock: Clock) { expect !isLate(clock, clock.now()) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified",
+    "input": {
+      "source": "import fortis.host\ntest \"qualified\" (clock: host.Clock) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "wrapper",
+    "input": {
+      "source": "import fortis.host { Clock }\ntest \"wrapped\" (clock: Shared[Clock]) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "printed_inside",
+    "input": {
+      "source": "import fortis.host {Clock, Console, Random, FileSystem, Environment, Path}\ntest \"lines\" (c: Console) { expect c.printed() == List[String].of() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "printed_outside",
+    "input": {
+      "source": "import fortis.host {Clock, Console, Random, FileSystem, Environment, Path}\nfunc lines(c: Console) List[String] => c.printed()"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "printed_lookalike",
+    "input": {
+      "source": "class Console { export func printed(self) Int => 1 }\nfunc lines(c: Console) Int => c.printed()"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "printed_lambda_outside",
+    "input": {
+      "source": "import fortis.host {Clock, Console, Random, FileSystem, Environment, Path}\nfunc lines(c: Console) { let f = fn [alias c]() => c.printed()\nlet snapshot = f() }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "printed_equality",
+    "input": {
+      "source": "import fortis.host { Console }\ntest \"greeting\" (console: Console) { console.print(\"hello Ann\")\nexpect console.printed() == List.of(\"hello Ann\") }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "duplicate_name",
+    "input": {
+      "source": "import fortis.host { Clock, Random }\ntest \"duplicate\" (c: Clock, c: Random) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "row_name",
+    "input": {
+      "source": "import fortis.host { Clock }\ntest \"row\" (row: Clock) cases { \"one\": {n: 1} } as row { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-002"
+      ]
+    }
+  },
+  {
+    "name": "borrow_move",
+    "input": {
+      "source": "import fortis.host { Clock }\nfunc consume(c: owned Clock) {}\ntest \"borrow\" (c: Clock) { consume(move c) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ]
+    }
+  },
+  {
+    "name": "host_with_capability",
+    "input": {
+      "source": "import fortis.host { Clock, Host }\ntest \"host\" (clock: Clock) { let caps = Host.capabilities() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "printed_method_outside",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Printer { export func lines(self, c: Console) List[String] => c.printed() }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "printed_defer_outside",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc lines(c: Console) { defer { let snapshot = c.printed() } }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  }
+]

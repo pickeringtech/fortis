@@ -1,0 +1,160 @@
+[
+  {
+    "name": "failure",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"any\" { expect bad() fails }\ntest \"named\" { expect bad() fails Bad }"
+    },
+    "expect": {
+      "passed": 2,
+      "failed": 0
+    }
+  },
+  {
+    "name": "stored",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"stored\" { let o = bad()\n expect o fails Bad }"
+    },
+    "expect": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  {
+    "name": "success",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntry func ok() Int { return 3 }\ntest \"success\" { expect ok() fails }"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "success",
+      "expected": "failure"
+    }
+  },
+  {
+    "name": "wrong_error",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\nerror Other {\n code: \"test.other\"\n}\ntest \"wrong\" { expect bad() fails Other }"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "failure test.bad",
+      "expected": "failure test.other"
+    }
+  },
+  {
+    "name": "conversion",
+    "input": {
+      "source": "test \"conversion\" { expect \"bad\" as Int fails\n expect (\"42\" as Int) == 42 }"
+    },
+    "expect": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  {
+    "name": "unexpected_conversion",
+    "input": {
+      "source": "test \"unexpected\" { let n = \"bad\" as Int\n expect n == 0 }"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "failure conversion.parse",
+      "expected": "success",
+      "line": 1,
+      "column": 35
+    }
+  },
+  {
+    "name": "example",
+    "input": {
+      "source": "func answer() Int { return 42 }\nexamples { test \"example\" { expect answer() == 42 } }"
+    },
+    "expect": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  {
+    "name": "bad_example",
+    "input": {
+      "source": "const answer = 42\nexamples { test \"example fails\" { expect answer == 41 } }"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "42",
+      "expected": "== 41"
+    }
+  },
+  {
+    "name": "member_example",
+    "input": {
+      "source": "class Box {\n export value: Int\n func get(self) Int { return self.value }\n examples { test \"member\" { let b = Box(value: 3)\n expect b.get() == 3 } }\n}"
+    },
+    "expect": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  {
+    "name": "lambda",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"lambda\" { let f = fn() { expect bad() fails Bad }\n f() }"
+    },
+    "expect": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  {
+    "name": "table_declared_conversion",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\nclass Drink {\n  export amount: Int\n  export try convert from StringView(text) {\n    if text == \"bad\" { fail Bad() }\n    return Drink(amount: 1)\n  }\n}\ntest \"drink\" cases {\n  \"bad drink\": { line: \"bad\" }\n} as row { expect row.line as Drink fails Bad }\n"
+    },
+    "expect": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  {
+    "name": "checked_arithmetic",
+    "input": {
+      "source": "func number(n: Int) Int { return n }\ntest \"division\" { expect 1 / number(0) fails }\n"
+    },
+    "expect": {
+      "passed": 1,
+      "failed": 0
+    }
+  },
+  {
+    "name": "unexpected_declared_conversion",
+    "input": {
+      "source": "error BadDrink {\n code: \"drink.bad\"\n}\nclass Drink {\n export amount: Int\n export try convert from StringView(text) {\n  if text == \"large\" { fail BadDrink() }\n  return Drink(amount: 1)\n }\n}\ntest \"unexpected drink\" {\n let d = \"large\" as Drink\n expect d.amount == 1\n}\n"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "failure drink.bad",
+      "expected": "success",
+      "line": 12,
+      "column": 18
+    }
+  },
+  {
+    "name": "unexpected_call",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"unexpected call\" { let n = bad()\n expect n == 0 }"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "failure test.bad",
+      "expected": "success",
+      "line": 5,
+      "column": 34
+    }
+  }
+]

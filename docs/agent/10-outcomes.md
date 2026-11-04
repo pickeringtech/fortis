@@ -18,6 +18,9 @@
 
 - `try func f(…) T` returns `Outcome[T]`; `return v` = success, `fail f` = failure; the call needs no prefix
   (LR 10.1). Patterns `success(x)`, `failure(f)`; by hand: `Outcome.success(v)`, `Outcome.failure(move f)` for a failure binding `f` (LR 10.1).
+- An optional `fails A, B` after the signature result bounds the escaping error identities by subset
+  (`E-EFF-060`). Without a clause the checker infers them; `fortis view --decls` shows the set. Unknown
+  `Failure` values, foreign boundaries and unconstrained callbacks remain open (LR 8.1, 10.1, 11.3; X-805).
 - Consuming operations, the complete list (LR 10.2):
 
   | Operation | Effect | Where |
@@ -45,14 +48,16 @@
 - `error Name { … }` with the lines `code: "…"`, optionally `payload { … }` and `message: "…${field}…"`, one per
   line: constructor `Name(…)` producing a `Failure`,
   pattern `is Name(…)`, display template over payload fields only (not rendered in records yet, and `Failure` is
-  not `Displayable`: read `e.code` and payloads, X-154, D-57; constructor calls where a `Failure` value is expected
-  are refused today, D-52); library failures have no `is`-nameable kind: test `e.code` (D-58); codes unique per package and stable; payload
+  not `Displayable`: read `e.code` and payloads, X-154, D-57). Constructor calls are accepted wherever `Failure`
+  is expected (D-52.1, X-806); library failures without a declared error kind are tested by `e.code` (D-58); codes unique per package and stable; payload
   fields trivial or length-bounded `String`/`Bytes` (LR 10.3).
 - `catch`: `return`/`fail` leave the function; `recover v` is the expression's value; `give` not allowed; covers
   only its left operand; `recover` after the failure was consumed (`report`, `fail`, `move`, `match`) adds
   nothing, otherwise it consumes and adds `recovers` (LR 10.4).
 - Failure match: `match move f { is A(x: v) => …, is B as b => { …consume b… }, otherwise(o) => { …consume o… } }`;
-  payloads bound by copy; `is` without `as` discharges (adds `recovers`); `otherwise(name)` is required (open type);
+  payloads bound by copy; `is` without `as` discharges (adds `recovers`); `otherwise(name)` is required for an open set.
+  A closed set needs only its named identities; guards do not cover an identity, and imported kinds can be qualified
+  (`is store.Missing`). Existing catch-alls remain accepted (X-806);
   `match f` without `move` inspects only and `f` must still be consumed (LR 10.5).
 - `report` is a statement; with the `log` statements, the `io` needing no capability (diagnostic plane only); a
   `pure` function cannot report (LR 10.6, LR 11.6). A failure is recorded with `report e` alone, never logged as
@@ -86,6 +91,37 @@
   the VM terminates the task; never a `Failure`, never caught, no completion value; observed only as
   `TaskCompletion.Defect` by a supervisor (LR 10.8).
 
+## A closed failure set (LR 8.1, LR 10.5)
+
+`fails A, B` is a checked upper bound on escaping error identities. A subset is permitted; omitting the clause
+infers the set. `fortis view --decls` and the library reference show it. A guarded arm never proves coverage,
+and open origins still require `otherwise`. Every path must consume its failure (X-805, X-806).
+
+```fortis
+// accept
+error Missing {
+  code: "stock.missing"
+}
+error Empty {
+  code: "stock.empty"
+}
+try func reserve(found: Bool) Int fails Missing, Empty {
+  if !found { fail Missing() }
+  fail Empty()
+}
+recovers func answer(found: Bool) Int => reserve(found) catch problem {
+  recover match move problem {
+    is Missing => 1
+    is Empty => 2
+  }
+}
+test "closed identities" {
+  expect answer(false) == 1
+  expect answer(true) == 2
+  expect reserve(false) fails Missing
+}
+```
+
 ## Diagnostics
 
 | Code | Trigger | Correction | LR |
@@ -94,6 +130,7 @@
 | E-TYP-040 | an `Outcome[T]` used where `T` is expected | consume it first: `let v = f() or fail` | LR 10.1 |
 | E-OBL-002 | a path through a `catch` block ends without `recover`, `return`, `fail` or a `Never` call | end every path | LR 10.4 |
 | E-ERR-001 | `fail` outside a `try` function | declare the function `try` | LR 5.4 |
+| E-EFF-060 | escaping identities exceed a written `fails` bound, or remain open | handle the extra failures or widen the bound; remove it if the set must remain open | LR 8.1 |
 | E-EFF-001 | a discharged, unreported failure in a function without `recovers` (the record carries a `correction` inserting `recovers `) | write `recovers`, or `report` the failure before `recover` | LR 11.1 |
 | E-OWN-020 | a failure used after `report`, `fail` or `move` consumed it | consume it once | LR 7.4 |
 | E-OBL-005 | a live linear loop remainder at an unwind or cancellation point (LR 5.3); a linear value live across a cancellation point, unless its type is `Abandonable` (as `Task` is); the future or task being awaited is not live across its own `await` | consume it before the `await`, pass it into the awaited call, or hold an `Abandonable` handle instead | LR 12.4 |

@@ -1,0 +1,288 @@
+[
+  {
+    "name": "seed_849_0",
+    "input": {
+      "edges": [
+        [],
+        [
+          0,
+          2
+        ],
+        [
+          0
+        ],
+        [],
+        [
+          0
+        ]
+      ],
+      "decimal": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "orders": [
+        [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          4,
+          3,
+          2,
+          1,
+          0
+        ],
+        [
+          4,
+          2,
+          3,
+          1,
+          0
+        ]
+      ],
+      "seed": 849
+    },
+    "expect": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "name": "seed_849_1",
+    "input": {
+      "edges": [
+        [],
+        [
+          1
+        ],
+        [],
+        [],
+        [
+          0,
+          3
+        ]
+      ],
+      "decimal": [
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "orders": [
+        [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          4,
+          3,
+          2,
+          1,
+          0
+        ],
+        [
+          4,
+          1,
+          3,
+          0,
+          2
+        ]
+      ],
+      "seed": 849
+    },
+    "expect": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "name": "seed_849_2",
+    "input": {
+      "edges": [
+        [
+          2
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          4
+        ],
+        [
+          1
+        ],
+        []
+      ],
+      "decimal": [
+        true,
+        false,
+        false,
+        false,
+        false
+      ],
+      "orders": [
+        [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          4,
+          3,
+          2,
+          1,
+          0
+        ],
+        [
+          2,
+          3,
+          4,
+          0,
+          1
+        ]
+      ],
+      "seed": 849
+    },
+    "expect": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  {
+    "name": "seed_849_3",
+    "input": {
+      "edges": [
+        [],
+        [
+          4
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3
+        ],
+        [
+          3,
+          4
+        ]
+      ],
+      "decimal": [
+        false,
+        false,
+        true,
+        false,
+        false
+      ],
+      "orders": [
+        [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          4,
+          3,
+          2,
+          1,
+          0
+        ],
+        [
+          4,
+          0,
+          2,
+          1,
+          3
+        ]
+      ],
+      "seed": 849
+    },
+    "expect": [
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  {
+    "name": "seed_849_4",
+    "input": {
+      "edges": [
+        [],
+        [],
+        [],
+        [
+          1
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "decimal": [
+        false,
+        true,
+        true,
+        false,
+        false
+      ],
+      "orders": [
+        [
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          4,
+          3,
+          2,
+          1,
+          0
+        ],
+        [
+          2,
+          4,
+          1,
+          3,
+          0
+        ]
+      ],
+      "seed": 849
+    },
+    "expect": [
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  }
+]

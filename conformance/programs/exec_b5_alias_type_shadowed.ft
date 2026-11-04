@@ -1,0 +1,14 @@
+// accept
+// requires: runtime
+// execute: no arguments
+// B5 verified D-142 on both checkers and all three backends.
+import fortis.host as platform
+
+class Host {
+  export pure func capabilities() Int => 10
+}
+
+export func main(args: List[String]) Void {
+  let caps = platform.Host.capabilities()
+  caps.console.print("no arguments")
+}

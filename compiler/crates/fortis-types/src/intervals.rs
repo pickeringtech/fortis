@@ -144,7 +144,7 @@ pub fn flip_op(op: &str) -> &'static str {
 #[derive(Clone, Debug, Default)]
 pub struct Facts {
     pub ints: BTreeMap<String, Interval>,
-    pub present: BTreeMap<String, bool>,
+    pub present: BTreeMap<String, usize>,
     pub below: BTreeMap<String, String>,
 }
 
@@ -172,7 +172,7 @@ impl Facts {
                 }
             }
         }
-        let present = self.present.iter().filter(|(k, v)| **v && other.present.get(*k) == Some(&true)).map(|(k, _)| (k.clone(), true)).collect();
+        let present = self.present.iter().filter_map(|(k, v)| other.present.get(k).map(|w| (k.clone(), (*v).min(*w)))).collect();
         let below = self.below.iter().filter(|(k, v)| other.below.get(*k) == Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
         Facts { ints, present, below }
     }

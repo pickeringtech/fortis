@@ -10,7 +10,8 @@ observation CalcTrace {
   value: Kind                          required: all
 }
 @observe(CalcTrace)
-export noalloc func counted(x: Kind) Kind {
+// The observation frame allocates under the current native plan (X-761).
+export func counted(x: Kind) Kind {
   capture value = x
   return x
 }
@@ -39,7 +40,7 @@ test "a table test calls the sibling's functions" cases {
   "three": { x: 3, want: 12, raw: 3, converted: 3 }
 } as row {
   expect quadruple(row.x) == row.want
-  let value = row.x as Positive or fail
+  let value = row.x as Positive
   expect (value as Int) == row.x
   let checked = row.raw as Positive catch problem {
     expect problem.code == "refinement.out_of_range"

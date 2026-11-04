@@ -1,0 +1,64 @@
+// accept
+// requires: runtime
+// execute: method 5|stash 5|generic 5|maybe yes 5|off none|relock 5
+// D-891: an owned optional mutex guard is lent to a read parameter natively; the lock is released when the guard
+// leaves scope (7.7, 12.6).
+// covers: LANG-07-07
+import fortis.host { Console }
+
+class Locker {
+  try func take(self, m: Mutex[Int]) MutexGuard[Int] from m {
+    return m.lockBlocking() or fail
+  }
+}
+
+try func stash(m: Mutex[Int]) MutexGuard[Int] from m {
+  let g = m.lockBlocking() or fail
+  return g
+}
+
+try func grab[T](m: Mutex[T]) MutexGuard[T] from m {
+  return m.lockBlocking() or fail
+}
+
+try func maybe(m: Mutex[Int], flag: Bool) MutexGuard[Int]? from m {
+  if flag {
+    let g = m.lockBlocking() or fail
+    return present(g)
+  }
+  return null
+}
+
+func held(g: MutexGuard[Int]?) String {
+  return match g {
+    present(item) => "yes ${item.get()}"
+    null => "none"
+  }
+}
+
+try func main(console: Console) {
+  let m = Mutex.create(5)
+  let box = Locker()
+  {
+    let g = box.take(alias m) or fail
+    console.print("method ${g.get()}")
+  }
+  {
+    let g = stash(alias m) or fail
+    console.print("stash ${g.get()}")
+  }
+  {
+    let g = grab(alias m) or fail
+    console.print("generic ${g.get()}")
+  }
+  {
+    let g = maybe(alias m, true) or fail
+    console.print("maybe ${held(g)}")
+  }
+  {
+    let g = maybe(alias m, false) or fail
+    console.print("off ${held(g)}")
+  }
+  let again = m.lockBlocking() or fail
+  console.print("relock ${again.get()}")
+}

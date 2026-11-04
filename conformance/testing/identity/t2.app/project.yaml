@@ -1,0 +1,9 @@
+schema: fortis.project/v1
+name: t2.app
+version: 1.0.0
+entry: app
+exports: []
+dependencies:
+  fortis: "1.0"
+  t2.one: "1.0.0"
+  t2.two: "1.0.0"

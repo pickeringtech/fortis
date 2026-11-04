@@ -4,9 +4,10 @@
 # the toolchain, and nothing retried: a flaky step fails the run and says so. A release candidate and a release need
 # this run to pass at their tag.
 #
+#   unit              the Python suite once, before builds and shards (X-808)
 #   build             the release, debug and fault-switch builds of the toolchain, handed to the shards
 #   rust-tests        cargo test, in release and in debug
-#   checks-python     the gate's shards that need no compiled toolchain, from the start
+#   checks-python     the gate's shards that need no compiled toolchain, after units pass
 #   checks            the other shards, once the build is ready
 #   determinism       the compiler built from two clean clones, and a sample of native programs built twice, byte
 #                     for byte (build_check.py with its clones; determinism_check.py)
@@ -35,13 +36,38 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # gate.py --tier full --thorough --plan-shards 10 --py-shards 1 shows the split; the matrix shard is the longest
-  SHARDS: 10
+  # gate.py --tier full --thorough --plan-shards 12 --py-shards 1 shows the split; every shard is planned at about 2,000 s of the
+  # job's 3,600 s (D-901: rc.1's ten shards ran 2,600 to 3,050 s and shard 10 timed out)
+  SHARDS: 12
   PY_SHARDS: 1
   CARGO_TERM_COLOR: never
 
 jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Python unit tests (once, before builds and shards)
+        run: python3 -I conformance/tools/gate.py --tier full --only unit --json build/gate-unit.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: gate-unit
+          path: build/gate-unit.json
+          overwrite: true
+          retention-days: 90
+          if-no-files-found: error
+
+  # Published separately: no coverage percentage participates in the full status.
+  coverage:
+    needs: unit
+    uses: ./.github/workflows/coverage.yml
+
   build:
+    needs: unit
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -69,6 +95,7 @@ jobs:
           compression-level: 1
 
   rust-tests:
+    needs: unit
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -76,6 +103,10 @@ jobs:
       matrix:
         profile: [release, dev]
     name: rust-tests (${{ matrix.profile }})
+    env:
+      # the debug profile's test binaries filled the runner's disk (ld: Bus error, D-900); line tables keep
+      # backtraces and change nothing that is tested. It touches the dev profile only.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -89,6 +120,7 @@ jobs:
         run: cargo test --profile "${{ matrix.profile }}" --manifest-path compiler/Cargo.toml -p fortis-query-db --test alloc -- --test-threads=1
 
   checks-python:
+    needs: unit
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -106,6 +138,14 @@ jobs:
           python-version: "3.12"
       - name: Run the shard
         run: python3 -I conformance/tools/gate.py --tier full --thorough --shard "${{ matrix.shard }}/$SHARDS" --py-shards "$PY_SHARDS" --json "build/gate-shard-${{ matrix.shard }}.json"
+      - name: Publish generated conformance findings
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: soundness-${{ matrix.shard }}
+          path: build/soundness
+          retention-days: 90
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -116,13 +156,14 @@ jobs:
           if-no-files-found: ignore
 
   checks:
-    needs: build
+    needs: [unit, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # A shard's steps have their own deadlines (frontend 90 minutes); shard 7 ran past 60 at v0.2.0-rc.4.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        shard: [2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     name: checks (${{ matrix.shard }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -144,6 +185,14 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run the shard
         run: python3 -I conformance/tools/gate.py --tier full --thorough --shard "${{ matrix.shard }}/$SHARDS" --py-shards "$PY_SHARDS" --json "build/gate-shard-${{ matrix.shard }}.json"
+      - name: Publish generated conformance findings
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: soundness-${{ matrix.shard }}
+          path: build/soundness
+          retention-days: 90
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -154,6 +203,7 @@ jobs:
           if-no-files-found: ignore
 
   determinism:
+    needs: unit
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -178,6 +228,7 @@ jobs:
         run: python3 -I conformance/tools/determinism_check.py --json
 
   gitleaks:
+    needs: unit
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -203,7 +254,7 @@ jobs:
       - run: echo "the end-to-end process suite is not written yet"
 
   full:
-    needs: [build, rust-tests, checks-python, checks, determinism, gitleaks, end-to-end]
+    needs: [unit, build, rust-tests, checks-python, checks, determinism, gitleaks, end-to-end]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -216,12 +267,16 @@ jobs:
           pattern: gate-shard-*
           path: build/shards
           merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: gate-unit
+          path: build
       - name: Combine the shards' reports
-        run: python3 -I conformance/tools/gate.py --combine build/shards/*.json --json build/gate.json
+        run: python3 -I conformance/tools/gate.py --combine build/shards/*.json --unit-report build/gate-unit.json --json build/gate.json
       - name: Every job passed
         run: |
-          echo "build ${{ needs.build.result }}; rust-tests ${{ needs.rust-tests.result }}; checks ${{ needs.checks-python.result }} and ${{ needs.checks.result }}; determinism ${{ needs.determinism.result }}; gitleaks ${{ needs.gitleaks.result }}; end-to-end ${{ needs.end-to-end.result }} (not written yet)"
-          for r in "${{ needs.build.result }}" "${{ needs.rust-tests.result }}" "${{ needs.checks-python.result }}" "${{ needs.checks.result }}" "${{ needs.determinism.result }}" "${{ needs.gitleaks.result }}"; do
+          echo "unit ${{ needs.unit.result }}; build ${{ needs.build.result }}; rust-tests ${{ needs.rust-tests.result }}; checks ${{ needs.checks-python.result }} and ${{ needs.checks.result }}; determinism ${{ needs.determinism.result }}; gitleaks ${{ needs.gitleaks.result }}; end-to-end ${{ needs.end-to-end.result }} (not written yet)"
+          for r in "${{ needs.unit.result }}" "${{ needs.build.result }}" "${{ needs.rust-tests.result }}" "${{ needs.checks-python.result }}" "${{ needs.checks.result }}" "${{ needs.determinism.result }}" "${{ needs.gitleaks.result }}"; do
             [ "$r" = success ] || exit 1
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

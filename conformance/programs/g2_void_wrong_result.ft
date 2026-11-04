@@ -1,0 +1,4 @@
+// reject: E-TYP-040
+// covers: LANG-06-11
+// X-754: the nearest invalid case stays rejected.
+func use() Int => Void

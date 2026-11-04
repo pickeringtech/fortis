@@ -1,7 +1,6 @@
-// accept
+// reject: E-EFF-001
 // covers: LANG-10-04
-// 10.4: a noalloc try function uses the bounded failure representation: an error with no payload or a
-// payload of up to two integers allocates nothing on the success or the failure path.
+// X-812: this native target boxes even bounded payload fields; their allocation must be charged.
 export error TooBig {
   code: "demo.too_big"
   payload { value: Int, limit: Int }

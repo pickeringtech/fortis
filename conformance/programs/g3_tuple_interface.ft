@@ -1,0 +1,4 @@
+// reject: E-TYP-090
+// X-802, D-590: structural values do not satisfy interface bounds.
+func accepts[T](value: T) Int where T implements Hashable => 1
+func use() { discard accepts((1, 2)) }

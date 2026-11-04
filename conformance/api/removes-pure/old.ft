@@ -7,5 +7,5 @@ export pure func scaled(value: Int, factor: Int) Int => Int.wrappingMul(value, f
 
 export class Meter {
   export reading: Int
-  export Lean func doubled(self) Int => Int.wrappingMul(self.reading, 2)
+  export Lean noalloc func doubled(self) Int => Int.wrappingMul(self.reading, 2)
 }

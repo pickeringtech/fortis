@@ -1,0 +1,20 @@
+// A package's snapshots are in its tests/snapshots/, each named MODULE.NAME.txt: this module's "summary" is
+// tests/snapshots/report.summary.txt (14, X-860).
+import fortis.host { Console }
+
+export func printSummary(totals: List[Int], console: Console) {
+  for total in totals {
+    console.print("order total ${total}")
+  }
+}
+
+func main(console: Console) {
+  let totals: List[Int] = List.of(12, 30)
+  printSummary(totals, console)
+}
+
+test "summary report" (console: Console) {
+  let totals: List[Int] = List.of(12, 30)
+  printSummary(totals, console)
+  expect console.printed() matches snapshot "summary"
+}

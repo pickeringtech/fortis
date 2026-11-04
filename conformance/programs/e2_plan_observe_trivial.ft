@@ -1,0 +1,5 @@
+// reject: E-EFF-030
+// covers: LANG-11-03
+observation Trace { value: Int required: none }
+@observe(Trace)
+noalloc func work() {}

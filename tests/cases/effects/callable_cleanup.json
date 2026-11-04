@@ -1,0 +1,383 @@
+[
+  {
+    "name": "owned_parameter",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n consume(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "unclaimed_consumer",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n consume(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "record_capture",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let holder = { item: move item }\n let f = pure noalloc fn[move holder]() {}\n consume(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "list_callables",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume(fs: owned List[pure noalloc fn() Void]) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let fs = List.of(move f)\n consume(move fs)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "optional_callable",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume(f: owned (pure noalloc fn() Void)?) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let maybe: (pure noalloc fn() Void)? = move f\n consume(move maybe)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "class_field",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { f: pure noalloc fn() Void }\npure noalloc func consume(h: owned Holder) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let h = Holder(f: move f)\n consume(move h)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "class_field_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { f: pure noalloc fn() Void }\nfunc consume(h: owned Holder) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let h = Holder(f: move f)\n consume(move h)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "once_dropped",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume(f: owned pure noalloc fn once() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn once[move item]() {}\n consume(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001",
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "once_called",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume(f: owned pure noalloc fn once() Void) { move f() }\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn once[move item]() {}\n consume(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "once_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn once() Void) { move f() }\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn once[move item]() {}\n consume(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "empty_environment",
+    "input": {
+      "source": "pure noalloc func consume(f: owned pure noalloc fn() Void) {}\npure noalloc func use() { let f = pure noalloc fn() {}\n consume(move f) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "named_function",
+    "input": {
+      "source": "pure noalloc func consume(f: owned pure noalloc fn() Void) {}\npure noalloc func empty() {}\npure noalloc func use() { let f = empty\n consume(move f) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "allocating_cleanup",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { discard String.from(\"x\") } }\nnoalloc func consume(f: owned pure noalloc fn() Void) {}\nfunc use() { let item = Resource()\n let f = pure noalloc fn[move item]() {}\n consume(move f) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "loan_does_not_destroy",
+    "input": {
+      "source": "pure noalloc func borrow(f: pure noalloc fn() Void) { f() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic_consumer",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume[T](f: owned T) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n consume(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "generic_wrapper",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume[U](f: owned U) {}\nfunc wrap[T](f: owned T) { consume(move f) }\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n wrap(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "record_parameter",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume(box: owned { f: pure noalloc fn() Void }) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n consume({ f: move f })\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "nested_environment",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let g = pure noalloc fn[move f]() {}\n consume(move g)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "temporary_environment",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n consume(pure noalloc fn[move item]() {})\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "returned_environment",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\npure noalloc func consume(f: owned pure noalloc fn() Void) {}\nfunc wrap(f: owned pure noalloc fn() Void) pure noalloc fn() Void { return move f }\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let g = wrap(move f)\n consume(move g)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "record_capture_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let holder = { item: move item }\n let f = pure noalloc fn[move holder]() {}\n consume(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "list_callables_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(fs: owned List[pure noalloc fn() Void]) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let fs = List.of(move f)\n consume(move fs)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_callable_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned (pure noalloc fn() Void)?) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let maybe: (pure noalloc fn() Void)? = move f\n consume(move maybe)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nested_environment_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let g = pure noalloc fn[move f]() {}\n consume(move g)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "temporary_environment_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n consume(pure noalloc fn[move item]() {})\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "returned_environment_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn() Void) {}\nfunc wrap(f: owned pure noalloc fn() Void) pure noalloc fn() Void { return move f }\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let g = wrap(move f)\n consume(move g)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "opaque_field_return",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { f: pure noalloc fn() Void }\npure noalloc func consume(f: owned pure noalloc fn() Void) {}\nfunc unwrap(h: owned Holder) pure noalloc fn() Void {\n let Holder(f: cb) = move h\n return move cb\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let h = Holder(f: move f)\n let cb = unwrap(move h)\n consume(move cb)\n console.print(\"after\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "local_async_class",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export work: async fn(Int) Int }\nasync func main(console: Console) {\nlet mut holder = Holder(work: async fn(x: Int) Int => Int.saturatingAdd(x, 2))\nlet n = await (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_async_optional",
+    "input": {
+      "source": "import fortis.host { Console }\nasync func main(console: Console) {\nlet initial: async fn(Int) Int = async fn(x: Int) Int => Int.saturatingAdd(x, 2)\nlet holder: (async fn(Int) Int)? = present(move initial)\nlet n = match move holder { present(first) => { let mut f = move first\n give await f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_async_generic_holder",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder[F] { export work: F }\nasync func main(console: Console) {\nlet mut holder = Holder[async fn(Int) Int](work: async fn(x: Int) Int => Int.saturatingAdd(x, 2))\nlet n = await (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_async_try_class",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export work: async try fn(Int) Int }\nasync try func main(console: Console) {\nlet mut holder = Holder(work: async try fn(x: Int) Int => Int.add(x, 2) or fail)\nlet n = await (holder.work)(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_async_try_optional",
+    "input": {
+      "source": "import fortis.host { Console }\nasync try func main(console: Console) {\nlet initial: async try fn(Int) Int = async try fn(x: Int) Int => Int.add(x, 2) or fail\nlet holder: (async try fn(Int) Int)? = present(move initial)\nlet n = match move holder { present(first) => { let mut f = move first\n give await f(1) or fail }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_async_try_generic_holder",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder[F] { export work: F }\nasync try func main(console: Console) {\nlet mut holder = Holder[async try fn(Int) Int](work: async try fn(x: Int) Int => Int.add(x, 2) or fail)\nlet n = await (holder.work)(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_constructor_environment",
+    "input": {
+      "source": "enum Choice { Empty }\npure noalloc func consume(f: owned pure fn() Choice) {}\npure noalloc func use() { consume(Empty) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_field_overwrite",
+    "input": {
+      "source": "class Holder { export work: async fn() Void }\nasync func use(f: owned async fn() Void) { let mut h = Holder(work: async fn() {})\nh.work = move f\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "local_field_editable_escape",
+    "input": {
+      "source": "class Holder { export work: async fn() Void }\nfunc replace(h: editable Holder, f: owned async fn() Void) { h.work = move f }\nasync func use(f: owned async fn() Void) { let mut h = Holder(work: async fn() {})\nreplace(editable h, move f)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "local_field_branch",
+    "input": {
+      "source": "class Holder { export work: async fn() Void }\nasync func use(flag: Bool, other: owned Holder) { let h = if flag { give Holder(work: async fn() {}) } else { give move other }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "local_field_generic_boundary",
+    "input": {
+      "source": "class Holder { export work: async fn() Void }\npure noalloc func consume[T](x: owned T) {}\nfunc use() { let h = Holder(work: async fn() {})\nconsume(move h) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  }
+]

@@ -1,0 +1,31 @@
+// accept
+// requires: runtime
+// execute: rv.a|failed -1|ok 3
+// D-942: a record bound by `let` whose function field holds a lambda the checker infers `pure`
+// (`{ work: try fn(x: Int) Int { fail A() } }`) is the same native type as a parameter's `{ work: try fn(Int) Int }`:
+// only `try` and `async` change a callable's Rust form, so passing it builds and runs as on the interpreter and the
+// VM (6.9, 8.2, C.1; X-867).
+// covers: LANG-11-01
+import fortis.host { Console }
+
+export error A {
+  code: "rv.a"
+}
+
+try func settle(h: { work: try fn(Int) Int }, x: Int) Int {
+  let n = h.work(x) or fail
+  return n
+}
+
+recovers func main(console: Console) {
+  let failing = { work: try fn(x: Int) Int { fail A() } }
+  let bad = settle(failing, 7) catch e {
+    console.print(e.code)
+    report e
+    recover -1
+  }
+  console.print("failed ${bad}")
+  let fine = { work: try fn(x: Int) Int => x + 0 }
+  let good = settle(fine, 3) or recover 0
+  console.print("ok ${good}")
+}

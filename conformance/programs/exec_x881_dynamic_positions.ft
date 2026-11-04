@@ -1,0 +1,59 @@
+// accept
+// requires: runtime
+// execute: v 3 5 1 6 2 4 7
+// covers: LANG-09-07, LANG-11-01, LANG-08-04
+// D-970, X-880, X-881: the controls. A value that implements the interface and whose destruction does not block
+// becomes `dynamic I` at every position (inside an optional, a tuple element, a record field, a bounded `T`), and each
+// boxing allocates. A `dynamic fn`'s destruction is charged without `block` (X-881), so an `async` function may own
+// one (a class holding one: the shared row x881_dynamic_fn_field_to_dynamic_control; natively D-995).
+import fortis.host { Console }
+
+interface Getter {
+    pure func get(self) Int
+}
+
+class Plain {
+    k: Int
+}
+
+implement Getter for Plain {
+    export pure func get(self) Int => self.k
+}
+
+func mkO(k: Int) dynamic Getter? {
+    let d: dynamic Getter? = Plain(k: k)
+    return move d
+}
+
+func mkT(k: Int) (dynamic Getter, Int) => (Plain(k: k), 1)
+
+func mkR(k: Int) { g: dynamic Getter, n: Int } => { g: Plain(k: k), n: 2 }
+
+func boxO[T](x: owned T) dynamic Getter? where T implements Getter {
+    let d: dynamic Getter? = move x
+    return move d
+}
+
+func mkF(k: Int) dynamic fn() Int {
+    let p = Plain(k: k)
+    return fn [move p]() Int => p.k
+}
+
+async func viaAsync(k: Int) Int {
+    let f = mkF(k)
+    return k
+}
+
+func valueOf(d: dynamic Getter?) Int {
+    return match d {
+        present(g) => g.get()
+        null => 0
+    }
+}
+
+async func main(out: Console) {
+    let (g2, n) = mkT(5)
+    let r = mkR(6)
+    let h = await viaAsync(7)
+    out.print("v ${valueOf(mkO(3))} ${g2.get()} ${n} ${r.g.get()} ${r.n} ${valueOf(boxO(Plain(k: 4)))} ${h}")
+}

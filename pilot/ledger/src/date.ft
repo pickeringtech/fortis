@@ -16,8 +16,8 @@ export error DateRange {
 }
 
 // The smallest and largest day numbers: 0001-01-01 and 9999-12-31, counted from 0000-03-01.
-export const firstDayNumber = 306
-export const lastDayNumber = 3652364
+const firstDayNumber = 306
+const lastDayNumber = 3652364
 
 // A day of the proleptic Gregorian calendar between the years 1 and 9999.
 // The ordering is written by hand (`isBefore`, `compareTo`): a derived `Comparable` is accepted by the checkers
@@ -240,9 +240,11 @@ test "parse bad dates" cases {
   "year 0":         { text: "0000-01-01", code: "ledger.date.range" }
   "empty":          { text: "", code: "ledger.date.syntax" }
 } as row {
+  // the fallback is built before the handler: a failure there would leave `e` unconsumed (10.4, D-904)
+  let fallback = Date.of(1, 1, 1)
   let ok = Date.parse(row.text) catch e {
     expect e.code == row.code
-    recover Date.of(1, 1, 1)
+    recover fallback
   }
   expect ok == Date.of(1, 1, 1)
 }

@@ -4,12 +4,12 @@
 // Expected output: "named x" then "tagged y". Both checkers accept the program. Observed:
 //   bin/fortis run -> "<display>" then "Tagged(tag: y)"
 //   fortisc vm     -> "observed: Named(name: x)|Tagged(tag: y)"
-import fortis.host { Host }
+import fortis.host { Console }
 
 class Named implements Displayable {
   export name: String
-  export pure func display(self, into: editable Builder) Void {
-    editable into.append("named ${self.name}")
+  export pure func display(self, into: editable Builder) {
+    into.append("named ${self.name}")
   }
 }
 
@@ -18,15 +18,14 @@ class Tagged {
 }
 
 implement Displayable for Tagged {
-  pure func display(self, into: editable Builder) Void {
-    editable into.append("tagged ${self.tag}")
+  pure func display(self, into: editable Builder) {
+    into.append("tagged ${self.tag}")
   }
 }
 
-export func main(args: List[String]) Void {
-  let caps = Host.capabilities()
+func main(console: Console) {
   let n = Named(name: "x")
-  caps.console.print("${n}")
+  console.print("${n}")
   let t = Tagged(tag: "y")
-  caps.console.print("${t}")
+  console.print("${t}")
 }

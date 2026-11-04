@@ -12,6 +12,7 @@ import hmac
 import json
 import os
 import sys
+from interpreter import output
 from typing import Dict, List, Optional, Tuple
 
 WITHHOLD, PERMIT_ALL, POLICY = "withhold", "permit-all", "policy"
@@ -109,7 +110,7 @@ def mode() -> Tuple[str, Optional[Policy]]:
                     _mode = (POLICY, parse(f.read()))
             except (OSError, PolicyError) as e:
                 why = e if isinstance(e, PolicyError) else "unreadable"
-                sys.stderr.write(f"telemetry: policy {v}: {why}; every captured field is withheld\n")
+                output.write(sys.stderr, f"telemetry: policy {v}: {why}; every captured field is withheld\n")
                 _mode = (WITHHOLD, None)
     return _mode
 
@@ -123,4 +124,4 @@ def observe(schema: str, version: int, function: Optional[str], outcome: Optiona
             fields: List[Tuple[str, str]], truncated: List[str]) -> None:
     m, p = mode()
     if m == POLICY and p is not None:
-        p.channel.write(p.canonical(schema, version, function, outcome, fields, truncated).encode("ascii"))
+        output.write(p.channel, p.canonical(schema, version, function, outcome, fields, truncated).encode("ascii"))

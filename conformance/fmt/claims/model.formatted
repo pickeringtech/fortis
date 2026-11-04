@@ -1,0 +1,52 @@
+// execute: 3|4 1 1|saved 4|4 0
+// covers: LANG-11-01, LANG-11-05
+// `fmt --claims` writes `pure` and `noalloc` where the effect report says they hold (R30, X-856): private
+// functions and methods only, after any contract, never on an interface member's implementation.
+import fortis.host { Console }
+
+export error BadLine {
+  code: "demo.bad_line"
+  payload { value: Int }
+}
+
+contract Plain {
+  pure
+}
+
+pure try func parseLine(n: Int) Int {
+  if n < 0 {
+    fail BadLine(value: n)
+  }
+  return n
+}
+
+pure noalloc func total(a: Int, b: Int) Int => Int.wrappingAdd(a, b)
+
+Plain noalloc func next(n: Int) Int => Int.wrappingAdd(n, 1)
+
+interface Shape {
+  func area(self) Int
+}
+
+class Square implements Shape {
+  export side: Int
+  func area(self) Int => Int.wrappingMul(self.side, self.side)
+  pure noalloc func half(self) Int => self.side / 2
+}
+
+export func twice(x: Int) Int => Int.wrappingMul(x, 2)
+
+try func save(console: Console, n: Int) Int {
+  let v = parseLine(n) or fail
+  console.print("saved ${v}")
+  return v
+}
+
+recovers func main(console: Console) {
+  console.print("${total(1, 2)}")
+  let s = Square(side: 2)
+  console.print("${s.area()} ${s.half()} ${next(0)}")
+  let kept = save(console, twice(2)) or recover 0
+  let lost = save(console, -1) or recover 0
+  console.print("${kept} ${lost}")
+}

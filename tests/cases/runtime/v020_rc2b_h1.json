@@ -1,0 +1,64 @@
+[
+ {
+  "name": "for_range_bound_in_flight",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") } }\ntry func risky(k: Int) Int {\n if k > 0 {\n  return k\n }\n fail Bad()\n}\nfunc take(r: owned Resource, n: Int) Int => n\nfunc mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())\ntry func sum(c: Shared[Console], k: Int) Int {\n let local = mk(c, \"local\")\n let mut total = 0\n for i in 0..<take(mk(c, \"own\"), risky(k) or fail) {\n  total = Int.saturatingAdd(total, i)\n }\n return total\n}\nrecovers func main(out: Console) {\n let console = Shared.create(move out)\n let a = sum(console.retain(), 3) or recover 0\n console.print(\"ok ${a}\")\n let b = sum(console.retain(), 0) or recover 0\n console.print(\"fail ${b}\")\n}\n"
+  },
+  "expect": [
+   "cleanup own",
+   "cleanup local",
+   "ok 3",
+   "cleanup own",
+   "cleanup local",
+   "fail 0"
+  ]
+ },
+ {
+  "name": "map_and_set_display",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text\nfunc show[T](a: T) String where T implements Displayable {\n let mut b = text.Builder.create()\n a.display(into: editable b)\n return b.finish()\n}\nfunc main(out: Console) {\n let mut m: Map[String, Int] = Map.default()\n m.set(\"b\", 2)\n m.set(\"a\", 1)\n let mut st: Set[Int] = Set.default()\n discard st.add(3)\n discard st.add(1)\n let none: Map[Int, Int] = Map.default()\n out.print(\"${m} ${st} ${none}\")\n out.print(\"${show(m)} ${show(st)} ${show(none)}\")\n let mut b = text.Builder.create()\n m.display(into: editable b)\n st.display(into: editable b)\n out.print(b.finish())\n}\n"
+  },
+  "expect": [
+   "{b: 2, a: 1} {3, 1} {}",
+   "{b: 2, a: 1} {3, 1} {}",
+   "{b: 2, a: 1}{3, 1}"
+  ]
+ },
+ {
+  "name": "map_and_set_equality",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Holder derive Equatable {\n m: Map[Int, Int]\n}\nfunc main(out: Console) {\n let mut a: Map[Int, Int] = Map.default()\n a.set(1, 10)\n a.set(2, 20)\n let mut b: Map[Int, Int] = Map.default()\n b.set(2, 20)\n b.set(1, 10)\n let mut c: Map[Int, Int] = Map.default()\n c.set(1, 10)\n c.set(2, 21)\n let mut s: Set[Int] = Set.default()\n discard s.add(1)\n discard s.add(2)\n let mut t: Set[Int] = Set.default()\n discard t.add(2)\n discard t.add(1)\n let mut u: Set[Int] = Set.default()\n discard u.add(1)\n out.print(\"${a == b} ${a == c} ${a != c} ${s == t} ${s == u}\")\n out.print(\"${Holder(m: move a) == Holder(m: move b)}\")\n}\n"
+  },
+  "expect": [
+   "true false true true false",
+   "true"
+  ]
+ },
+ {
+  "name": "generic_associated_function_deep_optional",
+  "input": {
+   "source": "import fortis.host { Console }\nfunc show1(x: Int?) String {\n return match x {\n  present(n) => \"p(${n})\"\n  null => \"null\"\n }\n}\nfunc show2(x: (Int?)?) String {\n return match x {\n  present(y) => \"p(${show1(y)})\"\n  null => \"null\"\n }\n}\nfunc show3(x: ((Int?)?)?) String {\n return match x {\n  present(y) => \"p(${show2(y)})\"\n  null => \"null\"\n }\n}\nclass Util {\n func deepA[T](x: owned T?) (T?)? => present(move x)\n}\nfunc main(out: Console) {\n let n: Int? = null\n let a: ((Int?)?)? = Util.deepA(n)\n let s: (Int?)? = Util.deepA(n)\n out.print(\"${show3(a)} ${show2(s)}\")\n}\n"
+  },
+  "expect": [
+   "p(p(null)) p(null)"
+  ]
+ },
+ {
+  "name": "generic_method_deep_optional",
+  "input": {
+   "source": "import fortis.host { Console }\nfunc show1(x: Int?) String {\n return match x {\n  present(n) => \"p(${n})\"\n  null => \"null\"\n }\n}\nfunc show2(x: (Int?)?) String {\n return match x {\n  present(y) => \"p(${show1(y)})\"\n  null => \"null\"\n }\n}\nfunc show3(x: ((Int?)?)?) String {\n return match x {\n  present(y) => \"p(${show2(y)})\"\n  null => \"null\"\n }\n}\nclass Maker {\n n: Int\n func deepM[T](self, x: owned T?) (T?)? => present(move x)\n}\nfunc main(out: Console) {\n let n: Int? = null\n let m = Maker(n: 0)\n let a: ((Int?)?)? = m.deepM(n)\n out.print(show3(a))\n}\n"
+  },
+  "expect": [
+   "p(p(null))"
+  ]
+ },
+ {
+  "name": "recover_success_deep_optional",
+  "input": {
+   "source": "import fortis.host { Console }\nfunc show1(x: Int?) String {\n return match x {\n  present(n) => \"p(${n})\"\n  null => \"null\"\n }\n}\nfunc show2(x: (Int?)?) String {\n return match x {\n  present(y) => \"p(${show1(y)})\"\n  null => \"null\"\n }\n}\nfunc show3(x: ((Int?)?)?) String {\n return match x {\n  present(y) => \"p(${show2(y)})\"\n  null => \"null\"\n }\n}\nexport error Bad {\n code: \"demo.bad\"\n}\ntry func opt(k: Int) Int? {\n if k > 0 {\n  return k\n }\n if k == 0 {\n  return null\n }\n fail Bad()\n}\nrecovers func main(out: Console) {\n let a: (Int?)? = opt(0) or recover null\n let b: (Int?)? = opt(-1) or recover null\n let c: (Int?)? = opt(0) catch err {\n  recover null\n }\n let d: ((Int?)?)? = opt(1) or recover null\n out.print(\"${show2(a)} ${show2(b)} ${show2(c)} ${show3(d)}\")\n}\n"
+  },
+  "expect": [
+   "p(null) null p(null) p(p(p(1)))"
+  ]
+ }
+]

@@ -1,0 +1,70 @@
+// accept
+// requires: runtime
+// execute: 7 4 9|7 4 9|7 4 9|7 4|7 4 9|7 4 7|8 4 9|7 4 9
+// covers: LANG-06-08, LANG-07-06
+import fortis.host { Console }
+func first[T](xs: List[T]) T? from xs { return xs.get(0) }
+func again[T](xs: List[T]) T? from xs {
+  let result = first(alias xs)
+  return result
+}
+func describe(x: (String?)?) Int {
+  return match x {
+    present(y) => match y {
+      present(s) => s.scalarCount()
+      null => 7
+    }
+    null => 9
+  }
+}
+func narrowed(x: (String?)?) Int {
+  if x != null {
+    if x != null { return x.scalarCount() }
+    return 7
+  }
+  return 9
+}
+func forwarded(x: (String?)?) Int { return describe(x) }
+func inner(x: String?) Int {
+  return match x { present(s) => s.scalarCount()
+    null => 7 }
+}
+func narrowedForward(x: (String?)?) Int {
+  if x != null { return inner(x) }
+  return 9
+}
+func coalesced(x: (String?)?) Int { return inner(x ?? null) }
+func narrowedCoalesce(x: (String?)?) Int {
+  if x != null {
+    let text = x ?? "fallback"
+    return text.scalarCount()
+  }
+  return 9
+}
+func narrowedAlias(x: (String?)?) Int {
+  if x != null {
+    let value = alias x
+    return inner(value)
+  }
+  return 9
+}
+class Bag[T] {
+  items: List[T]
+  func first(self) T? from self { return self.items.get(0) }
+}
+func main(console: Console) {
+  let xs: List[String?] = List.of(null)
+  let ys: List[String?] = List.of("text")
+  let empty: List[String?] = List.default()
+  let stored = again(alias xs)
+  console.print("${describe(stored)} ${describe(first(alias ys))} ${describe(first(alias empty))}")
+  console.print("${narrowed(stored)} ${narrowed(first(alias ys))} ${narrowed(first(alias empty))}")
+  console.print("${forwarded(stored)} ${forwarded(first(alias ys))} ${forwarded(first(alias empty))}")
+  let bag: Bag[String?] = Bag(items: List.of(null))
+  let deeper: List[(String?)?] = List.of(present("text"))
+  console.print("${describe(bag.first())} ${describe(first(alias deeper) ?? null)}")
+  console.print("${narrowedForward(stored)} ${narrowedForward(first(alias ys))} ${narrowedForward(first(alias empty))}")
+  console.print("${coalesced(stored)} ${coalesced(first(alias ys))} ${coalesced(first(alias empty))}")
+  console.print("${narrowedCoalesce(stored)} ${narrowedCoalesce(first(alias ys))} ${narrowedCoalesce(first(alias empty))}")
+  console.print("${narrowedAlias(stored)} ${narrowedAlias(first(alias ys))} ${narrowedAlias(first(alias empty))}")
+}

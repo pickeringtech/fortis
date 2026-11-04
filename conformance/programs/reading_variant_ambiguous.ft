@@ -1,0 +1,5 @@
+// reject: E-TYP-040
+// covers: LANG-06-01
+enum Size derive Equatable { Large }
+class Large {}
+func same(s: Size) Bool => s == Large

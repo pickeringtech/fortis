@@ -1,0 +1,114 @@
+// A cleanup's closure that fails, or a cleanup abandoned, after its case has ended (LR 14, X-873, X-874, X-878):
+// the case keeps the verdict it ended with, the first failure standing; natively a cleanup left by an unwinding
+// while the case already unwinds never aborts the run, and a later `report` is still its function's own
+// (`reported_by: "report"`), on every runner. A cleanup that fails does not excuse the others: the values the block
+// still owes are destroyed, and a later cleanup's `report` is written, on every runner (7.9, X-878, D-998). Steps:
+// "before" none, the two closures 2 (the second hook's cleanup and its closure; the first hook's cleanup none, the
+// case has ended), the later cleanup 2 (the hook's cleanup and its closure; `Loud`'s cleanup none), the top-level
+// failure none, the closure's failure 1 (the lambda), the abandoned cleanup none of the budget, the report 1
+// (`tell`), "ran out" all that is left (`forever`), "after" none. tests/cases/testing/step_budget.json runs it on all
+// three runners.
+export error Oops {
+    code: "t.oops"
+}
+
+func forever(n: Int) Int {
+    let mut i = n
+    while i >= 0 {
+        i = Int.wrappingAdd(i, 1)
+    }
+    return i
+}
+
+func tell(n: Int) Int {
+    report Oops()
+    return n
+}
+
+class Hook {
+    f: dynamic fn() Int
+    cleanup(editable self) {
+        let cb = alias self.f
+        discard cb()
+    }
+}
+
+class Loud {
+    n: Int
+    cleanup(editable self) {
+        discard tell(self.n)
+    }
+}
+
+class Calls {
+    n: Int
+    cleanup(editable self) {
+        discard forever(self.n)
+    }
+}
+
+test "before" {
+    expect 1 == 1
+}
+
+test "two closures fail in a passing case" {
+    let a = Hook(f: fn() Int {
+        expect 1 == 2
+        return 1
+    })
+    let b = Hook(f: fn() Int {
+        expect 3 == 4
+        return 1
+    })
+    expect 5 == 5
+}
+
+test "a later cleanup after a failing closure" {
+    let a = Loud(n: 1)
+    let b = Hook(f: fn() Int {
+        expect 15 == 16
+        return 1
+    })
+    expect 5 == 5
+}
+
+test "a failed expectation, then the cleanup's closure fails" {
+    let h = Hook(f: fn() Int {
+        expect 5 == 6
+        return 1
+    })
+    expect 11 == 12
+}
+
+test "a failed expectation in a closure, then the cleanup's closure fails" {
+    let h = Hook(f: fn() Int {
+        expect 5 == 6
+        return 1
+    })
+    let g = fn(n: Int) Int {
+        expect n == 0
+        return n
+    }
+    discard g(2)
+}
+
+test "a failed case, its cleanup abandoned" {
+    let c = Calls(n: 1)
+    expect 13 == 14
+}
+
+test "a report after" {
+    expect tell(3) == 3
+}
+
+test "ran out, then the cleanup's closure fails" {
+    let h = Hook(f: fn() Int {
+        expect 7 == 8
+        return 1
+    })
+    expect forever(1) == 2
+}
+
+test "after" {
+    expect 2 == 2
+}

@@ -1,0 +1,164 @@
+[
+  {
+    "seed": 775,
+    "case": 99,
+    "fixture": "conformance/programs/exec_b5_d790_outcome_timeout.ft",
+    "toolchain_revision": "ef5a538129e2ecfc747fc4fe4f613dae4fa5ba95",
+    "observed": {
+      "interpreter": {
+        "status": -9,
+        "stdout": "",
+        "stderr": "",
+        "problem": "timeout",
+        "seconds": 20.1669
+      },
+      "vm": {
+        "status": 0,
+        "stdout": "30\n",
+        "stderr": "=== /tmp/fortis-soundness-zg0hdv7b/soundness_310860.ft\nobserved: 30\ntrace: \n",
+        "problem": null,
+        "seconds": 1.3764
+      },
+      "native": {
+        "status": 0,
+        "stdout": "30\n",
+        "stderr": "",
+        "problem": null,
+        "seconds": 0.0053
+      }
+    },
+    "reduction": {
+      "attempts": 0,
+      "exhausted": true
+    },
+    "replay": {
+      "interpreter": {
+        "status": 0,
+        "stdout": "30\n",
+        "problem": null,
+        "seconds": 8.8047
+      },
+      "vm": {
+        "status": 0,
+        "stdout": "30\n",
+        "problem": null,
+        "seconds": 0.8199
+      },
+      "native": {
+        "status": 0,
+        "stdout": "30\n",
+        "problem": null,
+        "seconds": 0.0032
+      }
+    },
+    "command": "timeout 2m python3 -I conformance/tools/soundness_check.py --replay conformance/known-defects/d790_outcome_timeout.json --seconds 110 --strict"
+  },
+  {
+    "seed": 775,
+    "case": 100,
+    "fixture": "conformance/programs/exec_b5_d790_loan_timeout.ft",
+    "toolchain_revision": "ef5a538129e2ecfc747fc4fe4f613dae4fa5ba95",
+    "observed": {
+      "interpreter": {
+        "status": -9,
+        "stdout": "loan 14\ndrop 14\n14\n",
+        "stderr": "",
+        "problem": "timeout",
+        "seconds": 20.0361
+      },
+      "vm": {
+        "status": 0,
+        "stdout": "loan 14\ndrop 14\n14\n",
+        "stderr": "=== /tmp/fortis-soundness-zg0hdv7b/soundness_310860.ft\nobserved: loan 14|drop 14|14\ntrace: drop Cell\n",
+        "problem": null,
+        "seconds": 1.2188
+      },
+      "native": {
+        "status": 0,
+        "stdout": "loan 14\ndrop 14\n14\n",
+        "stderr": "",
+        "problem": null,
+        "seconds": 0.0044
+      }
+    },
+    "reduction": {
+      "attempts": 0,
+      "exhausted": true
+    },
+    "replay": {
+      "interpreter": {
+        "status": 0,
+        "stdout": "loan 14\ndrop 14\n14\n",
+        "problem": null,
+        "seconds": 4.322
+      },
+      "vm": {
+        "status": 0,
+        "stdout": "loan 14\ndrop 14\n14\n",
+        "problem": null,
+        "seconds": 0.2644
+      },
+      "native": {
+        "status": 0,
+        "stdout": "loan 14\ndrop 14\n14\n",
+        "problem": null,
+        "seconds": 0.0016
+      }
+    },
+    "command": "timeout 2m python3 -I conformance/tools/soundness_check.py --replay conformance/known-defects/d790_loan_timeout.json --seconds 110 --strict"
+  },
+  {
+    "seed": 775,
+    "case": 184,
+    "fixture": "conformance/programs/exec_b5_d790_generic_timeout.ft",
+    "toolchain_revision": "ef5a538129e2ecfc747fc4fe4f613dae4fa5ba95",
+    "observed": {
+      "interpreter": {
+        "status": -9,
+        "stdout": "",
+        "stderr": "",
+        "problem": "timeout",
+        "seconds": 20.0687
+      },
+      "vm": {
+        "status": 0,
+        "stdout": "value -9\n",
+        "stderr": "=== /tmp/fortis-soundness-zg0hdv7b/soundness_310860.ft\nobserved: value -9\ntrace: \n",
+        "problem": null,
+        "seconds": 1.8262
+      },
+      "native": {
+        "status": 0,
+        "stdout": "value -9\n",
+        "stderr": "",
+        "problem": null,
+        "seconds": 0.0046
+      }
+    },
+    "reduction": {
+      "attempts": 0,
+      "exhausted": true
+    },
+    "replay": {
+      "interpreter": {
+        "status": 0,
+        "stdout": "value -9\n",
+        "problem": null,
+        "seconds": 4.021
+      },
+      "vm": {
+        "status": 0,
+        "stdout": "value -9\n",
+        "problem": null,
+        "seconds": 0.2643
+      },
+      "native": {
+        "status": 0,
+        "stdout": "value -9\n",
+        "problem": null,
+        "seconds": 0.0015
+      }
+    },
+    "command": "timeout 2m python3 -I conformance/tools/soundness_check.py --replay conformance/known-defects/d790_generic_timeout.json --seconds 110 --strict"
+  }
+]

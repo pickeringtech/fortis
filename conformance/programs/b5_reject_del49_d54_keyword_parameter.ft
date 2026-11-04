@@ -1,0 +1,9 @@
+// reject: E-SYN-002
+// B5 verified D-54.6 on both checkers and all three backends.
+import fortis.host { Console }
+
+pure func show(from: Int) Int => from
+
+func main(console: Console) {
+  console.print("${show(3)}")
+}

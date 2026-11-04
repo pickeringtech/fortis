@@ -1,0 +1,18 @@
+// accept
+// requires: runtime
+// execute: anonymous|Bo
+// covers: LANG-06-08
+
+import fortis.host { Console }
+
+pure func nickname(name: String?) String {
+  if name != null {
+    return copy name
+  }
+  return "anonymous"
+}
+
+func main(console: Console) {
+  console.print(nickname(null))
+  console.print(nickname("Bo"))
+}

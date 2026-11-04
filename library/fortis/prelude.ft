@@ -22,6 +22,8 @@ export class Int {
   export trusted pure try func rem(a: Int, b: Int) Int
   // intrinsic: a * 2^bits; fails `numeric.shift_range` unless 0 <= bits < 64 and `numeric.overflow` when the result is out of range; O(1)
   export trusted pure try func shiftLeft(a: Int, bits: Int) Int
+  // intrinsic: arithmetic right shift, failing numeric.shift_range unless bits is in 0..63; no allocation; O(1)
+  export trusted pure try func shiftRight(a: Int, bits: Int) Int
   // intrinsic: addition modulo 2^64 into [-2^63, 2^63-1]; total; O(1)
   export trusted pure func wrappingAdd(a: Int, b: Int) Int
   // intrinsic: subtraction modulo 2^64; total; O(1)
@@ -114,6 +116,8 @@ export class String {
   export trusted pure func endsWith(self, suffix: StringView) Bool
   // intrinsic: the pieces between the non-overlapping occurrences of separator, found left to right, as owned strings; a separator at either end gives an empty piece there, a text without the separator gives one piece (itself), and an empty separator occurs nowhere, so it gives one piece; allocates; O(n) in bytes
   export trusted pure func split(self, separator: StringView) List[String]
+  // intrinsic: two owned strings at the first delimiter, null if absent; an empty delimiter splits at the start; allocates; O(n * m)
+  export trusted pure func splitOnce(self, delimiter: StringView) (String, String)?
   // intrinsic: the lines of the text as owned strings, each ended by a line feed or by a carriage return and a line feed (neither stays in the line); the text after the last terminator is a line only when it is not empty, so "" has no lines and "a\n" has one; a carriage return not before a line feed stays in the line; allocates; O(n) in bytes
   export trusted pure func lines(self) List[String]
   // intrinsic: a copy of the text with every non-overlapping occurrence of old, found left to right, replaced by new; an empty old occurs nowhere, so the copy is unchanged; allocates; O(n) in bytes plus the find cost
@@ -178,6 +182,8 @@ export class StringView {
   export trusted pure func endsWith(self, suffix: StringView) Bool
   // intrinsic: the pieces between the non-overlapping occurrences of separator, found left to right, as owned strings; a separator at either end gives an empty piece there, a text without the separator gives one piece (itself), and an empty separator occurs nowhere, so it gives one piece; allocates; O(n) in bytes
   export trusted pure func split(self, separator: StringView) List[String]
+  // intrinsic: two owned strings at the first delimiter, null if absent; an empty delimiter splits at the start; allocates; O(n * m)
+  export trusted pure func splitOnce(self, delimiter: StringView) (String, String)?
   // intrinsic: the lines of the text as owned strings, each ended by a line feed or by a carriage return and a line feed (neither stays in the line); the text after the last terminator is a line only when it is not empty, so "" has no lines and "a\n" has one; a carriage return not before a line feed stays in the line; allocates; O(n) in bytes
   export trusted pure func lines(self) List[String]
   // intrinsic: a copy of the text with every non-overlapping occurrence of old, found left to right, replaced by new; an empty old occurs nowhere, so the copy is unchanged; allocates; O(n) in bytes plus the find cost
@@ -553,7 +559,66 @@ export class List[T] {
     }
     return move out
   }
-  // copies of the elements ordered by key(element), smaller keys first, elements with equal keys in their original order (a stable merge sort over indexes); key is called once per element (X-479); allocates; O(n log n) comparisons plus n callbacks
+  // checked sum of projected integers in order; empty is zero; stops on numeric.overflow; O(n) plus callback cost (X-782)
+  export pure try func sumOf(self, value: pure fn(T) Int) Int {
+    let mut total = 0
+    for item in self {
+      total = Int.add(total, value(item)) or fail
+    }
+    return total
+  }
+  // the number of elements satisfying holds; O(n) plus callback cost (X-782)
+  export pure func countBy(self, holds: pure fn(T) Bool) Int {
+    let mut count = 0
+    for item in self {
+      if holds(item) {
+        count = Int.wrappingAdd(count, 1)
+      }
+    }
+    return count
+  }
+  // an owned copy of the first element with the least key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782)
+  export pure func minBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable {
+    let mut best: T? = null
+    let mut bestKey: K? = null
+    for item in self {
+      let current = key(item)
+      let selected = match bestKey {
+        present(previous) => current < previous
+        null => true
+      }
+      if selected {
+        best = copy item
+        bestKey = move current
+      }
+    }
+    return move best
+  }
+  // an owned copy of the first element with the greatest key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782)
+  export pure func maxBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable {
+    let mut best: T? = null
+    let mut bestKey: K? = null
+    for item in self {
+      let current = key(item)
+      let selected = match bestKey {
+        present(previous) => current > previous
+        null => true
+      }
+      if selected {
+        best = copy item
+        bestKey = move current
+      }
+    }
+    return move best
+  }
+  // copies into a set using checked key identity, keeping first occurrence order; allocates; expected O(n) plus copying (X-782)
+  export pure func toSet(self) Set[T] where T implements Copyable, T implements Hashable {
+    let mut out: Set[T] = Set.default()
+    for item in self {
+      discard editable out.add(copy item)
+    }
+    return move out
+  }
   export pure func sortedBy[K](self, key: pure fn(T) K) List[T] where T implements Copyable, K implements Comparable {
     let keys = self.map(key)
     let n = keys.count()
@@ -952,7 +1017,66 @@ export class ListView[T] {
     }
     return move out
   }
-  // copies of the elements ordered by key(element), smaller keys first, elements with equal keys in their original order (a stable merge sort over indexes); key is called once per element (X-479); allocates; O(n log n) comparisons plus n callbacks
+  // checked sum of projected integers in order; empty is zero; stops on numeric.overflow; O(n) plus callback cost (X-782)
+  export pure try func sumOf(self, value: pure fn(T) Int) Int {
+    let mut total = 0
+    for item in self {
+      total = Int.add(total, value(item)) or fail
+    }
+    return total
+  }
+  // the number of elements satisfying holds; O(n) plus callback cost (X-782)
+  export pure func countBy(self, holds: pure fn(T) Bool) Int {
+    let mut count = 0
+    for item in self {
+      if holds(item) {
+        count = Int.wrappingAdd(count, 1)
+      }
+    }
+    return count
+  }
+  // an owned copy of the first element with the least key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782)
+  export pure func minBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable {
+    let mut best: T? = null
+    let mut bestKey: K? = null
+    for item in self {
+      let current = key(item)
+      let selected = match bestKey {
+        present(previous) => current < previous
+        null => true
+      }
+      if selected {
+        best = copy item
+        bestKey = move current
+      }
+    }
+    return move best
+  }
+  // an owned copy of the first element with the greatest key, null when empty; computes each key once; O(n) plus callback and copy cost (X-782)
+  export pure func maxBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable {
+    let mut best: T? = null
+    let mut bestKey: K? = null
+    for item in self {
+      let current = key(item)
+      let selected = match bestKey {
+        present(previous) => current > previous
+        null => true
+      }
+      if selected {
+        best = copy item
+        bestKey = move current
+      }
+    }
+    return move best
+  }
+  // copies into a set using checked key identity, keeping first occurrence order; allocates; expected O(n) plus copying (X-782)
+  export pure func toSet(self) Set[T] where T implements Copyable, T implements Hashable {
+    let mut out: Set[T] = Set.default()
+    for item in self {
+      discard editable out.add(copy item)
+    }
+    return move out
+  }
   export pure func sortedBy[K](self, key: pure fn(T) K) List[T] where T implements Copyable, K implements Comparable {
     let keys = self.map(key)
     let n = keys.count()
@@ -1271,7 +1395,7 @@ export class AtomicInt {
   // intrinsic: an atomic integer holding value; O(1)
   export trusted pure func create(value: Int) AtomicInt
   // intrinsic: the current value (seqcst); O(1)
-  export trusted pure func load(self) Int
+  export trusted func load(self) Int
   // intrinsic: replaces the value (seqcst); O(1)
   export trusted func store(self, value: Int)
   // intrinsic: adds delta with wrapping and returns the previous value (seqcst); O(1)
@@ -1281,7 +1405,7 @@ export class AtomicBool {
   // intrinsic: an atomic boolean holding value; O(1)
   export trusted pure func create(value: Bool) AtomicBool
   // intrinsic: the current value (seqcst); O(1)
-  export trusted pure func load(self) Bool
+  export trusted func load(self) Bool
   // intrinsic: replaces the value (seqcst); O(1)
   export trusted func store(self, value: Bool)
 }

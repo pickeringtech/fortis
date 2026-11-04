@@ -4,9 +4,9 @@
   "normative": "Language Reference 11.6, 15",
   "adapter": "compiler/crates/fortis-native/src/host.rs",
   "handle": {
-    "representation": "a zero-sized Copy struct with a private constructor (Appendix C.1)",
-    "ownership": "carries no state, so a copy is the capability itself; a future that holds one owns it and may be detached",
-    "created_by": "Host.capabilities(), called once by main (11.6); every other handle of this type is derived from that one"
+    "representation": "a Copy handle selecting the live console or the current recording test console",
+    "ownership": "a copy names the same console; the test activation owns its recording state",
+    "created_by": "Runtime entry parameters or one Host.capabilities() call in main (11.6); deterministic test parameters are the other creation point (14, X-817)."
   },
   "operations": {
     "print": {
@@ -16,11 +16,25 @@
         "result": "none"
       },
       "effects": [
-        "io"
+        "io",
+        "alloc"
       ],
       "failures": [],
-      "allocation": "none: the text and a line feed are written to the locked standard output as they are",
+      "allocation": "Queued output owns its encoded bytes (X-813, X-814); the native allocation probe counts this at completion. Every call permits alloc.",
       "cancellation": "not a cancellation point: the operation completes; a cancellation of the task is observed at its next await (12.4)"
+    },
+    "printed": {
+      "ownership": {
+        "receiver": "a read loan of the handle",
+        "result": "an owned snapshot List[String]"
+      },
+      "effects": [
+        "io",
+        "alloc"
+      ],
+      "failures": [],
+      "allocation": "The snapshot copies the lines recorded by this test console (X-817).",
+      "cancellation": "not a cancellation point; permitted only in test code (14)"
     }
   },
   "violation": {

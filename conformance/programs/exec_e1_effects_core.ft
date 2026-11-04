@@ -1,0 +1,25 @@
+// accept
+// execute: 1\n2\n3\n
+// covers: LANG-08-02, LANG-08-04, LANG-11-01, LANG-11-02
+// X-755, X-759: forward summaries and a borrowed fn mut called repeatedly by both helper forms.
+import fortis.host { Console }
+pure func first() Int => second()
+func second() Int => third()
+func third() Int => fourth()
+func fourth() Int => 1
+func visit(f: fn mut() Void) { f() }
+func oldVisit(f: editable fn mut() Void) { f() }
+func main(out: Console) {
+  out.print("${first()}")
+  let mut n = 1
+  {
+    let mut bump = fn mut[editable n]() Void { n = Int.saturatingAdd(n, 1) }
+    visit(bump)
+  }
+  out.print("${n}")
+  {
+    let mut bump = fn mut[editable n]() Void { n = Int.saturatingAdd(n, 1) }
+    oldVisit(editable bump)
+  }
+  out.print("${n}")
+}

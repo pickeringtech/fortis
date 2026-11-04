@@ -1,0 +1,17 @@
+// accept
+// requires: runtime
+// execute: 5
+// B5 verified D-55.5 on both checkers and all three backends.
+import fortis.host { Host }
+
+pure func wrap[T](value: T) T? where T implements Copyable {
+  let mut out: T? = null
+  out = copy value
+  return move out
+}
+
+export func main(args: List[String]) Void {
+  let caps = Host.capabilities()
+  let w: Int? = wrap(5)
+  caps.console.print("${w ?? 0}")
+}

@@ -4,4 +4,4 @@
 contract PureCalculation {
   pure
 }
-PureCalculation func double(n: Int) Int => Int.wrappingAdd(n, n)
+PureCalculation pure func double(n: Int) Int => Int.wrappingAdd(n, n)

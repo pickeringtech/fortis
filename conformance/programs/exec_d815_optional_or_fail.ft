@@ -1,0 +1,31 @@
+// accept
+// requires: runtime
+// execute: 7:9:3
+// reports: runtime-failure:d815.inner_absent|runtime-failure:d815.outer_absent
+// covers: LANG-06-08, LANG-10-01
+import fortis.host { Console }
+error OuterAbsent {
+  code: "d815.outer_absent"
+}
+error InnerAbsent {
+  code: "d815.inner_absent"
+}
+try func outer(x: (Int?)?) Int? => x or fail OuterAbsent()
+try func inner(x: Int?) Int => x or fail InnerAbsent()
+try func both(x: (Int?)?) Int {
+  let value = outer(x) or fail
+  return inner(value) or fail
+}
+func main(console: Console) {
+  let missing: Int? = null
+  let a: (Int?)? = present(missing)
+  let b: (Int?)? = null
+  let c: (Int?)? = present(present(3))
+  let x = both(a) catch e { report e
+    recover 7 }
+  let y = both(b) catch e { report e
+    recover 9 }
+  let z = both(c) catch e { report e
+    recover 0 }
+  console.print("${x}:${y}:${z}")
+}

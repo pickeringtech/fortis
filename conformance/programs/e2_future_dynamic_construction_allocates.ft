@@ -1,0 +1,5 @@
+// reject: E-EFF-001
+// covers: LANG-11-03, LANG-12-01
+interface Work { noalloc async func run(self) Int }
+class Worker implements Work { export noalloc async func run(self) Int => 7 }
+noalloc func skip(worker: dynamic Work) { discard worker.run() }

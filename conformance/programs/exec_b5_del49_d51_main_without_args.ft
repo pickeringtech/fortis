@@ -1,0 +1,10 @@
+// accept
+// requires: runtime
+// execute: hi
+// B5 verified D-51.2 on both checkers and all three backends.
+import fortis.host { Host }
+
+export func main() Void {
+  let caps = Host.capabilities()
+  caps.console.print("hi")
+}

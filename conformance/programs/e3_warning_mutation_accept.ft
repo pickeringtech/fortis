@@ -1,0 +1,7 @@
+// accept
+// covers: LANG-11-02
+func count() Int {
+  let mut n = 0
+  n = 1
+  return n
+}

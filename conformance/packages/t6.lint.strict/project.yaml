@@ -1,0 +1,5 @@
+name: t6.lint.strict
+version: 1.0.0
+entry: main
+lint:
+  level: strict

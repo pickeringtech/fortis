@@ -1,0 +1,15 @@
+// accept
+// execute: 3
+// covers: LANG-08-04, LANG-11-03
+import fortis.host { Console }
+func make() dynamic fn(Int) Int {
+  let base = 2
+  return fn[base](x: Int) Int => Int.saturatingAdd(x, base)
+}
+noalloc func transfer(f: owned dynamic fn(Int) Int) dynamic fn(Int) Int => move f
+func main(console: Console) {
+  let f = make()
+  let mut g = transfer(move f)
+  let n = g(1)
+  console.print("${n}")
+}

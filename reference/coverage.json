@@ -1,0 +1,49 @@
+{
+  "excluded": [
+    "testDecl",
+    "propertyDecl",
+    "examplesBlock",
+    "errorDecl",
+    "type",
+    "typeRef",
+    "refinement",
+    "failureClause",
+    "observationDecl",
+    "constDecl"
+  ],
+  "roots": [
+    "funcBody",
+    "fieldDecl",
+    "cleanupDecl",
+    "aspectPart",
+    "param"
+  ],
+  "lines": [
+    "statement",
+    "expr",
+    "constExpr",
+    "constTerm",
+    "outcomeExpr",
+    "coalesceExpr",
+    "orExpr",
+    "andExpr",
+    "bitOrExpr",
+    "bitXorExpr",
+    "bitAndExpr",
+    "equalityExpr",
+    "relationalExpr",
+    "shiftExpr",
+    "additiveExpr",
+    "multiplicativeExpr",
+    "asExpr",
+    "unaryExpr",
+    "primaryExpr",
+    "postfixExpr",
+    "markerExpr",
+    "ifExpr",
+    "matchExpr",
+    "lambdaExpr",
+    "tupleLit",
+    "recordLit"
+  ]
+}

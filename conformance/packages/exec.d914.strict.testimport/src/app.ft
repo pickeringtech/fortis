@@ -1,0 +1,14 @@
+// D-914: under `lint: level: strict`, `run` and `build` strip the in-file test, and the test-only import it uses
+// is not then reported unused; `check` and `test` still judge the import with the test in place.
+import fortis.host { Console }
+import exec.d914.strict.testimport.tests.fixtures { sample }
+
+export pure noalloc func size() Int => 2
+
+func main(out: Console) {
+  out.print("size ${size()}")
+}
+
+test "the fixture is visible to the in-file test" {
+  expect sample() == size()
+}

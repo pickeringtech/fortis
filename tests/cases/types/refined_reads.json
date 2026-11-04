@@ -693,7 +693,7 @@
       "source": "func value(text: String) { discard text as Int<0..10> }\n"
     },
     "expect": [
-      "E-TYP-180"
+      "E-OBL-001"
     ]
   },
   {
@@ -702,7 +702,7 @@
       "source": "func value(text: StringView) { discard text as Int<0..10> }\n"
     },
     "expect": [
-      "E-TYP-180"
+      "E-OBL-001"
     ]
   },
   {

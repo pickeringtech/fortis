@@ -1,0 +1,12 @@
+[
+  {
+    "name": "spacing",
+    "input": "test \"t\" {expect \"a\" matches snapshot\"s\"}\n",
+    "expect": "test \"t\" { expect \"a\" matches snapshot \"s\" }\n"
+  },
+  {
+    "name": "block",
+    "input": "test \"t\" {\nexpect xs matches snapshot \"summary\"\n}\n",
+    "expect": "test \"t\" {\n  expect xs matches snapshot \"summary\"\n}\n"
+  }
+]

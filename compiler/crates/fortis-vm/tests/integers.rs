@@ -99,5 +99,10 @@ fortis_testkit::case_tests!("runtime/integers.json", check;
     lr6_4_shift_overflow,
     lr6_4_shift_negative,
     lr6_4_shift_width,
-    lr6_4_shift_zero_large
+    lr6_4_shift_zero_large,
+    reading_shift_right_negative,
+    reading_shift_right_zero,
+    reading_shift_right_last,
+    reading_shift_right_negative_bits,
+    reading_shift_right_large_bits
 );

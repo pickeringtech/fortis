@@ -190,7 +190,8 @@
    "name": "readAll",
    "effects": [
     "block",
-    "alloc"
+    "alloc",
+    "io"
    ],
    "why": "blocking I/O (11.1; D-113); its result or failure is allocated (X-127)"
   },
@@ -199,7 +200,8 @@
    "owner": "File",
    "name": "writeAll",
    "effects": [
-    "block"
+    "block",
+    "io"
    ],
    "why": "blocking I/O (11.1; D-113)"
   },
@@ -248,7 +250,8 @@
    "owner": "FileSystem",
    "name": "subtree",
    "effects": [
-    "alloc"
+    "alloc",
+    "block"
    ],
    "why": "a confinement that lives for the program (X-127)"
   },
@@ -341,9 +344,10 @@
    "owner": "AtomicInt",
    "name": "fetchAdd",
    "effects": [
-    "mutate"
+    "mutate",
+    "nondet"
    ],
-   "why": "writes storage shared between tasks (11.1)"
+   "why": "writes storage shared between tasks (11.1); returns state read while modifying the atomic (X-812)"
   },
   {
    "module": "fortis.prelude",
@@ -992,6 +996,464 @@
     "alloc"
    ],
    "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "String",
+   "name": "splitOnce",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns an optional pair of owned strings (X-783; LR 6.6)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "StringView",
+   "name": "splitOnce",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns an optional pair of owned strings (X-783; LR 6.6)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "minBy",
+   "effects": [
+    "alloc"
+   ],
+   "why": "copies owned elements or creates a set (X-782; LR 6.7)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "maxBy",
+   "effects": [
+    "alloc"
+   ],
+   "why": "copies owned elements or creates a set (X-782; LR 6.7)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "toSet",
+   "effects": [
+    "alloc"
+   ],
+   "why": "copies owned elements or creates a set (X-782; LR 6.7)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "ListView",
+   "name": "minBy",
+   "effects": [
+    "alloc"
+   ],
+   "why": "copies owned elements or creates a set (X-782; LR 6.7)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "ListView",
+   "name": "maxBy",
+   "effects": [
+    "alloc"
+   ],
+   "why": "copies owned elements or creates a set (X-782; LR 6.7)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "ListView",
+   "name": "toSet",
+   "effects": [
+    "alloc"
+   ],
+   "why": "copies owned elements or creates a set (X-782; LR 6.7)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Array",
+   "name": "filled",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Decimal",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Decimal",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Decimal",
+   "name": "mul",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Decimal",
+   "name": "div",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Decimal",
+   "name": "rem",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Decimal",
+   "name": "round",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Decimal",
+   "name": "fromFloat",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "mul",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "div",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "shiftLeft",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Int",
+   "name": "shiftRight",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "at",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "List",
+   "name": "set",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "StringView",
+   "name": "slice",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "StringView",
+   "name": "scalarAt",
+   "effects": [
+    "alloc"
+   ],
+   "why": "current native storage or failure payload allocates (X-812, D-847)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "AtomicInt",
+   "name": "load",
+   "effects": [
+    "nondet"
+   ],
+   "why": "reads state that another task may change (X-812)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "AtomicBool",
+   "name": "load",
+   "effects": [
+    "nondet"
+   ],
+   "why": "reads state that another task may change (X-812)"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Duration",
+   "name": "days",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Duration",
+   "name": "hours",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Duration",
+   "name": "minutes",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Duration",
+   "name": "seconds",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Duration",
+   "name": "milliseconds",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Duration",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Duration",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Duration",
+   "name": "multiply",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.time",
+   "owner": "Timestamp",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.money",
+   "owner": "Money",
+   "name": "multiply",
+   "effects": [
+    "alloc"
+   ],
+   "why": "decimal arithmetic uses heap-backed intermediate integers (X-812)"
+  },
+  {
+   "module": "fortis.money",
+   "owner": "Money",
+   "name": "divide",
+   "effects": [
+    "alloc"
+   ],
+   "why": "decimal arithmetic uses heap-backed intermediate integers (X-812)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Duration",
+   "name": "days",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Duration",
+   "name": "hours",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Duration",
+   "name": "minutes",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Duration",
+   "name": "seconds",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Duration",
+   "name": "milliseconds",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Duration",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Duration",
+   "name": "sub",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Duration",
+   "name": "multiply",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "Timestamp",
+   "name": "add",
+   "effects": [
+    "alloc"
+   ],
+   "why": "overflow carries a heap-backed failure payload in the current target (X-812)"
+  },
+  {
+   "module": "fortis.host",
+   "owner": "File",
+   "name": "close",
+   "effects": [
+    "io",
+    "block"
+   ],
+   "why": "File handle I/O, including closing owned handles (X-812)."
+  },
+  {
+   "module": "fortis.host",
+   "owner": "Console",
+   "name": "print",
+   "effects": [
+    "alloc"
+   ],
+   "why": "The native first write initialises the standard-output buffer; the calibrated future probe counts it (D-847, X-812)."
+  },
+  {
+   "module": "fortis.host",
+   "owner": "Console",
+   "name": "printed",
+   "effects": ["alloc"],
+   "why": "A fresh snapshot of the recording test console (X-817)."
   }
  ]
 }

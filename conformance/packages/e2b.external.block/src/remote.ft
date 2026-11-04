@@ -1,0 +1,3 @@
+// accept
+// covers: LANG-11-03
+export func work()

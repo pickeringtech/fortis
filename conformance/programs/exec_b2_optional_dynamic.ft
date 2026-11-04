@@ -1,0 +1,20 @@
+// accept
+// requires: runtime
+// execute: item|none|item
+// covers: LANG-09-07
+
+import fortis.host { Console }
+interface Named { func title(self) String }
+class Item implements Named { export func title(self) String => "item" }
+func read(value: dynamic Named?) String {
+  if value == null { return "none" }
+  return value.title()
+}
+func main(console: Console) {
+  let item = Item()
+  console.print(read(item))
+  console.print(read(null))
+  let boxed: dynamic Named = Item()
+  let optional: dynamic Named? = move boxed
+  console.print(read(optional))
+}

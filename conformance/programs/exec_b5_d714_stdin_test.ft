@@ -1,0 +1,6 @@
+// accept
+// requires: runtime
+// execute: 0 passed, 1 failed
+// tests: run
+// B5 verified D-714 on both checkers and all three backends.
+test "fails" { expect false }

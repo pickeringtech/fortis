@@ -1,0 +1,3 @@
+// accept
+export func value() Int => 7
+test "dependency source" { expect false }

@@ -40,6 +40,7 @@ export class Process implements Authority {
 export class Supervisor implements Authority {}
 export class Console implements Authority {
   export trusted func print(self, text: StringView)
+  export trusted func printed(self) List[String]
 }
 export class RawSql implements Authority {
   export trusted try func execute(self, statement: StringView) Int

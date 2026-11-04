@@ -1,0 +1,59 @@
+[
+ {
+  "name": "display_core_types",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text\nclass Point derive Displayable {\n x: Int\n y: Int\n}\ntype Code = String\nfunc main(out: Console) {\n let mut b = text.Builder.create()\n let n: Int32 = 7\n n.display(into: editable b)\n true.display(into: editable b)\n \"s\".display(into: editable b)\n let f = 1.5\n f.display(into: editable b)\n let p = Point(x: 1, y: 2)\n p.display(into: editable b)\n let xs = List.of(3, 4)\n xs.display(into: editable b)\n let code = \"ab\" as Code\n code.display(into: editable b)\n out.print(b.finish())\n}\n"
+  },
+  "expect": [
+   "7trues1.5Point(x: 1, y: 2)[3, 4]ab"
+  ]
+ },
+ {
+  "name": "display_through_bound",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text\nfunc show[T](a: T) String where T implements Displayable {\n let mut b = text.Builder.create()\n a.display(into: editable b)\n return b.finish()\n}\nfunc main(out: Console) {\n let some: Int? = 4\n out.print(\"${show(5)} ${show(false)} ${show(\"t\")} ${show(2.25)} ${show(1.25d)} ${show(List.of(1, 2))} ${show(some)}\")\n}\n"
+  },
+  "expect": [
+   "5 false t 2.25 1.25 [1, 2] 4"
+  ]
+ },
+ {
+  "name": "derived_equality_record_field",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Point derive Equatable {\n at: { x: Int, y: Int }\n}\nfunc main(out: Console) {\n let p = Point(at: { x: 1, y: 2 })\n let q = Point(at: { x: 1, y: 2 })\n let r = Point(at: { x: 1, y: 3 })\n out.print(\"${p == q} ${p == r} ${p != r}\")\n}\n"
+  },
+  "expect": [
+   "true false true"
+  ]
+ },
+ {
+  "name": "record_field_holding_a_cleanup_class",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Resource { label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") } }\nclass Wrap {\n rec: { r: Resource, n: Int }\n}\nclass Twin {\n pair: (Resource, Int)\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let w = Wrap(rec: { r: Resource(label: \"rec\", console: console.retain()), n: 3 })\n let t = Twin(pair: (Resource(label: \"tuple\", console: console.retain()), 4))\n console.print(\"n ${w.rec.n} ${t.pair.1}\")\n}\n"
+  },
+  "expect": [
+   "n 3 4",
+   "cleanup tuple",
+   "cleanup rec"
+  ]
+ },
+ {
+  "name": "for_over_temporary_field",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Resource { label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") } }\nclass ListPair {\n r: Resource\n n: List[Int]\n}\nfunc probe(c: Shared[Console]) Int {\n let mut k = 0\n for i in ListPair(r: Resource(label: \"lp\", console: c.retain()), n: List.of(1, 2)).n {\n  k = i\n }\n return k\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n console.print(\"after ${probe(console.retain())}\")\n}\n"
+  },
+  "expect": [
+   "cleanup lp",
+   "after 2"
+  ]
+ },
+ {
+  "name": "generic_result_fixed_by_expected_type",
+  "input": {
+   "source": "import fortis.host { Console }\nfunc show1(x: Int?) String { return match x { present(n) => \"p(${n})\"\nnull => \"null\" } }\nfunc show2(x: (Int?)?) String { return match x { present(y) => \"p(${show1(y)})\"\nnull => \"null\" } }\nfunc show3(x: ((Int?)?)?) String { return match x { present(y) => \"p(${show2(y)})\"\nnull => \"null\" } }\nfunc deep[T](x: owned T?) (T?)? => present(move x)\nfunc main(console: Console) {\n let n: Int? = null\n let one: Int? = 1\n let a: ((Int?)?)? = deep(n)\n let b: ((Int?)?)? = deep(one)\n let s: (Int?)? = deep(n)\n console.print(\"${show3(a)} ${show3(b)} ${show3(deep(n))} ${show2(s)}\")\n}\n"
+  },
+  "expect": [
+   "p(p(null)) p(p(p(1))) p(p(null)) p(null)"
+  ]
+ }
+]

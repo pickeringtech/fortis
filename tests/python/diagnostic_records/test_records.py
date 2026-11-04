@@ -36,3 +36,20 @@ class Wire(unittest.TestCase):
 table_tests(Records, 'diagnostics/records.json', check)
 table_tests(Malformed, 'diagnostics/malformed.json', check)
 table_tests(Wire, 'diagnostics/wire.json', wire)
+
+class SchemaContract(unittest.TestCase):
+    def test_schema_uses_the_supported_vocabulary(self):
+        allowed = {'$schema', '$id', 'title', 'description', 'type', 'required', 'properties',
+                   'enum', 'pattern', 'minimum', 'minItems', 'items', 'allOf', 'if', 'then',
+                   'not', 'const', 'x-fortis-classes'}
+        def visit(schema):
+            self.assertLessEqual(schema.keys(), allowed)
+            for child in schema.get('properties', {}).values(): visit(child)
+            for child in schema.get('allOf', []): visit(child)
+            for key in ('items', 'if', 'then', 'not'):
+                if key in schema: visit(schema[key])
+        visit(diagnostics.SCHEMA)
+
+    def test_class_metadata_and_schema_fields_have_the_same_inventory(self):
+        self.assertEqual({c['name'] for c in diagnostics.CLASSES}, set(diagnostics.SCHEMA['properties']['class']['enum']))
+        self.assertTrue(all(c['fields'] and c['prefixes'] for c in diagnostics.CLASSES))

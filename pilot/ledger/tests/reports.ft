@@ -1,0 +1,135 @@
+// Black-box tests of the reports: each is compared line by line with a journal whose figures were checked by hand.
+import pilot.ledger.date { Date }
+import pilot.ledger.account { AccountName }
+import pilot.ledger.journal { Period }
+import pilot.ledger.reports { balanceReport, incomeStatement, register, summary, treeReport, trialBalance }
+import pilot.ledger.tests.fixtures { journalForReports }
+
+test "balances by account" {
+  let journal = journalForReports()
+  let lines = balanceReport(journal)
+  let expected: List[String] = List.of(
+    "Balances by account",
+    "  assets:bank:current             2,900.00 GBP",
+    "  assets:cash                        95.00 GBP",
+    "                                    -20.00 USD",
+    "  liabilities:card                  -54.30 GBP",
+    "  equity:opening                 -1,000.00 GBP",
+    "  income:salary                  -2,000.00 GBP",
+    "  expenses:food                      54.30 GBP",
+    "                                     20.00 USD",
+    "  expenses:travel                     5.00 GBP",
+    "  --------------------------------------------",
+    "  total                                      0",
+  )
+  expect lines == expected
+}
+
+test "balances by account tree" {
+  let journal = journalForReports()
+  let lines = treeReport(journal)
+  let expected: List[String] = List.of(
+    "Balances by account tree",
+    "  Assets                          2,995.00 GBP",
+    "                                    -20.00 USD",
+    "    bank                          2,900.00 GBP",
+    "      current                     2,900.00 GBP",
+    "    cash                             95.00 GBP",
+    "                                    -20.00 USD",
+    "  Liabilities                       -54.30 GBP",
+    "    card                            -54.30 GBP",
+    "  Equity                         -1,000.00 GBP",
+    "    opening                      -1,000.00 GBP",
+    "  Income                         -2,000.00 GBP",
+    "    salary                       -2,000.00 GBP",
+    "  Expenses                           59.30 GBP",
+    "                                     20.00 USD",
+    "    food                             54.30 GBP",
+    "                                     20.00 USD",
+    "    travel                            5.00 GBP",
+  )
+  expect lines == expected
+}
+
+test "trial balance" {
+  let journal = journalForReports()
+  let lines = trialBalance(journal)
+  let expected: List[String] = List.of(
+    "Trial balance",
+    "  account                                debit            credit",
+    "  assets:bank:current             2,900.00 GBP                  ",
+    "  assets:cash                        95.00 GBP                  ",
+    "                                                       20.00 USD",
+    "  liabilities:card                                     54.30 GBP",
+    "  equity:opening                                    1,000.00 GBP",
+    "  income:salary                                     2,000.00 GBP",
+    "  expenses:food                      54.30 GBP                  ",
+    "                                     20.00 USD                  ",
+    "  expenses:travel                     5.00 GBP                  ",
+    "  --------------------------------------------------------------",
+    "  total                           3,054.30 GBP      3,054.30 GBP",
+    "                                     20.00 USD         20.00 USD",
+    "  debits equal credits",
+  )
+  expect lines == expected
+}
+
+test "income statement for a period" {
+  let journal = journalForReports()
+  let january = Period(first: Date.of(2026, 1, 1), last: Date.of(2026, 1, 31))
+  let lines = incomeStatement(journal, january)
+  let expected: List[String] = List.of(
+    "Income statement, 2026-01-01 to 2026-01-31",
+    "Income",
+    "  income:salary                   2,000.00 GBP",
+    "  total income                    2,000.00 GBP",
+    "Expenses",
+    "  expenses:food                      54.30 GBP",
+    "  total expenses                     54.30 GBP",
+    "  --------------------------------------------",
+    "  net income                      1,945.70 GBP",
+  )
+  expect lines == expected
+}
+
+test "an income statement with no activity" {
+  let journal = journalForReports()
+  let march = Period(first: Date.of(2026, 3, 1), last: Date.of(2026, 3, 31))
+  let lines = incomeStatement(journal, march)
+  expect lines.at(2) == "  total income                               0"
+  expect lines.at(Int.saturatingSub(lines.count(), 1)) == "  net income                                 0"
+}
+
+test "register of an account" {
+  let journal = journalForReports()
+  let cash = AccountName.parse("assets:cash")
+  let lines = register(journal, cash)
+  let expected: List[String] = List.of(
+    "Register of assets:cash",
+    "  2026-02-02 ! Cash machine                  100.00 GBP        100.00 GBP",
+    "  2026-02-03   Lunch abroad with a v~        -20.00 USD        -20.00 USD",
+    "  2026-02-03   Lunch abroad with a v~         -5.00 GBP         95.00 GBP",
+  )
+  expect lines == expected
+}
+
+test "register of a parent account names the account below" {
+  let journal = journalForReports()
+  let assets = AccountName.parse("assets")
+  let lines = register(journal, assets)
+  expect lines.count() == 7
+  expect lines.at(1) == "  2026-01-01 * Opening balance             1,000.00 GBP      1,000.00 GBP (assets:bank:current)"
+}
+
+test "register of an account without postings" {
+  let journal = journalForReports()
+  let card = AccountName.parse("liabilities:card:old")
+  let lines = register(journal, card)
+  expect lines.count() == 2
+  expect lines.at(1) == "  no postings"
+}
+
+test "summary line" {
+  let journal = journalForReports()
+  expect summary(journal) == "5 transactions, 12 postings, 7 accounts, 2026-01-01 to 2026-02-03"
+}

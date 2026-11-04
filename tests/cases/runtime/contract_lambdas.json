@@ -1,0 +1,93 @@
+[
+  {
+    "name": "async_contract",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nfunc work(c: Console) Int {\n c.print(\"body\")\n return 3\n}\nasync func main(console: Console) {\n let f = Later  fn(c: Console) Int => work(c)\n let pending = f(console)\n console.print(\"before\")\n let n = await pending\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "body",
+      "3"
+    ]
+  },
+  {
+    "name": "async_explicit",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nfunc work(c: Console) Int {\n c.print(\"body\")\n return 3\n}\nasync func main(console: Console) {\n let f = Later async fn(c: Console) Int => work(c)\n let pending = f(console)\n console.print(\"before\")\n let n = await pending\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "body",
+      "3"
+    ]
+  },
+  {
+    "name": "async_try_contract",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nfunc work(c: Console) Int {\n c.print(\"body\")\n return 3\n}\nasync try func main(console: Console) {\n let f = Later Fallible  fn(c: Console) Int => work(c)\n let pending = f(console)\n console.print(\"before\")\n let n = await pending or fail\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "body",
+      "3"
+    ]
+  },
+  {
+    "name": "try_contract",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nfunc work(c: Console) Int {\n c.print(\"body\")\n return 3\n}\ntry func main(console: Console) {\n let f = Fallible  fn(c: Console) Int => work(c)\n let pending = f(console)\n console.print(\"before\")\n let n = pending or fail\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "body",
+      "before",
+      "3"
+    ]
+  },
+  {
+    "name": "try_explicit",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nfunc work(c: Console) Int {\n c.print(\"body\")\n return 3\n}\ntry func main(console: Console) {\n let f = Fallible try fn(c: Console) Int => work(c)\n let pending = f(console)\n console.print(\"before\")\n let n = pending or fail\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "body",
+      "before",
+      "3"
+    ]
+  },
+  {
+    "name": "try_failure",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nrecovers func main(console: Console) {\n let f = Fallible fn(s: String) Int => s as Int or fail\n let pending = f(\"bad\")\n let n = pending catch problem { recover 7 }\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "try_failure_explicit",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nrecovers func main(console: Console) {\n let f = Fallible try fn(s: String) Int => s as Int or fail\n let pending = f(\"bad\")\n let n = pending catch problem { recover 7 }\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "async_try_failure",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nasync recovers func main(console: Console) {\n let f = Later Fallible fn(s: String) Int => s as Int or fail\n let pending = f(\"bad\")\n let n = (await pending) catch problem { recover 7 }\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "async_try_failure_explicit",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nasync recovers func main(console: Console) {\n let f = Later Fallible async try fn(s: String) Int => s as Int or fail\n let pending = f(\"bad\")\n let n = (await pending) catch problem { recover 7 }\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  }
+]

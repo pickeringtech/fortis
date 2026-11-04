@@ -1,0 +1,36 @@
+// execute: v x|after match x|count 2|end|drop x|drop y
+// requires: runtime
+// covers: LANG-07-07, LANG-09-06
+// X-802, D-402: a consumed holder ends, with each owned element cleaned up once.
+import fortis.host { Console }
+
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) {
+    self.console.print("drop ${self.label}")
+  }
+}
+
+func make(console: Shared[Console], label: StringView) Token {
+  return Token(label: label as String, console: console.retain())
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let mut xs: List[Token] = List.default()
+  xs.push(make(console, "x"))
+  {
+    let o = xs.get(0)
+    match move o {
+      present(v) => {
+        console.print("v ${v.label}")
+      }
+      null => console.print("none")
+    }
+    console.print("after match ${xs.get(0)?.label ?? "gone"}")
+    xs.push(make(console, "y"))
+    console.print("count ${xs.count()}")
+  }
+  console.print("end")
+}

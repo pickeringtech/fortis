@@ -1,0 +1,13 @@
+// accept
+export const defaultPrice = 10
+export error SoldOut { code: "coverage.sold-out"
+}
+export error Closed { code: "coverage.closed"
+}
+export func price(value: Int<0..100> = 10) Int {
+  return value + defaultPrice
+}
+export try func reserve(open: Bool) Int fails SoldOut, Closed {
+  if open { fail SoldOut() }
+  fail Closed()
+}

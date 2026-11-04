@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from functools import cache
 from typing import Dict, List, Optional, Set, Tuple
 
+from checker.types import FailureSet, OPEN_FAILURES
+
 EFFECTS = ("alloc", "io", "mutate", "nondet", "suspend", "block", "fail", "recovers")
 PURE_FORBIDS = ("io", "mutate", "nondet", "suspend", "block")
 
@@ -118,6 +120,52 @@ def effect_data():
     return load_effect_data()
 
 
+@cache
+def lowering_allocations():
+    """The current target's non-inline patterns, loaded once with its effect metadata (X-812)."""
+    with open(os.path.join(ROOT, "reference/library/lowering-effects.json"), encoding="utf-8") as source:
+        data = json.load(source)
+    if data.get("schema") != "fortis.lowering-effects/v1" or not all(isinstance(x, str) for x in data["allocating"]):
+        raise ValueError("invalid lowering effect data")
+    return frozenset(data["allocating"])
+
+
+def lowering_allocates(pattern):
+    return pattern in lowering_allocations()
+
+
+@cache
+def parametric_document():
+    with open(os.path.join(ROOT, "reference", "library", "parametric-effects.json"), encoding="utf-8") as source:
+        data = json.load(source)
+    if data.get("schema") != "fortis.parametric-effects/v1":
+        raise ValueError("invalid parametric effect data")
+    return data
+
+
+@cache
+def parametric_modules():
+    return frozenset(path.removeprefix("library/").removesuffix(".ft").replace("/", ".")
+                     for path in parametric_document()["sources"])
+
+
+@cache
+def parametric_data():
+    """Dependent operations derived from checked Fortis library bodies, shared with Rust (X-757)."""
+    data = parametric_document()
+    rows = {}
+    with open(os.path.join(ROOT, "reference/library/intrinsic-terms.json"), encoding="utf-8") as source:
+        intrinsic = json.load(source)
+    if intrinsic.get("schema") != "fortis.intrinsic-terms/v1":
+        raise ValueError("invalid intrinsic term data")
+    for row in data["operations"] + intrinsic["operations"]:
+        module, owner, name, parameter, operation, claims = row
+        if not all(isinstance(x, str) and x for x in (module, name, parameter, operation)) or not set(claims) <= set(EFFECTS):
+            raise ValueError("invalid dependent operation")
+        rows.setdefault((module, owner, name), []).append((parameter, operation, claims))
+    return rows
+
+
 AUTHORITIES = {"FileSystem", "Network", "Clock", "Random", "Environment", "Process", "Supervisor", "Console", "SecretAccess", "RawSql"}
 
 
@@ -127,14 +175,26 @@ class Summary:
     footprint: Set[str] = field(default_factory=set)          # own editable parameters written through
     sites: Dict[str, object] = field(default_factory=dict)    # effect -> first token that introduced it
     authorities: Set[str] = field(default_factory=set)        # authority types the function requires (11.5, 11.6)
+    terms: Dict[tuple, Dict[str, str]] = field(default_factory=dict)  # (type parameter, operation) -> forbidden effects and claims
+    authority_exclusions: Optional[Set[str]] = None          # opaque permission: every authority except these; None means exact
+    auth_paths: Set[str] = field(default_factory=set)          # nominal authorities needed outside validated cleanup
     needs_auth: bool = False                                  # io reached through a capability (not `report`): needs an authority parameter (11.6)
     # effects that are not certain (PROG-DIA-02, X-132): "possible" when only a callback's type permits the effect,
     # "unknown" when it comes through a foreign `trusted` function that does not claim its absence
     uncertain: Dict[str, str] = field(default_factory=dict)
 
+    failures: FailureSet = field(default_factory=FailureSet)
+    returned: object = None  # future facts in returned values; omitted for ordinary types
+
     def add(self, effect: str, label: str = "proved", tok=None):
+        if effect == "fail": self.failures = self.failures.join(OPEN_FAILURES)
         self.uncertain.pop(effect, None)
         self._add(effect, label, tok)
+
+    def fails_with(self, failures, tok=None, label="proved"):
+        self.uncertain.pop("fail", None)
+        self._add("fail", label, tok)
+        self.failures = self.failures.join(failures)
 
     def _add(self, effect: str, label: str, tok):
         if effect not in self.effects or (self.effects[effect] == "trusted" and label == "proved"):
@@ -144,6 +204,7 @@ class Summary:
 
     def add_uncertain(self, effect: str, label: str, kind: str, tok=None):
         """An effect that is not certain; a certain occurrence of the same effect, before or after, wins."""
+        if effect == "fail": self.failures = self.failures.join(OPEN_FAILURES)
         certain = effect in self.effects and effect not in self.uncertain
         self._add(effect, label, tok)
         if not certain:
@@ -156,17 +217,55 @@ class Summary:
         return "violated" if k is None else ("unproved" if k == "possible" else "unknown")
 
     def imports(self, other: "Summary", tok=None, skip: Set[str] = frozenset()):
+        saved_failures = self.failures
         for e, lab in other.effects.items():
             if e not in skip:
                 if e in other.uncertain:
                     self.add_uncertain(e, lab, other.uncertain[e], tok)
                 else:
                     self.add(e, lab, tok)
+        self.failures = saved_failures if "fail" in skip else saved_failures.join(other.failures)
         self.authorities |= other.authorities
+        if other.authority_exclusions is not None:
+            self.authority_exclusions = (set(other.authority_exclusions) if self.authority_exclusions is None
+                                         else self.authority_exclusions & other.authority_exclusions)
+        self.auth_paths |= other.auth_paths
         self.needs_auth = self.needs_auth or other.needs_auth
 
+    def may_use_authority(self, key):
+        return key in self.authorities or (self.authority_exclusions is not None and key not in self.authority_exclusions)
+
+    def term(self, parameter, operation, claims=None):
+        constraints = self.terms.setdefault((parameter, operation), {})
+        for effect, claim in (claims or {}).items():
+            constraints[effect] = min(constraints.get(effect, claim), claim)
+
+    def remove(self, effect):
+        self.effects.pop(effect, None)
+        self.sites.pop(effect, None)
+        self.uncertain.pop(effect, None)
+        if effect == "fail": self.failures = FailureSet()
+
+    def constrain(self, claims):
+        for parameter, operation in list(self.terms):
+            self.term(parameter, operation, claims)
+
+    def semantic_key(self):
+        """The finite lattice state; witness locations do not affect convergence (X-755)."""
+        from checker.futures import facts
+        return (self.failures, facts(self.returned), tuple(sorted(self.effects.items())), frozenset(self.footprint),
+                frozenset(self.authorities), None if self.authority_exclusions is None else frozenset(self.authority_exclusions), frozenset(self.auth_paths), self.needs_auth, tuple(sorted(self.uncertain.items())), tuple((k, tuple(sorted(v.items()))) for k, v in sorted(self.terms.items())))
+
     def show(self) -> str:
-        return "{" + ", ".join(f"{e}{'' if lab == 'proved' else ' (trusted)'}" for e, lab in sorted(self.effects.items())) + "}" + (f" footprint {sorted(self.footprint)}" if self.footprint else "")
+        text = "{" + ", ".join(f"{e}{'' if lab == 'proved' else ' (trusted)'}" for e, lab in sorted(self.effects.items())) + "}" + (f" footprint {sorted(self.footprint)}" if self.footprint else "")
+        if self.terms:
+            terms = [f"{parameter}.{operation}" + (" forbids {" + ", ".join(f"{e}: {c}" for e, c in sorted(claims.items())) + "}" if claims else "")
+                     for (parameter, operation), claims in sorted(self.terms.items())]
+            text += " terms [" + ", ".join(terms) + "]"
+        if self.authority_exclusions is not None:
+            text += f" authority_permissions any except {sorted(self.authority_exclusions)}"
+        from checker.futures import returned_text
+        return text + returned_text(self.returned)
 
 
 def summaries_text(summaries) -> str:
@@ -174,7 +273,7 @@ def summaries_text(summaries) -> str:
     out = []
     for label in sorted(summaries):
         s = summaries[label]
-        out.append(f"{label}: {s.show()} authorities {sorted(s.authorities)} needs_auth {s.needs_auth}")
+        out.append(f"{label}: {s.show()} authorities {sorted(s.authorities)} needs_auth {s.needs_auth} fails {s.failures.show()}")
     return "\n".join(out) + ("\n" if out else "")
 
 
@@ -183,6 +282,8 @@ def library_summary(module: Optional[str], owner: Optional[str], name: str, modi
     """The summary of a trusted (bodiless) library signature: `name` of `owner` (None for a free function) declared in
     `module`, with the Authority types its parameters take."""
     s = Summary()
+    for parameter, operation, claims in parametric_data().get((module, owner, name), ()):
+        s.term(parameter, operation, claims)
     mods = set(modifiers)
     if "try" in mods: s.add("fail", "trusted")
     if "async" in mods: s.add("suspend", "trusted")
@@ -196,6 +297,11 @@ def library_summary(module: Optional[str], owner: Optional[str], name: str, modi
         s.add("io", "trusted")
         s.needs_auth = True
         s.authorities |= set(authority_params)
+        if implements_authority and receiver is not None and owner is not None:
+            s.authorities.add(owner)
+    if module == "fortis.host" and owner == "File":
+        s.needs_auth = False  # the opened handle retains its source authority (X-812)
+        s.authorities.add("FileSystem")
     if receiver == "editable self" and "pure" not in mods:
         s.footprint.add("self")
     return s

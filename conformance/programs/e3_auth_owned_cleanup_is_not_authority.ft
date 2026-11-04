@@ -1,0 +1,7 @@
+// reject: E-EFF-010
+// covers: LANG-11-07
+// X-803, X-804: nominal authority and explicit provenance.
+import fortis.host { Console, Capabilities }
+class Holder { export c: Console
+  cleanup(editable self) {} }
+func print(h: owned Holder, caps: Capabilities) { discard caps.clock.now() }

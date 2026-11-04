@@ -1,0 +1,5 @@
+// accept
+// covers: LANG-10-01
+export error Missing { code: "unit.right"
+}
+export try func read() Int fails Missing { fail Missing() }

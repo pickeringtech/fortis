@@ -1,0 +1,3 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+noalloc func text() String => "Ann"

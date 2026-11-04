@@ -1,0 +1,11 @@
+// reject: E-TYP-040
+// covers: LANG-06-12, LANG-09-03, LANG-11-06
+import fortis.host { Console }
+func cast[T](x: owned T) Int {
+  return move x
+}
+func main(console: Console) {
+  let s: String = "hello"
+  let n = cast(move s)
+  console.print("${n}")
+}

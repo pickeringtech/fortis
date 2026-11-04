@@ -1,0 +1,8 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+interface Reader { pure noalloc func read[U](self, value: U) Bool where U implements Equatable }
+class Worker implements Reader { export pure noalloc func read[U](self, value: U) Bool where U implements Equatable => value == value }
+class Key implements Equatable { export pure func equals(self, other: Key) Bool { discard String.from("eq")
+  return true } }
+noalloc func run[W](w: W, key: Key) where W implements Reader { discard w.read(key) }
+func caller() { run(Worker(), Key()) }

@@ -1,0 +1,3 @@
+// accept
+// covers: LANG-08-04, LANG-11-03, LANG-11-09
+async func caller(f: pure fn() Void) { f() }

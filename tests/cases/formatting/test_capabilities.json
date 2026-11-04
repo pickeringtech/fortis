@@ -1,0 +1,17 @@
+[
+  {
+    "name": "plain",
+    "input": "test \"clock\"(clock:Clock){expect true}\n",
+    "expect": "test \"clock\" (clock: Clock) { expect true }\n"
+  },
+  {
+    "name": "table",
+    "input": "test \"clock\"(clock:Clock) cases {\n\"one\":{n:1}\n} as row{expect row.n==1}\n",
+    "expect": "test \"clock\" (clock: Clock) cases {\n  \"one\": { n: 1 }\n} as row { expect row.n == 1 }\n"
+  },
+  {
+    "name": "examples",
+    "input": "func f() Int=>1\nexamples {test \"clock\"(clock:Clock){expect true}}\n",
+    "expect": "func f() Int => 1\nexamples { test \"clock\" (clock: Clock) { expect true } }\n"
+  }
+]

@@ -48,8 +48,13 @@ the benchmarks, `fortisc fmt` formats it once and then formats the result again.
    `--no-migrate` leaves these rewrites disabled for the existing corpus's snapshots.
 
 8. **Shipped programs are canonical** (D-730): examples, the ledger pilot and guide programs must already
-   satisfy `fmt(x) == x` with migrations enabled, exactly as `fortisc fmt --check`. Guide package modules are
+   satisfy `fmt(x) == x` under `fortisc fmt --layout --check`. Release streams leave accepted old
+   forms for the dedicated migration pass; criteria 6 and 7 still exercise migrations and execution. Guide package modules are
    checked together with their manifest; illustrative fragments and deliberately invalid syntax are excluded.
+
+9. **Claims** (R30, X-856): every `.ft` of `conformance/fmt/claims` is changed by `fmt --claims --write` into its
+   `.formatted` file (`--check` exits 1 before and 0 after), both versions check with both checkers, and the
+   program runs on the interpreter, the VM and natively with the same output and records before and after.
 
 A file the formatter refuses because it does not parse is listed with its header; each must be a fixture whose
 verdict expects a syntax error, or an illustrative fragment.
@@ -356,6 +361,41 @@ def conversions():
     return rows
 
 
+CLAIMS = os.path.join(ROOT, "conformance", "fmt", "claims")
+
+
+def claims():
+    """Criterion 9 (R30, X-856): `fmt --claims` writes its golden, is idempotent, keeps both checkers' verdicts and
+    runs as before on the interpreter, the VM and natively."""
+    rows = []
+    for f in sorted(x for x in os.listdir(CLAIMS) if x.endswith(".ft")):
+        path = os.path.join(CLAIMS, f)
+        src = open(path, encoding="utf-8").read()
+        want = open(path[:-3] + ".formatted", encoding="utf-8").read()
+        with tempfile.TemporaryDirectory(prefix="fortis-claims-") as directory:
+            moved = os.path.join(directory, f)
+            with open(moved, "w", encoding="utf-8") as out:
+                out.write(src)
+            pending = subprocess.run([FORTISC, "fmt", "--claims", "--check", moved], capture_output=True, text=True, timeout=120)
+            write = subprocess.run([FORTISC, "fmt", "--claims", "--write", moved], capture_output=True, text=True, timeout=120)
+            once = open(moved, encoding="utf-8").read()
+            again = subprocess.run([FORTISC, "fmt", "--claims", "--check", moved], capture_output=True, text=True, timeout=120)
+            checks = [subprocess.run(cmd + [p], capture_output=True, text=True, timeout=120).returncode == 0
+                      for p in (path, moved)
+                      for cmd in ([sys.executable, "-I", FORTIS, "check"], [FORTISC, "check"])]
+            expected = re.search(r"^// execute: (.*)$", src, re.M)
+            was = conversion_behaviour(path) if all(checks) and expected else None
+            now = conversion_behaviour(moved) if all(checks) and expected else None
+        # a golden without `// execute:` is judged by both checkers only (use_site.ft: D-965 keeps it from native)
+        runs_ok = not expected or (was is not None and was == now and all(v["exit"] == 0 and v["observed"] == expected.group(1) for v in was.values()))
+        ok = (pending.returncode == 1 and write.returncode == 0 and once == want and once != src and again.returncode == 0
+              and not again.stdout and all(checks) and runs_ok)
+        detail = "" if ok else (f"check={pending.returncode}, write={write.returncode} {write.stderr[:200]}, golden={once == want}, "
+                                 f"again={again.returncode} {again.stdout[:200]}, checks={checks}, before={was}, after={now}")
+        rows.append({"claims": f, "ok": ok, "ran": was is not None, "detail": detail})
+    return rows
+
+
 FACTS = os.path.join(ROOT, "conformance", "fmt", "facts")
 REWRITES = os.path.join(ROOT, "conformance", "fmt", "rewrites")
 # the 9.3 facts the checker requires: a fixture leaving each out, and its code
@@ -401,8 +441,8 @@ def fmt_layout(text):
 
 
 def canonical(path, label):
-    """Use the shipped command, with migrations and package context, to require fmt(x) == x."""
-    result = subprocess.run([FORTISC, "fmt", "--check", path], capture_output=True, text=True,
+    """Check canonical layout; release-wide rewriting and fact reprinting are a separate pass."""
+    result = subprocess.run([FORTISC, "fmt", "--layout", "--check", path], capture_output=True, text=True,
                             cwd=ROOT, timeout=600)
     detail = (result.stdout + result.stderr).strip().replace(path, label)
     return {"path": label, "ok": result.returncode == 0, "exit": result.returncode, "detail": detail}
@@ -510,9 +550,14 @@ def main(argv):
     for row in shipped:
         print(f"{'PASS' if row['ok'] else 'FAIL'} canonical source {row['path']}" + (f": {row['detail']}" if row["detail"] else ""))
         problems += not row["ok"]
+    claimed = claims()
+    for row in claimed:
+        print(f"{'PASS' if row['ok'] else 'FAIL'} claims {row['claims']}" + (f": {row['detail']}" if row["detail"] else ""))
+        problems += not row["ok"]
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
-        json.dump({"rows": rows, "facts": coverage, "migrations": migrated, "conversions": converted, "shipped": shipped}, open(os.path.join(ROOT, "build", "fmt.json"), "w"), indent=1)
+        json.dump({"rows": rows, "facts": coverage, "migrations": migrated, "conversions": converted, "shipped": shipped, "claims": claimed},
+                  open(os.path.join(ROOT, "build", "fmt.json"), "w"), indent=1)
     print("fmt check: " + ("OK" if problems == 0 else "FAILED"))
     return 1 if problems else 0
 

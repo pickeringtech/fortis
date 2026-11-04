@@ -26,6 +26,6 @@ func main(console: Console) {
   let b = Small(n)
   console.print("${a}|${b}|${clamp(42)}|${clamp(-4)}")
   let code = Code("abc")
-  let label = Label("abc" as String)
+  let label = Label("abc")
   console.print("${code}|${code == Code("abc")}|${label == Label("xyz")}")
 }

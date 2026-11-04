@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: t2.two
+version: 1.0.0
+exports: [errors]
+dependencies:
+  fortis: "1.0"

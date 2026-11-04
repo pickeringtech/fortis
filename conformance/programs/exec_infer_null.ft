@@ -24,7 +24,7 @@ func main(console: Console) {
   let v: Int? = 5
   console.print("${orElse(v, 3)}")
   let absent: Int? = null
-  console.print(label(absent, "none" as String))
-  let s: String? = "x" as String
-  console.print(label(s, "none" as String))
+  console.print(label(absent, "none"))
+  let s: String? = "x"
+  console.print(label(s, "none"))
 }

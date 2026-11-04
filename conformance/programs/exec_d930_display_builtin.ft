@@ -1,0 +1,83 @@
+// accept
+// requires: runtime
+// execute: <5> <false> <text> <2.25> <1.25>|<Point(x: 3, y: 4)> <3s> <[1, 2]> <cd>|<4> <null>|7 true s 1.5 Point(x: 1, y: 2) [3, 4] ab|<{b: 2, a: 1}> <{3, 1}> <[7, 7]> <{1: Point(x: 0, y: 1)}> <{}>|{b: 2, a: 1} {3, 1} [7, 7] {1: Point(x: 0, y: 1)} {}|{b: 2, a: 1} {3, 1} [7, 7]
+// D-930: `display(into:)` runs on every type the library declares Displayable, called directly or through a
+// `Displayable` bound: the integer types, `Bool`, `String`, `Float`, `Decimal`, `Duration`, an optional, a `List`
+// of Displayable items, a newtype over a Displayable representation and a class that derives Displayable. Each
+// writes into the builder the text interpolation shows, on every backend (6.10, 11.1). D-945: a `Map` shows
+// `{key: value, …}`, a `Set` `{item, …}`, both in first-insertion order, and an `Array` `[item, …]`, through a bound,
+// through interpolation and directly (6.7, X-850).
+// covers: LANG-03-05
+import fortis.host { Console }
+import fortis.text
+
+class Point derive Displayable {
+    x: Int
+    y: Int
+}
+
+type Code = String
+
+func show[T](a: T) String where T implements Displayable {
+    let mut b = text.Builder.create()
+    b.append("<")
+    a.display(into: editable b)
+    b.append(">")
+    return b.finish()
+}
+
+func direct() String {
+    let mut b = text.Builder.create()
+    let n: Int32 = 7
+    n.display(into: editable b)
+    b.append(" ")
+    true.display(into: editable b)
+    b.append(" ")
+    "s".display(into: editable b)
+    b.append(" ")
+    let f = 1.5
+    f.display(into: editable b)
+    b.append(" ")
+    let p = Point(x: 1, y: 2)
+    p.display(into: editable b)
+    b.append(" ")
+    let xs = List.of(3, 4)
+    xs.display(into: editable b)
+    b.append(" ")
+    let code = "ab" as Code
+    code.display(into: editable b)
+    return b.finish()
+}
+
+func containers(out: Console) {
+    let mut m: Map[String, Int] = Map.default()
+    m.set("b", 2)
+    m.set("a", 1)
+    let mut st: Set[Int] = Set.default()
+    discard st.add(3)
+    discard st.add(1)
+    discard st.add(3)
+    let arr = Array[Int, 2].filled(7)
+    let mut pm: Map[Int, Point] = Map.default()
+    pm.set(1, Point(x: 0, y: 1))
+    let empty: Set[String] = Set.default()
+    out.print("${show(m)} ${show(st)} ${show(arr)} ${show(pm)} ${show(empty)}")
+    out.print("${m} ${st} ${arr} ${pm} ${empty}")
+    let mut b = text.Builder.create()
+    m.display(into: editable b)
+    b.append(" ")
+    st.display(into: editable b)
+    b.append(" ")
+    arr.display(into: editable b)
+    out.print(b.finish())
+}
+
+func main(out: Console) {
+    let some: Int? = 4
+    let none: Int? = null
+    out.print("${show(5)} ${show(false)} ${show("text")} ${show(2.25)} ${show(1.25d)}")
+    out.print("${show(Point(x: 3, y: 4))} ${show(Duration.seconds(3))} ${show(List.of(1, 2))} ${show("cd" as Code)}")
+    out.print("${show(some)} ${show(none)}")
+    out.print(direct())
+    containers(out)
+}

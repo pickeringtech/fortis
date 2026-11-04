@@ -1,0 +1,31 @@
+// reject: E-OWN-001, E-OWN-002
+// B5 verified D-352 on both checkers and all three backends.
+import fortis.host { Console }
+
+class Item {
+  n: Int
+}
+
+func id[T](x: T) T {
+  return x
+}
+
+func first[T](xs: List[T]) T? {
+  return xs.get(0)
+}
+
+func main(console: Console) {
+  let item = Item(n: 1)
+  let mut y = id(item)
+  y.n = 9
+  console.print("item ${item.n} y ${y.n}")
+  let mut xs: List[Item] = List.default()
+  xs.push(Item(n: 1))
+  let mut z = first(xs) ?? Item(n: 0)
+  z.n = 9
+  let n = match xs.get(0) {
+    present(w) => w.n
+    null => 0
+  }
+  console.print("list ${n} z ${z.n}")
+}

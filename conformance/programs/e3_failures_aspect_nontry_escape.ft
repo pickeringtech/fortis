@@ -1,0 +1,13 @@
+// reject: E-EFF-001
+// covers: LANG-10-01, LANG-11-09
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+error C { code: "unit.c"
+}
+aspect change[R]() { before { fail A() }
+  on failure(f: Failure) R { report f
+    fail B() } }
+@change()
+func work() Int => 1

@@ -1,0 +1,10 @@
+// execute: 4|1.2
+// requires: runtime
+// covers: LANG-11-03
+import fortis.host { Console }
+func arrayCount() Int { let values = Array[Int, 4].filled(1)
+  return values.count() }
+func rounded(a: Decimal) Decimal => Decimal.round(a, 1, HalfEven)
+func main(console: Console) { let n = arrayCount()
+  let d = rounded(1.25d)
+  console.print("${n}|${d}") }

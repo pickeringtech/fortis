@@ -51,6 +51,14 @@ ALLOWED = re.compile(r"profil(?:ing|ers?)\b|profile[- ]guided|(?:performance|cpu
 WORD = re.compile(r"profil", re.I)
 
 
+def external_tool_terms(line):
+    """LLVM's instrumentation option/environment key and Cargo's JSON key.
+
+    These exact external spellings do not introduce a Fortis term.
+    """
+    return re.sub(r"LLVM_PROFILE_FILE|-instr-profile|record\.get\(['\"]profile['\"]", "", line)
+
+
 def in_scope(rel):
     if any(rel == d or rel.startswith(d + "/") for d in EXEMPT_DIRS):
         return False
@@ -158,6 +166,8 @@ def main(argv):
                 rest = re.sub(r'"[^"`]*profil[^"`]*"', "", rest, flags=re.I)
             # Cargo's `[profile.…]` table, in a Cargo.toml or in the text of one a tool generates
             rest = re.sub(r"\[profile\.[\w.-]+\]", "", rest)
+            if rel == 'conformance/tools/coverage_report.py':
+                rest = external_tool_terms(rest)
             if WORD.search(rest):
                 findings.append((rel, i, line.strip()[:160]))
     for rel, line, text in findings:

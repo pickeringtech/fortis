@@ -14,6 +14,13 @@ pub trait Show {
     fn repr(&self) -> String {
         self.show()
     }
+    /// The Rust name of the value's own type. Every interface's trait has `Show` as a supertrait, so through a
+    /// `dynamic` value this names the class behind it, which `trace::drop_dynamic` needs (D-959).
+    #[doc(hidden)]
+    #[inline]
+    fn value_type_name(&self) -> &'static str {
+        ::std::any::type_name::<Self>()
+    }
 }
 
 macro_rules! show_int {

@@ -1,0 +1,66 @@
+// reject: E-OBL-001 (at the marked lines)
+// covers: LANG-09-06, LANG-10-01
+// D-986: in an owning `match` or a destructuring `let`, a payload or record field the pattern leaves out is matched by
+// `_` (LR 9.8, X-876): a bare variant (`Has`), a variant naming only some fields (`Both(a: a)`) or a record pattern
+// naming only some fields (`{ n: n }`) destroys a linear field it leaves out, E-OBL-001, as `_` written out is
+// (D-976). Before the fix both checkers accepted each of these and every backend lost the failure in `rv.a`.
+import fortis.host { Console }
+
+export error A {
+    code: "rv.a"
+}
+
+pure try func riskyA(x: Int) Int {
+    if x > 0 {
+        fail A()
+    }
+    return x
+}
+
+enum Two {
+    Both(a: Outcome[Int], b: Outcome[Int])
+    None2
+}
+
+enum Holder {
+    Has(o: Outcome[Int])
+    Empty
+}
+
+func mkT(x: Int) Two => Two.Both(a: riskyA(0), b: riskyA(x))
+func mkH(x: Int) Holder => Holder.Has(o: riskyA(x))
+func mkR(x: Int) { o: Outcome[Int], n: Int } => { o: riskyA(x), n: 4 }
+
+try func viaPartial(x: Int) Int {
+    return match mkT(x) {
+        Both(a: a) => a or fail                           // reject: E-OBL-001 — `b` is left out
+        None2 => 2
+    }
+}
+
+func viaBare(x: Int) Int {
+    let h = mkH(x)
+    return match move h {
+        Has => 1                                          // reject: E-OBL-001 — `o` is left out
+        Empty => 2
+    }
+}
+
+func viaRecordLet(x: Int) Int {
+    let { n: n } = mkR(x)                                 // reject: E-OBL-001 — `o` is left out
+    return n
+}
+
+func viaRecordMatch(x: Int) Int {
+    return match mkR(x) {
+        { n: n } => n                                     // reject: E-OBL-001 — `o` is left out
+    }
+}
+
+func main(out: Console) {
+    let v = viaPartial(1) catch e {
+        report e
+        recover -1
+    }
+    out.print("v ${v} ${viaBare(1)} ${viaRecordLet(1)} ${viaRecordMatch(1)}")
+}

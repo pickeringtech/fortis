@@ -1,0 +1,1100 @@
+[
+  {
+    "name": "black_box_and_shared_fixture",
+    "input": {
+      "files": {
+        "src/api.ft": "export func price() Int => 7\nfunc privatePrice() Int => 9\n",
+        "tests/fixture.ft": "export func expected() Int => 7\n",
+        "tests/price.ft": "import shop.api { price }\nimport shop.tests.fixture { expected }\ntest \"price\" { expect price() == expected() }\n"
+      },
+      "modules": [
+        "api",
+        "tests.fixture",
+        "tests.price"
+      ]
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nested_test_path",
+    "input": {
+      "files": {
+        "src/api.ft": "export func price() Int => 7\nfunc privatePrice() Int => 9\n",
+        "tests/data/rows.ft": "export const value = 7\n"
+      },
+      "modules": [
+        "api",
+        "tests.data.rows"
+      ]
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "production_excludes_invalid_tests",
+    "input": {
+      "files": {
+        "src/api.ft": "export func price() Int => 7\n",
+        "tests/bad.ft": "this is not valid Fortis\n"
+      },
+      "production": true,
+      "modules": [
+        "api"
+      ]
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "test_file_syntax_checked",
+    "input": {
+      "files": {
+        "tests/bad.ft": "func bad( {\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-SYN-000"
+      ]
+    }
+  },
+  {
+    "name": "folder_collision",
+    "input": {
+      "files": {
+        "src/tests/a.ft": "",
+        "tests/b.ft": ""
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-011"
+      ]
+    }
+  },
+  {
+    "name": "empty_folder_collision",
+    "input": {
+      "files": {},
+      "dirs": [
+        "src/tests",
+        "tests"
+      ]
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-011"
+      ]
+    }
+  },
+  {
+    "name": "source_tests_folder_without_test_root",
+    "input": {
+      "files": {
+        "src/tests/helper.ft": "export const value = 7\n"
+      },
+      "modules": [
+        "tests.helper"
+      ]
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "source_tests_module_is_distinct",
+    "input": {
+      "files": {
+        "src/tests.ft": "export const value = 7\n",
+        "tests/value.ft": "test \"ok\" { expect true }\n"
+      },
+      "modules": [
+        "tests",
+        "tests.value"
+      ]
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "private_name_rejected",
+    "input": {
+      "files": {
+        "src/api.ft": "export func price() Int => 7\nfunc privatePrice() Int => 9\n",
+        "tests/price.ft": "import shop.api { privatePrice }\ntest \"private\" { expect privatePrice() == 9 }\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "private_member_rejected",
+    "input": {
+      "files": {
+        "src/api.ft": "export class Price { value: Int\n export func amount(self) Int => self.value\n}\nexport func price() Price => Price(value: 7)\n",
+        "tests/price.ft": "import shop.api { price }\ntest \"private\" { expect price().value == 7 }\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "test_import",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture { expected }\ntest \"white\" { expect expected() == 7 }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "property_import",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture { expected }\nproperty \"white\" forall (n: Int<0..7>) { expect n <= expected() }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "examples_import",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture { expected }\nfunc price() Int => 7\nexamples { test \"white\" { expect price() == expected() } }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "test_lambda_import",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture { expected }\ntest \"white\" { let f = fn() => expected()\nexpect f() == 7 }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "program_call_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture { expected }\nfunc price() Int => expected()\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "program_alias_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture as f\nfunc price() Int => f.expected()\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "program_signature_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture { Sample }\nfunc price(s: Sample) Int => s.value\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "program_constant_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture { value }\nconst price = value\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "program_lambda_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture { expected }\nfunc price() Int { let f = fn() => expected()\nreturn f() }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "program_interpolation_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture { expected }\nfunc price() String => \"${expected()}\"\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "test_type_import",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture { Sample }\ntest \"sample\" { let s = Sample(value: 7)\nexpect s.value == 7 }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "unused_test_import",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "src/api.ft": "import shop.tests.fixture { expected }\nfunc price() Int => 7\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-007"
+      ]
+    }
+  },
+  {
+    "name": "helper_uses_other_test_module",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\nexport class Sample { export value: Int }\nexport const value = 7\n",
+        "tests/other.ft": "import shop.tests.fixture { expected }\nexport func actual() Int => expected()\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "helper_expect_stays_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "func helper() { expect true }\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "ignored_file_warning",
+    "input": {
+      "files": {
+        "src/api.ft": "export const value = 7\n",
+        "price.ft": "this file is ignored\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-008"
+      ]
+    }
+  },
+  {
+    "name": "ignored_nested_file_warning",
+    "input": {
+      "files": {
+        "scratch/price.ft": "this file is ignored\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-008"
+      ]
+    }
+  },
+  {
+    "name": "warning_does_not_hide_error",
+    "input": {
+      "files": {
+        "src/api.ft": "func price() Int => unknown()\n",
+        "scratch.ft": ""
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001",
+        "E-NAM-008"
+      ]
+    }
+  },
+  {
+    "name": "nested_package_not_ignored_source",
+    "input": {
+      "files": {
+        "nested/project.yaml": "name: nested\nversion: 1.0.0\n",
+        "nested/src/api.ft": "invalid\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "build_source_warned_metadata_ignored",
+    "input": {
+      "files": {
+        "build/temp.ft": "invalid\n",
+        ".git/temp.ft": "invalid\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-008"
+      ]
+    }
+  },
+  {
+    "name": "root_import_test_only",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\n",
+        "src/api.ft": "import shop { expected }\ntest \"ok\" { expect expected() == 7 }\n"
+      },
+      "manifest": "root: tests.fixture\n",
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "root_import_program_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\n",
+        "src/api.ft": "import shop { expected }\nfunc price() Int => expected()\n"
+      },
+      "manifest": "root: tests.fixture\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "test_module_cannot_be_entry",
+    "input": {
+      "files": {
+        "tests/main.ft": "func main() {}\n"
+      },
+      "manifest": "entry: tests.main\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "dotted_source_path_collision",
+    "input": {
+      "files": {
+        "src/tests.fixture.ft": "export const value = 1\n",
+        "tests/fixture.ft": "export const value = 2\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-011"
+      ]
+    }
+  },
+  {
+    "name": "program_projection_drops_tests",
+    "input": {
+      "files": {
+        "src/api.ft": "import shop.tests.fixture { expected }\nfunc main() {}\ntest \"removed\" { expect expected() == 7 }\n",
+        "tests/fixture.ft": "bad syntax\n"
+      },
+      "production": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "program_projection_without_test_folder",
+    "input": {
+      "files": {
+        "src/api.ft": "import shop.tests.fixture { expected }\nfunc main() {}\ntest \"removed\" { expect expected() == 7 }\n"
+      },
+      "production": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "program_use_without_test_folder_rejected",
+    "input": {
+      "files": {
+        "src/api.ft": "import shop.tests.fixture { expected }\nfunc main() { let n = expected() }\n"
+      },
+      "production": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "member_examples_import",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export func expected() Int => 7\n",
+        "src/api.ft": "import shop.tests.fixture { expected }\nclass Price { export func amount(self) Int => 7\nexamples { test \"sample\" { expect expected() == 7 } }\n}\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "member_examples_type_import",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export class Sample { export value: Int }\n",
+        "src/api.ft": "import shop.tests.fixture { Sample }\nclass Price { export func amount(self) Int => 7\nexamples { test \"sample\" { let s = Sample(value: 7)\nexpect s.value == 7 } }\n}\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "ordinary_dependency_with_tests_prefix",
+    "input": {
+      "files": {
+        "src/api.ft": "import shop.tests.fixture.api { expected }\nfunc price() Int => expected()\n"
+      },
+      "manifest": "dependencies:\n  shop.tests.fixture: \"1.0.0\"\n",
+      "dependencies": {
+        "shop.tests.fixture": {
+          "project.yaml": "name: shop.tests.fixture\nversion: 1.0.0\nexports: [api]\n",
+          "src/api.ft": "export func expected() Int => 7\n"
+        }
+      },
+      "production": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "program_error_pattern_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export error FixtureError { code: \"fixture.error\"\n}\n",
+        "src/api.ft": "import shop.tests.fixture { FixtureError }\nfunc recognise(e: Failure) Bool => match e { is FixtureError => true\n_ => false }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "program_qualified_pattern_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export error FixtureError { code: \"fixture.error\"\n}\n",
+        "src/api.ft": "import shop.tests.fixture as fixture\nfunc recognise(e: Failure) Bool => match e { is fixture.FixtureError => true\n_ => false }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "test_pattern_import_counts_as_used",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export error FixtureError { code: \"fixture.error\"\n}\n",
+        "src/api.ft": "import shop.tests.fixture { FixtureError }\nerror Local { code: \"local.error\"\n}\ntry func failNow() Int { fail Local() }\ntest \"failure\" { let value = failNow() catch e { let found = match e { is FixtureError => false\n_ => true }\nexpect found\nreport e\nrecover 7 }\nexpect value == 7 }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "program_range_pattern_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export const first = 1\n",
+        "src/api.ft": "import shop.tests.fixture { first }\nfunc recognise(n: Int) Bool => match n { first..3 => true\n_ => false }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "test_range_pattern_counts_as_used",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export const first = 1\n",
+        "src/api.ft": "import shop.tests.fixture { first }\ntest \"range\" { let found = match 2 { first..3 => true\n_ => false }\nexpect found }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_spelling_does_not_use_import",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export class Branch {}\n",
+        "src/api.ft": "import shop.tests.fixture { Branch }\nenum Choice { Branch\nOther\n}\nfunc recognise(choice: Choice) Bool => match choice { Branch => true\nOther => false }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-007"
+      ]
+    }
+  },
+  {
+    "name": "test_class_destructure_counts_as_used",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export class Sample { export value: Int }\nexport func make() Sample => Sample(value: 7)\n",
+        "src/api.ft": "import shop.tests.fixture { Sample, make }\ntest \"sample\" { let Sample(value: v) = make()\nexpect v == 7 }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "test_class_match_counts_as_used",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export class Sample { export value: Int }\nexport func make() Sample => Sample(value: 7)\n",
+        "src/api.ft": "import shop.tests.fixture { Sample, make }\ntest \"sample\" { let sample = make()\nlet v = match move sample { Sample(value: n) => n }\nexpect v == 7 }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "test_class_pattern_with_variant_spelling",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export class Sample { export value: Int }\nexport func make() Sample => Sample(value: 7)\n",
+        "src/api.ft": "import shop.tests.fixture { Sample, make }\nenum Choice { Sample\nOther\n}\ntest \"sample\" { let sample = make()\nlet v = match move sample { Sample(value: n) => n }\nexpect v == 7 }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "program_class_pattern_rejected",
+    "input": {
+      "files": {
+        "tests/fixture.ft": "export class Sample { export value: Int }\nexport func make() Sample => Sample(value: 7)\n",
+        "src/api.ft": "import shop.tests.fixture { Sample, make }\nfunc value() Int { let Sample(value: v) = make()\nreturn v }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "refinement_parameter_ordinary_import",
+    "input": {
+      "files": {
+        "src/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.limits { limit }\nexport pure func capped(n: Int<1..limit>) Int => n\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refinement_parameter_test_import",
+    "input": {
+      "files": {
+        "tests/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.tests.limits { limit }\nexport pure func capped(n: Int<1..limit>) Int => n\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ],
+      "bound": [
+        2,
+        35
+      ]
+    }
+  },
+  {
+    "name": "refinement_return_ordinary_import",
+    "input": {
+      "files": {
+        "src/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.limits { limit }\nexport pure func capped() Int<1..limit> => 1\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refinement_return_test_import",
+    "input": {
+      "files": {
+        "tests/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.tests.limits { limit }\nexport pure func capped() Int<1..limit> => 1\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ],
+      "bound": [
+        2,
+        34
+      ]
+    }
+  },
+  {
+    "name": "refinement_field_ordinary_import",
+    "input": {
+      "files": {
+        "src/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.limits { limit }\nexport class Price { export amount: Int<1..limit> }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refinement_field_test_import",
+    "input": {
+      "files": {
+        "tests/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.tests.limits { limit }\nexport class Price { export amount: Int<1..limit> }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ],
+      "bound": [
+        2,
+        44
+      ]
+    }
+  },
+  {
+    "name": "refinement_let_ordinary_import",
+    "input": {
+      "files": {
+        "src/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.limits { limit }\nfunc capped() { let amount: Int<1..limit> = 1 }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refinement_let_test_import",
+    "input": {
+      "files": {
+        "tests/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.tests.limits { limit }\nfunc capped() { let amount: Int<1..limit> = 1 }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ],
+      "bound": [
+        2,
+        36
+      ]
+    }
+  },
+  {
+    "name": "refinement_alias_ordinary_import",
+    "input": {
+      "files": {
+        "src/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.limits { limit }\ntype Price = Int<1..limit>\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refinement_alias_test_import",
+    "input": {
+      "files": {
+        "tests/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.tests.limits { limit }\ntype Price = Int<1..limit>\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ],
+      "bound": [
+        2,
+        21
+      ]
+    }
+  },
+  {
+    "name": "refinement_nested_ordinary_import",
+    "input": {
+      "files": {
+        "src/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.limits { limit }\ntype Prices = List[Int<1..limit>]\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refinement_nested_test_import",
+    "input": {
+      "files": {
+        "tests/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.tests.limits { limit }\ntype Prices = List[Int<1..limit>]\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ],
+      "bound": [
+        2,
+        27
+      ]
+    }
+  },
+  {
+    "name": "refinement_conversion_ordinary_import",
+    "input": {
+      "files": {
+        "src/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.limits { limit }\ntest \"bound\" { expect 1 as Int<1..limit> == 1 }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refinement_conversion_test_import",
+    "input": {
+      "files": {
+        "tests/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.tests.limits { limit }\ntest \"bound\" { expect 1 as Int<1..limit> == 1 }\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refinement_qualified_ordinary",
+    "input": {
+      "files": {
+        "src/limits.ft": "export const limit = 50\n",
+        "src/other.ft": "export const limit = 25\n",
+        "tests/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.limits as bounds\nexport pure func capped(n: Int<1..bounds.limit>) Int => n\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refinement_qualified_test",
+    "input": {
+      "files": {
+        "src/limits.ft": "export const limit = 50\n",
+        "src/other.ft": "export const limit = 25\n",
+        "tests/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.tests.limits as bounds\nexport pure func capped(n: Int<1..bounds.limit>) Int => n\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-120"
+      ]
+    }
+  },
+  {
+    "name": "refinement_identity",
+    "input": {
+      "files": {
+        "src/limits.ft": "export const limit = 50\n",
+        "src/other.ft": "export const limit = 25\n",
+        "tests/limits.ft": "export const limit = 50\n",
+        "src/price.ft": "import shop.limits as bounds\nimport shop.other { limit }\nexport pure func capped(n: Int<1..bounds.limit>) Int => n\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-007"
+      ]
+    }
+  },
+  {
+    "name": "class_pattern_same_module",
+    "input": {
+      "files": {
+        "src/app.ft": "export class Order {\n  export id: Int\n  secret: Int\n  export func make(id: Int) Order => Order(id: id, secret: 42)\n}\nexport class Point {\n  export x: Int\n  export y: Int\n}\nfunc own() Int {\n  let o = Order.make(1)\n  let Order(id: i, secret: s) = move o\n  return s\n}\nfunc ownMatch() Int {\n  let o = Order.make(1)\n  return match move o {\n    Order(id: i, secret: s) => s\n  }\n}\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "class_pattern_exported_fields",
+    "input": {
+      "files": {
+        "src/app.ft": "export class Order {\n  export id: Int\n  secret: Int\n  export func make(id: Int) Order => Order(id: id, secret: 42)\n}\nexport class Point {\n  export x: Int\n  export y: Int\n}\n",
+        "src/use.ft": "import shop.app { Point }\nexport func sum() Int {\n  let p = Point(x: 1, y: 2)\n  let Point(x: a, y: b) = move p\n  return Int.wrappingAdd(a, b)\n}\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "class_pattern_private_field_let",
+    "input": {
+      "files": {
+        "src/app.ft": "export class Order {\n  export id: Int\n  secret: Int\n  export func make(id: Int) Order => Order(id: id, secret: 42)\n}\nexport class Point {\n  export x: Int\n  export y: Int\n}\n",
+        "src/use.ft": "import shop.app { Order }\nexport func peek() Int {\n  let o = Order.make(1)\n  let Order(id: i, secret: s) = move o\n  return s\n}\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "class_pattern_private_field_match",
+    "input": {
+      "files": {
+        "src/app.ft": "export class Order {\n  export id: Int\n  secret: Int\n  export func make(id: Int) Order => Order(id: id, secret: 42)\n}\nexport class Point {\n  export x: Int\n  export y: Int\n}\n",
+        "src/use.ft": "import shop.app { Order }\nexport func peek() Int {\n  let o = Order.make(1)\n  return match move o {\n    Order(id: i, secret: s) => s\n  }\n}\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "class_pattern_private_field_unnamed",
+    "input": {
+      "files": {
+        "src/app.ft": "export class Order {\n  export id: Int\n  secret: Int\n  export func make(id: Int) Order => Order(id: id, secret: 42)\n}\nexport class Point {\n  export x: Int\n  export y: Int\n}\n",
+        "src/use.ft": "import shop.app { Order }\nexport func peek() Int {\n  let o = Order.make(1)\n  let Order(id: i, secret: _) = move o\n  return i\n}\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "class_pattern_private_field_positional",
+    "input": {
+      "files": {
+        "src/app.ft": "export class Order {\n  export id: Int\n  secret: Int\n  export func make(id: Int) Order => Order(id: id, secret: 42)\n}\nexport class Point {\n  export x: Int\n  export y: Int\n}\n",
+        "src/use.ft": "import shop.app { Order }\nexport func peek() Int {\n  let o = Order.make(1)\n  let Order(i, s) = move o\n  return s\n}\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004",
+        "E-TYP-130"
+      ]
+    }
+  },
+  {
+    "name": "class_pattern_private_field_from_tests",
+    "input": {
+      "files": {
+        "src/app.ft": "export class Order {\n  export id: Int\n  secret: Int\n  export func make(id: Int) Order => Order(id: id, secret: 42)\n}\nexport class Point {\n  export x: Int\n  export y: Int\n}\n",
+        "tests/probe.ft": "import shop.app { Order }\ntest \"peek\" {\n  let o = Order.make(1)\n  let Order(id: i, secret: s) = move o\n  expect s == 42\n}\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "program_projection_test_import_not_linted",
+    "input": {
+      "production": true,
+      "lint": true,
+      "files": {
+        "src/app.ft": "import shop.tests.fixtures { sample }\nexport func size() Int => 2\ntest \"fixture\" { expect sample() == size() }\n",
+        "tests/fixtures.ft": "export func sample() Int => 2\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "checked_test_import_used_by_test",
+    "input": {
+      "lint": true,
+      "files": {
+        "src/app.ft": "import shop.tests.fixtures { sample }\nexport func size() Int => 2\ntest \"fixture\" { expect sample() == size() }\n",
+        "tests/fixtures.ft": "export func sample() Int => 2\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "program_projection_ordinary_import_linted",
+    "input": {
+      "production": true,
+      "lint": true,
+      "files": {
+        "src/app.ft": "import fortis.text\nexport func size() Int => 2\n",
+        "tests/fixtures.ft": "export func sample() Int => 2\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-007"
+      ]
+    }
+  }
+]

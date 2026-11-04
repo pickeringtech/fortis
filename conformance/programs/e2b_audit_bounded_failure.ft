@@ -1,0 +1,6 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+error Broken { code: "audit.broken"
+  payload { n: Int }
+}
+noalloc try func probe() { fail Broken(n: 1) }

@@ -1,0 +1,7 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-11-03
+// X-757, D-771: instantiate dependent operations and their claims.
+class Resource { cleanup(editable self) { log.info("drop") } }
+contract P { pure }
+P func consume[T](v: owned T) {}
+func use() { consume(Resource()) }

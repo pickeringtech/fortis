@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use fortis_diag::Json;
-use fortis_types::types::{NamedT, Type};
+use fortis_types::types::{FailureSet, NamedT, Type};
 
 use crate::model::*;
 
@@ -75,6 +75,13 @@ fn u32_of(j: &Json, key: &str) -> R<u32> {
 
 // ---- types ---------------------------------------------------------------------------------------------------
 
+fn failure_set_json(fs: &FailureSet) -> Json {
+    Json::obj(vec![("identities", Json::strs(fs.identities.iter().cloned())), ("open", Json::Bool(fs.open))])
+}
+fn de_failure_set(j: &Json) -> R<FailureSet> {
+    Ok(FailureSet { identities: gstrs(j, "identities")?.into_iter().collect(), open: gb(j, "open")? })
+}
+
 pub fn ty(t: &Type) -> Json {
     match t {
         Type::Named(n) => {
@@ -82,6 +89,7 @@ pub fn ty(t: &Type) -> Json {
             if !n.origin.is_empty() {
                 fields.push(("origin", s(&n.origin)));
             }
+            if let Some(fs) = &n.failures { fields.push(("failures", failure_set_json(fs))); }
             obj("named", fields)
         }
         Type::Refined { base, lo, hi, kind: k } => obj(
@@ -96,9 +104,10 @@ pub fn ty(t: &Type) -> Json {
         Type::Optional(i) => obj("optional", vec![("inner", ty(i))]),
         Type::Tuple(ts) => obj("tuple", vec![("items", arr(ts, ty))]),
         Type::Record(fs) => obj("record", vec![("fields", Json::Arr(fs.iter().map(|(n, t)| Json::Arr(vec![s(n), ty(t)])).collect()))]),
-        Type::Fn { capture_origins, param_modes, params, ret, kind: k, modifiers, origin, dynamic, identity } => obj(
+        Type::Fn { deferred: _, failures, capture_origins, param_modes, params, ret, kind: k, modifiers, origin, dynamic, identity } => obj(
             "fn",
             vec![
+                ("failures", opt(failures, failure_set_json)),
                 ("params", arr(params, ty)),
                 ("param_modes", strs(param_modes)),
                 ("ret", ty(ret)),
@@ -129,7 +138,7 @@ pub fn de_ty(j: &Json) -> R<Type> {
         gopt(j, key, |v| v.as_str().ok_or("bound is not a string".to_string())?.parse::<fortis_types::types::Int>().map_err(|e| e.to_string()))
     };
     Ok(match kind(j)? {
-        "named" => Type::Named(NamedT {
+        "named" => Type::Named(NamedT { deferred: None, failures: gopt(j, "failures", de_failure_set)?,
             name: gs(j, "name")?,
             args: gvec(j, "args", de_ty)?,
             package: gs(j, "package")?,
@@ -142,7 +151,7 @@ pub fn de_ty(j: &Json) -> R<Type> {
             let a = p.as_arr().ok_or("record field is not a pair")?;
             Ok((a.first().and_then(|x| x.as_str()).ok_or("record field name")?.to_string(), de_ty(a.get(1).ok_or("record field type")?)?))
         })?),
-        "fn" => Type::Fn {
+        "fn" => Type::Fn { deferred: Default::default(), failures: gopt(j, "failures", de_failure_set)?,
             capture_origins: if j.get("capture_origins").is_some() { gvec(j, "capture_origins", |p| {
                 let a = p.as_arr().ok_or("capture origin is not a pair")?;
                 Ok((a.first().and_then(|x| x.as_str()).ok_or("capture place")?.to_string(), a.get(1).and_then(|x| x.as_str()).ok_or("capture mode")?.to_string()))
@@ -209,6 +218,8 @@ fn program_fields(p: &Program) -> Vec<(&'static str, Json)> {
                             ("kind", s(&t.kind)),
                             ("function", s(&t.function)),
                             ("cases", named_exprs(&t.cases)),
+                            ("domain", t.domain.clone()),
+                            ("capabilities", Json::Arr(t.capabilities.iter().map(|(n, k)| Json::Arr(vec![s(n), s(k)])).collect())),
                             ("generators", Json::Arr(t.generators.iter().map(|(n, ty_)| Json::Arr(vec![s(n), ty(ty_)])).collect())),
                         ],
                     )
@@ -233,6 +244,12 @@ pub fn de_program(j: &Json) -> R<Program> {
                 function: gs(t, "function")?,
                 cases: de_named_exprs(get(t, "cases")?)?,
                 generators: gvec(t, "generators", name_ty)?,
+                domain: t.get("domain").cloned().unwrap_or(Json::Null),
+                capabilities: t.get("capabilities").and_then(Json::as_arr).map(|xs| xs.iter().map(|x| {
+                    let pair = x.as_arr().ok_or("capability pair")?;
+                    if pair.len() != 2 { return Err("capability pair".into()); }
+                    Ok((pair[0].as_str().ok_or("capability name")?.into(), pair[1].as_str().ok_or("capability type")?.into()))
+                }).collect::<R<Vec<_>>>()).transpose()?.unwrap_or_default(),
             })
         })?,
         unbuilt_tests: match get(j, "unbuilt_tests") {
@@ -468,6 +485,7 @@ fn de_capture_mode(x: &str) -> R<CaptureMode> {
 
 pub fn function(f: &Function) -> Json {
     let mut fields = function_fields(f);
+    if !f.source.is_empty() { fields.push(("source_points",source(&f.source))); }
     if let Some(module) = &f.body_module {
         fields.push(("body_module", s(module)));
     }
@@ -515,6 +533,7 @@ fn function_fields(f: &Function) -> Vec<(&'static str, Json)> {
 pub fn de_function(j: &Json) -> R<Function> {
     let e = get(j, "effects")?;
     Ok(Function {
+        source: de_source(j)?,
         name: gs(j, "name")?,
         label: gs(j, "label")?,
         module: gs(j, "module")?,
@@ -568,6 +587,7 @@ fn de_label(j: &Json) -> R<Option<String>> {
 
 pub fn stmt(st: &Stmt) -> Json {
     let mut j = stmt_kind(st);
+    if !st.source.is_empty() { if let Json::Obj(m) = &mut j { m.insert("source_points".into(), source(&st.source)); } }
     if !st.temps.is_empty() {
         // only a statement with temporaries carries the key: stored IR from before them still decodes (7.9)
         if let Json::Obj(m) = &mut j {
@@ -606,9 +626,9 @@ fn stmt_kind(st: &Stmt) -> Json {
         StmtKind::Capture { field, value } => obj("capture", vec![line, ("field", s(field)), ("value", expr(value))]),
         StmtKind::Record { schema, fields } => obj("record", vec![line, ("schema", s(schema)), ("fields", named_exprs(fields))]),
         StmtKind::Report { value, bind } => obj("report", vec![line, ("value", expr(value)), ("bind", opt(bind, |b| int(*b)))]),
-        StmtKind::Expect { cond, evidence } => obj(
+        StmtKind::Expect { cond, evidence, column, failure, failure_identity, snapshot } => obj(
             "expect",
-            vec![line, ("cond", expr(cond)), ("evidence", opt(evidence, |(a, op, b)| Json::Arr(vec![expr(a), s(op), expr(b)])))],
+            vec![line, ("failure_identity", s(failure_identity)), ("failure", opt(failure, |v| s(v))), ("snapshot", opt(snapshot, |v| s(v))), ("column", int(*column)), ("cond", expr(cond)), ("evidence", opt(evidence, |(a, op, b)| Json::Arr(vec![expr(a), s(op), expr(b)])))],
         ),
         StmtKind::Defer(i) => obj("defer", vec![line, ("index", int(*i as u32))]),
         StmtKind::Scope { local, body } => obj("scope", vec![line, ("local", int(*local)), ("body", block(body))]),
@@ -656,6 +676,10 @@ pub fn de_stmt(j: &Json) -> R<Stmt> {
         "record" => StmtKind::Record { schema: gs(j, "schema")?, fields: de_named_exprs(get(j, "fields")?)? },
         "report" => StmtKind::Report { value: de_expr(get(j, "value")?)?, bind: opt_local(j, "bind")? },
         "expect" => StmtKind::Expect {
+            failure: j.get("failure").and_then(Json::as_str).map(str::to_string),
+            failure_identity: j.get("failure_identity").and_then(Json::as_str).unwrap_or("").into(),
+            snapshot: j.get("snapshot").and_then(Json::as_str).map(str::to_string),
+            column: j.get("column").and_then(Json::as_i64).unwrap_or(0) as u32,
             cond: de_expr(get(j, "cond")?)?,
             evidence: gopt(j, "evidence", |e| {
                 let a = e.as_arr().ok_or("evidence")?;
@@ -672,7 +696,7 @@ pub fn de_stmt(j: &Json) -> R<Stmt> {
         None | Some(Json::Null) => Vec::new(),
         Some(_) => gvec(j, "temps", |x| x.as_i64().and_then(|n| u32::try_from(n).ok()).ok_or("temp local".to_string()))?,
     };
-    Ok(Stmt { line, kind, temps })
+    Ok(Stmt { source: de_source(j)?, line, kind, temps })
 }
 
 fn arm(a: &Arm) -> Json {
@@ -680,11 +704,12 @@ fn arm(a: &Arm) -> Json {
         ArmBody::Expr(e) => obj("exprbody", vec![("value", expr(e))]),
         ArmBody::Block(b) => obj("blockbody", vec![("body", block(b))]),
     };
-    obj("arm", vec![("pattern", pattern(&a.pattern)), ("guard", opt(&a.guard, expr)), ("locals", Json::Arr(a.locals.iter().map(|l| int(*l)).collect())), ("body", body)])
+    obj("arm", vec![("pattern", pattern(&a.pattern)), ("guard", opt(&a.guard, expr)), ("locals", Json::Arr(a.locals.iter().map(|l| int(*l)).collect())), ("body", body), ("coverage_site", a.coverage_site.map(|(l,c)| Json::Arr(vec![int(l),int(c)])).unwrap_or(Json::Null))])
 }
 fn de_arm(j: &Json) -> R<Arm> {
     let b = get(j, "body")?;
     Ok(Arm {
+        coverage_site: match j.get("coverage_site") { None | Some(Json::Null) => None, Some(v) => { let a = source_site(v, 2)?; Some((a[0],a[1])) } },
         pattern: de_pattern(get(j, "pattern")?)?,
         guard: gopt(j, "guard", de_expr)?,
         locals: ga(j, "locals")?.iter().map(|x| x.as_i64().and_then(|n| u32::try_from(n).ok()).ok_or("arm local".to_string())).collect::<R<_>>()?,
@@ -853,6 +878,10 @@ fn bx(e: &Expr) -> Json {
 
 pub fn expr(e: &Expr) -> Json {
     let mut f: Vec<(&str, Json)> = vec![("ty", ty(&e.ty)), ("line", int(e.line))];
+    if !e.source.is_empty() { f.push(("source_points", source(&e.source))); }
+    if !e.owner_args.is_empty() { f.push(("owner_args", Json::Arr(e.owner_args.iter().map(ty).collect()))); }
+    if let Some((line, col)) = e.test_fail_site { f.push(("test_fail_site", Json::Arr(vec![int(line), int(col)]))); }
+    if let Some((line,col,kind)) = e.coverage_site { f.push(("coverage_site", Json::Arr(vec![int(line),int(col),int(kind as u32)]))); }
     let k = match &e.kind {
         ExprKind::Const(c) => {
             f.push(("value", konst(c)));
@@ -1116,7 +1145,15 @@ pub fn de_expr(j: &Json) -> R<Expr> {
         "temp" => ExprKind::Temp { local: u32_of(j, "local")?, value: be(j, "value")? },
         k => return Err(format!("unknown expression kind `{k}`")),
     };
-    Ok(Expr { kind, ty: t, line })
+    let test_fail_site = match j.get("test_fail_site") {
+        None => None,
+        Some(v) => {
+            let pair = v.as_arr().filter(|a| a.len() == 2).ok_or("test failure site must be a line and column")?;
+            let read = |j: &Json| j.as_i64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).ok_or("test failure site must be positive");
+            Some((read(&pair[0])?, read(&pair[1])?))
+        }
+    };
+    Ok(Expr { source: de_source(j)?, kind, ty: t, line, test_fail_site, coverage_site: match j.get("coverage_site") { None => None, Some(v) => { let a = source_site(v, 3)?; if a[2]>5 { return Err("unknown coverage branch kind".into()); } Some((a[0],a[1],a[2] as u8)) } }, owner_args: if j.get("owner_args").is_some() { gvec(j, "owner_args", de_ty)? } else { vec![] } })
 }
 
 /// Parse a program from its JSON text.
@@ -1133,7 +1170,7 @@ mod capture_tests {
 
     #[test]
     fn captured_places_survive_a_serialised_aggregate() {
-        let closure = Type::Fn {
+        let closure = Type::Fn { deferred: Default::default(), failures: None,
             params: vec![], ret: Box::new(fortis_types::types::named("Int")), kind: "fn".into(),
             modifiers: vec![], origin: String::new(), dynamic: true, identity: "unit:1:1".into(),
             param_modes: vec![], capture_origins: vec![("owner.field".into(), "alias".into()), ("other".into(), "editable".into())],
@@ -1143,5 +1180,105 @@ mod capture_tests {
         let mut origins = Vec::new();
         fortis_types::typer::Typer::captured_loans(&restored, &mut origins);
         assert_eq!(origins, vec![("owner.field".into(), "alias".into()), ("other".into(), "editable".into())]);
+    }
+}
+
+#[cfg(test)]
+mod test_failure_sites {
+    use super::*;
+    #[test]
+    fn site_round_trip_and_absent_legacy_site() {
+        let mut e = Expr::new(ExprKind::OrFail(Box::new(Expr::void(12))), fortis_types::types::void(), 12);
+        assert_eq!(de_expr(&expr(&e)).unwrap().test_fail_site, None);
+        e.test_fail_site = Some((12, 18));
+        assert_eq!(de_expr(&expr(&e)).unwrap(), e);
+    }
+    #[test]
+    fn malformed_sites_are_refused() {
+        for text in ["[]", "[1]", "[1,2,3]", "[0,2]", "[1,-1]", "[1,4294967296]", "[1,true]"] {
+            let Json::Obj(mut fields) = expr(&Expr::void(1)) else { unreachable!() };
+            fields.insert("test_fail_site".into(), Json::parse(text).unwrap());
+            assert!(de_expr(&Json::Obj(fields)).is_err(), "{text}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod failure_set_tests {
+    use super::*;
+    use fortis_types::types::{FailureSet, failure_set, named, with_failures};
+
+    #[test]
+    fn failure_sets_round_trip_in_nested_types() {
+        for fs in [FailureSet::default(), FailureSet::open(), FailureSet { identities: ["A@app".into(), "B@app".into()].into_iter().collect(), open: false }] {
+            let value = with_failures(named("Failure"), fs.clone());
+            let callback = Type::Fn { deferred: Default::default(),
+                params: vec![value.clone()], ret: Box::new(value.clone()), kind: "fn".into(),
+                modifiers: vec!["try".into()], origin: String::new(), dynamic: false, identity: String::new(),
+                param_modes: vec![String::new()], capture_origins: vec![], failures: Some(fs.clone()),
+            };
+            let tuple = Type::Tuple(vec![value, callback]);
+            let restored = de_ty(&ty(&tuple)).unwrap();
+            assert_eq!(restored, tuple);
+            let Type::Tuple(items) = restored else { unreachable!() };
+            assert_eq!(failure_set(&items[0]), fs);
+            assert_eq!(failure_set(&items[1]), fs);
+            assert_eq!(ty(&de_ty(&ty(&tuple)).unwrap()), ty(&tuple));
+        }
+    }
+
+    #[test]
+    fn legacy_absent_failure_set_stays_open() {
+        let value = named("Failure");
+        assert!(failure_set(&de_ty(&ty(&value)).unwrap()).open);
+    }
+}
+
+fn source_site(value: &Json, size: usize) -> R<Vec<u32>> {
+    let a = value.as_arr().filter(|a| a.len()==size).ok_or("invalid coverage source site")?;
+    a.iter().enumerate().map(|(i,x)| x.as_i64().and_then(|n|u32::try_from(n).ok()).filter(|n| i>=2 || *n>0).ok_or("invalid coverage source coordinate".to_string())).collect()
+}
+
+fn source(points: &[SourcePoint]) -> Json {
+    Json::Arr(points.iter().map(|p| Json::Arr(vec![s(&p.module),int(p.line),int(p.column)])).collect())
+}
+fn de_source(j: &Json) -> R<Vec<SourcePoint>> {
+    let Some(value) = j.get("source_points") else { return Ok(vec![]); };
+    value.as_arr().ok_or("source points must be an array")?.iter().map(|v| {
+        let a = v.as_arr().filter(|a|a.len()==3).ok_or("invalid source point")?;
+        let coord = |x:&Json| x.as_i64().and_then(|n|u32::try_from(n).ok()).filter(|n|*n>0).ok_or("invalid source coordinate");
+        Ok(SourcePoint { module: std::sync::Arc::from(a[0].as_str().ok_or("invalid source module")?), line: coord(&a[1])?,column:coord(&a[2])? })
+    }).collect()
+}
+
+#[cfg(test)] mod coverage_tests {
+    use super::*;
+    #[test] fn source_and_branch_metadata_survive_ir_round_trip() {
+        let f = Function { name:"main::function f".into(),label:"function f".into(),module:"main".into(),body_module:None,line:7,source:vec![SourcePoint {module:"main".into(),line:7,column:1}],params:vec![],ret:fortis_types::types::void(),modifiers:vec![],locals:vec![],body:None,effects:Effects::default(),observe:None,closure:None,bounds:vec![] };
+        assert_eq!(de_function(&function(&f)).unwrap(),f);
+        let mut e = Expr::void(7);
+        e.source.push(SourcePoint { module: "main".into(), line: 7, column: 9 });
+        e.coverage_site = Some((7,12,2));
+        assert_eq!(de_expr(&expr(&e)).unwrap(),e);
+        let mut st = Stmt::new(7,StmtKind::Return(Some(e)));
+        st.source.push(SourcePoint {module:"main".into(),line:7,column:2});
+        assert_eq!(de_stmt(&stmt(&st)).unwrap(),st);
+        let a = Arm {coverage_site:Some((8,3)),pattern:Pattern::Wildcard,guard:None,locals:vec![],body:ArmBody::Block(Block::default())};
+        assert_eq!(de_arm(&arm(&a)).unwrap(),a);
+    }
+    #[test] fn loop_source_and_source_points_are_distinct_fields() {
+        for source in [ForSource::Items(Expr::void(4)),ForSource::Range {lo:Expr::void(4),hi:Expr::void(4),inclusive:false}] {
+            let mut st=Stmt::new(4,StmtKind::For {label:None,binding:None,source,body:Block::default()});
+            assert_eq!(de_stmt(&stmt(&st)).unwrap(),st);
+            st.source.push(SourcePoint {module:"main".into(),line:4,column:2});
+            assert_eq!(de_stmt(&stmt(&st)).unwrap(),st);
+        }
+    }
+    #[test] fn malformed_source_metadata_is_rejected() {
+        for text in ["null", "[0,1]", "[1]", "[1,2,9]", "[true,2,1]"] {
+            let mut j=expr(&Expr::void(1));
+            if let Json::Obj(m)=&mut j {m.insert("coverage_site".into(),Json::parse(text).unwrap());}
+            assert!(de_expr(&j).is_err(),"{text}");
+        }
     }
 }

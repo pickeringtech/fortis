@@ -1,0 +1,13 @@
+// execute: 9
+// requires: runtime
+// covers: LANG-10-01, LANG-09-05
+// X-805, X-806: failure identity and closed-set execution.
+import fortis.host { Console }
+import fortis.money as money
+try func one() Int fails money.CurrencyMismatch {
+  fail money.CurrencyMismatch(left: money.Currency.USD, right: money.Currency.GBP)
+}
+recovers func main(console: Console) {
+  let n = one() catch f { recover match move f { is money.CurrencyMismatch => 9 } }
+  console.print("${n}")
+}

@@ -1,0 +1,56 @@
+// execute: cleanup pair|n 1|cleanup x|eq true|cleanup edit|bumped 5|cleanup opt|absent false|cleanup src
+// requires: runtime
+// covers: LANG-11-01
+// D-936, D-937: a fresh value the statement only reads is destroyed with the statement, so its cleanup runs there: the
+// rest of a value a field is projected from, an `editable self` receiver, an operand of `==`. The checker charges
+// that cleanup to the function (these functions are not `pure`, so it may print).
+import fortis.host { Console }
+
+class Resource {
+  label: String
+  n: Int
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+  pure func bump(editable self) Int {
+    self.n = 5
+    return self.n
+  }
+}
+
+class Pair {
+  r: Resource
+  n: Int
+}
+
+pure func mk(src: Resource, label: String) Resource => Resource(label: copy label, n: 0, console: src.console.retain())
+pure func mkPair(src: Resource) Pair => Pair(r: mk(src, "pair"), n: 1)
+pure func mkOpt(src: Resource) Resource? => present(mk(src, "opt"))
+
+func fieldRead(src: Resource) Int {
+  return mkPair(src).n
+}
+
+func compared(src: Resource) Bool {
+  return mk(src, "x").label == "x"
+}
+
+func edited(src: Resource) Int {
+  return mk(src, "edit").bump()
+}
+
+func absent(src: Resource) Bool {
+  return mkOpt(src) == null
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let src = Resource(label: "src", n: 0, console: console.retain())
+  let n = fieldRead(src)
+  console.print("n ${n}")
+  let eq = compared(src)
+  console.print("eq ${eq}")
+  let b = edited(src)
+  console.print("bumped ${b}")
+  let a = absent(src)
+  console.print("absent ${a}")
+}

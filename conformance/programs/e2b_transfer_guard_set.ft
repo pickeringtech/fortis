@@ -1,0 +1,4 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+class Resource { cleanup(editable self) { discard String.from("cleanup") } }
+noalloc func replace(g: MutexGuard[Resource], item: owned Resource) { g.set(move item) }

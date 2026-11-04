@@ -1,0 +1,83 @@
+[
+  {
+    "name": "plain",
+    "input": {
+      "path": "file"
+    },
+    "expect": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "nested",
+    "input": {
+      "path": "sub/new"
+    },
+    "expect": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "parent",
+    "input": {
+      "path": "../file"
+    },
+    "expect": {
+      "allowed": false
+    }
+  },
+  {
+    "name": "absolute",
+    "input": {
+      "path": "/tmp/file"
+    },
+    "expect": {
+      "allowed": false
+    }
+  },
+  {
+    "name": "normalised",
+    "input": {
+      "path": "sub/../file"
+    },
+    "expect": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "escape_link",
+    "input": {
+      "path": "outside/file"
+    },
+    "expect": {
+      "allowed": false
+    }
+  },
+  {
+    "name": "escape_new",
+    "input": {
+      "path": "outside/new/file"
+    },
+    "expect": {
+      "allowed": false
+    }
+  },
+  {
+    "name": "inside_link",
+    "input": {
+      "path": "inside/new"
+    },
+    "expect": {
+      "allowed": true
+    }
+  },
+  {
+    "name": "dangling",
+    "input": {
+      "path": "dangling/new"
+    },
+    "expect": {
+      "allowed": false
+    }
+  }
+]

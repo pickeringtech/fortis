@@ -1,0 +1,93 @@
+[
+  {
+    "name": "bound_method_arguments",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { discard String.from(\"cleanup\") } }\ninterface Worker { pure noalloc func consume[U](self, value: owned U) }\nnoalloc func apply[T](worker: T, value: owned Resource) where T implements Worker { worker.consume(move value) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "external_signature",
+    "input": {
+      "source": "import remote { work }\nnoalloc func apply() { work() }",
+      "modules": {
+        "remote": "export func work()"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "external_pure_signature",
+    "input": {
+      "source": "import remote { work }\npure noalloc func apply() { work() }",
+      "modules": {
+        "remote": "export pure noalloc func work()"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "external_block",
+    "input": {
+      "source": "import remote { work }\nasync func apply() { work() }",
+      "modules": {
+        "remote": "export func work()"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "external_generic_cleanup",
+    "input": {
+      "source": "import remote { consume }\nclass Resource { cleanup(editable self) { discard String.from(\"cleanup\") } }\nfunc caller() { consume(Resource()) }",
+      "modules": {
+        "remote": "export pure noalloc func consume[T](value: owned T)"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "external_async_no_block",
+    "input": {
+      "source": "import remote { work }\nasync func caller() { await work() }",
+      "modules": {
+        "remote": "export async func work()"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "external_shadow_claim",
+    "input": {
+      "source": "import remote { work }\ncontract Clean { pure\nnoalloc }\nnoalloc func caller() { work() }",
+      "modules": {
+        "remote": "export func work()"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  }
+]

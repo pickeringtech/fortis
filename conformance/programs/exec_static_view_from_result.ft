@@ -63,7 +63,7 @@ func pick3(t: Token, flag: Bool) (alias StringView from t)? {
 recovers func main(console: Console) {
   let xs: List[Token] = List.default()
   console.print("bytes ${bytesOf(alias xs).byteCount()}")
-  let t = Token(label: "x0" as String)
+  let t = Token(label: "x0")
   console.print("${labelOr(alias t, true)}")
   console.print("${labelOr(alias t, false)}")
   console.print("a ${pick(alias t, true) ?? "nil"}")

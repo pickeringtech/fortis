@@ -1,0 +1,25 @@
+// D-941: a `try fn` lambda whose block body fails, passed as an argument of a call that is the left operand of
+// `catch`, is refused by both checkers: E-ERR-001 (`fail` outside a `try` function) and E-OBL-005 (the failure
+// caught in `e` is live at that `fail`), both at the lambda's `fail`. The lambda's body is its own `try` function and
+// is judged as if it were the enclosing `main` inside the handler. The same lambda bound first
+// (`let work = try fn(x: Int) Int { fail A() }`, then `settle(work, 7) catch e`), or with an expression body, is
+// accepted. It should be accepted and print `rv.a|failed -1`.
+import fortis.host { Console }
+
+export error A {
+  code: "rv.a"
+}
+
+try func settle(work: try fn(Int) Int, x: Int) Int {
+  let n = work(x) or fail
+  return n
+}
+
+func main(console: Console) {
+  let bad = settle(try fn(x: Int) Int { fail A() }, 7) catch e {
+    console.print(e.code)
+    report e
+    recover -1
+  }
+  console.print("failed ${bad}")
+}

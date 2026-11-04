@@ -1,0 +1,13 @@
+// execute: 3
+// requires: runtime
+// covers: LANG-08-04
+import fortis.host { Console }
+func consume(s: owned String) Int => s.byteCount()
+func main(console: Console) {
+  let word = "ab" as String
+  let holder: (fn once(Int) Int, Int) = (fn once[move word](x: Int) Int => Int.saturatingAdd(consume(move word), x), 0)
+  let (first, tag) = move holder
+  let mut f = move first
+  let n = move f(1)
+  console.print("${n}")
+}

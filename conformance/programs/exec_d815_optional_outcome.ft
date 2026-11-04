@@ -1,0 +1,24 @@
+// accept
+// requires: runtime
+// execute: 3:7:9
+// reports: runtime-failure:d815.missing
+// covers: LANG-06-08, LANG-10-01
+import fortis.host { Console }
+error Missing {
+  code: "d815.missing"
+}
+try func value(n: Int) Int {
+  if n == 0 { fail Missing() }
+  return n
+}
+recovers func choose(n: Int, flag: Bool) Int {
+  let maybe: Outcome[Int]? = if flag { give value(n) } else { give null }
+  return match move maybe {
+    present(o) => o catch e { report e
+      recover 7 }
+    null => 9
+  }
+}
+func main(console: Console) {
+  console.print("${choose(3, true)}:${choose(0, true)}:${choose(0, false)}")
+}

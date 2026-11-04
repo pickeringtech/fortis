@@ -222,6 +222,7 @@ pub struct Decl {
     pub contracts: Vec<String>,
     pub aspects: Vec<String>,
     pub doc: String,
+    pub examples: String,
     pub head: String,
     pub member_of: Option<String>,
     pub start_line: usize,
@@ -303,7 +304,7 @@ pub fn declarations(text: &str, src: &Source) -> Vec<Decl> {
         };
         let (line, col) = pos(name_tok, src.shift);
         let name = name_tok.text.clone();
-        out.push(Decl { kind: kind.into(), name: name.clone(), line, col, exported, modifiers, contracts, aspects, doc: doc_above(&lines, first), head: join_tokens(&head_toks), member_of: None, start_line: first, end_line: last });
+        out.push(Decl { kind: kind.into(), name: name.clone(), line, col, exported, modifiers, contracts, aspects, doc: doc_above(&lines, first), examples: d.child_node("examplesBlock").map_or(String::new(), |e| join_tokens(&e.tokens())), head: join_tokens(&head_toks), member_of: None, start_line: first, end_line: last });
         // the members of a class, an interface or a mixin
         for member in body.walk().into_iter().filter(|n| n.name() == "methodHead") {
             let Some(t) = head_name(member) else { continue };
@@ -314,7 +315,7 @@ pub fn declarations(text: &str, src: &Source) -> Vec<Decl> {
             let _ = owner_kids;
             let (ml, mc) = pos(t, src.shift);
             let member_first = member.first_token().map_or(ml, |x| x.line);
-            let decl_node = member;
+            let decl_node = body.walk().into_iter().find(|n| n.name() == "classMember" && n.child_node("methodHead").is_some_and(|h| h.same(member))).unwrap_or(member);
             let (_, mlast) = line_span(decl_node);
             let exported_m = lines.get(member_first - 1).map_or(false, |l| l.trim_start().starts_with("export"));
             let head_toks: Vec<&Token> = member.tokens().into_iter().filter(|t| !matches!(t.kind, Kind::Nl | Kind::Newline)).collect();
@@ -328,13 +329,38 @@ pub fn declarations(text: &str, src: &Source) -> Vec<Decl> {
                 contracts,
                 aspects: vec![],
                 doc: doc_above(&lines, member_first),
+                examples: decl_node.child_node("examplesBlock").map_or(String::new(), |e| join_tokens(&e.tokens())),
                 head: join_tokens(&head_toks),
                 member_of: Some(name.clone()),
                 start_line: member_first,
                 end_line: mlast,
             });
         }
+        // Constants and conversions have no method head, but their checked examples
+        // still belong beside the member in the reader and generated reference.
+        for member in body.find_all("classMember") {
+            let Some(examples) = member.child_node("examplesBlock") else { continue };
+            let Some(decl) = member.child_node("constDecl").or_else(|| member.child_node("convertDecl")) else { continue };
+            let toks = decl.tokens();
+            let kind = if decl.name() == "constDecl" { "const" } else { "convert" };
+            let Some(at) = toks.iter().position(|t| t.text == kind) else { continue };
+            let t = toks[at];
+            let member_name = if kind == "const" { toks[at + 1].text.clone() } else {
+                join_tokens(&toks[at..].iter().copied().take_while(|t| t.text != "(" && t.text != "{").collect::<Vec<_>>())
+            };
+            let (first, last) = line_span(member);
+            let (line, col) = pos(t, src.shift);
+            let head = join_tokens(&toks.iter().copied().take_while(|t| t.text != "{").collect::<Vec<_>>());
+            out.push(Decl {
+                kind: kind.into(), name: member_name, line, col,
+                exported: member.direct_tokens().iter().any(|t| t.text == "export"),
+                modifiers: vec![], contracts: vec![], aspects: vec![],
+                doc: doc_above(&lines, first), examples: join_tokens(&examples.tokens()), head,
+                member_of: Some(name.clone()), start_line: first, end_line: last,
+            });
+        }
     }
+    out.sort_by_key(|d| (d.line, d.col));
     out
 }
 
@@ -503,4 +529,75 @@ mod tests {
         assert!(glob_match("src/**/*.ft", "src/a/b/c.ft"));
         assert!(!glob_match("src/*.ft", "src/a/b.ft"));
     }
+}
+
+#[cfg(test)]
+mod example_tests {
+    use super::*;
+    #[test]
+    fn attached_blocks_belong_to_their_declaration() {
+        let text = "func answer() Int { return 42 }\nexamples { test \"answer\" { expect answer() == 42 } }\n";
+        let src = parse(text).unwrap();
+        let ds = declarations(text, &src);
+        assert_eq!(ds.len(), 1);
+        assert!(ds[0].examples.starts_with("examples"));
+        assert_eq!(ds[0].end_line, 2);
+    }
+
+    #[test]
+    fn member_constants_and_conversions_keep_their_examples() {
+        let text = "class Box {\n const size = 1\n examples { test \"constant\" { expect true } }\n convert from Int(x) { return Box() }\n examples { test \"conversion\" { expect true } }\n}\n";
+        let src = parse(text).unwrap();
+        let ds = declarations(text, &src);
+        for name in ["size", "convert from Int"] {
+            let d = ds.iter().find(|d| d.name == name).unwrap();
+            assert_eq!(d.member_of.as_deref(), Some("Box"));
+            assert!(d.examples.starts_with("examples"));
+            assert!(d.end_line > d.start_line);
+        }
+    }
+}
+
+
+/// Escaping failure identities for declaration views, inferred in the source's own module (X-805).
+/// A malformed or unchecked source never presents a closed proof.
+pub fn failure_sets(text: &str, src: &Source, file: &str, package: Option<&std::path::Path>) -> std::collections::BTreeMap<String, fortis_types::types::FailureSet> {
+    use fortis_types::{check::{self, Unit}, types::FailureSet, typer::Typer};
+    fn collect(ty: &Typer<'_>) -> std::collections::BTreeMap<String, FailureSet> {
+        let mut out = std::collections::BTreeMap::new();
+        for (_, d) in ty.dc.table.decls.iter().filter(|(_, d)| d.module == ty.module) {
+            if let Some(sig) = &d.sig {
+                let label = ty.function_label(d);
+                out.insert(label.clone(), ty.callee_summary(Some(d), sig, &label).failures);
+            }
+            for (name, sig) in d.methods.iter() {
+                let label = ty.method_label(d, name);
+                out.insert(label.clone(), ty.callee_summary(Some(d), sig, &label).failures);
+            }
+        }
+        out
+    }
+    let path = std::path::Path::new(file);
+    let core = std::fs::canonicalize(path).ok().and_then(|p| p.strip_prefix(fortis_names::library::repo_root().join("library")).ok().map(|r| r.with_extension("").to_string_lossy().replace(std::path::MAIN_SEPARATOR, ".")));
+    let (records, mut out) = if let Some(module) = core {
+        // The core package permits structural API results. Use its package identity, as the library gate does.
+        let libs = fortis_names::Libraries { libs: vec![fortis_names::Library::new()] };
+        let session = fortis_types::decls::Session::new(&libs);
+        let tree = fortis_syntax::view::N::new(&src.parsed.root, &src.parsed.toks);
+        let mut dc = fortis_types::decls::DeclChecker::new(&session, 0, file, &module, "fortis");
+        dc.load(tree, false);
+        dc.check();
+        let mut ty = Typer::new(dc);
+        ty.run(tree);
+        let out = collect(&ty);
+        (ty.dc.records, out)
+    } else {
+        let unit = package.map_or(Unit::Alone(file), |dir| Unit::Package { dir, file: path });
+        let (records, values) = check::check_unit_with(&src.parsed, text, unit, collect);
+        (records, values.unwrap_or_default())
+    };
+    if records.iter().any(|r| r.severity == "error") {
+        for value in out.values_mut() { value.open = true; }
+    }
+    out
 }

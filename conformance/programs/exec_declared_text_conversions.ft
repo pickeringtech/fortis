@@ -53,7 +53,7 @@ try func main(console: Console) {
   }
 }
 test "text conversions" {
-  let drink = "21" as Drink or fail
+  let drink = "21" as Drink
   expect drink.count == 21
   let text = "tea" as Text
   expect text.value == "tea"

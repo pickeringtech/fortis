@@ -1,0 +1,23 @@
+// accept
+// requires: runtime
+// execute: 2
+// reports: log:message=read ends|log:message=drop a|log:message=main ends
+// covers: LANG-07-04
+import fortis.host { Console }
+class Token {
+  label: String
+  cleanup(editable self) { log.info("drop ${self.label}") }
+}
+func count(items: List[Token]) Int {
+  let mut total = 0
+  for a in items {
+    for b in items { total = Int.wrappingAdd(total, 1) }
+  }
+  for c in items { total = Int.wrappingAdd(total, 1) }
+  log.info("read ends")
+  return total
+}
+func main(console: Console) {
+  console.print("${count(List.of(Token(label: "a")))}")
+  log.info("main ends")
+}

@@ -1,0 +1,5 @@
+// reject: E-EFF-001
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+class Holder { c: Shared[Console]
+  NoConsole func run(self) { self.c.print("bad") } }

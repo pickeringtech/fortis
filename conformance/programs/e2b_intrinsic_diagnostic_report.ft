@@ -1,0 +1,2 @@
+// reject: E-EFF-001
+noalloc func write(f: owned Failure) { report move f }

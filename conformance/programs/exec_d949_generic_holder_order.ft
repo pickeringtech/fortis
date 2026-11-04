@@ -1,0 +1,76 @@
+// accept
+// requires: runtime
+// execute: -- holder 1|cleanup b|cleanup h|cleanup a|-- in generic 1|cleanup b|cleanup gh|cleanup a|-- optional|cleanup b|cleanup oh|cleanup a|-- nested 2 1|cleanup b|cleanup lh|cleanup nh|cleanup a|-- closures 1|cleanup b|cleanup listed|cleanup boxed|cleanup a
+// execute-trace: loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource
+// D-949: a local of a generic class that holds a class with a `cleanup` (`Holder[Resource]`, nested, optional, in a
+// list, or `Holder[T]` inside a generic function) is destroyed in its turn, in reverse initialisation order, on
+// every backend: native code reads the class's fields with its type arguments in place. A class or a list holding
+// closures that own their captures is destroyed in its turn too (7.9).
+// covers: LANG-07-07
+import fortis.host { Console }
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Holder[T] {
+    v: T
+    n: Int
+}
+
+class Box {
+    f: fn(Int) Int
+}
+
+func mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())
+
+func makeCap(r: owned Resource) fn(Int) Int => fn[move r](n: Int) Int => n
+
+func holder(c: Shared[Console]) {
+    let a = mk(c, "a")
+    let h = Holder(v: mk(c, "h"), n: 1)
+    let b = mk(c, "b")
+    c.print("-- holder ${h.n}")
+}
+
+func inGeneric[T](x: owned T, c: Shared[Console]) {
+    let a = mk(c, "a")
+    let h = Holder(v: move x, n: 1)
+    let b = mk(c, "b")
+    c.print("-- in generic ${h.n}")
+}
+
+func optional(c: Shared[Console]) {
+    let a = mk(c, "a")
+    let h: Holder[Resource]? = Holder(v: mk(c, "oh"), n: 1)
+    let b = mk(c, "b")
+    c.print("-- optional")
+}
+
+func nested(c: Shared[Console]) {
+    let a = mk(c, "a")
+    let h = Holder(v: Holder(v: mk(c, "nh"), n: 2), n: 1)
+    let xs = List.of(Holder(v: mk(c, "lh"), n: 3))
+    let b = mk(c, "b")
+    c.print("-- nested ${h.v.n} ${xs.count()}")
+}
+
+func closures(c: Shared[Console]) {
+    let a = mk(c, "a")
+    let box = Box(f: makeCap(mk(c, "boxed")))
+    let mut fs: List[fn(Int) Int] = List.of()
+    fs.push(makeCap(mk(c, "listed")))
+    let b = mk(c, "b")
+    c.print("-- closures ${fs.count()}")
+}
+
+func main(out: Console) {
+    let console = Shared.create(move out)
+    holder(console.retain())
+    inGeneric(mk(console, "gh"), console.retain())
+    optional(console.retain())
+    nested(console.retain())
+    closures(console.retain())
+}

@@ -1,0 +1,18 @@
+import fortis.host { Console, FileSystem, Path }
+async func flood(c: Console) {
+  for i in 0..<4096 {
+    c.print("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")
+  }
+}
+try func mark(fs: FileSystem) {
+  let p = Path.parse("marker") or fail
+  fs.writeAll(p, "ready") or fail
+}
+async try func main(c: Console, fs: FileSystem) {
+  scope tasks {
+    let printer = tasks.launch(flood(c))
+    let marker = tasks.launchBlocking(fn once[move fs]() Outcome[Void] => mark(fs))
+    await marker or fail
+    await printer
+  }
+}

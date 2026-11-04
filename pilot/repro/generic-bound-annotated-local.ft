@@ -7,7 +7,7 @@
 pure try func viaLocal[T](items: List[T]) Bool where T implements Comparable, T implements Copyable {
   let mut out: List[T] = List.default()
   for item in items {
-    editable out.push(copy item)
+    out.push(copy item)
   }
   let a = out.at(0) or fail
   return a > a
@@ -19,6 +19,6 @@ pure try func direct[T](items: List[T]) Bool where T implements Comparable, T im
 }
 
 test "bound kept" {
-  expect !(viaLocal(List.of(1)) or fail)
-  expect !(direct(List.of(1)) or fail)
+  expect !viaLocal(List.of(1))
+  expect !direct(List.of(1))
 }

@@ -5,7 +5,7 @@
 operators and indexing (LR 6.3, 6.4, 6.7) are in [Proofs](06-proofs.md), the complete reference for Language 1.0's
 interval domain; SP-18's further rules are a later edition (X-146).*
 
-> Preview: normalisation, Unicode case mapping and the collections `OrderedMap`, `FixedList`, `FixedMap` and `VariantMap` beyond their syntax (LR 6.6, LR 6.7) arrive in v0.4. Refinements (LR 6.3), newtypes (LR 6.9), generics (LR 6.10) and conversions (LR 6.13) are in v0.1; `derive Default` (LR 6.10) is in v0.0.2.
+> Preview: normalisation, Unicode case mapping and the collections `OrderedMap`, `FixedList`, `FixedMap` and `VariantMap` beyond their syntax (LR 6.6, LR 6.7) arrive in v0.8. Refinements (LR 6.3), newtypes (LR 6.9), generics (LR 6.10) and conversions (LR 6.13) are in v0.1; `derive Default` (LR 6.10) is in v0.0.2.
 
 ## Rules
 
@@ -111,7 +111,7 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
   self)?`, `at(i)` → `Outcome[T]`; `set(i, v)` → `Outcome[Void]`; `push(item)` → `Void`; `pop()` → `T?`;
   `clear()` empties the list and is rejected for linear elements (`E-OBL-001`, LR 10.7). `Map.set/get/count`,
   `Set.add` (→ `Bool`, true when new) `/contains/count`; iteration in first-insertion order, replacement keeps the
-  position; neither has an `iterate()` or a cursor of its own in v0.1 (D-58, D-535); `for entry in map` binds a
+  position; both provide `for` and `each`, with no public `iterate()` or cursor type (X-782); `for entry in map` binds a
   `(key, value)` tuple by read loan. `get` on a `Map[String, V]` takes a `StringView` key, so `counts.get(word)`
   takes a view or a `String` with no `copy`; `set` takes an owned key.
 - Collections in a functional style (LR 6.7, X-479; `List`, `ListView`, beside the loops, which stay): `each`,
@@ -197,6 +197,41 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
   the end of its head, which accepts linear bounds only (X-611).
 
 ## Conversions (LR 6.13)
+
+The v0.2 reading forms preserve the existing ownership and failure rules (LR 6.6 to 6.8, LR 6.13):
+
+- A string literal takes an expected `String`, including optional and generic contexts; it allocates.
+  An arbitrary view does not convert implicitly. Keep a cast that itself fixes a generic argument (X-780, X-795).
+- `List` and `ListView`: `sumOf` checks projected integer addition; `countBy` counts a predicate;
+  `minBy`/`maxBy` copy an optional element and choose the first equal key; `toSet` uses checked key identity.
+  Pure callback, copyability and hash bounds remain in force. Empty sums/counts are zero; empty extrema
+  are absent (X-782).
+- `String`/`StringView.splitOnce` returns `(String, String)?`, splitting at the first delimiter, or at
+  the start for an empty delimiter. Both results are owned (X-783).
+- `value or fail Error(...)` removes one optional layer and constructs the error only on absence.
+  Outcomes still propagate their existing failure with plain `or fail` (X-783).
+- Text converts directly with `as Int<low..high>`; bounds are compile-time constants and parse/range
+  failures retain their existing identities (X-784).
+- Nested optionals retain each presence layer. A null test proves only one layer, and lookup, mapping,
+  fallback, failure unwrapping and equality preserve the remaining layers (X-800, X-801).
+
+An unconstrained generic parameter is distinct from every concrete type, recursively through containers
+and function signatures. A bound grants operations, not type equality (LR 6.10, X-750).
+
+```fortis
+// reject: E-TYP-040
+func pretend[T](value: owned T) Int {
+  return move value                // reject: E-TYP-040
+}
+```
+
+```fortis
+// accept
+func identity[T](value: owned T) T => move value
+test "generic transfer" {
+  expect identity(7) == 7
+}
+```
 
 - One operator: `expression as Type`; binds tighter than arithmetic and comparison (`a as Decimal * b` is
   `(a as Decimal) * b`), chains left to right. A `<` directly after the target opens a refinement, so a

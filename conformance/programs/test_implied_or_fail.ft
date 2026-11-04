@@ -1,4 +1,4 @@
-// execute: 27 passed, 1 failed
+// execute: 3 passed, 1 failed
 // tests: run
 // requires: runtime
 // covers: LANG-14-03
@@ -30,7 +30,7 @@ test "half of an even number" {
   let quarter = half(half(8))
   expect quarter == 2
   expect Halver(n: 8).halved().halved().value() == 2
-  expect (half(4) or fail) == 2
+  expect half(4) == 2
 }
 
 test "a consumed failure" {

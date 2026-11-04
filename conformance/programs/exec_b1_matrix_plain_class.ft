@@ -1,0 +1,11 @@
+// execute: 3
+// requires: runtime
+// covers: LANG-08-04
+import fortis.host { Console }
+class Holder { export work: fn(Int) Int }
+func main(console: Console) {
+  let base = 2
+  let mut holder = Holder(work: fn[base](x: Int) Int => Int.saturatingAdd(x, base))
+  let n = (holder.work) (1)
+  console.print("${n}")
+}

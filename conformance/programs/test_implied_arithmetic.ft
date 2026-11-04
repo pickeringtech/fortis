@@ -14,7 +14,7 @@ func double(n: Int<0..1000>) Int => n * 2
 test "arithmetic that fits" {
   let n = big()
   expect n - 1 + 1 == n
-  expect (n + 1 - 1 or fail) == n
+  expect n + 1 - 1 == n
   expect double(500) + n / 2 > 0
 }
 

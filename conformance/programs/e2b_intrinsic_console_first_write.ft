@@ -1,0 +1,3 @@
+// reject: E-EFF-001
+import fortis.host { Console }
+noalloc func write(c: Console) { c.print("line") }

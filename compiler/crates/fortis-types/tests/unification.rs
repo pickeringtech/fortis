@@ -5,7 +5,7 @@ use fortis_testkit::Json;
 use fortis_names::{Library, library::Libraries};
 use fortis_types::{decls::{DeclChecker, Session}, typer::Typer};
 fn check(input: &Json, expect: &Json) {
-    let libs = Libraries { libs: vec![Library { modules: BTreeMap::new() }] };
+    let libs = Libraries { libs: vec![Library { modules: BTreeMap::new(), test_modules: Default::default(), test_files: Default::default() }] };
     let session = Session::new(&libs);
     let ty = Typer::new(DeclChecker::new(&session, 0, "unit.ft", "main", ""));
     let mut found = BTreeMap::new();

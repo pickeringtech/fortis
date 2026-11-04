@@ -1,0 +1,7 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+interface Reader { pure func read[U](self, value: U) where U implements Copyable }
+class Worker implements Reader { export pure func read[U](self, value: U) where U implements Copyable { discard copy value } }
+class Resource { cleanup(editable self) { log.info("cleanup") } }
+pure func run[W](w: W, item: Resource) where W implements Reader { w.read(item) }
+func caller() { run(Worker(), Resource()) }

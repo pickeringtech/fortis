@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+fortis-names = { path = "../fortis-names" }
+fortis-syntax = { path = "../fortis-syntax" }
 fortis-mir = { path = "../fortis-mir" }
 fortis-runtime = { path = "../fortis-runtime" }
 fortis-types = { path = "../fortis-types" }
@@ -18,5 +20,4 @@ reload-faults = []
 
 [dev-dependencies]
 fortis-testkit = { path = "../fortis-testkit" }
-fortis-names = { path = "../fortis-names" }
 fortis-syntax = { path = "../fortis-syntax" }

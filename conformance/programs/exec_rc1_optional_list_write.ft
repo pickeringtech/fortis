@@ -1,4 +1,4 @@
-// execute: 3|0|0
+// execute: 3|null|0
 // requires: runtime
 // covers: LANG-06-08, LANG-07-01
 import fortis.host { Console }

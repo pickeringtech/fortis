@@ -1,0 +1,7 @@
+// reject: E-OBL-001
+// covers: LANG-10-01
+// D-801: an error constructor creates a linear Failure, never a disposable error-kind value.
+error Missing { code: "reading.missing"
+  message: "missing"
+}
+func f() { let problem = Missing() }

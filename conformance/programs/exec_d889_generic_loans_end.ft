@@ -1,0 +1,43 @@
+// accept
+// requires: runtime
+// execute: cleanup cont-inner|cleanup cont-inner|cleanup continued|done 3|quiet 3
+// execute-trace: loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource
+// D-889: a block whose only value that may run a cleanup has a type parameter's type ends its loans observably
+// (`loans-end`) before that value's `drop` natively, as in the interpreter and the VM; instantiated with a type
+// that has no cleanup, the same block stays quiet (7.9).
+// covers: LANG-11-01, LANG-11-03
+import fortis.host { Console }
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Plain {
+  n: Int
+}
+
+func byContinue[T](value: owned T, console: Shared[Console]) Int {
+  let held = move value
+  let mut i = 0
+  while i < 2 {
+    let inner = Resource(label: "cont-inner", console: console.retain())
+    i = i + 1
+    if i == 1 { continue }
+  }
+  return 3
+}
+
+func quietly[T](value: owned T) Int {
+  let held = move value
+  return 3
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let n = byContinue(Resource(label: "continued", console: console.retain()), console.retain())
+  console.print("done ${n}")
+  let q = quietly(Plain(n: 1))
+  console.print("quiet ${q}")
+}

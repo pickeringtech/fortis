@@ -1,0 +1,17 @@
+// D-923: under `lint: level: strict`, `run` and `build` judge the imports as `check` does, with the in-file test
+// in place: `Clock` and the sibling `sample` are used only by the test, and so are used (LR 4.3).
+import fortis.host { Console, Clock }
+import exec.d923.strict.testuse.helpers { sample }
+import exec.d923.strict.testuse.tests.fixtures { fixture }
+
+export pure func greet() String => "hi"
+
+func main(out: Console) {
+  out.print(greet())
+}
+
+test "the imports are used by the test" (clock: Clock) {
+  let t = clock.now()
+  expect greet() == sample()
+  expect greet() == fixture()
+}

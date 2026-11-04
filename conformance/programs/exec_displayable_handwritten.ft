@@ -51,13 +51,13 @@ export class Counter {
 }
 
 func main(console: Console) {
-  let t = Tag(name: "ada" as String)
+  let t = Tag(name: "ada")
   console.print("tag ${t}")
   let high = Level.High
   console.print("level ${high}")
   let low: Level = Low(depth: 2)
   console.print("level ${low}")
-  let p = Pair(first: Tag(name: "ada" as String), level: High)
+  let p = Pair(first: Tag(name: "ada"), level: High)
   console.print("pair ${p}")
   let tags = List.of(Tag(name: "ada" as String), Tag(name: "bob" as String))
   console.print("list ${tags}")

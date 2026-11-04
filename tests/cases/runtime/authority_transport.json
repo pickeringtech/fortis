@@ -1,0 +1,20 @@
+[
+  {
+    "name": "callback_wrapper",
+    "input": {
+      "source": "import fortis.host { Console }\ninterface Run { func run(self, cb: fn() Void) }\nclass Runner implements Run { export func run(self, cb: fn() Void) { cb() } }\nfunc wrap[T](runner: T, cb: fn() Void) where T implements Run { runner.run(cb) }\nfunc main(c: Console) { wrap(Runner(), fn[alias c]() { c.print(\"capture\") }) }\n"
+    },
+    "expect": [
+      "capture"
+    ]
+  },
+  {
+    "name": "empty_cleanup_exclusion",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nNoConsole func consume(cb: owned pure fn() Void) {}\nfunc main(console: Console) { consume(pure fn() {})\nconsole.print(\"after\") }\n"
+    },
+    "expect": [
+      "after"
+    ]
+  }
+]

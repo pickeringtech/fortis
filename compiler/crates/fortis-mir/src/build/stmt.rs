@@ -11,7 +11,7 @@ use crate::model::*;
 /// the same enum by its bare name (D-142).
 fn adopt_shadow(declared: Type, init: &Expr) -> Type {
     match (&declared, &init.ty) {
-        (Type::Fn { capture_origins, param_modes, ret: want, params, kind, modifiers, origin, dynamic, identity }, Type::Fn { ret: have, .. }) if nominal_extends(want, have) => Type::Fn {
+        (Type::Fn { deferred, failures, capture_origins, param_modes, ret: want, params, kind, modifiers, origin, dynamic, identity }, Type::Fn { ret: have, .. }) if nominal_extends(want, have) => Type::Fn { deferred: deferred.clone(), failures: failures.clone(),
             capture_origins: capture_origins.clone(),
             param_modes: param_modes.clone(),
             params: params.clone(),
@@ -59,7 +59,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         for st in blk.child_nodes("statement") {
             if let Some(d) = st.child_node("deferStmt") {
                 let b = self.block(d.find("block").unwrap())?;
-                out.stmts.push(Stmt { line: line_of(st), temps: vec![], kind: StmtKind::Defer(out.defers.len()) });
+                out.stmts.push(Stmt { source: vec![self.source_point(st)], line: line_of(st), temps: vec![], kind: StmtKind::Defer(out.defers.len()) });
                 out.defers.push(b);
                 continue;
             }
@@ -73,7 +73,9 @@ impl<'t, 'a> Builder<'t, 'a> {
         self.fb().stmt_temps.push(vec![]);
         let result = self.statement_built(st);
         let temps = self.fb().stmt_temps.pop().unwrap_or_default();
+        let point = self.source_point(st);
         result.map(|mut ss| {
+            if let Some(s) = ss.first_mut() { s.source.push(point); }
             if let Some(s) = ss.last_mut() {
                 s.temps.extend(temps);
             }
@@ -83,7 +85,7 @@ impl<'t, 'a> Builder<'t, 'a> {
 
     fn statement_built(&mut self, st: N<'a>) -> BResult<Vec<Stmt>> {
         let line = line_of(st);
-        let one = |kind: StmtKind| Ok(vec![Stmt { line, kind, temps: vec![] }]);
+        let one = |kind: StmtKind| Ok(vec![Stmt { source: vec![], line, kind, temps: vec![] }]);
         let first = st.kids()[0];
         let n = match first {
             C::N(n) => n,
@@ -154,18 +156,18 @@ impl<'t, 'a> Builder<'t, 'a> {
                 let label = n.find("label").map(|l| l.direct_tokens()[0].text.clone());
                 let cond = self.seal_cond(n.child_node("expr").unwrap())?;
                 let cl = cond.line;
-                let exit = Stmt {
+                let exit = Stmt { source: vec![],
                     line: cl,
                     temps: vec![],
                     kind: StmtKind::If {
                         cond: Expr::new(ExprKind::Unary(UnOp::Not, Box::new(cond)), boolean(), cl),
-                        then: Block { stmts: vec![Stmt { line: cl, temps: vec![], kind: StmtKind::Break(label.clone()) }], line: cl, ..Default::default() },
+                        then: Block { stmts: vec![Stmt { source: vec![], line: cl, temps: vec![], kind: StmtKind::Break(label.clone()) }], line: cl, ..Default::default() },
                         els: None,
                     },
                 };
                 let body = self.block(n.find("block").unwrap())?;
                 let bl = body.line;
-                one(StmtKind::Loop { label, body: Block { stmts: vec![exit, Stmt { line: bl, temps: vec![], kind: StmtKind::Block(body) }], line: bl, ..Default::default() } })
+                one(StmtKind::Loop { label, body: Block { stmts: vec![exit, Stmt { source: vec![], line: bl, temps: vec![], kind: StmtKind::Block(body) }], line: bl, ..Default::default() } })
             }
             "loopStmt" => {
                 let label = n.find("label").map(|l| l.direct_tokens()[0].text.clone());
@@ -218,14 +220,47 @@ impl<'t, 'a> Builder<'t, 'a> {
                 let schema = self.ty.dc.table.get(&ts[1].text).map(|d| self.tname(&d.name, &d.type_identity())).unwrap_or_else(|| ts[1].text.clone());
                 one(StmtKind::Record { schema, fields })
             }
+            "expectStmt" if Self::snapshot_name(n).is_some() => {
+                // the value's text as a String (14, X-859): a String itself, a List[String]'s lines joined by `\n`,
+                // else the display text, as interpolation writes it
+                let e = n.child_node("expr").unwrap();
+                let at = n.tokens()[0];
+                let kind = self.ty.snapshot_kinds.get(&(at.line, at.col)).copied().unwrap_or("display");
+                let value = self.expr(e)?;
+                let value = self.hold(value);
+                let text = named("String");
+                let cond = if kind == "lines" {
+                    let separator = Expr::new(ExprKind::Const(Const::Str("\n".into())), named("String"), line);
+                    Expr::new(ExprKind::Call { callee: Callee::Func("fortis.prelude::method String.join".into()), args: vec![
+                        Arg { param: "parts".into(), mode: Mode::Read, value },
+                        Arg { param: "separator".into(), mode: Mode::Read, value: separator },
+                    ] }, text, line)
+                } else {
+                    Expr::new(ExprKind::Interpolate(vec![Part::Show(value)]), text, line)
+                };
+                one(StmtKind::Expect { cond, evidence: None, column: e.tokens()[0].col as u32, failure: None, failure_identity: String::new(), snapshot: Self::snapshot_name(n) })
+            }
             "expectStmt" => {
                 let e = n.child_node("expr").unwrap();
+                let mut failure_identity = String::new();
+                let failure = if n.direct_tokens().iter().any(|t| t.text == "fails") {
+                    Some(n.child_node("typeRef").and_then(|tr| { let ty = self.ty.dc.type_of_ref(tr); self.ty.dc.resolve_type(&ty, None) }).map(|d| {
+                        if !fortis_types::decls::is_standard(&d.module) { failure_identity = self.tname(&d.name, &d.type_identity()); }
+                        d.code.clone()
+                    }).unwrap_or_default())
+                } else { None };
                 let evidence = match self.comparison(e) {
                     Some((a, op, b)) => Some((self.expr_c(a)?, op, self.expr_c(b)?)),
                     None => None,
                 };
-                let cond = self.expr(e)?;
-                one(StmtKind::Expect { cond, evidence })
+                let ops = fortis_types::typer::expr::region_operators(C::N(e));
+                let mut cond = if failure.is_some() && ops.iter().any(|op| self.ty.checked_ops.contains(op)) {
+                    self.region(C::N(e), line)?
+                } else if failure.is_some() { self.expr_moved(e)? } else { self.expr(e)? };
+                if failure.is_some() {
+                    if let ExprKind::Place(_, usage) = &mut cond.kind { *usage = Use::Move; }
+                }
+                one(StmtKind::Expect { cond, evidence, column: e.tokens()[0].col as u32, failure, failure_identity, snapshot: None })
             }
             "scopeStmt" => {
                 let name = n.direct_tokens().get(1).map(|t| t.text.clone()).unwrap_or_default();
@@ -246,6 +281,15 @@ impl<'t, 'a> Builder<'t, 'a> {
             }
             other => err(line, format!("statement {other}")),
         }
+    }
+
+    /// The name of a snapshot assertion, `expect value matches snapshot "name"` (14, X-858).
+    pub fn snapshot_name(n: N<'a>) -> Option<String> {
+        let ts = n.direct_tokens();
+        (ts.len() >= 3 && ts[ts.len() - 3].text == "matches" && ts[ts.len() - 2].text == "snapshot").then(|| {
+            let t = &ts[ts.len() - 1].text;
+            t[1..t.len() - 1].to_string()
+        })
     }
 
     /// The node under a chain of single-child wrappers, when it has the given rule.
@@ -281,12 +325,18 @@ impl<'t, 'a> Builder<'t, 'a> {
     fn let_stmt(&mut self, n: N<'a>) -> BResult<Vec<Stmt>> {
         let line = line_of(n);
         let ts = n.direct_tokens();
-        if let Some(pat) = n.child_node("pattern") {
-            let pl = n.child_node("place").unwrap();
-            let init = self.place_expr(pl, Use::Move)?;
-            let pt = init.ty.clone();
+        if let Some(pat) = n.child_node("pattern").or_else(|| n.child_node("destructurePattern")) {
+            let init = if let Some(pl) = n.child_node("place") { self.place_expr(pl, Use::Move)? }
+                else { self.expr_moved(n.child_node("expr").unwrap())? };
+            // an optional the checker narrowed to present (`if pair == null { return }`, then `let (a, b) = move
+            // pair`): an irrefutable pattern destructures the present value, so its bindings have the inner types
+            // (D-981)
+            let pt = match strip(&init.ty) {
+                Type::Optional(inner) => (**inner).clone(),
+                _ => init.ty.clone(),
+            };
             let p = self.pattern(pat, &pt, true)?;
-            return Ok(vec![Stmt { line, temps: vec![], kind: StmtKind::LetPattern { pattern: p, init } }]);
+            return Ok(vec![Stmt { source: vec![], line, temps: vec![], kind: StmtKind::LetPattern { pattern: p, init } }]);
         }
         let mutable = ts.iter().any(|t| t.text == "mut");
         let nm = ts.iter().find(|t| t.kind == Kind::Lower).unwrap().text.clone();
@@ -306,7 +356,7 @@ impl<'t, 'a> Builder<'t, 'a> {
             }
         };
         let local = self.fb().declare(&nm, ty, mutable, LocalKind::Let);
-        Ok(vec![Stmt { line, temps: vec![], kind: StmtKind::Let { local, init } }])
+        Ok(vec![Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Let { local, init } }])
     }
 
     fn assign_stmt(&mut self, n: N<'a>) -> BResult<Vec<Stmt>> {
@@ -317,10 +367,10 @@ impl<'t, 'a> Builder<'t, 'a> {
         if op == "=" {
             let v = self.coerce(v, &pty);
             let drop_old = !self.ty.dc.is_trivial(strip(&pty));
-            return Ok(vec![Stmt { line, temps: vec![], kind: StmtKind::Assign { place, value: v, drop_old } }]);
+            return Ok(vec![Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Assign { place, value: v, drop_old } }]);
         }
         let bop = BinOp::from_symbol(&op[..1]).unwrap();
-        Ok(vec![Stmt { line, temps: vec![], kind: StmtKind::Compound { place, op: bop, value: v } }])
+        Ok(vec![Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Compound { place, op: bop, value: v } }])
     }
 
     fn if_stmt(&mut self, n: N<'a>) -> BResult<StmtKind> {
@@ -347,7 +397,10 @@ impl<'t, 'a> Builder<'t, 'a> {
         // build inside-out so that conditions are lowered in source order afterwards
         let mut built: Vec<(Expr, Block)> = Vec::new();
         for (c, b) in &arms {
-            let cond = self.seal_cond(*c)?;
+            let mut cond = self.seal_cond(*c)?;
+            let t = c.first_token().unwrap();
+            cond.coverage_site = Some((t.line as u32, t.col as u32, 0));
+            cond.source.push(self.source_point(*c));
             let blk = self.block(*b)?;
             built.push((cond, blk));
         }
@@ -355,7 +408,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         for (cond, then) in built.into_iter().rev() {
             let line = cond.line;
             let kind = StmtKind::If { cond, then, els: tail.take() };
-            tail = Some(Block { stmts: vec![Stmt { line, temps: vec![], kind: kind.clone() }], line, ..Default::default() });
+            tail = Some(Block { stmts: vec![Stmt { source: vec![], line, temps: vec![], kind: kind.clone() }], line, ..Default::default() });
             result = Some(kind);
         }
         Ok(result.unwrap())
@@ -401,7 +454,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         self.fb().pop_scope();
         let body = body?;
         let _ = tok_line;
-        Ok(vec![Stmt { line, temps: vec![], kind: StmtKind::For { label, binding, source, body } }])
+        Ok(vec![Stmt { source: vec![], line, temps: vec![], kind: StmtKind::For { label, binding, source, body } }])
     }
 
     fn consuming_for(&mut self, n: N<'a>, label: Option<String>, var: &str, cursor: Expr, elem: Type, next: Callee) -> BResult<Vec<Stmt>> {
@@ -413,17 +466,25 @@ impl<'t, 'a> Builder<'t, 'a> {
         let item = self.fb().declare(var, elem.clone(), false, LocalKind::Binding);
         let body = self.block(n.find("block").unwrap())?;
         let items = self.fb().pop_scope();
+        let item_ty = Type::Optional(Box::new(elem));
         let next = Expr::new(ExprKind::Call {
             callee: next,
             args: vec![Arg { param: "self".into(), mode: Mode::Editable, value: Expr::new(ExprKind::Place(Place::local(local), Use::Editable), cursor_ty, line) }],
-        }, Type::Optional(Box::new(elem)), line);
-        let step = Stmt::new(line, StmtKind::Match {
+        }, item_ty.clone(), line);
+        // each item `next()` gives is the loop's own, held as the match's statement temporary: the binding owns
+        // it, so every backend destroys it at the end of its pass, and the current one at an exit from the body
+        // (7.9; D-982)
+        let held_name = format!("tmp{}", self.fb().locals.len());
+        let held = self.fb().add_local(&held_name, item_ty.clone(), true, LocalKind::Temp);
+        let next = Expr::new(ExprKind::Temp { local: held, value: Box::new(next) }, item_ty, line);
+        let mut step = Stmt::new(line, StmtKind::Match {
             scrutinee: next,
             arms: vec![
-                Arm { pattern: Pattern::Present(Box::new(Pattern::Bind(item))), guard: None, locals: items, body: ArmBody::Block(body) },
-                Arm { pattern: Pattern::Null, guard: None, locals: vec![], body: ArmBody::Block(Block { stmts: vec![Stmt::new(line, StmtKind::Break(None))], line, ..Default::default() }) },
+                Arm { coverage_site: None, pattern: Pattern::Present(Box::new(Pattern::Bind(item))), guard: None, locals: items, body: ArmBody::Block(body) },
+                Arm { coverage_site: None, pattern: Pattern::Null, guard: None, locals: vec![], body: ArmBody::Block(Block { stmts: vec![Stmt::new(line, StmtKind::Break(None))], line, ..Default::default() }) },
             ],
         });
+        step.temps = vec![held];
         let locals = self.fb().pop_scope();
         let block = Block { locals, line, stmts: vec![
             Stmt::new(line, StmtKind::Let { local, init: cursor }),

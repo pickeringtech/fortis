@@ -1,0 +1,82 @@
+// execute: loan_statement|x|end|drop x|drop y|loan_expression|x|end 1|drop x|drop y|owned_statement|x|drop x|end|owned_expression|x|drop x|end 1|mixed_tuple|x held|drop held|end|drop x|drop y|null_optional|none|end|drop y|owned_given|x|after|drop x
+// requires: runtime
+// covers: LANG-07-07, LANG-09-06
+// X-802, D-402, D-769: loan transfer and cleanup through consuming matches.
+import fortis.host { Console }
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("drop ${self.label}") }
+}
+func make(console: Shared[Console], label: StringView) Token {
+  return Token(label: label as String, console: console.retain())
+}
+func loan_statement(console: Shared[Console]) {
+  let mut xs = List.of(make(console, "x"))
+  let o = xs.get(0)
+  match move o { present(v) => { console.print(v.label) }
+    null => {} }
+  xs.push(make(console, "y"))
+  console.print("end")
+}
+func loan_expression(console: Shared[Console]) {
+  let mut xs = List.of(make(console, "x"))
+  let o = xs.get(0)
+  let count = match move o { present(v) => { console.print(v.label)
+    give 1 }
+    null => 0 }
+  xs.push(make(console, "y"))
+  console.print("end ${count}")
+}
+func owned_statement(console: Shared[Console]) {
+  let o = present(make(console, "x"))
+  match move o { present(v) => { console.print(v.label) }
+    null => {} }
+  console.print("end")
+}
+func owned_expression(console: Shared[Console]) {
+  let o = present(make(console, "x"))
+  let count = match move o { present(v) => { console.print(v.label)
+    give 1 }
+    null => 0 }
+  console.print("end ${count}")
+}
+func mixed_tuple(console: Shared[Console]) {
+  let mut xs = List.of(make(console, "x"))
+  let pair = (xs.get(0), make(console, "held"))
+  match move pair { (item, held) => { console.print("${item?.label ?? "none"} ${held.label}") } }
+  xs.push(make(console, "y"))
+  console.print("end")
+}
+func null_optional(console: Shared[Console]) {
+  let mut xs: List[Token] = List.default()
+  let o = xs.get(0)
+  match move o { present(v) => { console.print(v.label) }
+    null => { console.print("none") } }
+  xs.push(make(console, "y"))
+  console.print("end")
+}
+func owned_given(console: Shared[Console]) {
+  let o = present(make(console, "x"))
+  let result = match move o { present(v) => { console.print(v.label)
+    give move v }
+    null => make(console, "none") }
+  console.print("after")
+}
+func main(out: Console) {
+  let console = Shared.create(move out)
+  console.print("loan_statement")
+  loan_statement(console)
+  console.print("loan_expression")
+  loan_expression(console)
+  console.print("owned_statement")
+  owned_statement(console)
+  console.print("owned_expression")
+  owned_expression(console)
+  console.print("mixed_tuple")
+  mixed_tuple(console)
+  console.print("null_optional")
+  null_optional(console)
+  console.print("owned_given")
+  owned_given(console)
+}

@@ -23,7 +23,7 @@ export class Pair implements Measured {
 
 export class Triple implements Measured {
   export first: Int
-  Lean func size(self) Int => 6
+  Lean pure noalloc func size(self) Int => 6
 }
 
 pure noalloc func viaDynamic(m: alias dynamic Measured) Int => m.size()

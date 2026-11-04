@@ -19,6 +19,7 @@
   "properties": {
     "class": {
       "enum": [
+        "Testing",
         "Type",
         "Ownership",
         "Obligation",
@@ -32,12 +33,14 @@
         "Patterns",
         "Closures",
         "Defer and async",
-        "Observation"
+        "Observation",
+        "Dependency injection",
+        "Telemetry"
       ]
     },
     "code": {
       "type": "string",
-      "pattern": "^[EW]-[A-Z]{3,4}-[0-9]{3}$"
+      "pattern": "^[EW]-[A-Z]{2,4}-[0-9]{3}$"
     },
     "message": {
       "type": "string"
@@ -439,6 +442,188 @@
           ]
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "Testing"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "fields": {
+            "required": [
+              "type",
+              "reason"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "Testing"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "correction"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "Dependency injection"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "fields": {
+            "required": [
+              "consumer",
+              "slot",
+              "candidates"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "Telemetry"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "fields": {
+            "required": [
+              "plan_line",
+              "projection",
+              "field"
+            ]
+          }
+        }
+      }
     }
-  ]
+  ],
+  "x-fortis-classes": {
+    "Testing": {
+      "prefixes": [
+        "E-TST"
+      ],
+      "correction": null
+    },
+    "Type": {
+      "prefixes": [
+        "E-TYP",
+        "E-MIX-001"
+      ],
+      "correction": "behaviour-preserving or behaviour-changing fix"
+    },
+    "Ownership": {
+      "prefixes": [
+        "E-OWN"
+      ],
+      "correction": "fix (marker, block restructuring, copy)"
+    },
+    "Obligation": {
+      "prefixes": [
+        "E-OBL",
+        "E-ERR-001"
+      ],
+      "correction": "fix (or fail, or recover, report, match)"
+    },
+    "Effect": {
+      "prefixes": [
+        "E-EFF"
+      ],
+      "correction": "contract-weakening or behaviour-changing fix"
+    },
+    "Refinement unproved": {
+      "prefixes": [
+        "E-REF"
+      ],
+      "correction": "explicit checked alternative"
+    },
+    "Unsupported shape": {
+      "prefixes": [
+        "E-OWN-090"
+      ],
+      "correction": null
+    },
+    "Resource limit": {
+      "prefixes": [
+        "E-LIM"
+      ],
+      "correction": null
+    },
+    "Internal defect": {
+      "prefixes": [
+        "E-INT"
+      ],
+      "correction": null
+    },
+    "Syntax": {
+      "prefixes": [
+        "E-SYN"
+      ],
+      "correction": "fix where the grammar allows one"
+    },
+    "Names and modules": {
+      "prefixes": [
+        "E-NAM"
+      ],
+      "correction": "fix (import, rename)"
+    },
+    "Patterns": {
+      "prefixes": [
+        "E-MAT"
+      ],
+      "correction": "fix (add arms)"
+    },
+    "Closures": {
+      "prefixes": [
+        "E-FUN"
+      ],
+      "correction": "fix (capture entry, stronger kind)"
+    },
+    "Defer and async": {
+      "prefixes": [
+        "E-DEF",
+        "E-ASY"
+      ],
+      "correction": "fix (move statement out of defer, add await site)"
+    },
+    "Observation": {
+      "prefixes": [
+        "E-OBS"
+      ],
+      "correction": "fix (add or remove capture)"
+    },
+    "Dependency injection": {
+      "prefixes": [
+        "E-DI"
+      ],
+      "correction": "fix (target, replaces, lifetime)"
+    },
+    "Telemetry": {
+      "prefixes": [
+        "E-TEL"
+      ],
+      "correction": "fix (bind_at, a new metric name, a new schema version)"
+    }
+  }
 }

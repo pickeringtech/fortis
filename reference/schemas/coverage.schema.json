@@ -1,0 +1,167 @@
+{
+  "type": "object",
+  "required": [
+    "kind",
+    "module",
+    "file",
+    "rule",
+    "lines",
+    "branches",
+    "failures",
+    "line_hits",
+    "branch_hits",
+    "failure_hits"
+  ],
+  "properties": {
+    "kind": {
+      "const": "coverage"
+    },
+    "module": {
+      "type": "string"
+    },
+    "file": {
+      "type": "string"
+    },
+    "rule": {
+      "const": "PROG-TST-01"
+    },
+    "lines": {
+      "type": "object",
+      "required": [
+        "hit",
+        "total"
+      ],
+      "properties": {
+        "hit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "branches": {
+      "type": "object",
+      "required": [
+        "hit",
+        "total"
+      ],
+      "properties": {
+        "hit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "failures": {
+      "type": "object",
+      "required": [
+        "hit",
+        "total"
+      ],
+      "properties": {
+        "hit": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "line_hits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "line",
+          "hit"
+        ],
+        "properties": {
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "hit": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "branch_hits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "line",
+          "column",
+          "kind",
+          "outcome",
+          "hit"
+        ],
+        "properties": {
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "enum": [
+              "if",
+              "match",
+              "coalesce",
+              "or-fail",
+              "or-recover",
+              "catch"
+            ]
+          },
+          "outcome": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "hit": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "failure_hits": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "function",
+          "failure",
+          "hit"
+        ],
+        "properties": {
+          "function": {
+            "type": "string"
+          },
+          "failure": {
+            "type": "string"
+          },
+          "hit": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fortis-lang.org/schemas/coverage.schema.json",
+  "title": "Fortis test coverage"
+}

@@ -1,0 +1,7 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-11-03
+// X-757, D-771: instantiate dependent operations and their claims.
+interface Work { func work(self) }
+class Worker implements Work { export func work(self) { discard "x" as String } }
+noalloc func run[T](v: T) where T implements Work { v.work() }
+func use() { run(Worker()) }

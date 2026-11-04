@@ -3,6 +3,8 @@
 //! `json.dumps(record, sort_keys=True, ensure_ascii=False)`.
 
 use std::collections::BTreeMap;
+mod schema;
+pub use schema::{validate_json, validate_coverage};
 
 /// A JSON value; objects keep sorted keys, as the reference writes them.
 #[derive(Clone, Debug, PartialEq)]
@@ -67,10 +69,19 @@ impl Json {
     /// Parse JSON within the quotas every compiler input parser has (PROG-SEC-01): at most `MAX_BYTES` bytes and
     /// `MAX_DEPTH` levels of nesting; past them the error starts with `E-LIM-005`.
     pub fn parse(text: &str) -> Result<Json, String> {
+        Self::parse_mode(text, false)
+    }
+
+    /// Replay files must not contain duplicate keys or non-canonical JSON numbers.
+    pub fn parse_unique(text: &str) -> Result<Json, String> {
+        Self::parse_mode(text, true)
+    }
+
+    fn parse_mode(text: &str, unique: bool) -> Result<Json, String> {
         if text.len() > MAX_BYTES {
             return Err(format!("E-LIM-005: {} bytes of JSON exceed the budget of {MAX_BYTES} bytes", text.len()));
         }
-        let mut p = Parser { s: text.as_bytes(), i: 0, depth: 0 };
+        let mut p = Parser { s: text.as_bytes(), i: 0, depth: 0, unique };
         let v = p.value()?;
         p.ws();
         if p.i != p.s.len() {
@@ -119,6 +130,7 @@ struct Parser<'s> {
     s: &'s [u8],
     i: usize,
     depth: usize,
+    unique: bool,
 }
 
 impl<'s> Parser<'s> {
@@ -195,6 +207,9 @@ impl<'s> Parser<'s> {
                     self.ws();
                     self.eat(":")?;
                     let v = self.value()?;
+                    if self.unique && m.contains_key(&k) {
+                        return Err("duplicate replay key".into());
+                    }
                     m.insert(k, v);
                     self.ws();
                     match self.s.get(self.i) {
@@ -214,6 +229,9 @@ impl<'s> Parser<'s> {
                     self.i += 1;
                 }
                 let t = std::str::from_utf8(&self.s[start..self.i]).unwrap();
+                if self.unique && t.trim_start_matches('-').len() > 1 && t.trim_start_matches('-').starts_with('0') {
+                    return Err("leading zero in JSON number".into());
+                }
                 t.parse::<i64>().map(Json::Int).map_err(|e| format!("number `{t}`: {e}"))
             }
             Some(c) => Err(format!("unexpected `{}` at byte {}", *c as char, self.i)),
@@ -244,6 +262,9 @@ impl<'s> Parser<'s> {
                             if (0xD800..0xDC00).contains(&code) {
                                 self.eat("\\u")?;
                                 let lo = self.hex4()?;
+                                if !(0xDC00..0xE000).contains(&lo) {
+                                    return Err("invalid low surrogate".into());
+                                }
                                 code = 0x10000 + ((code - 0xD800) << 10) + (lo - 0xDC00);
                             }
                             out.push(char::from_u32(code).ok_or("invalid code point")?);
@@ -252,6 +273,7 @@ impl<'s> Parser<'s> {
                     }
                 }
                 _ => {
+                    if self.unique && c < 0x20 { return Err("unescaped control character".into()); }
                     // copy one UTF-8 sequence
                     let len = if c < 0x80 { 1 } else if c >= 0xF0 { 4 } else if c >= 0xE0 { 3 } else { 2 };
                     let start = self.i - 1;
@@ -293,25 +315,8 @@ pub struct Class {
     pub correction: bool,
 }
 
-/// Programme 7.1, by identity.
-pub static CLASSES: &[Class] = &[
-    Class { name: "Type", prefixes: &["E-TYP", "E-MIX-001"], fields: &["expected_type", "actual_type", "primary_span"], correction: true },
-    Class { name: "Ownership", prefixes: &["E-OWN"], fields: &["place", "conflict", "spans", "loan_region"], correction: true },
-    Class { name: "Obligation", prefixes: &["E-OBL", "E-ERR-001"], fields: &["obligation_origin", "unconsumed_path"], correction: true },
-    Class { name: "Effect", prefixes: &["E-EFF"], fields: &["required_contract", "violating_effect", "witness_path"], correction: true },
-    Class { name: "Refinement unproved", prefixes: &["E-REF"], fields: &["required_range", "proved_interval", "widening_point"], correction: true },
-    Class { name: "Unsupported shape", prefixes: &["E-OWN-090"], fields: &["lowering_row"], correction: false },
-    Class { name: "Resource limit", prefixes: &["E-LIM"], fields: &["budget", "operation"], correction: false },
-    Class { name: "Internal defect", prefixes: &["E-INT"], fields: &["reproduction"], correction: false },
-    Class { name: "Syntax", prefixes: &["E-SYN"], fields: &["expected_tokens", "found_token"], correction: true },
-    Class { name: "Names and modules", prefixes: &["E-NAM"], fields: &["name", "candidates"], correction: true },
-    Class { name: "Patterns", prefixes: &["E-MAT"], fields: &["missing_variants", "arm_set"], correction: true },
-    Class { name: "Closures", prefixes: &["E-FUN"], fields: &["violation", "capture_span", "use_span"], correction: true },
-    Class { name: "Defer and async", prefixes: &["E-DEF", "E-ASY"], fields: &["offending_statement", "rule_reference"], correction: true },
-    Class { name: "Observation", prefixes: &["E-OBS"], fields: &["frame_field", "exit_path"], correction: true },
-    Class { name: "Dependency injection", prefixes: &["E-DI"], fields: &["consumer", "slot", "candidates"], correction: true },
-    Class { name: "Telemetry", prefixes: &["E-TEL"], fields: &["plan_line", "projection", "field"], correction: true },
-];
+/// Programme 7.1, by identity, derived once from the published schema.
+pub static CLASSES: std::sync::LazyLock<Vec<Class>> = std::sync::LazyLock::new(schema::classes);
 
 pub fn class_of(code: &str) -> Option<&'static Class> {
     if let Some(c) = CLASSES.iter().find(|c| c.prefixes.contains(&code)) {
@@ -371,6 +376,7 @@ impl Record {
 
     /// A record read back from its JSON form (`to_json`), or None when it is not one.
     pub fn from_json(j: &Json) -> Option<Record> {
+        if !validate_json(j).is_empty() { return None; }
         let s = |k: &str| match j.get(k) {
             Some(Json::Str(v)) => Some(v.clone()),
             _ => None,
@@ -382,7 +388,6 @@ impl Record {
         let severity = match s("severity")?.as_str() {
             "error" => "error",
             "warning" => "warning",
-            "info" => "info",
             _ => return None,
         };
         let status = match s("status")?.as_str() {
@@ -400,23 +405,7 @@ impl Record {
 
     /// Errors against reference/schemas/diagnostic.schema.json (the checks of `diagnostics.validate`).
     pub fn validate(&self) -> Vec<String> {
-        let mut errs = Vec::new();
-        let cls = match class_of(&self.code) {
-            Some(c) => c,
-            None => return vec![format!("unknown class for {}", self.code)],
-        };
-        for f in cls.fields {
-            if !self.fields.contains_key(*f) {
-                errs.push(format!("class {} requires field {}", cls.name, f));
-            }
-        }
-        if self.line < 1 || self.column < 1 {
-            errs.push("line and column are 1-based integers".into());
-        }
-        if self.correction.is_some() && !cls.correction {
-            errs.push(format!("class {} defines no correction", cls.name));
-        }
-        errs
+        validate_json(&self.to_json())
     }
 
     pub fn render_text(&self) -> String {
@@ -478,6 +467,15 @@ mod json_tests {
         for bad in ["", "{", "[1,]", "{\"a\" 1}", "tru", "\"abc", "1 2", "1.5"] {
             assert!(Json::parse(bad).is_err(), "accepted {bad:?}");
         }
+    }
+
+    #[test]
+    fn strict_replay_json_rejects_ambiguous_or_malformed_values() {
+        for bad in [r#"{"a": 1, "a": 2}"#, r#"{"x": {"a": 1, "a": 2}}"#,
+                    "01", "-01", "\"\u{0001}\"", r#""\uD800\u0000""#, "\"é"] {
+            assert!(Json::parse_unique(bad).is_err(), "accepted {bad:?}");
+        }
+        assert_eq!(Json::parse_unique(r#"{"a": [1, true, null]}"#), Json::parse(r#"{"a": [1, true, null]}"#));
     }
 
     #[test]

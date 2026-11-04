@@ -1,0 +1,16 @@
+// accept
+// execute: created|polled|7
+// covers: LANG-11-03, LANG-12-01
+import fortis.host { Console }
+interface Work { async func run(self) Int }
+class Worker implements Work { out: Shared[Console]
+  export async func run(self) Int { self.out.print("polled")
+    return 7 } }
+async func main(console: Console) {
+  let out = Shared.create(move console)
+  let worker: dynamic Work = Worker(out: out.retain())
+  let pending = worker.run()
+  out.print("created")
+  let value = await move pending
+  out.print("${value}")
+}

@@ -1,0 +1,31 @@
+// A program's own `equals` reached implicitly takes no step (LR 14, X-871): through an operator, or through a `Set`
+// or `Map` operation, however often the library calls it, on every runner (each probes differently). A call written
+// `a.equals(b)` takes one. Steps: "set and map" 20 (its loop's passes), "an operator" none, "a written call" 1: 21.
+// tests/cases/testing/step_budget.json runs it on all three runners.
+class Key implements Equatable, Hashable {
+    n: Int
+    export pure func equals(self, other: Key) Bool => self.n == other.n
+    export pure func hash(self, into: editable Hasher) {
+    }
+}
+
+test "set and map" {
+    let mut s: Set[Key] = Set.default()
+    let mut m: Map[Key, Int] = Map.default()
+    for i in 1..20 {
+        discard editable s.add(Key(n: i))
+        m.set(Key(n: i), i)
+    }
+    let gone = m.remove(Key(n: 1))
+    expect gone == 1
+    expect s.contains(Key(n: 20))
+    expect m.count() == 19
+}
+
+test "an operator" {
+    expect Key(n: 1) == Key(n: 1)
+}
+
+test "a written call" {
+    expect Key(n: 1).equals(Key(n: 1))
+}

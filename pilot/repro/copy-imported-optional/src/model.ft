@@ -7,7 +7,7 @@ class Here derive Equatable {
 }
 
 test "local" {
-  let c = Code.validate(String.from("GBP")) or fail
+  let c = "GBP" as String as Code
   let h: Here? = Here(code: copy c)
   let h2 = copy h
   expect h == h2

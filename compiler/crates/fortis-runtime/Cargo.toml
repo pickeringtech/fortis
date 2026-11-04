@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+fortis-diag = { path = "../fortis-diag" }
 
 [dev-dependencies]
 fortis-testkit = { path = "../fortis-testkit" }

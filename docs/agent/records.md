@@ -23,10 +23,12 @@ Where each command writes, as the toolchain does today:
 |---|---|---|
 | `fortis check`, `fortisc check` | diagnostic records | — |
 | `fortis run`, a native executable | the program's output | runtime records |
-| `fortis test` (interpreter) | the `test-summary` record | `test-result` and other runtime records |
-| `fortisc test` (VM) | the `test-summary` record | `test-result` and other runtime records, as `fortis test` writes them |
+| `fortis test` (interpreter) | the `test-summary` record, then any `coverage` records | `test-result` and other runtime records |
+| `fortisc test` (VM) | the `test-summary` record, then any `coverage` records | `test-result` and other runtime records, as `fortis test` writes them |
+| `fortis test --mutants`, `fortisc test --mutants` | one `mutant` record per mutant, then the `mutation-summary` record | why the unchanged tests do not pass, if they do not |
 | `fortis build`, `fortisc build` | the `build` record (with `--emit-only`, the `emit` record) | diagnostic records if the check fails |
 | `fortisc vm` | the conformance format: `=== FILE`, `observed: …` (output lines joined by `\|`), `trace: …`, `record: …` | — |
+| `fortis effects`, `fortisc effects` | the diagnostic records of a rejected target, then one `effects` record per function and method: `file`, `line`, `column`, `name`, `exported`, `implements`, `inferred`, `written`, `could_be`, `adds` ([effects](11-effects.md)) | — |
 
 A finding has one identity: `fortis check`, the daemon and the agent protocol produce byte-equal records for the
 same snapshot. `fortis check` (the reference checker) and `fortisc check` (the
@@ -34,7 +36,9 @@ production checker) print records of this one schema, with the same codes at the
 
 ## Diagnostic records
 
-Schema: `reference/schemas/diagnostic.schema.json`.
+Schema: `reference/schemas/diagnostic.schema.json`. Both validators use this schema and reject a malformed
+record before deserialisation can repair its class or fields (LR 4.1; X-810). Existing kit classes and
+additional fields remain accepted. A correction needs a kind and a non-empty array of complete typed edits.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -74,6 +78,7 @@ a claim.
 | Defer and async | `E-DEF`, `E-ASY` | `offending_statement`, `rule_reference` | move the statement out of `defer`, add an `await` site |
 | Observation | `E-OBS` | `frame_field`, `exit_path` | add or remove `capture` |
 | Dependency injection (kit, Platform 3) | `E-DI` | `consumer`, `slot`, `candidates` | target, `replaces`, `lifetime:` |
+| Testing | `E-TST` | `type`, `reason` | constructible domain or explicit cases |
 | Telemetry (kit, Platform 6.4) | `E-TEL` | `plan_line`, `projection`, `field` | `bind_at`, a new metric name, a new schema version |
 
 Every code, its class, its rule and its correction pattern: [codes.md](codes.md).
@@ -162,9 +167,12 @@ Written while a program or its tests run (see Streams above for where each comma
 | `observation-frame` | an observed activation completes | `schema`, `function`, `outcome`, `fields`, `truncated`, `rule` | LR 13 |
 | `observation-event` | a `record` statement runs | `schema`, `fields`, `rule` | LR 13 |
 | `log` | a `log.info`, `log.warn` or `log.error` statement runs; text `warn: a fallback was taken` | `level` (`info`, `warn`, `error`), `message`, `function`, `rule` (`LANG-13-04`) | LR 13 |
-| `test-result` | each test, table row or property case | `test`, `case`, `status` (`pass`, `fail`, `error`), `evidence` (typed actual and expected), `rule` | LR 14 |
-| `property-failure` | a property or fuzz target fails | `test`, `mode`, `seed`, `case`, `original`, `minimal` (the shrunk input), `shrinks`, `evidence`, `replay` (the command that replays it), `rule` | LR 14 |
+| `test-result` | each test, table row or aggregate property result | `test`, `case`, `status` (`pass`, `fail`, `error`), `evidence` (actual and expected displays, expectation line and column; a snapshot assertion adds `snapshot`, its file, and on a mismatch `diff`, its changed lines), `rule` | LR 14 |
+| `property-failure` | a property or fuzz target fails | `test`, `mode`, `seed`, `case`, `original`, `minimal` (the shrunk input), `protocol`, `domain`, `inputs`, `shrinks`, `attempts`, `budget_ended`, `evidence`, `replay` (the command that replays it), `rule` | LR 14 |
 | `test-summary` | end of a test run | `passed`, `failed`, `rule` | LR 14 |
+| `coverage` | after the `test-summary` of a `fortis test` or `fortisc test` run with `--coverage`, `--coverage-min` or `--coverage-out`, on standard output: one per module, then one with `module` `total` and an empty `file` (schema `reference/schemas/coverage.schema.json`) | `module`, `file`, `lines`, `branches`, `failures` (each `hit`, `total`), `line_hits` (`line`, `hit`), `branch_hits` (`line`, `column`, `kind`, `outcome`, `hit`), `failure_hits` (`function`, `failure`, `hit`), `rule` | LR 14 |
+| `mutant` | each mutant of a `test --mutants` run, in order (file, line, column, operator) | `id` (`FILE:LINE:COLUMN:OPERATOR`), `file`, `line`, `column`, `operator`, `original`, `mutated`, `status` (`killed`, `survived`, `no-coverage`, `timeout`, `stillborn`), `hint` (a string for a survivor whose operator gives one, else null), `rule` | R29, X-852 to X-854 |
+| `mutation-summary` | the end of a `test --mutants` run | `mutants`, `killed`, `survived`, `no_coverage`, `timeout`, `stillborn`, `score` (killed and timed out of all but the stillborn, one decimal place, as a string), `rule` | R29, X-854 |
 | `task-lifecycle` | a never-polled future is discarded, or a task is cancelled before it starts (`state` `not_started`) | `function`, `state`, `rule` | LR 12.3, LR 13 |
 | `task-completion` | a detached task completes, as its supervisor observes it | `task`, `outcome`, `rule` | LR 12.6 |
 | `buffer-overflow` | the task reporter's buffer overflowed: one record, its `dropped` count growing | `bound`, `dropped`, `rule` | LR 15 |
@@ -172,9 +180,9 @@ Written while a program or its tests run (see Streams above for where each comma
 | `build` | `fortis build` / `fortisc build` finishes | `binary`, `manifest` | LR 1 |
 | `emit` | `fortis build --emit-only` has written the generated crate, building nothing | `program`, `crate` | LR 1 |
 
-The backends do not yet agree on every field (D-57): the interpreter counts each property case as a test, native
-code writes `evidence` as a string, and a failure's `origin` has no line on any backend; `fortis test` and
-`fortisc test` write the same `evidence`, its `line` included. Match on `kind`, `code`, `test` and `status`.
+All three backends use structured test evidence and count a property as one aggregate result. A failing
+property retains its case index, typed inputs and replay data (LR 14, X-766, X-767). Other record differences
+remain in D-57, including the absent line in a failure's `origin`. Match on `kind`, `code`, `test` and `status`.
 
 Captured field values leave the process only through the Telemetry kit's pipeline; with no telemetry plan the
 task reporter writes a frame's schema, outcome class and duration but never a captured value (`fields` is empty),

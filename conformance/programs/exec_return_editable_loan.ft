@@ -46,7 +46,7 @@ func main(out: Console) {
   console.print("bumped ${cell.value}")
   setNine(project(editable cell))
   console.print("set ${cell.value}")
-  let mut pair = Pair(cell: Cell(value: 0), tag: "p" as String)
+  let mut pair = Pair(cell: Cell(value: 0), tag: "p")
   bumpField(editable pair)
   console.print("field ${pair.cell.value}")
 }

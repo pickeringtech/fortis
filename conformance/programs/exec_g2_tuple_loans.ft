@@ -1,0 +1,36 @@
+// accept
+// execute: p item 2|f item 1|r item 3|n item 4|end|drop item
+// requires: runtime
+// covers: LANG-07-02, LANG-07-05, LANG-07-06, LANG-07-07
+// X-754, D-363: reassign and return aggregate loans without copying or destroying their referents.
+import fortis.host { Console }
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("drop ${self.label}") }
+}
+func first(xs: List[Token]) ((alias Token from xs)?, Int) {
+  return (xs.get(0), 1)
+}
+func recordOf(xs: List[Token]) { item: (alias Token from xs)?, count: Int } {
+  return { item: xs.get(0), count: 3 }
+}
+func nested(xs: List[Token]) (((alias Token from xs)?, Int), Int) {
+  return ((xs.get(0), 4), 5)
+}
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let mut xs = List.of(Token(label: "item", console: console.retain()))
+  {
+    let mut pair = (xs.get(0), 1)
+    pair = (xs.get(0), 2)
+    console.print("p ${pair.0?.label ?? "none"} ${pair.1}")
+    let p = first(xs)
+    console.print("f ${p.0?.label ?? "none"} ${p.1}")
+    let r = recordOf(xs)
+    console.print("r ${r.item?.label ?? "none"} ${r.count}")
+    let n = nested(xs)
+    console.print("n ${(n.0).0?.label ?? "none"} ${(n.0).1}")
+  }
+  console.print("end")
+}

@@ -1,0 +1,23 @@
+// execute: false true true true
+// requires: runtime
+// covers: LANG-06-01
+// A type parameter named like a variant keeps the variant qualified (LR 9.7, D-922): `Colour.Blue` is the variant
+// and `Blue` the type parameter. Where no type parameter has the name, the bare form is the variant.
+import fortis.host { Console }
+
+enum Colour derive Equatable {
+  Red
+  Blue
+}
+
+func same[Blue](c: Colour, x: Blue) Bool => c == Colour.Blue
+
+func pick[Blue](x: Blue) Colour {
+  return Colour.Blue
+}
+
+func other[T](c: Colour, x: T) Bool => c == Blue
+
+func main(console: Console) {
+  console.print("${same(Colour.Red, 1)} ${same(Colour.Blue, "s")} ${pick(1) == Colour.Blue} ${other(Colour.Blue, 2)}")
+}

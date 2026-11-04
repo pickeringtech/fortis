@@ -56,6 +56,18 @@ compiler defect only inside the Rust-checked fragment (LR 7.10, LR C.1).
 A shape an earlier rule excludes keeps that rule's code (X-126); `E-OWN-090` is for shapes only the lowering
 identifies (LR C.2).
 
+## Native backend status in v0.2
+
+<!-- no-citation: the native backend's fixed and remaining defects, not language rules -->
+
+Built natively since v0.2, with the interpreter's and VM's output: a mutex guard returned `from` its mutex
+(D-346); a generic optional result borrowed from a read parameter, nested layers included (D-831, X-823); an
+`Optional.map` callback returning unannotated `null` into a concrete optional type (D-832, X-824); a generic call
+mixing a borrowed and an owned optional of one type, with no copy or move (D-186). Still refused natively, with
+no checker code: a tuple argument holding a loan (D-360), a binding that is a loan on one path and owned on
+another (D-361), a class with a `Future[T]` field (D-864). Use the interpreter or VM for those, or the
+workaround in [known limitations](known-limitations.md); never add a `copy` only to satisfy the native backend.
+
 ## Allocation whitelist (C.3)
 
 | Allocation-free | Allocating | LR |

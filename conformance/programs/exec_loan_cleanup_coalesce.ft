@@ -22,7 +22,7 @@ func show(console: Shared[Console], t: Token) {
 }
 
 func taken(console: Shared[Console], xs: List[Token]) {
-  let d = Token(label: "unused" as String, console: console.retain())
+  let d = Token(label: "unused", console: console.retain())
   let t = xs.get(0) ?? move d
   console.print("present ${t.label}")
   console.print("after present")
@@ -40,7 +40,7 @@ func main(out: Console) {
   let mut toks: List[Token] = List.default()
   toks.push(Token(label: "item" as String, console: console.retain()))
   let empty: List[Token] = List.default()
-  let spare = Token(label: "spare" as String, console: console.retain())
+  let spare = Token(label: "spare", console: console.retain())
   taken(console, toks)
   lent(console, toks, spare)
   lent(console, empty, spare)

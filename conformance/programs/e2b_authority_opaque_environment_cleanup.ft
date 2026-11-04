@@ -1,0 +1,6 @@
+// reject: E-EFF-001
+// covers: LANG-11-03, LANG-11-06
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+class Holder { cb: pure fn() Void }
+NoConsole func consume(h: owned Holder) {}

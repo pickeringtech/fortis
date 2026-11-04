@@ -1,0 +1,12 @@
+// execute: 3
+// requires: runtime
+// covers: LANG-08-04
+import fortis.host { Console }
+func apply(op: editable fn mut(Int) Int) Int => op(1)
+func main(console: Console) {
+  let mut base = 2
+  let mut f: fn mut(Int) Int = fn mut[move base](x: Int) Int { base = Int.saturatingAdd(base, x)
+    return base }
+  let n = apply(editable f)
+  console.print("${n}")
+}

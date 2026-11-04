@@ -1,0 +1,1087 @@
+[
+  {
+    "name": "if_without_else",
+    "input": {
+      "source": "func choose(b: Bool) Int {\n  if b {\n    return 1\n  }\n  return 2\n}\ntest \"yes\" { expect choose(true) == 1 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        3,
+        5
+      ],
+      "hits": [
+        2,
+        3
+      ],
+      "branches": [
+        [
+          2,
+          6,
+          "if",
+          0,
+          true
+        ],
+        [
+          2,
+          6,
+          "if",
+          1,
+          false
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "property_reaches_both",
+    "input": {
+      "source": "func choose(b: Bool) Bool {\n  if b {\n    return true\n  } else {\n    return false\n  }\n}\nproperty \"both\" forall (b: Bool) { expect choose(b) == b }\n",
+      "options": [
+        "--seed",
+        "42",
+        "--cases",
+        "30"
+      ]
+    },
+    "expect": {
+      "lines": [
+        2,
+        3,
+        5
+      ],
+      "hits": [
+        2,
+        3,
+        5
+      ],
+      "branches": [
+        [
+          2,
+          6,
+          "if",
+          0,
+          true
+        ],
+        [
+          2,
+          6,
+          "if",
+          1,
+          true
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "uncalled_and_examples",
+    "input": {
+      "source": "func unused() Int {\n  return 7\n} examples { test \"example\" { expect true } }\nfunc used() Int {\n  return 8\n}\ntest \"used\" { expect used() == 8 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        5
+      ],
+      "hits": [
+        5
+      ],
+      "branches": [],
+      "failures": []
+    }
+  },
+  {
+    "name": "coalesce",
+    "input": {
+      "source": "func fallback(n: Int?) Int {\n  return n ??\n    9\n}\ntest \"present\" { expect fallback(2) == 2 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        3
+      ],
+      "hits": [
+        2
+      ],
+      "branches": [
+        [
+          2,
+          12,
+          "coalesce",
+          0,
+          true
+        ],
+        [
+          2,
+          12,
+          "coalesce",
+          1,
+          false
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "written_failures",
+    "input": {
+      "source": "error A { code: \"coverage.a\"\n}\nerror B { code: \"coverage.a\"\n}\ntry func reserve(b: Bool) Int fails A, B {\n  if b {\n    fail A()\n  }\n  fail B()\n}\ntest \"a\" { expect reserve(true) fails A }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        6,
+        7,
+        9
+      ],
+      "hits": [
+        6,
+        7
+      ],
+      "branches": [
+        [
+          6,
+          6,
+          "if",
+          0,
+          true
+        ],
+        [
+          6,
+          6,
+          "if",
+          1,
+          false
+        ]
+      ],
+      "failures": [
+        [
+          "reserve",
+          "A",
+          true
+        ],
+        [
+          "reserve",
+          "B",
+          false
+        ]
+      ]
+    }
+  },
+  {
+    "name": "inferred_failure_excluded",
+    "input": {
+      "source": "error A { code: \"coverage.a\"\n}\ntry func reserve() Int {\n  fail A()\n}\ntest \"a\" { expect reserve() fails A }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        4
+      ],
+      "hits": [
+        4
+      ],
+      "branches": [],
+      "failures": []
+    }
+  },
+  {
+    "name": "match_guard",
+    "input": {
+      "source": "func choose(n: Int) Int {\n  return match n {\n    1 when n > 2 => 3\n    1 => 4\n    _ => 5\n  }\n}\ntest \"guard\" { expect choose(1) == 4 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "hits": [
+        2,
+        3,
+        4
+      ],
+      "branches": [
+        [
+          3,
+          5,
+          "match",
+          0,
+          false
+        ],
+        [
+          3,
+          5,
+          "match",
+          1,
+          true
+        ],
+        [
+          4,
+          5,
+          "match",
+          0,
+          true
+        ],
+        [
+          5,
+          5,
+          "match",
+          0,
+          false
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "same_line_branches",
+    "input": {
+      "source": "func choose(a: Bool, b: Bool) Int { if a { if b { return 1 } }\n return 2\n}\ntest \"one\" { expect choose(true, false) == 2 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        1,
+        2
+      ],
+      "hits": [
+        1,
+        2
+      ],
+      "branches": [
+        [
+          1,
+          40,
+          "if",
+          0,
+          true
+        ],
+        [
+          1,
+          40,
+          "if",
+          1,
+          false
+        ],
+        [
+          1,
+          47,
+          "if",
+          0,
+          false
+        ],
+        [
+          1,
+          47,
+          "if",
+          1,
+          true
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "empty_program",
+    "input": {
+      "source": "test \"empty\" { expect true }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [],
+      "hits": [],
+      "branches": [],
+      "failures": []
+    }
+  },
+  {
+    "name": "catch_and_handled_failure",
+    "input": {
+      "source": "error A { code: \"coverage.a\"\n}\ntry func leaf(b: Bool) Int fails A {\n  if b { fail A() }\n  return 1\n}\ntry func handle(b: Bool) Int fails A {\n  return leaf(b) catch e {\n    report e\n    recover 0\n  }\n}\ntest \"handled\" { expect handle(true) == 0 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        4,
+        5,
+        8,
+        9,
+        10
+      ],
+      "hits": [
+        4,
+        8,
+        9,
+        10
+      ],
+      "branches": [
+        [
+          4,
+          6,
+          "if",
+          0,
+          true
+        ],
+        [
+          4,
+          6,
+          "if",
+          1,
+          false
+        ],
+        [
+          8,
+          18,
+          "catch",
+          0,
+          false
+        ],
+        [
+          8,
+          18,
+          "catch",
+          1,
+          true
+        ]
+      ],
+      "failures": [
+        [
+          "handle",
+          "A",
+          false
+        ],
+        [
+          "leaf",
+          "A",
+          true
+        ]
+      ]
+    }
+  },
+  {
+    "name": "catch_not_run",
+    "input": {
+      "source": "error A { code: \"coverage.a\"\n}\ntry func leaf(b: Bool) Int fails A {\n  if b { fail A() }\n  return 1\n}\nfunc handle(b: Bool) Int {\n  return leaf(b) catch e {\n    report e\n    recover 0\n  }\n}\ntest \"success\" { expect handle(false) == 1 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        4,
+        5,
+        8,
+        9,
+        10
+      ],
+      "hits": [
+        4,
+        5,
+        8
+      ],
+      "branches": [
+        [
+          4,
+          6,
+          "if",
+          0,
+          false
+        ],
+        [
+          4,
+          6,
+          "if",
+          1,
+          true
+        ],
+        [
+          8,
+          18,
+          "catch",
+          0,
+          true
+        ],
+        [
+          8,
+          18,
+          "catch",
+          1,
+          false
+        ]
+      ],
+      "failures": [
+        [
+          "leaf",
+          "A",
+          false
+        ]
+      ]
+    }
+  },
+  {
+    "name": "propagated_failure",
+    "input": {
+      "source": "error A { code: \"coverage.a\"\n}\ntry func leaf() Int fails A {\n  fail A()\n}\ntry func outer() Int fails A {\n  return leaf() or fail\n}\ntest \"escaped\" { expect outer() fails A }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        4,
+        7
+      ],
+      "hits": [
+        4,
+        7
+      ],
+      "branches": [
+        [
+          7,
+          17,
+          "or-fail",
+          0,
+          false
+        ],
+        [
+          7,
+          17,
+          "or-fail",
+          1,
+          true
+        ]
+      ],
+      "failures": [
+        [
+          "leaf",
+          "A",
+          true
+        ],
+        [
+          "outer",
+          "A",
+          true
+        ]
+      ]
+    }
+  },
+  {
+    "name": "recover_both_outcomes",
+    "input": {
+      "source": "error A { code: \"coverage.a\"\n}\ntry func leaf(b: Bool) Int fails A {\n  if b { fail A() }\n  return 1\n}\nrecovers func handle(b: Bool) Int {\n  return leaf(b) or recover 0\n}\ntest \"failure\" { expect handle(true) == 0 }\ntest \"success\" { expect handle(false) == 1 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        4,
+        5,
+        8
+      ],
+      "hits": [
+        4,
+        5,
+        8
+      ],
+      "branches": [
+        [
+          4,
+          6,
+          "if",
+          0,
+          true
+        ],
+        [
+          4,
+          6,
+          "if",
+          1,
+          true
+        ],
+        [
+          8,
+          18,
+          "or-recover",
+          0,
+          true
+        ],
+        [
+          8,
+          18,
+          "or-recover",
+          1,
+          true
+        ]
+      ],
+      "failures": [
+        [
+          "leaf",
+          "A",
+          true
+        ]
+      ]
+    }
+  },
+  {
+    "name": "optional_fail",
+    "input": {
+      "source": "error A { code: \"coverage.a\"\n}\ntry func require(n: Int?) Int fails A {\n  return n or fail A()\n}\ntest \"absent\" { expect require(null) fails A }\ntest \"present\" { expect require(3) == 3 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        4
+      ],
+      "hits": [
+        4
+      ],
+      "branches": [
+        [
+          4,
+          12,
+          "or-fail",
+          0,
+          true
+        ],
+        [
+          4,
+          12,
+          "or-fail",
+          1,
+          true
+        ]
+      ],
+      "failures": [
+        [
+          "require",
+          "A",
+          true
+        ]
+      ]
+    }
+  },
+  {
+    "name": "match_alternatives_one_arm",
+    "input": {
+      "source": "func choose(n: Int) Int {\n  return match n {\n    1 | 2 => 7\n    _ => 9\n  }\n}\ntest \"second alternative\" { expect choose(2) == 7 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        3,
+        4
+      ],
+      "hits": [
+        2,
+        3
+      ],
+      "branches": [
+        [
+          3,
+          5,
+          "match",
+          0,
+          true
+        ],
+        [
+          4,
+          5,
+          "match",
+          0,
+          false
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "if_expression",
+    "input": {
+      "source": "func choose(b: Bool) Int {\n  return if b {\n    give 1\n  } else {\n    give 2\n  }\n}\ntest \"yes\" { expect choose(true) == 1 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        3,
+        5
+      ],
+      "hits": [
+        2,
+        3
+      ],
+      "branches": [
+        [
+          2,
+          13,
+          "if",
+          0,
+          true
+        ],
+        [
+          2,
+          13,
+          "if",
+          1,
+          false
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "else_if",
+    "input": {
+      "source": "func choose(a: Bool, b: Bool) Int {\n  if a {\n    return 1\n  } else if b {\n    return 2\n  }\n  return 3\n}\ntest \"second\" { expect choose(false,true) == 2 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        3,
+        4,
+        5,
+        7
+      ],
+      "hits": [
+        2,
+        4,
+        5
+      ],
+      "branches": [
+        [
+          2,
+          6,
+          "if",
+          0,
+          false
+        ],
+        [
+          2,
+          6,
+          "if",
+          1,
+          true
+        ],
+        [
+          4,
+          13,
+          "if",
+          0,
+          true
+        ],
+        [
+          4,
+          13,
+          "if",
+          1,
+          false
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "method_failure",
+    "input": {
+      "source": "error A { code: \"coverage.a\"\n}\nclass Store {\n  export try func reserve(self) Int fails A {\n    fail A()\n  }\n}\ntest \"method\" {\n  let s = Store()\n  expect s.reserve() fails A\n}\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        5
+      ],
+      "hits": [
+        5
+      ],
+      "branches": [],
+      "failures": [
+        [
+          "Store.reserve",
+          "A",
+          true
+        ]
+      ]
+    }
+  },
+  {
+    "name": "multiline_expression",
+    "input": {
+      "source": "func add() Int {\n  return 1 +\n    2\n}\ntest \"sum\" { expect add() == 3 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        3
+      ],
+      "hits": [
+        2,
+        3
+      ],
+      "branches": [],
+      "failures": []
+    }
+  },
+  {
+    "name": "test_selection",
+    "input": {
+      "source": "func yes() Bool {\n  return true\n}\nfunc no() Bool {\n  return false\n}\ntest \"yes\" { expect yes() }\ntest \"no\" { expect !no() }\n",
+      "options": [
+        "--test",
+        "yes"
+      ]
+    },
+    "expect": {
+      "lines": [
+        2,
+        5
+      ],
+      "hits": [
+        2
+      ],
+      "branches": [],
+      "failures": []
+    }
+  },
+  {
+    "name": "boolean_and_loop_excluded",
+    "input": {
+      "source": "func choose(a: Bool, b: Bool) Bool {\n  while false {\n    return false\n  }\n  return a && b\n}\ntest \"short circuit\" { expect !choose(false,true) }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        3,
+        5
+      ],
+      "hits": [
+        2,
+        5
+      ],
+      "branches": [],
+      "failures": []
+    }
+  },
+  {
+    "name": "async_failure",
+    "input": {
+      "source": "error A { code: \"coverage.a\"\n}\nasync try func later() Int fails A {\n  fail A()\n}\ntest \"await\" { expect await later() fails A }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        4
+      ],
+      "hits": [
+        4
+      ],
+      "branches": [],
+      "failures": [
+        [
+          "later",
+          "A",
+          true
+        ]
+      ]
+    }
+  },
+  {
+    "name": "constant_read_from_test",
+    "input": {
+      "source": "const answer = 42\ntest \"constant\" { expect answer == 42 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [],
+      "hits": [],
+      "branches": [],
+      "failures": []
+    }
+  },
+  {
+    "name": "default_argument",
+    "input": {
+      "source": "func value(n: Int =\n  9) Int {\n  return n\n}\ntest \"default\" { expect value() == 9 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        3
+      ],
+      "hits": [
+        2,
+        3
+      ],
+      "branches": [],
+      "failures": []
+    }
+  },
+  {
+    "name": "class_default",
+    "input": {
+      "source": "class Item {\n  export value: Int =\n    9\n}\ntest \"default\" { let item = Item()\n  expect item.value == 9\n}\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        3
+      ],
+      "hits": [
+        3
+      ],
+      "branches": [],
+      "failures": []
+    }
+  },
+  {
+    "name": "uncalled_default",
+    "input": {
+      "source": "func value(n: Int =\n  9) Int {\n  return n\n}\ntest \"explicit\" { expect value(2) == 2 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        3
+      ],
+      "hits": [
+        3
+      ],
+      "branches": [],
+      "failures": []
+    }
+  },
+  {
+    "name": "test_lambda_excluded",
+    "input": {
+      "source": "func unused() Int { return 9 } examples { test \"lambda\" { let f = fn() Int { return 1 }\n expect f() == 1\n} }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        1
+      ],
+      "hits": [],
+      "branches": [],
+      "failures": []
+    }
+  },
+  {
+    "name": "interpolated_branch",
+    "input": {
+      "source": "func show(b: Bool) String {\n  return \"${if b { give 1 } else { give 2 }}\"\n}\ntest \"show\" { expect show(true) == \"1\" }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2
+      ],
+      "hits": [
+        2
+      ],
+      "branches": [
+        [
+          2,
+          16,
+          "if",
+          0,
+          true
+        ],
+        [
+          2,
+          16,
+          "if",
+          1,
+          false
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "fuzz_reaches_both",
+    "input": {
+      "source": "func choose(b: Bool) Bool {\n  if b {\n    return true\n  } else {\n    return false\n  }\n}\nproperty \"both\" forall (b: Bool) { expect choose(b) == b }\n",
+      "options": [
+        "--seed",
+        "42",
+        "--fuzz",
+        "--budget",
+        "30"
+      ]
+    },
+    "expect": {
+      "lines": [
+        2,
+        3,
+        5
+      ],
+      "hits": [
+        2,
+        3,
+        5
+      ],
+      "branches": [
+        [
+          2,
+          6,
+          "if",
+          0,
+          true
+        ],
+        [
+          2,
+          6,
+          "if",
+          1,
+          true
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "mixin_failure",
+    "input": {
+      "source": "error A { code: \"coverage.a\"\n}\nmixin Reserve {\n  export try func reserve(self) Int fails A {\n    fail A()\n  }\n}\nclass Store with Reserve {}\ntest \"method\" {\n  let s = Store()\n  expect s.reserve() fails A\n}\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        5
+      ],
+      "hits": [
+        5
+      ],
+      "branches": [],
+      "failures": [
+        [
+          "Reserve.reserve",
+          "A",
+          true
+        ]
+      ]
+    }
+  },
+  {
+    "name": "repeated_interpolated_branches",
+    "input": {
+      "source": "func show(b: Bool) String {\n  return \"${if b { give 1 } else { give 2 }} ${if b { give 1 } else { give 2 }}\"\n}\ntest \"show\" { expect show(true) == \"1 1\" }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2
+      ],
+      "hits": [
+        2
+      ],
+      "branches": [
+        [
+          2,
+          16,
+          "if",
+          0,
+          true
+        ],
+        [
+          2,
+          16,
+          "if",
+          1,
+          false
+        ],
+        [
+          2,
+          51,
+          "if",
+          0,
+          true
+        ],
+        [
+          2,
+          51,
+          "if",
+          1,
+          false
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "const_declaration_is_not_a_line",
+    "input": {
+      "source": "const limit: Int = 50\n\ntry func parse(text: StringView) Int {\n  let n = text as Int<0..limit> or fail\n  return n\n}\n\ntest \"parses\" { expect parse(\"7\") == 7 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        4,
+        5
+      ],
+      "hits": [
+        4,
+        5
+      ],
+      "branches": [
+        [
+          4,
+          33,
+          "or-fail",
+          0,
+          true
+        ],
+        [
+          4,
+          33,
+          "or-fail",
+          1,
+          false
+        ]
+      ],
+      "failures": []
+    }
+  },
+  {
+    "name": "match_arm_line_needs_its_body",
+    "input": {
+      "source": "func band(n: Int) Int {\n  return match n {\n    0..<500 => 1\n    _ => 2\n  }\n}\ntest \"t\" { expect band(700) == 2 }\n",
+      "options": []
+    },
+    "expect": {
+      "lines": [
+        2,
+        3,
+        4
+      ],
+      "hits": [
+        2,
+        4
+      ],
+      "branches": [
+        [
+          3,
+          5,
+          "match",
+          0,
+          false
+        ],
+        [
+          4,
+          5,
+          "match",
+          0,
+          true
+        ]
+      ],
+      "failures": []
+    }
+  }
+]

@@ -1,0 +1,1551 @@
+[
+ {
+  "name": "cleanup_equality_operand",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Bool => mk(src) == src\nfunc main() {\n}\n",
+   "why": "`==` reads a fresh operand"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_inequality_operand",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Bool => src != mk(src)\nfunc main() {\n}\n",
+   "why": "`!=` reads a fresh operand"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_unary_operand",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Bool => !(mk(src) == src)\nfunc main() {\n}\n",
+   "why": "a unary operator over a comparison of a fresh value"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_ordering_operand",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Bool => mk(src).n < 2\nfunc main() {\n}\n",
+   "why": "an ordering reads a field of a fresh value"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_coalesce_result",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int => read(mkOpt(src) ?? mk(src))\nfunc main() {\n}\n",
+   "why": "a `??` result read by a call"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_as_source",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) String {\n let l = mk(src) as Label\n return copy l.text\n}\nfunc main() {\n}\n",
+   "why": "a borrowed `as` reads its fresh source"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_interpolation_hole",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) String => \"v=${mk(src)}\"\nfunc main() {\n}\n",
+   "why": "an interpolation hole reads a fresh value"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_generic_interpolation",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) String => gen(fn() => mk(src))\nfunc main() {\n}\n",
+   "why": "a generic hole reads a fresh `T`"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_range_bound",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int {\n for i in 0..<mk(src).n {\n  discard i\n }\n return 1\n}\nfunc main() {\n}\n",
+   "why": "a range bound read from a fresh value"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_tuple_item_read",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int => (mk(src), 1).1\nfunc main() {\n}\n",
+   "why": "a tuple literal read for one item"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_record_item_read",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int => { r: mk(src), k: 1 }.k\nfunc main() {\n}\n",
+   "why": "a record literal read for one field"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_call_argument",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int => read(mk(src))\nfunc main() {\n}\n",
+   "why": "a read parameter's fresh argument"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_method_receiver",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int => mk(src).get()\nfunc main() {\n}\n",
+   "why": "a fresh receiver of a read method"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_field_projection",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int => mkPair(src).n\nfunc main() {\n}\n",
+   "why": "a field projected from a fresh value"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_index_base",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int => mkList(src).count()\nfunc main() {\n}\n",
+   "why": "an element read from a fresh list"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_lambda_capture",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int {\n let r = mk(src)\n return apply(fn[move r]() => r.n)\n}\nfunc main() {\n}\n",
+   "why": "a closure that owns a capture, lent for a call"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_if_expression",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource, flag: Bool) Int => read(if flag {\n give mk(src)\n} else {\n give mk(src)\n})\nfunc main() {\n}\n",
+   "why": "an `if` expression's fresh value read by a call"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_match_expression",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource, k: Int) Int => read(match k {\n 1 => mk(src)\n otherwise => mk(src)\n})\nfunc main() {\n}\n",
+   "why": "a `match` expression's fresh value read by a call"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_defer_block",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int {\n defer {\n  let s = \"${mk(src)}\"\n }\n return 1\n}\nfunc main() {\n}\n",
+   "why": "a fresh value inside a `defer`"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_match_guard",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource, k: Int) Int {\n return match k {\n  1 when mk(src).n == 1 => 10\n  otherwise => 20\n }\n}\nfunc main() {\n}\n",
+   "why": "a fresh value inside a guard"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_condition",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int {\n if mk(src) == src {\n  return 1\n }\n return 2\n}\nfunc main() {\n}\n",
+   "why": "a fresh value inside an `if` condition"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_discard",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int {\n discard mk(src)\n return 1\n}\nfunc main() {\n}\n",
+   "why": "a discarded fresh value"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_dynamic_binding",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int {\n let d = mkD(src)\n return 3\n}\nfunc main() {\n}\n",
+   "why": "a `dynamic` value's drop is a foreign cleanup (D-956)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_dynamic_receiver",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Int => mkD(src).fetch()\nfunc main() {\n}\n",
+   "why": "a fresh `dynamic` receiver (D-956)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_editable_element",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource, xs: editable List[Resource]) {\n xs[0] = mk(src)\n}\nfunc main() {\n}\n",
+   "why": "an element overwritten through an `editable` parameter (D-957)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_editable_field",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource, p: editable Pair) {\n p.r = mk(src)\n}\nfunc main() {\n}\n",
+   "why": "a field overwritten through an `editable` parameter (D-957)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_returned_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Resource => mk(src)\nfunc main() {\n}\n",
+   "why": "control: the caller takes the value"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "cleanup_owned_argument_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Resource => keep(mk(src))\nfunc main() {\n}\n",
+   "why": "control: an `owned` parameter takes the value"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "cleanup_present_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Resource? => present(mk(src))\nfunc main() {\n}\n",
+   "why": "control: `present` holds the value"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "cleanup_constructor_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Pair => Pair(r: mk(src), n: 2)\nfunc main() {\n}\n",
+   "why": "control: a constructor holds the value"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "cleanup_give_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource, flag: Bool) Resource => if flag {\n give mk(src)\n} else {\n give mk(src)\n}\nfunc main() {\n}\n",
+   "why": "control: a `give` hands the value to the expression"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "cleanup_coalesce_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\nclass Label {\n text: String\n}\nclass Resource implements Displayable, Equatable {\n label: String\n n: Int\n console: Shared[Console]\n export pure func display(self, into: editable Builder) {\n  into.append(self.label)\n }\n export pure func equals(self, other: Resource) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: copy self.label)\n }\n cleanup(editable self) { self.console.print(\"cleanup\") }\n}\ninterface Getter {\n pure func fetch(self) Int\n}\nimplement Getter for Resource {\n export pure func fetch(self) Int => 2\n}\nclass Pair {\n r: Resource\n n: Int\n}\npure func mk(src: Resource) Resource => Resource(label: \"t\", n: 1, console: src.console.retain())\npure func mkOpt(src: Resource) Resource? => present(mk(src))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src))\npure func mkPair(src: Resource) Pair => Pair(r: mk(src), n: 1)\npure func mkD(src: Resource) dynamic Getter => mk(src)\npure func read(r: Resource) Int => r.n\npure func keep(r: owned Resource) Resource => move r\npure func apply(f: pure fn() Int) Int => f()\npure func gen[T](f: pure fn() T) String where T implements Displayable => \"g=${f()}\"\npure func probe(src: Resource) Resource => mkOpt(src) ?? mk(src)\nfunc main() {\n}\n",
+   "why": "control: `??` hands its operands on"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "linear_interpolation_hole",
+  "input": {
+   "source": "import fortis.text\nexport error A {\n code: \"rv.a\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\nclass Label {\n text: String\n}\nclass OP implements Displayable, Equatable {\n o: Outcome[Int]\n n: Int\n export pure func display(self, into: editable text.Builder) {\n  into.append(\"op\")\n }\n export pure func equals(self, other: OP) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: \"op\")\n }\n}\nfunc readOp(op: OP) Int => op.n\ntry func takeOp(op: owned OP) Int {\n let OP(o: o, n: _) = move op\n let v = move o or fail\n return v\n}\ntry func probe(x: Int) Int {\n let s = \"${OP(o: riskyA(x), n: 5)}\"\n return 1\n}\nfunc main() {\n}\n",
+   "why": "D-954: a hole reads a fresh linear value"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_as_source",
+  "input": {
+   "source": "import fortis.text\nexport error A {\n code: \"rv.a\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\nclass Label {\n text: String\n}\nclass OP implements Displayable, Equatable {\n o: Outcome[Int]\n n: Int\n export pure func display(self, into: editable text.Builder) {\n  into.append(\"op\")\n }\n export pure func equals(self, other: OP) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: \"op\")\n }\n}\nfunc readOp(op: OP) Int => op.n\ntry func takeOp(op: owned OP) Int {\n let OP(o: o, n: _) = move op\n let v = move o or fail\n return v\n}\ntry func probe(x: Int) Int {\n let l = OP(o: riskyA(x), n: 5) as Label\n return 1\n}\nfunc main() {\n}\n",
+   "why": "D-954: a borrowed `as` reads a fresh linear value"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_equality_operand",
+  "input": {
+   "source": "import fortis.text\nexport error A {\n code: \"rv.a\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\nclass Label {\n text: String\n}\nclass OP implements Displayable, Equatable {\n o: Outcome[Int]\n n: Int\n export pure func display(self, into: editable text.Builder) {\n  into.append(\"op\")\n }\n export pure func equals(self, other: OP) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: \"op\")\n }\n}\nfunc readOp(op: OP) Int => op.n\ntry func takeOp(op: owned OP) Int {\n let OP(o: o, n: _) = move op\n let v = move o or fail\n return v\n}\ntry func probe(x: Int, other: OP) Int {\n let same = OP(o: riskyA(x), n: 5) == other\n return 1\n}\nfunc main() {\n}\n",
+   "why": "D-954: `==` reads a fresh linear value"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_call_argument",
+  "input": {
+   "source": "import fortis.text\nexport error A {\n code: \"rv.a\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\nclass Label {\n text: String\n}\nclass OP implements Displayable, Equatable {\n o: Outcome[Int]\n n: Int\n export pure func display(self, into: editable text.Builder) {\n  into.append(\"op\")\n }\n export pure func equals(self, other: OP) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: \"op\")\n }\n}\nfunc readOp(op: OP) Int => op.n\ntry func takeOp(op: owned OP) Int {\n let OP(o: o, n: _) = move op\n let v = move o or fail\n return v\n}\ntry func probe(x: Int) Int {\n let n = readOp(OP(o: riskyA(x), n: 5))\n return n\n}\nfunc main() {\n}\n",
+   "why": "a read parameter's fresh linear argument"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_if_expression",
+  "input": {
+   "source": "import fortis.text\nexport error A {\n code: \"rv.a\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\nclass Label {\n text: String\n}\nclass OP implements Displayable, Equatable {\n o: Outcome[Int]\n n: Int\n export pure func display(self, into: editable text.Builder) {\n  into.append(\"op\")\n }\n export pure func equals(self, other: OP) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: \"op\")\n }\n}\nfunc readOp(op: OP) Int => op.n\ntry func takeOp(op: owned OP) Int {\n let OP(o: o, n: _) = move op\n let v = move o or fail\n return v\n}\ntry func probe(x: Int, flag: Bool) Int {\n let n = readOp(if flag {\n  give OP(o: riskyA(x), n: 5)\n } else {\n  give OP(o: riskyA(x), n: 6)\n })\n return n\n}\nfunc main() {\n}\n",
+   "why": "an `if` expression's fresh linear value read by a call"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_match_guard",
+  "input": {
+   "source": "import fortis.text\nexport error A {\n code: \"rv.a\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\nclass Label {\n text: String\n}\nclass OP implements Displayable, Equatable {\n o: Outcome[Int]\n n: Int\n export pure func display(self, into: editable text.Builder) {\n  into.append(\"op\")\n }\n export pure func equals(self, other: OP) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: \"op\")\n }\n}\nfunc readOp(op: OP) Int => op.n\ntry func takeOp(op: owned OP) Int {\n let OP(o: o, n: _) = move op\n let v = move o or fail\n return v\n}\ntry func probe(x: Int, k: Int) Int {\n return match k {\n  1 when readOp(OP(o: riskyA(x), n: 5)) == 5 => 10\n  otherwise => 20\n }\n}\nfunc main() {\n}\n",
+   "why": "a fresh linear value inside a guard"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_unwind_beside",
+  "input": {
+   "source": "import fortis.text\nexport error A {\n code: \"rv.a\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\nclass Label {\n text: String\n}\nclass OP implements Displayable, Equatable {\n o: Outcome[Int]\n n: Int\n export pure func display(self, into: editable text.Builder) {\n  into.append(\"op\")\n }\n export pure func equals(self, other: OP) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: \"op\")\n }\n}\nfunc readOp(op: OP) Int => op.n\ntry func takeOp(op: owned OP) Int {\n let OP(o: o, n: _) = move op\n let v = move o or fail\n return v\n}\ntry func probe(x: Int) Bool {\n let n = readOp(OP(o: riskyA(x), n: 5)) == (riskyA(x) or fail)\n return n\n}\nfunc main() {\n}\n",
+   "why": "an `or fail` while a read linear temporary is live"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001",
+    "E-OBL-005"
+   ]
+  }
+ },
+ {
+  "name": "linear_owned_control",
+  "input": {
+   "source": "import fortis.text\nexport error A {\n code: \"rv.a\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\nclass Label {\n text: String\n}\nclass OP implements Displayable, Equatable {\n o: Outcome[Int]\n n: Int\n export pure func display(self, into: editable text.Builder) {\n  into.append(\"op\")\n }\n export pure func equals(self, other: OP) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: \"op\")\n }\n}\nfunc readOp(op: OP) Int => op.n\ntry func takeOp(op: owned OP) Int {\n let OP(o: o, n: _) = move op\n let v = move o or fail\n return v\n}\ntry func probe(x: Int) Int {\n let n = takeOp(OP(o: riskyA(x), n: 5)) or fail\n return n\n}\nfunc main() {\n}\n",
+   "why": "control: an `owned` parameter takes it"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "linear_binding_control",
+  "input": {
+   "source": "import fortis.text\nexport error A {\n code: \"rv.a\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\nclass Label {\n text: String\n}\nclass OP implements Displayable, Equatable {\n o: Outcome[Int]\n n: Int\n export pure func display(self, into: editable text.Builder) {\n  into.append(\"op\")\n }\n export pure func equals(self, other: OP) Bool => self.n == other.n\n export pure func get(self) Int => self.n\n export convert to Label {\n  return Label(text: \"op\")\n }\n}\nfunc readOp(op: OP) Int => op.n\ntry func takeOp(op: owned OP) Int {\n let OP(o: o, n: _) = move op\n let v = move o or fail\n return v\n}\ntry func probe(x: Int) Int {\n let op = OP(o: riskyA(x), n: 5)\n return takeOp(move op) or fail\n}\nfunc main() {\n}\n",
+   "why": "control: a binding takes it and consumes it"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "observation_capture_read_argument",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error Bad {\n    code: \"demo.bad\"\n}\n\nclass Label {\n    text: String\n}\n\nclass Resource implements Displayable, Equatable {\n    export pure func equals(self, other: Resource) Bool => self.label == other.label\n    label: String\n    console: Shared[Console]\n    export pure func display(self, into: editable Builder) {\n        into.append(self.label)\n    }\n    export convert to Label {\n        return Label(text: copy self.label)\n    }\n    export pure func get(self) Int => 1\n    cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") }\n}\n\npure try func risky(flag: Bool) Int {\n    if flag {\n        fail Bad()\n    }\n    return 1\n}\n\npure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())\n\nclass Pair {\n    r: Resource\n    n: Int\n}\n\npure func mkPair(src: Resource) Pair => Pair(r: mk(src, \"pair\"), n: 1)\npure func mkOpt(src: Resource) Resource? => present(mk(src, \"opt\"))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src, \"l1\"))\n\nobservation Trace {\n    n: Int                         required: all\n}\npure func look(r: Resource) Int => 7\n@observe(Trace)\nfunc probe(src: Resource) Int {\n    capture n = look(mk(src, \"cap-arg\"))\n    return 1\n}\n\nfunc main(out: Console) {\n    let console = Shared.create(move out)\n    let src = Resource(label: \"src\", console: console.retain())\n    console.print(\"after ${probe(src)}\")\n}\n",
+   "why": "rc.3 A1: a `capture` expression's read argument is destroyed inside it, and its cleanup is io"
+  },
+  "expect": {
+   "codes": [
+    "E-OBS-012"
+   ]
+  }
+ },
+ {
+  "name": "observation_record_read_argument",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error Bad {\n    code: \"demo.bad\"\n}\n\nclass Label {\n    text: String\n}\n\nclass Resource implements Displayable, Equatable {\n    export pure func equals(self, other: Resource) Bool => self.label == other.label\n    label: String\n    console: Shared[Console]\n    export pure func display(self, into: editable Builder) {\n        into.append(self.label)\n    }\n    export convert to Label {\n        return Label(text: copy self.label)\n    }\n    export pure func get(self) Int => 1\n    cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") }\n}\n\npure try func risky(flag: Bool) Int {\n    if flag {\n        fail Bad()\n    }\n    return 1\n}\n\npure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())\n\nclass Pair {\n    r: Resource\n    n: Int\n}\n\npure func mkPair(src: Resource) Pair => Pair(r: mk(src, \"pair\"), n: 1)\npure func mkOpt(src: Resource) Resource? => present(mk(src, \"opt\"))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src, \"l1\"))\n\nobservation Tick {\n    n: Int                         required: all\n}\npure func look(r: Resource) Int => 7\nfunc probe(src: Resource) Int {\n    record Tick(n: look(mk(src, \"rec-arg\")))\n    return 1\n}\n\nfunc main(out: Console) {\n    let console = Shared.create(move out)\n    let src = Resource(label: \"src\", console: console.retain())\n    console.print(\"after ${probe(src)}\")\n}\n",
+   "why": "rc.3 A1: a `record` field expression's read argument is destroyed inside it"
+  },
+  "expect": {
+   "codes": [
+    "E-OBS-012"
+   ]
+  }
+ },
+ {
+  "name": "observation_capture_equality_operand",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error Bad {\n    code: \"demo.bad\"\n}\n\nclass Label {\n    text: String\n}\n\nclass Resource implements Displayable, Equatable {\n    export pure func equals(self, other: Resource) Bool => self.label == other.label\n    label: String\n    console: Shared[Console]\n    export pure func display(self, into: editable Builder) {\n        into.append(self.label)\n    }\n    export convert to Label {\n        return Label(text: copy self.label)\n    }\n    export pure func get(self) Int => 1\n    cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") }\n}\n\npure try func risky(flag: Bool) Int {\n    if flag {\n        fail Bad()\n    }\n    return 1\n}\n\npure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())\n\nclass Pair {\n    r: Resource\n    n: Int\n}\n\npure func mkPair(src: Resource) Pair => Pair(r: mk(src, \"pair\"), n: 1)\npure func mkOpt(src: Resource) Resource? => present(mk(src, \"opt\"))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src, \"l1\"))\n\nobservation Trace {\n    same: Bool                         required: all\n}\n@observe(Trace)\nfunc probe(src: Resource) Int {\n    capture same = mk(src, \"cap-eq\") == src\n    return 1\n}\n\nfunc main(out: Console) {\n    let console = Shared.create(move out)\n    let src = Resource(label: \"src\", console: console.retain())\n    console.print(\"after ${probe(src)}\")\n}\n",
+   "why": "rc.3 A1: a fresh `==` operand in a `capture` is destroyed inside it"
+  },
+  "expect": {
+   "codes": [
+    "E-OBS-012"
+   ]
+  }
+ },
+ {
+  "name": "observation_capture_inequality_operand",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error Bad {\n    code: \"demo.bad\"\n}\n\nclass Label {\n    text: String\n}\n\nclass Resource implements Displayable, Equatable {\n    export pure func equals(self, other: Resource) Bool => self.label == other.label\n    label: String\n    console: Shared[Console]\n    export pure func display(self, into: editable Builder) {\n        into.append(self.label)\n    }\n    export convert to Label {\n        return Label(text: copy self.label)\n    }\n    export pure func get(self) Int => 1\n    cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") }\n}\n\npure try func risky(flag: Bool) Int {\n    if flag {\n        fail Bad()\n    }\n    return 1\n}\n\npure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())\n\nclass Pair {\n    r: Resource\n    n: Int\n}\n\npure func mkPair(src: Resource) Pair => Pair(r: mk(src, \"pair\"), n: 1)\npure func mkOpt(src: Resource) Resource? => present(mk(src, \"opt\"))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src, \"l1\"))\n\nobservation Trace {\n    same: Bool                         required: all\n}\n@observe(Trace)\nfunc probe(src: Resource) Int {\n    capture same = mk(src, \"cap-ne\") != src\n    return 1\n}\n\nfunc main(out: Console) {\n    let console = Shared.create(move out)\n    let src = Resource(label: \"src\", console: console.retain())\n    console.print(\"after ${probe(src)}\")\n}\n",
+   "why": "rc.3 A1: a fresh `!=` operand in a `capture` is destroyed inside it"
+  },
+  "expect": {
+   "codes": [
+    "E-OBS-012"
+   ]
+  }
+ },
+ {
+  "name": "observation_capture_pure_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error Bad {\n    code: \"demo.bad\"\n}\n\nclass Label {\n    text: String\n}\n\nclass Resource implements Displayable, Equatable {\n    export pure func equals(self, other: Resource) Bool => self.label == other.label\n    label: String\n    console: Shared[Console]\n    export pure func display(self, into: editable Builder) {\n        into.append(self.label)\n    }\n    export convert to Label {\n        return Label(text: copy self.label)\n    }\n    export pure func get(self) Int => 1\n    cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") }\n}\n\npure try func risky(flag: Bool) Int {\n    if flag {\n        fail Bad()\n    }\n    return 1\n}\n\npure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())\n\nclass Pair {\n    r: Resource\n    n: Int\n}\n\npure func mkPair(src: Resource) Pair => Pair(r: mk(src, \"pair\"), n: 1)\npure func mkOpt(src: Resource) Resource? => present(mk(src, \"opt\"))\npure func mkList(src: Resource) List[Resource] => List.of(mk(src, \"l1\"))\n\nobservation Trace {\n    n: Int                         required: all\n}\npure func look(r: Resource) Int => 7\n@observe(Trace)\nfunc probe(src: Resource) Int {\n    capture n = look(src)\n    return 1\n}\n\nfunc main(out: Console) {\n    let console = Shared.create(move out)\n    let src = Resource(label: \"src\", console: console.retain())\n    console.print(\"after ${probe(src)}\")\n}\n",
+   "why": "control: a `capture` that reads a parameter destroys nothing"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "linear_record_field_call_receiver",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkRec(x: Int) { o: Outcome[Int], work: fn() Int } {\n    return { o: riskyA(x), work: fn() Int => 3 }\n}\ntry func via(x: Int) Int {\n    return mkRec(x).work()\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "rc.3 A2: a function field called on a fresh record holding a linear field drops it"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_record_literal_field_call_receiver",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\ntry func via(x: Int) Int {\n    return { o: riskyA(x), work: fn() Int => 3 }.work()\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "rc.3 A2: a function field called on a record literal holding a linear field drops it"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "record_field_call_plain_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkRec(x: Int) { n: Int, work: fn() Int } {\n    return { n: x, work: fn() Int => 3 }\n}\ntry func via(x: Int) Int {\n    return mkRec(x).work()\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "control: a fresh record with no linear field"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "record_field_call_bound_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkRec(x: Int) { o: Outcome[Int], work: fn() Int } {\n    return { o: riskyA(x), work: fn() Int => 3 }\n}\ntry func via(x: Int) Int {\n    let r = mkRec(x)\n    let n = r.work()\n    let { o: o, work: _ } = move r\n    let v = move o or fail\n    return v + n or fail\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "control: a bound record, called, then taken apart and consumed"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "linear_match_otherwise",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkOP(x: Int) OP => OP(o: riskyA(x), n: 5)\ntry func via(x: Int) Int {\n    return match mkOP(x) {\n        otherwise => 3\n    }\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: `otherwise` over a fresh linear class drops it"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_match_wildcard",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkOP(x: Int) OP => OP(o: riskyA(x), n: 5)\ntry func via(x: Int) Int {\n    return match mkOP(x) {\n        _ => 3\n    }\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: `_` over a fresh linear class drops it"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_match_statement_otherwise",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkOP(x: Int) OP => OP(o: riskyA(x), n: 5)\ntry func via(x: Int) Int {\n    match mkOP(x) {\n        otherwise => {\n            discard 1\n        }\n    }\n    return 3\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: a `match` statement's `otherwise` drops it"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_match_tuple_otherwise",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\ntry func via(x: Int) Int {\n    return match (riskyA(x), 1) {\n        otherwise => 3\n    }\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: `otherwise` over a tuple holding an Outcome"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_match_move_otherwise",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkOP(x: Int) OP => OP(o: riskyA(x), n: 5)\ntry func via(x: Int) Int {\n    let op = mkOP(x)\n    return match move op {\n        otherwise => 3\n    }\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: `match move op { otherwise => … }` drops the binding's value"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_match_payload_wildcard",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nenum Holder {\n    Has(o: Outcome[Int])\n    Empty\n}\nfunc mkH(x: Int) Holder => Holder.Has(o: riskyA(x))\ntry func via(x: Int) Int {\n    return match mkH(x) {\n        Has(o: _) => 1\n        Empty => 2\n    }\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: `Has(o: _)` drops a linear payload"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_let_tuple_wildcard",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\ntry func via(x: Int) Int {\n    let (_, n) = (riskyA(x), 1)\n    return n\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: `let (_, n) = (riskyA(x), 1)`"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_let_tuple_wildcard_call",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkT(x: Int) (Outcome[Int], Int) {\n    return (riskyA(x), 1)\n}\ntry func via(x: Int) Int {\n    let (_, n) = mkT(x)\n    return n\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: `let (_, n) = mkT(x)`"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_let_record_wildcard",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkR(x: Int) { o: Outcome[Int], n: Int } {\n    return { o: riskyA(x), n: 1 }\n}\ntry func via(x: Int) Int {\n    let { o: _, n: n } = mkR(x)\n    return n\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: `let { o: _, n: n } = mkR(x)`"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_match_tuple_wildcard",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkT(x: Int) (Outcome[Int], Int) {\n    return (riskyA(x), 1)\n}\ntry func via(x: Int) Int {\n    return match mkT(x) {\n        (_, n) => n\n    }\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: `(_, n) => n` over a tuple holding an Outcome"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_let_tuple_wildcard_move",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkT(x: Int) (Outcome[Int], Int) {\n    return (riskyA(x), 1)\n}\ntry func via(x: Int) Int {\n    let t = mkT(x)\n    let (_, n) = move t\n    return n\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: `let (_, n) = move t`"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_match_present_wildcard",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkOpt(x: Int) OP? => present(OP(o: riskyA(x), n: 5))\ntry func via(x: Int) Int {\n    return match mkOpt(x) {\n        present(_) => 1\n        null => 2\n    }\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-976: `present(_)` drops a linear value"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "linear_match_outcome_catch_all_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\ntry func via(x: Int) Int {\n    return match riskyA(x) {\n        otherwise => 3\n    }\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "control: a catch-all over a closed type is E-MAT-002 alone"
+  },
+  "expect": {
+   "codes": [
+    "E-MAT-002"
+   ]
+  }
+ },
+ {
+  "name": "linear_class_pattern_without_move_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkOP(x: Int) OP => OP(o: riskyA(x), n: 5)\ntry func via(x: Int) Int {\n    return match mkOP(x) {\n        OP(o: _, n: k) => k\n    }\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "control: a class pattern without `move` is E-MAT-002 alone"
+  },
+  "expect": {
+   "codes": [
+    "E-MAT-002"
+   ]
+  }
+ },
+ {
+  "name": "linear_let_wildcard_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkOP(x: Int) OP => OP(o: riskyA(x), n: 5)\ntry func via(x: Int) Int {\n    let _ = mkOP(x)\n    return 3\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "control: `let _ = mkOP(x)` stays E-OBL-001"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "wildcard_nonlinear_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkL(x: Int) Label => Label(text: \"l\")\ntry func via(x: Int) Int {\n    let (_, n) = (mkL(x), 2)\n    let k = match (mkL(x), 3) {\n        (_, m) => m\n    }\n    return match mkL(x) {\n        otherwise => k\n    }\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "control: `_` and `otherwise` over values that are not linear"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "wildcard_failure_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\ntry recovers func via(x: Int) Int {\n    return match riskyA(x) {\n        success(k) => k\n        failure(_) => 0\n    }\n}\n\nrecovers func main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "control: `failure(_)` discharges the failure (10.5), in a function declared `recovers` (D-979)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "wildcard_borrowed_and_field_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkOP(x: Int) OP => OP(o: riskyA(x), n: 5)\ntry func via(x: Int) Int {\n    let op = mkOP(x)\n    let k = match op {\n        otherwise => 3\n    }\n    let OP(o: o, n: _) = move op\n    let v = move o or fail\n    return v\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "control: a borrowed match's `otherwise`, and `_` for a field that is not linear (9.8)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "linear_shared_create",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc via(x: Int) Int {\n    let s = Shared.create(OP(o: riskyA(x), n: 5))\n    return 3\n}\nfunc main(out: Console) {\n    out.print(\"v ${via(1)}\")\n}\n",
+   "why": "D-977: `Shared.create` of a linear class"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-003"
+   ]
+  }
+ },
+ {
+  "name": "linear_mutex_create",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc via(x: Int) Int {\n    let m = Mutex.create(OP(o: riskyA(x), n: 5))\n    return 3\n}\nfunc main(out: Console) {\n    out.print(\"v ${via(1)}\")\n}\n",
+   "why": "D-977: `Mutex.create` of a linear class"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-003"
+   ]
+  }
+ },
+ {
+  "name": "linear_shared_discard",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc via(x: Int) Int {\n    discard Shared.create(riskyA(x))\n    return 3\n}\nfunc main(out: Console) {\n    out.print(\"v ${via(1)}\")\n}\n",
+   "why": "D-977: `discard Shared.create(riskyA(x))`"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-003"
+   ]
+  }
+ },
+ {
+  "name": "linear_weak_annotation",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc peek(w: Weak[OP]) Int => 1\ntry func via(x: Int) Int {\n    return 3\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-977: a `Weak[OP]` parameter"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-003"
+   ]
+  }
+ },
+ {
+  "name": "sharing_nonlinear_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\ntry func via(x: Int) Int {\n    let s = Shared.create(Label(text: \"l\"))\n    let t = s.retain()\n    let m = Mutex.create(Label(text: \"m\"))\n    return 3\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "control: Shared and Mutex over a value that is not linear"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "linear_cold_future_owned_argument",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nasync func settle(op: owned OP) Int {\n    let OP(o: o, n: k) = move op\n    return o catch e {\n        report e\n        recover k\n    }\n}\ntry func via(x: Int) Int {\n    discard settle(OP(o: riskyA(x), n: 5))\n    return 3\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "D-978: discarding a never-polled future that owns a linear argument"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "cold_future_discard_control",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nasync func settleL(l: owned Label) Int => 1\nasync func settleR(op: OP) Int => op.n\ntry func via(x: Int) Int {\n    discard settleL(Label(text: \"l\"))\n    let op = OP(o: riskyA(x), n: 5)\n    discard settleR(op)\n    let OP(o: o, n: _) = move op\n    let v = move o or fail\n    return v\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "control: a cold future that owns nothing linear, or only borrows a place"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "linear_guard_reported_once",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass Label {\n    text: String\n}\n\nclass OP implements Displayable, Equatable {\n    o: Outcome[Int]\n    n: Int\n    export pure func getN(self) Int => self.n\n    export pure func display(self, into: editable Builder) {\n        into.append(\"op\")\n    }\n    export pure func equals(self, other: OP) Bool => self.n == other.n\n    export convert to Label {\n        return Label(text: \"op\")\n    }\n}\n\n\nfunc mkOP(x: Int) OP => OP(o: riskyA(x), n: 5)\nfunc big(op: OP) Bool => op.n > 3\ntry func via(x: Int) Int {\n    return match x {\n        n when big(mkOP(n)) => 1\n        otherwise => 3\n    }\n}\n\nfunc main(out: Console) {\n    let v = via(1) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "rc.3 A7: a guard's linear read argument is reported once"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d979_failure_wildcard_needs_recovers",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\npure func via(x: Int) Int {\n    return match riskyA(x) {\n        success(k) => k\n        failure(_) => 0\n    }\n}\n",
+   "why": "D-979: `failure(_)` over a fresh outcome discharges the failure, so the function must be `recovers` (10.4, 10.5)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d979_bare_otherwise_failure_needs_recovers",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\npure func via(x: Int) Int {\n    return match riskyA(x) {\n        success(k) => k\n        failure(f) => match move f {\n            otherwise => 0\n        }\n    }\n}\n",
+   "why": "D-979: a bare `otherwise` arm of `match move f` over a Failure discharges it (10.5)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d979_failure_wildcard_recovers_control",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\npure recovers func via(x: Int) Int {\n    return match riskyA(x) {\n        success(k) => k\n        failure(_) => 0\n    }\n}\n",
+   "why": "control: a function declared `recovers` may discharge a failure with `failure(_)`"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d979_borrowed_failure_otherwise_control",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nfunc via(x: Int) Int {\n    return match riskyA(x) {\n        success(k) => k\n        failure(f) => {\n            let n = match f {\n                otherwise => 0\n            }\n            report f\n            give n\n        }\n    }\n}\n",
+   "why": "control: a borrowed match's bare `otherwise` over a Failure discharges nothing; the failure is reported"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d986_bare_variant_linear_payload",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nenum Holder {\n    Has(o: Outcome[Int])\n    Empty\n}\n\nfunc mkH(x: Int) Holder => Holder.Has(o: riskyA(x))\n\nfunc via(x: Int) Int {\n    return match mkH(x) {\n        Has => 1\n        Empty => 2\n    }\n}\n",
+   "why": "D-986: a bare variant leaves out its linear payload, matched by `_` in an owning match (9.8, X-876)"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d986_partial_variant_linear_payload",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nenum Two {\n    Both(a: Outcome[Int], b: Outcome[Int])\n    None2\n}\n\nfunc mkT(x: Int) Two => Two.Both(a: riskyA(0), b: riskyA(x))\n\ntry func via(x: Int) Int {\n    return match mkT(x) {\n        Both(a: a) => a or fail\n        None2 => 2\n    }\n}\n",
+   "why": "D-986: a variant pattern naming only some fields leaves out the linear `b` (9.8, X-876)"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d986_partial_record_let",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nfunc mkR(x: Int) { o: Outcome[Int], n: Int } => { o: riskyA(x), n: 4 }\n\nfunc via(x: Int) Int {\n    let { n: n } = mkR(x)\n    return n\n}\n",
+   "why": "D-986: a destructuring `let` of a record pattern naming only some fields leaves out the linear `o`"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d986_partial_record_match",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nfunc mkR(x: Int) { o: Outcome[Int], n: Int } => { o: riskyA(x), n: 4 }\n\nfunc via(x: Int) Int {\n    return match mkR(x) {\n        { n: n } => n\n    }\n}\n",
+   "why": "D-986: an owning match's record pattern naming only some fields leaves out the linear `o`"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d986_left_out_failure_needs_recovers",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nenum Held {\n    Lost(f: Failure)\n    Kept(n: Int)\n}\n\npure func hold(x: Int) Held {\n    return match riskyA(x) {\n        success(k) => Held.Kept(n: k)\n        failure(f) => Held.Lost(f: move f)\n    }\n}\n\npure func via(x: Int) Int {\n    return match hold(x) {\n        Lost => 0\n        Kept(n: n) => n\n    }\n}\n",
+   "why": "D-986: a left-out Failure payload is matched by `_` and discharged, so the function must be `recovers` (10.5)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d986_left_out_nonlinear_control",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nenum Holder {\n    Has(n: Int, label: String)\n    Empty\n}\n\nfunc via(h: owned Holder) Int {\n    return match move h {\n        Has => 1\n        Empty => 2\n    }\n}\n",
+   "why": "control: a bare variant or partial pattern may leave out fields that are not linear"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d986_borrowed_bare_variant_control",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nenum Holder {\n    Has(o: Outcome[Int])\n    Empty\n}\n\nfunc mkH(x: Int) Holder => Holder.Has(o: riskyA(x))\n\ntry func via(x: Int) Int {\n    let h = mkH(x)\n    let k = match h {\n        Has => 1\n        Empty => 2\n    }\n    return match move h {\n        Has(o: o) => o or fail\n        Empty => k\n    }\n}\n",
+   "why": "control: a borrowed match leaves its payload with the place, which is consumed afterwards"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d987_wrapper_future_discard",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass OP {\n    o: Outcome[Int]\n    n: Int\n}\n\nasync func settle(op: owned OP) Int {\n    let OP(o: o, n: k) = move op\n    return o catch e {\n        report e\n        recover k\n    }\n}\n\nfunc wrap(op: owned OP) Future[Int] => settle(move op)\n\nfunc via(x: Int) Int {\n    discard wrap(OP(o: riskyA(x), n: 5))\n    return 3\n}\n",
+   "why": "D-987: a future a non-async function returns is never cold (12.3, X-877)"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d987_generic_future_discard",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass OP {\n    o: Outcome[Int]\n    n: Int\n}\n\nasync func settle(op: owned OP) Int {\n    let OP(o: o, n: k) = move op\n    return o catch e {\n        report e\n        recover k\n    }\n}\n\nfunc pass[T](v: owned T) T where T: linear => move v\n\nfunc via(x: Int) Int {\n    discard pass(settle(OP(o: riskyA(x), n: 5)))\n    return 3\n}\n",
+   "why": "D-987: a future a generic call returns is never cold (12.3, X-877)"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d987_lambda_future_discard",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass OP {\n    o: Outcome[Int]\n    n: Int\n}\n\nasync func settle(op: owned OP) Int {\n    let OP(o: o, n: k) = move op\n    return o catch e {\n        report e\n        recover k\n    }\n}\n\nfunc via(x: Int) Int {\n    let g = fn(op: owned OP) Future[Int] => settle(move op)\n    discard g(OP(o: riskyA(x), n: 5))\n    return 3\n}\n",
+   "why": "D-987: a future a lambda returns is never cold (12.3, X-877)"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d987_wrapper_nonlinear_future_discard",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass OP {\n    o: Outcome[Int]\n    n: Int\n}\n\nasync func settle(op: owned OP) Int {\n    let OP(o: o, n: k) = move op\n    return o catch e {\n        report e\n        recover k\n    }\n}\n\nasync func count(n: Int) Int => n\n\nfunc wrapN(n: Int) Future[Int] => count(n)\n\nfunc via(x: Int) Int {\n    discard wrapN(x)\n    return 3\n}\n",
+   "why": "D-987: the caller cannot see what a wrapper's future owns, so even one owning nothing linear is not dropped cold (X-877)"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d987_direct_async_future_discard_control",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\nclass OP {\n    o: Outcome[Int]\n    n: Int\n}\n\nasync func settle(op: owned OP) Int {\n    let OP(o: o, n: k) = move op\n    return o catch e {\n        report e\n        recover k\n    }\n}\n\nasync func count(n: Int) Int => n\n\nfunc via(x: Int) Int {\n    discard count(x)\n    return 3\n}\n",
+   "why": "control: a future straight from a direct async call that took nothing linear is dropped cold (12.3)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d970_dynamic_return_blocking_cleanup",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc mkD(m: Shared[Mutex[Int]]) dynamic Getter => Locker(m: m.retain())\n",
+   "why": "D-970, X-875: a value whose cleanup blocks cannot become a `dynamic` value (a return)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-020"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d970_dynamic_argument_blocking_cleanup",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc take(d: owned dynamic Getter) Int => d.get()\n\nfunc via(m: Shared[Mutex[Int]]) Int => take(Locker(m: m.retain()))\n",
+   "why": "D-970, X-875: the same for an argument of a `dynamic` type"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-020"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d970_dynamic_field_drop_blocking",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nclass Outer {\n    inner: Locker\n}\n\nimplement Getter for Outer {\n    export pure func get(self) Int => 3\n}\n\nfunc mkD(m: Shared[Mutex[Int]]) dynamic Getter => Outer(inner: Locker(m: m.retain()))\n",
+   "why": "D-970, X-875: a field whose drop blocks makes the value's drop block"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-020"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d970_dynamic_generic_blocking_cleanup",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc boxIt[T](x: owned T) dynamic Getter where T implements Getter => move x\n\nfunc mkD(m: Shared[Mutex[Int]]) dynamic Getter => boxIt(Locker(m: m.retain()))\n",
+   "why": "D-970, X-875: a generic instantiation that converts its type argument to `dynamic`"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-020"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d970_dynamic_nonblocking_control",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc boxIt[T](x: owned T) dynamic Getter where T implements Getter => move x\n\nfunc mkD() dynamic Getter => Plain(n: 1)\n\nfunc mkG() dynamic Getter => boxIt(Plain(n: 2))\n\nasync func dropDynamic() Int {\n    let d = mkD()\n    let g = mkG()\n    discard g.get()\n    return d.get()\n}\n",
+   "why": "control: a value whose drop does not block becomes `dynamic`, and an `async` function may own it (X-862)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "d970_optional_injection_blocking",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\nclass NotImpl {\n    k: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain())\n\nfunc mkO(m: Shared[Mutex[Int]]) dynamic Getter? {\n    let d: dynamic Getter? = lk(m)\n    return move d\n}\n",
+   "why": "D-970, X-875: a value injected into a `dynamic I?` without `present` is converted as the value itself is: its blocking cleanup is refused"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-020"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d970_tuple_element_blocking",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\nclass NotImpl {\n    k: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain())\n\nfunc mkT(m: Shared[Mutex[Int]]) (dynamic Getter, Int) => (lk(m), 1)\n",
+   "why": "D-970, X-875: a tuple element of a `dynamic` type is a conversion of its own"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-020"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d970_record_field_blocking",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\nclass NotImpl {\n    k: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain())\n\nfunc mkR(m: Shared[Mutex[Int]]) { g: dynamic Getter, n: Int } => { g: lk(m), n: 1 }\n",
+   "why": "D-970, X-875: a record field of a `dynamic` type is a conversion of its own"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-020"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d970_optional_not_implemented",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\nclass NotImpl {\n    k: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain())\n\nfunc mkN(k: Int) dynamic Getter? {\n    let d: dynamic Getter? = NotImpl(k: k)\n    return move d\n}\n",
+   "why": "D-970, 9.5: a class that does not implement the interface does not become `dynamic I` inside an optional either"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d970_tuple_not_implemented",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\nclass NotImpl {\n    k: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain())\n\nfunc mkN(k: Int) (dynamic Getter, Int) => (NotImpl(k: k), 1)\n",
+   "why": "D-970, 9.5: nor as a tuple element"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d970_collection_argument_invariant",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\nclass NotImpl {\n    k: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain())\n\nfunc conv(xs: owned List[Plain]) List[dynamic Getter] => move xs\n",
+   "why": "D-970, 6.1: `List[C]` is not `List[dynamic I]`; a collection's elements become `dynamic` where each is made"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d970_nested_boxing_allocates",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\nclass NotImpl {\n    k: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain())\n\nfunc mkT(k: Int) (dynamic Getter, Int) => (Plain(n: k), 1)\n",
+   "why": "D-970, C.3: boxing a tuple element allocates, as boxing the value itself does"
+  },
+  "expect": {
+   "codes": [],
+   "count": 0,
+   "summaries": {
+    "function mkT": [
+     "alloc"
+    ]
+   }
+  }
+ },
+ {
+  "name": "d970_nested_nonblocking_control",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\nclass NotImpl {\n    k: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain())\n\nfunc mkO(k: Int) dynamic Getter? {\n    let d: dynamic Getter? = Plain(n: k)\n    return move d\n}\n\nfunc mkT(k: Int) (dynamic Getter, Int) => (Plain(n: k), 1)\n\nfunc mkR(k: Int) { g: dynamic Getter, n: Int } => { g: Plain(n: k), n: 2 }\n\nfunc mkL(k: Int) List[dynamic Getter] => List.of(Plain(n: k))\n\nfunc boxO[T](x: owned T) dynamic Getter? where T implements Getter {\n    let d: dynamic Getter? = move x\n    return move d\n}\n\nfunc use() Int {\n    let g = boxO(Plain(n: 3))\n    return 1\n}\n",
+   "why": "control: a value that implements the interface, whose drop does not block, becomes `dynamic` at every position"
+  },
+  "expect": {
+   "codes": [],
+   "count": 0
+  }
+ },
+ {
+  "name": "d970_generic_optional_blocking",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    n: Int\n}\n\nclass NotImpl {\n    k: Int\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.n\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain())\n\nfunc boxO[T](x: owned T) dynamic Getter? where T implements Getter {\n    let d: dynamic Getter? = move x\n    return move d\n}\n\nfunc use(m: Shared[Mutex[Int]]) Int {\n    let g = boxO(lk(m))\n    return 1\n}\n",
+   "why": "D-970, X-875: a bounded `T` injected into a `dynamic I?` is judged where the generic is instantiated"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-020"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x880_linear_return_dynamic",
+  "input": {
+   "source": "export error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nfunc mk(x: Int) dynamic Getter => LinG(o: riskyA(x), n: 5)\n",
+   "why": "X-880: a linear value never becomes a `dynamic` value; its failure would be lost"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-003"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x880_linear_optional_dynamic",
+  "input": {
+   "source": "export error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nfunc mk(x: Int) dynamic Getter? {\n    let d: dynamic Getter? = LinG(o: riskyA(x), n: 5)\n    return move d\n}\n",
+   "why": "X-880: inside an optional"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-003"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x880_linear_tuple_dynamic",
+  "input": {
+   "source": "export error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nfunc mk(x: Int) (dynamic Getter, Int) => (LinG(o: riskyA(x), n: 5), 1)\n",
+   "why": "X-880: as a tuple element"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-003"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x880_linear_record_dynamic",
+  "input": {
+   "source": "export error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nfunc mk(x: Int) { g: dynamic Getter, n: Int } => { g: LinG(o: riskyA(x), n: 5), n: 1 }\n",
+   "why": "X-880: as a record field"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-003"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x881_closure_blocking_capture",
+  "input": {
+   "source": "class Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    k: Int\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nfunc mkF(m: Shared[Mutex[Int]]) dynamic fn() Int {\n    let l = lk(m)\n    return fn [move l]() Int => l.n\n}\n",
+   "why": "X-881: a closure whose environment's destruction may block cannot become a `dynamic fn`"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-020"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x881_owned_callable_parameter_boxed",
+  "input": {
+   "source": "class Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    k: Int\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nfunc boxIt(f: owned fn() Int) dynamic fn() Int => move f\n\nfunc viaBox(m: Shared[Mutex[Int]]) Int {\n    let l = lk(m)\n    let f = boxIt(fn [move l]() Int => l.n)\n    return 1\n}\n",
+   "why": "X-881: an owned callable parameter boxed in the body is judged where the function is instantiated"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-020"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x881_dynamic_fn_dropped_in_async_control",
+  "input": {
+   "source": "class Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nclass Plain {\n    k: Int\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nfunc mkP(k: Int) dynamic fn() Int {\n    let p = Plain(k: k)\n    return fn [move p]() Int => p.k\n}\n\nfunc boxIt(f: owned fn() Int) dynamic fn() Int => move f\n\nasync func dropIt(k: Int) Int {\n    let f = mkP(k)\n    let p = Plain(k: k)\n    let g = boxIt(fn [move p]() Int => p.k)\n    return 3\n}\n",
+   "why": "control: a `dynamic fn`'s destruction is charged without `block`, so an `async` function may own one (X-881)"
+  },
+  "expect": {
+   "codes": [],
+   "count": 0
+  }
+ },
+ {
+  "name": "x881_dynamic_fn_field_to_dynamic_control",
+  "input": {
+   "source": "interface Getter {\n    func get(self) Int\n}\n\nclass Handler {\n    cb: dynamic fn() Int\n}\n\nimplement Getter for Handler {\n    export func get(self) Int => 5\n}\n\nfunc mk(k: Int) dynamic Getter => Handler(cb: fn() Int => 7)\n",
+   "why": "control: a class holding a `dynamic fn` field becomes `dynamic I`, as at v0.1.0 (X-881)"
+  },
+  "expect": {
+   "codes": [],
+   "count": 0
+  }
+ },
+ {
+  "name": "d970_callable_result_invariant",
+  "input": {
+   "source": "interface Getter {\n    pure func get(self) Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc call(f: fn() dynamic Getter) Int {\n    let g = f()\n    return g.get()\n}\n\nfunc use() Int => call(fn() Plain => Plain(k: 4))\n",
+   "why": "D-970, 9.5: a callable returning `C` is not one returning `dynamic I`; nothing boxes its result"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "d970_callable_result_control",
+  "input": {
+   "source": "interface Getter {\n    pure func get(self) Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc call(f: fn() dynamic Getter) Int {\n    let g = f()\n    return g.get()\n}\n\nfunc mk() dynamic Getter => Plain(k: 2)\n\nfunc use() Int {\n    let a = call(fn() => Plain(k: 4))\n    let b = call(fn() dynamic Getter => Plain(k: 5))\n    return call(mk)\n}\n",
+   "why": "control: a lambda whose result is inferred from the expected `dynamic Getter`, or written as it, and a function returning it"
+  },
+  "expect": {
+   "codes": [],
+   "count": 0
+  }
+ },
+ {
+  "name": "x882_list_tuple_not_implemented",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc main(out: Console) {\n    let ys = List.of((NotImpl(k: 1), 2))\n    let xs: List[(dynamic Getter, Int)] = move ys\n    for t in xs {\n        out.print(\"v ${t.0.get()}\")\n    }\n}\n",
+   "why": "X-882 (D-1003): a tuple inside a type argument: `List[(NotImpl, Int)]` is not `List[(dynamic Getter, Int)]`; E-TYP-040, never a silent conversion"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x882_list_optional_not_implemented",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc main(out: Console) {\n    let y: NotImpl? = present(NotImpl(k: 1))\n    let ys = List.of(move y)\n    let xs: List[dynamic Getter?] = move ys\n    for o in xs {\n        let v = match o {\n            present(g) => g.get()\n            null => 0\n        }\n        out.print(\"v ${v}\")\n    }\n}\n",
+   "why": "X-882 (D-1003): an optional inside a type argument: `List[NotImpl?]` is not `List[dynamic Getter?]`; E-TYP-040, never a silent conversion"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x882_fn_tuple_result_not_implemented",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc main(out: Console) {\n    let f = fn() (NotImpl, Int) => (NotImpl(k: 1), 2)\n    let g: fn() (dynamic Getter, Int) = move f\n    let t = g()\n    out.print(\"v ${t.0.get()}\")\n}\n",
+   "why": "X-882 (D-1003): a tuple inside a callable's result: `fn() (NotImpl, Int)` is not `fn() (dynamic Getter, Int)`; E-TYP-040, never a silent conversion"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x882_box_tuple_not_implemented",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nclass Box[T] {\n    v: T\n}\n\nfunc main(out: Console) {\n    let b = Box(v: (NotImpl(k: 1), 2))\n    let c: Box[(dynamic Getter, Int)] = move b\n    out.print(\"v ${c.v.0.get()}\")\n}\n",
+   "why": "X-882 (D-1003): a tuple inside a user generic's type argument; E-TYP-040, never a silent conversion"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x882_fn_optional_result_not_implemented",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc main(out: Console) {\n    let f = fn() NotImpl? => present(NotImpl(k: 1))\n    let g: fn() dynamic Getter? = move f\n    let v = match g() {\n        present(x) => x.get()\n        null => 0\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "X-882 (D-1003): an optional inside a callable's result: `fn() NotImpl?` is not `fn() dynamic Getter?`; E-TYP-040, never a silent conversion"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x882_list_tuple_linear",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc mkL(x: Int) List[(dynamic Getter, Int)] {\n    let ys = List.of((LinG(o: riskyA(x), n: 5), 2))\n    let xs: List[(dynamic Getter, Int)] = move ys\n    return move xs\n}\n\nfunc main(out: Console) {\n    let xs = mkL(1)\n    out.print(\"v ${xs.count()}\")\n}\n",
+   "why": "X-882 (D-1003): a linear class in a tuple inside a type argument: its failure would be lost unseen; E-TYP-040, never a silent conversion"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x882_list_tuple_blocking_via_param",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc conv(ys: owned List[(Locker, Int)]) List[(dynamic Getter, Int)] => move ys\n\nfunc mkL(m: Shared[Mutex[Int]]) List[(dynamic Getter, Int)] => conv(List.of((lk(m), 2)))\n\nasync try func dropIt(m: Shared[Mutex[Int]], out: Console) Int {\n    let g = await m.lock() or fail\n    out.print(\"locked\")\n    let d = mkL(m)\n    out.print(\"dropping\")\n    return 3\n}\n\nasync func main(out: Console) {\n    let m = Shared.create(Mutex.create(1))\n    let v = await dropIt(m, out) catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "X-882 (D-1003): a class whose cleanup blocks, in a tuple inside a type argument, moved through an owned parameter; E-TYP-040, never a silent conversion"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x882_list_optional_linear",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc mk(x: Int) List[dynamic Getter?] {\n    let y: LinG? = present(LinG(o: riskyA(x), n: 5))\n    let ys = List.of(move y)\n    let xs: List[dynamic Getter?] = move ys\n    return move xs\n}\n\nfunc main(out: Console) {\n    let d = mk(1)\n    out.print(\"v ${d.count()}\")\n}\n",
+   "why": "X-882 (D-1003): a linear class in an optional inside a type argument; E-TYP-040, never a silent conversion"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x882_generic_enum_tuple",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nenum Opt2[T] {\n    Some(v: T)\n    None2\n}\n\nfunc main(out: Console) {\n    let o: Opt2[(dynamic Getter, Int)] = Opt2.Some(v: (NotImpl(k: 1), 1))\n    let v = match o {\n        Some(v) => v.0.get()\n        None2 => 0\n    }\n    out.print(\"v ${v}\")\n}\n",
+   "why": "X-882 (D-1003): a tuple inside a generic enum's type argument; E-TYP-040, never a silent conversion"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x882_shared_tuple",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc main(out: Console) {\n    let s = Shared.create((NotImpl(k: 1), 1))\n    let d: Shared[(dynamic Getter, Int)] = move s\n    out.print(\"v\")\n}\n",
+   "why": "X-882 (D-1003): a tuple inside `Shared`'s type argument; E-TYP-040, never a silent conversion"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "count": 1
+  }
+ },
+ {
+  "name": "x883_lend_linear_to_dynamic_param",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc use(g: dynamic Getter) Int => g.get()\n\nfunc main(out: Console) {\n    let l = LinG(o: riskyA(0), n: 5)\n    let v = use(l)\n    let LinG(o: o, n: n) = move l\n    let r = o catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v} ${r}\")\n}\n",
+   "why": "X-883: a linear value lent to a `dynamic` read parameter is not converted: the lender still owns and consumes it; only the interface check applies at a loan"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "x883_lend_linear_failing_to_dynamic_param",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc use(g: dynamic Getter) Int => g.get()\n\nfunc main(out: Console) {\n    let l = LinG(o: riskyA(1), n: 5)\n    let v = use(l)\n    let LinG(o: o, n: n) = move l\n    let r = o catch e {\n        report e\n        recover -1\n    }\n    out.print(\"v ${v} ${r}\")\n}\n",
+   "why": "X-883: the same loan whose outcome fails: the lender's `catch` still reports `rv.a`; only the interface check applies at a loan"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "x883_lend_closure_to_dynamic_fn_param",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc use(f: dynamic fn() Int) Int => f()\n\nfunc main(out: Console) {\n    let m = Shared.create(Mutex.create(1))\n    let l = lk(m)\n    let f = fn [move l]() Int => l.n\n    out.print(\"v ${use(f)}\")\n}\n",
+   "why": "X-883: a closure whose environment's destruction blocks, lent to a `dynamic fn` read parameter: the lender destroys it; only the interface check applies at a loan"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "x883_lend_blocking_class_to_dynamic_param",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n    code: \"rv.a\"\n}\n\npure try func riskyA(x: Int) Int {\n    if x > 0 {\n        fail A()\n    }\n    return x\n}\n\ninterface Getter {\n    pure func get(self) Int\n}\n\nclass Locker {\n    m: Shared[Mutex[Int]]\n    n: Int\n    cleanup(editable self) {\n        let g = self.m.lockBlocking() catch e {\n            report e\n            return\n        }\n    }\n}\n\nimplement Getter for Locker {\n    export pure func get(self) Int => 2\n}\n\nfunc lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain(), n: 1)\n\nclass LinG {\n    o: Outcome[Int]\n    n: Int\n}\n\nimplement Getter for LinG {\n    export pure func get(self) Int => self.n\n}\n\nclass NotImpl {\n    k: Int\n}\n\nclass Plain {\n    k: Int\n}\n\nimplement Getter for Plain {\n    export pure func get(self) Int => self.k\n}\n\nfunc use(g: dynamic Getter) Int => g.get()\n\nfunc main(out: Console) {\n    let m = Shared.create(Mutex.create(1))\n    let l = lk(m)\n    out.print(\"v ${use(l)}\")\n}\n",
+   "why": "X-883: a class whose cleanup blocks, lent to a `dynamic` read parameter: the lender destroys it; only the interface check applies at a loan"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

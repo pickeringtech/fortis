@@ -139,3 +139,18 @@ def check_loop(self,data,want):
 class LoopRemainders(unittest.TestCase): pass
 
 table_tests(LoopRemainders,'obligations/loops.json',check_loop)
+
+
+def check_flight(self,data,want):
+    # D-933, D-935: an exit destroys the operands in flight that it leaves; a linear one is lost there
+    t=typer()
+    for d,spec in enumerate(data['operands'],1):
+        ty=typ(spec)
+        t.in_flight.append((ty,Token('LOWER',f'operand{d}',d,1),d,t.is_linear(ty),object(),0))
+    t.leave_flight(Token('KW','exit',9,1),data['exit'],Env(),data['depth'],data['unwind'])
+    self.assertEqual([[r['fields']['obligation_origin'],r['code']] for r in t.records],want)
+
+
+class InFlight(unittest.TestCase): pass
+
+table_tests(InFlight,'obligations/in_flight.json',check_flight)

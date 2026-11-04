@@ -19,7 +19,8 @@ fn lines(r: &[Record]) -> Vec<String> {
 fn batch(file: &str, text: &str) -> Vec<String> {
     match fortis_syntax::parse_module(text) {
         Ok(p) => {
-            let mut recs = fortis_types::check::check_parsed(&p, file);
+            // the batch check as `check` gives it, its unused-import lint included (LR 4.3)
+            let mut recs = fortis_names::resolver::with_import_lints(false, || fortis_types::check::check_parsed(&p, file));
             fortis_di::report(&mut recs, &[std::path::PathBuf::from(file)]);
             lines(&recs)
         }

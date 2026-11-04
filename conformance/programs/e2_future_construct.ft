@@ -1,0 +1,5 @@
+// accept
+// covers: LANG-11-03, LANG-12-01
+async func work() Int { discard "work" as String
+  return 7 }
+noalloc func make() Future[Int] => work()

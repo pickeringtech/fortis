@@ -1,0 +1,5 @@
+// reject: E-EFF-001
+// covers: LANG-11-02
+// X-814: the selected target owns encoded output until the writer drains it.
+observation Event { n: Int required: none }
+noalloc func work() { record Event(n: 1) }

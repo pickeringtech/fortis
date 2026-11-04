@@ -10,7 +10,7 @@ export contract Calculation {
   noalloc
 }
 
-export Calculation func add(a: Int<0..100>, b: Int<0..100>) Int => a + b
+export Calculation pure noalloc func add(a: Int<0..100>, b: Int<0..100>) Int => a + b
 
 pure func label(n: Int) String => "square ${n}"
 

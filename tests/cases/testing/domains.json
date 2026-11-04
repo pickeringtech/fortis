@@ -1,0 +1,258 @@
+[
+  {
+    "name": "bool",
+    "input": {
+      "source": "property \"p\" forall (x: Bool) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "uint8",
+    "input": {
+      "source": "property \"p\" forall (x: UInt8) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "float",
+    "input": {
+      "source": "property \"p\" forall (x: Float) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "tuple",
+    "input": {
+      "source": "property \"p\" forall (x: (Int, Bool)) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "record",
+    "input": {
+      "source": "property \"p\" forall (x: {n: Int, b: Bool}) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "text",
+    "input": {
+      "source": "property \"p\" forall (x: String<scalars: 2..4>) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "bytes",
+    "input": {
+      "source": "property \"p\" forall (x: Bytes<length: 2..4>) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "list",
+    "input": {
+      "source": "property \"p\" forall (x: List[Int<2..4>]<length: 1..3>) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "map",
+    "input": {
+      "source": "property \"p\" forall (x: Map[Int, Bool]) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "set",
+    "input": {
+      "source": "property \"p\" forall (x: Set[Int]) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "class",
+    "input": {
+      "source": "class Drink { export size: Int }\nproperty \"p\" forall (d: Drink) { expect d.size == d.size }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "newtype",
+    "input": {
+      "source": "type Count = Int<1..10>\nproperty \"p\" forall (x: Count) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic",
+    "input": {
+      "source": "class Box[T] { export value: T }\nproperty \"p\" forall (x: Box[Int]) { expect x.value == x.value }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "enumeration",
+    "input": {
+      "source": "enum Drink { Water\nTea(size: Int) }\nproperty \"p\" forall (x: Drink) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "recursive",
+    "input": {
+      "source": "enum Tree { Leaf\nBranch(children: List[Tree]) }\nproperty \"p\" forall (x: Tree) { expect true }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "callable",
+    "input": {
+      "source": "property \"p\" forall (x: fn(Int) Int) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "authority",
+    "input": {
+      "source": "import fortis.host { Console }\nproperty \"p\" forall (x: Console) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "resource",
+    "input": {
+      "source": "property \"p\" forall (x: Future[Int]) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "view",
+    "input": {
+      "source": "property \"p\" forall (x: StringView) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "never",
+    "input": {
+      "source": "property \"p\" forall (x: Never) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "uninhabited",
+    "input": {
+      "source": "class Loop { export next: Loop }\nproperty \"p\" forall (x: Loop) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "length_budget",
+    "input": {
+      "source": "property \"p\" forall (x: String<scalars: 5000..6000>) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "total_size_budget",
+    "input": {
+      "source": "property \"p\" forall (x: List[List[Bool]<length: 4096..4096>]<length: 4096..4096>) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "combined_size_budget",
+    "input": {
+      "source": "property \"p\" forall (x: Array[Int, 4096], y: Array[Int, 4096]) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "bigint_unsupported",
+    "input": {
+      "source": "property \"p\" forall (x: BigInt) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  },
+  {
+    "name": "instant_unsupported",
+    "input": {
+      "source": "property \"p\" forall (x: Instant) { expect true }"
+    },
+    "expect": {
+      "codes": [
+        "E-TST-001"
+      ]
+    }
+  }
+]

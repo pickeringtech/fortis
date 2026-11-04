@@ -1,0 +1,4 @@
+// reject: E-EFF-001
+import fortis.host { File }
+contract NoIo { forbids io }
+NoIo try func write(f: editable File, bytes: BytesView) { editable f.writeAll(bytes) or fail }

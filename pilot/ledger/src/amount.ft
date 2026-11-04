@@ -371,9 +371,11 @@ test "commodity codes" cases {
   "empty":      { text: "", ok: false }
   "too long":   { text: "ABCDEFGHIJK", ok: false }
 } as row {
+  // the fallback is built before the handler: a failure there would leave `e` unconsumed (10.4, D-904)
+  let fallback = "ERR" as String as CommodityCode
   let parsed = parseCommodityCode(row.text) catch e {
     expect e.code == "ledger.amount.bad_code"
-    recover CommodityCode.validate("ERR" as String)
+    recover move fallback
   }
   let shown: String = "${parsed}"
   expect (shown == row.text) == row.ok

@@ -1,0 +1,13 @@
+{
+  "schema": "fortis.lowering-effects/v1",
+  "about": "Current target allocation patterns, shared by both checkers (X-812, D-847). A future carries these charges until the operation is executed.",
+  "allocating": [
+    "decimal_literal",
+    "Decimal.equals",
+    "Decimal.compare",
+    "failure_payload",
+    "diagnostic_log",
+    "diagnostic_report",
+    "diagnostic_event"
+  ]
+}

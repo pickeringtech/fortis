@@ -1,0 +1,63 @@
+// execute: cleanup let|let 1|cleanup holder|ctor 2|cleanup match|match 1|cleanup optional|optional 1|cleanup enum|enum 1|cleanup item|for 1
+// requires: runtime
+// covers: LANG-11-01, LANG-09-06
+// D-879, D-880: a destructuring `let`, a `match` and a `for` that take a fresh value apart destroy what no binding
+// hands on, running its cleanup, which the function's summary includes; the VM and native lowering accept them.
+import fortis.host { Console }
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+class Holder {
+  r: Resource
+}
+enum Box {
+  Full(r: Resource)
+  Empty
+}
+func mk(c: Shared[Console], label: String) (Resource, Int) => (Resource(label: copy label, console: c.retain()), 1)
+func mkOpt(c: Shared[Console]) Resource? => present(Resource(label: "optional", console: c.retain()))
+func mkBox(c: Shared[Console]) Box => Full(r: Resource(label: "enum", console: c.retain()))
+func mkList(c: Shared[Console]) List[Resource] => List.of(Resource(label: "item", console: c.retain()))
+func viaLet(c: Shared[Console]) Int {
+  let (a, b) = mk(c, "let")
+  return b
+}
+func viaCtor(c: Shared[Console]) Int {
+  let Holder(r: a) = Holder(r: Resource(label: "holder", console: c.retain()))
+  return 2
+}
+func viaMatch(c: Shared[Console]) Int {
+  return match mk(c, "match") {
+    (a, b) => b
+  }
+}
+func viaOptional(c: Shared[Console]) Int {
+  return match mkOpt(c) {
+    present(x) => 1
+    null => 0
+  }
+}
+func viaEnum(c: Shared[Console]) Int {
+  return match mkBox(c) {
+    Full(r: x) => 1
+    Empty => 0
+  }
+}
+func viaFor(c: Shared[Console]) Int {
+  let mut n = 0
+  for x in mkList(c) {
+    n = 1
+  }
+  return n
+}
+func main(out: Console) {
+  let console = Shared.create(move out)
+  console.print("let ${viaLet(console.retain())}")
+  console.print("ctor ${viaCtor(console.retain())}")
+  console.print("match ${viaMatch(console.retain())}")
+  console.print("optional ${viaOptional(console.retain())}")
+  console.print("enum ${viaEnum(console.retain())}")
+  console.print("for ${viaFor(console.retain())}")
+}

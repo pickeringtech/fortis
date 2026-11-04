@@ -53,7 +53,7 @@ fn build_here(src: &str) -> Program {
         })
         .collect();
     let libs = Libraries {
-        libs: vec![Library { modules }],
+        libs: vec![Library { modules, test_modules: Default::default(), test_files: Default::default() }],
     };
     let sess = Session::new(&libs);
     let root = N::new(&parsed.root, &parsed.toks);

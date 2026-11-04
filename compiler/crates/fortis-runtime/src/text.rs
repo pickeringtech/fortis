@@ -38,6 +38,11 @@ pub fn split(s: &str, separator: &str) -> Vec<String> {
     s.split(separator).map(str::to_string).collect()
 }
 
+/// X-783: owned text at the first delimiter; the empty delimiter splits at the start.
+pub fn split_once(s: &str, delimiter: &str) -> Option<(String, String)> {
+    s.split_once(delimiter).map(|(a, b)| (a.to_string(), b.to_string()))
+}
+
 /// `view.lines()`: a line ends at a line feed, and one carriage return before that line feed ends with it; the text
 /// after the last terminator is a line only when it is not empty. A carriage return not before a line feed stays.
 pub fn lines(s: &str) -> Vec<String> {

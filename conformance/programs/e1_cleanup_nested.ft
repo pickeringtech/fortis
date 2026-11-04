@@ -1,0 +1,6 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-11-02, LANG-11-03
+// X-755 to X-758: cleanup nested.
+class Resource { cleanup(editable self) { let text = String.from("drop") } }
+class Box { export value: Resource }
+noalloc func drop(value: owned Box) {}

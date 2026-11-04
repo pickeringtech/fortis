@@ -1,0 +1,98 @@
+// accept
+// requires: runtime
+// execute: cleanup ctor|--|cleanup call|--|cleanup tuple|--|cleanup inner|cleanup outer|--|cleanup variant|--|cleanup record|--|cleanup bound|--|cleanup moved|cleanup kept|end
+// execute-trace: drop Resource|drop Resource|drop Resource|drop Resource|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource
+// D-884, D-916: when `or fail` unwinds mid-expression, the operands already evaluated and not yet handed on (a
+// constructor's field, a call's argument, a tuple's item, a variant's or a record's field, nested call arguments,
+// a moved local) are destroyed in reverse evaluation order, before the function's locals, running their cleanup
+// and recording their `drop`, on every backend (7.9, 11.3).
+// covers: LANG-11-01, LANG-11-03
+import fortis.host { Console }
+
+export error Bad {
+    code: "demo.bad"
+}
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Pair {
+    r: Resource
+    n: Int
+}
+
+enum Slot {
+    Full(r: Resource, n: Int)
+    Empty
+}
+
+try func risky() Int {
+    fail Bad()
+}
+
+func take(r: owned Resource, n: Int) Int => n
+
+func both(r: Resource, s: owned Resource, n: Int) Int => n
+
+try func inCtor(c: Shared[Console]) Int {
+    let p = Pair(r: Resource(label: "ctor", console: c.retain()), n: risky() or fail)
+    return p.n
+}
+
+try func inCall(c: Shared[Console]) Int {
+    return take(Resource(label: "call", console: c.retain()), risky() or fail)
+}
+
+try func inTuple(c: Shared[Console]) Int {
+    let t = (Resource(label: "tuple", console: c.retain()), risky() or fail)
+    return 1
+}
+
+try func inNested(c: Shared[Console]) Int {
+    return take(Resource(label: "outer", console: c.retain()), take(Resource(label: "inner", console: c.retain()), risky() or fail))
+}
+
+try func inVariant(c: Shared[Console]) Int {
+    let s = Slot.Full(r: Resource(label: "variant", console: c.retain()), n: risky() or fail)
+    return 1
+}
+
+try func inRecord(c: Shared[Console]) Int {
+    let s: { r: Resource, n: Int } = { r: Resource(label: "record", console: c.retain()), n: risky() or fail }
+    return s.n
+}
+
+try func inLent(c: Shared[Console]) Int {
+    let kept = Resource(label: "kept", console: c.retain())
+    let moved = Resource(label: "moved", console: c.retain())
+    return both(alias kept, move moved, risky() or fail)
+}
+
+try func bound(c: Shared[Console]) Int {
+    let r = Resource(label: "bound", console: c.retain())
+    let n = risky() or fail
+    return n
+}
+
+recovers func main(out: Console) {
+    let console = Shared.create(move out)
+    let a = inCtor(console.retain()) or recover 0
+    console.print("--")
+    let b = inCall(console.retain()) or recover 0
+    console.print("--")
+    let d = inTuple(console.retain()) or recover 0
+    console.print("--")
+    let e = inNested(console.retain()) or recover 0
+    console.print("--")
+    let f = inVariant(console.retain()) or recover 0
+    console.print("--")
+    let g = inRecord(console.retain()) or recover 0
+    console.print("--")
+    let h = bound(console.retain()) or recover 0
+    console.print("--")
+    let k = inLent(console.retain()) or recover 0
+    console.print("end")
+}

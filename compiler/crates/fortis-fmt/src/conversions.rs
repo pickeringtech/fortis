@@ -5,6 +5,9 @@
 
 use std::collections::HashMap;
 
+use crate::grouping::{end, source, shape, expression_shape, minimal_cast, minimal_value};
+
+
 use fortis_syntax::lexer::Token;
 use fortis_syntax::view::N;
 use fortis_types::check::{check_unit_with, Unit};
@@ -17,26 +20,6 @@ struct Candidate {
     /// `validate` has always returned Outcome, including when `as` proves a newtype's range.
     outcome: Vec<String>,
     without_handler: Vec<(Edit, String)>,
-}
-
-fn end(t: &Token) -> (usize, usize) {
-    match t.text.rfind('\n') {
-        Some(i) => (t.line + t.text.matches('\n').count(), t.text[i + 1..].chars().count() + 1),
-        None => (t.line, t.col + t.text.chars().count()),
-    }
-}
-
-fn source(src: &str, from: (usize, usize), to: (usize, usize)) -> String {
-    let mut out = String::new();
-    for (i, line) in src.split_inclusive('\n').enumerate() {
-        let row = i + 1;
-        if row < from.0 || row > to.0 { continue; }
-        for (j, c) in line.chars().enumerate() {
-            let pos = (row, j + 1);
-            if pos >= from && pos < to { out.push(c); }
-        }
-    }
-    out
 }
 
 fn text(src: &str, n: N) -> String {
@@ -63,74 +46,6 @@ fn keep_comments(src: &str, n: N, retained: &[N], c: &mut Candidate) {
         c.edit.text = format!("({comments}\n{}\n)", c.edit.text);
         for alternative in &mut c.outcome { *alternative = format!("({comments}\n{alternative}\n)"); }
     }
-}
-
-/// Compare expression trees modulo grouping and the grammar's transparent single-child productions. Folding
-/// `asExpr` makes the grammar's left-associative chain explicit: `(a as B) as C` and `a as B as C` agree.
-/// No operator is reassociated. In particular arithmetic, unary operations and outcome handling keep their trees.
-fn shape(n: N) -> String {
-    let kids = n.kids();
-    if n.name() == "primaryExpr" && kids.len() == 3 && kids[0].text_is("(") && kids[2].text_is(")") {
-        return shape(kids[1].node().unwrap());
-    }
-    if kids.len() == 1 {
-        if let Some(child) = kids[0].node() { return shape(child); }
-    }
-    if n.name() == "asExpr" && kids.len() > 1 {
-        let mut left = shape(kids[0].node().unwrap());
-        for pair in kids[1..].chunks_exact(2) {
-            left = format!("(as {left} {})", shape(pair[1].node().unwrap()));
-        }
-        return left;
-    }
-    let parts: Vec<_> = kids.into_iter().filter_map(|k| match k {
-        fortis_syntax::view::C::N(n) => Some(shape(n)),
-        fortis_syntax::view::C::T(t) if t.kind == fortis_syntax::lexer::Kind::Nl => None,
-        fortis_syntax::view::C::T(t) => Some(format!("{:?}:{:?}", t.kind, t.text)),
-    }).collect();
-    format!("({} {})", n.name(), parts.join(" "))
-}
-
-fn expression_shape(src: &str) -> Option<String> {
-    let p = fortis_syntax::parse_from(src, "expr").ok()?;
-    Some(shape(N::new(&p.root, &p.toks)))
-}
-
-fn expression_context(src: &str, root: N, first: &Token, last: &Token) -> (String, String) {
-    let from = (first.line, first.col);
-    let to = end(last);
-    let context = root.walk().into_iter().filter(|n| n.name() == "expr").filter(|n| {
-        let ts = n.tokens();
-        !ts.is_empty() && (ts[0].line, ts[0].col) <= from && end(ts.last().unwrap()) >= to
-    }).min_by_key(|n| n.ntokens());
-    context.map_or_else(|| (String::new(), String::new()), |n| {
-        let ts = n.tokens();
-        (source(src, (ts[0].line, ts[0].col), from), source(src, to, end(ts.last().unwrap())))
-    })
-}
-
-/// Use the parser's precedence grammar itself (fortis.ebnf, outcomeExpr through primaryExpr), rather than a
-/// second table in the printer. Start with both pairs, then keep the fewest pairs giving the same tree in the
-/// enclosing expression. This also catches the lexical `<` after a type (X-550), postfixes, unary operators and
-/// greedy expression-bodied lambdas. Existing grouping inside the operand is left alone.
-fn minimal_cast(src: &str, root: N, first: &Token, last: &Token, operand: &str, target: &str) -> String {
-    let (prefix, suffix) = expression_context(src, root, first, last);
-    let grouped = format!("(({operand}) as {target})");
-    let reference = expression_shape(&format!("{prefix}{grouped}{suffix}"));
-    if reference.is_some() {
-        for cast in [format!("{operand} as {target}"), format!("({operand}) as {target}"), format!("({operand} as {target})")] {
-            if expression_shape(&format!("{prefix}{cast}{suffix}")) == reference { return cast; }
-        }
-    }
-    grouped
-}
-
-fn minimal_value(src: &str, root: N, first: &Token, last: &Token, value: &str) -> String {
-    let (prefix, suffix) = expression_context(src, root, first, last);
-    let grouped = expression_shape(&format!("{prefix}({value}){suffix}"));
-    if grouped.is_some() && expression_shape(&format!("{prefix}{value}{suffix}")) == grouped {
-        value.to_string()
-    } else { format!("({value})") }
 }
 
 fn candidate(src: &str, root: N, first: &Token, last: &Token, operand: &str, target: &str, validate: bool) -> Candidate {

@@ -1,11 +1,11 @@
 {
- "grammar_sha256": "690e39fe67dca91ac6ac3dfbfc3d96a2bcd7726353592e2181fc4ce8f5ba41b5",
+ "grammar_sha256": "fee24ac693c22595072307080d5beab35ac899998402cc7dc552488c1837fd49",
  "kmax": 3,
  "runs": [
   {
    "k": 1,
-   "decisions": 308,
-   "conflicts": 94,
+   "decisions": 338,
+   "conflicts": 102,
    "undocumented": 11,
    "conflict_list": [
     {
@@ -17,6 +17,18 @@
      ],
      "shared": [
       ","
+     ],
+     "policy": "P2"
+    },
+    {
+     "rule": "declaration",
+     "where": "option",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "KIND:NL"
      ],
      "policy": "P2"
     },
@@ -60,13 +72,25 @@
      "rule": "classMember",
      "where": "alternative",
      "branches": [
-      2,
-      3
+      1,
+      2
      ],
      "shared": [
       "try"
      ],
      "policy": null
+    },
+    {
+     "rule": "classMember",
+     "where": "option",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "KIND:NL"
+     ],
+     "policy": "P2"
     },
     {
      "rule": "enumDecl",
@@ -213,6 +237,18 @@
      "policy": "P3"
     },
     {
+     "rule": "failureClause",
+     "where": "repetition",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      ","
+     ],
+     "policy": "P2"
+    },
+    {
      "rule": "paramList",
      "where": "repetition",
      "branches": [
@@ -259,6 +295,18 @@
       "KIND:UPPER"
      ],
      "policy": null
+    },
+    {
+     "rule": "examplesBlock",
+     "where": "repetition",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "KIND:NL"
+     ],
+     "policy": "P2"
     },
     {
      "rule": "testDecl",
@@ -442,6 +490,30 @@
      "policy": "P3"
     },
     {
+     "rule": "letStmt",
+     "where": "alternative",
+     "branches": [
+      0,
+      2
+     ],
+     "shared": [
+      "let"
+     ],
+     "policy": "P3"
+    },
+    {
+     "rule": "letStmt",
+     "where": "alternative",
+     "branches": [
+      1,
+      2
+     ],
+     "shared": [
+      "let"
+     ],
+     "policy": "P3"
+    },
+    {
      "rule": "ifStmt",
      "where": "repetition",
      "branches": [
@@ -518,6 +590,20 @@
       "or"
      ],
      "policy": null
+    },
+    {
+     "rule": "outcomeExpr",
+     "where": "option",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "(",
+      "-",
+      "{"
+     ],
+     "policy": "P2"
     },
     {
      "rule": "coalesceExpr",
@@ -888,7 +974,7 @@
      "where": "alternative",
      "branches": [
       0,
-      2
+      1
      ],
      "shared": [
       "{"
@@ -1123,6 +1209,18 @@
      "policy": "P2"
     },
     {
+     "rule": "fnType",
+     "where": "option",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "fails"
+     ],
+     "policy": "P2"
+    },
+    {
      "rule": "constTerm",
      "where": "alternative",
      "branches": [
@@ -1174,8 +1272,8 @@
   },
   {
    "k": 2,
-   "decisions": 308,
-   "conflicts": 48,
+   "decisions": 338,
+   "conflicts": 52,
    "undocumented": 2,
    "conflict_list": [
     {
@@ -1190,6 +1288,19 @@
       "{ KIND:NL"
      ],
      "policy": "P3"
+    },
+    {
+     "rule": "failureClause",
+     "where": "repetition",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      ", KIND:LOWER",
+      ", KIND:UPPER"
+     ],
+     "policy": "P2"
     },
     {
      "rule": "param",
@@ -1314,6 +1425,20 @@
      "policy": "P3"
     },
     {
+     "rule": "letStmt",
+     "where": "alternative",
+     "branches": [
+      1,
+      2
+     ],
+     "shared": [
+      "let (",
+      "let KIND:UPPER",
+      "let {"
+     ],
+     "policy": "P3"
+    },
+    {
      "rule": "forStmt",
      "where": "alternative",
      "branches": [
@@ -1367,6 +1492,23 @@
       "catch KIND:LOWER",
       "or fail",
       "or recover"
+     ],
+     "policy": "P2"
+    },
+    {
+     "rule": "outcomeExpr",
+     "where": "option",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "( !",
+      "( (",
+      "( -",
+      "( KIND:BYTES",
+      "( KIND:DEC",
+      "( KIND:DUR"
      ],
      "policy": "P2"
     },
@@ -1728,7 +1870,7 @@
      "where": "alternative",
      "branches": [
       0,
-      2
+      1
      ],
      "shared": [
       "{ KIND:LOWER",
@@ -1877,6 +2019,19 @@
      "policy": "P2"
     },
     {
+     "rule": "fnType",
+     "where": "option",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "fails KIND:LOWER",
+      "fails KIND:UPPER"
+     ],
+     "policy": "P2"
+    },
+    {
      "rule": "constTerm",
      "where": "alternative",
      "branches": [
@@ -1892,8 +2047,8 @@
   },
   {
    "k": 3,
-   "decisions": 308,
-   "conflicts": 41,
+   "decisions": 338,
+   "conflicts": 45,
    "undocumented": 0,
    "conflict_list": [
     {
@@ -1908,6 +2063,23 @@
       "{ KIND:NL KIND:LOWER"
      ],
      "policy": "P3"
+    },
+    {
+     "rule": "failureClause",
+     "where": "repetition",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      ", KIND:LOWER .",
+      ", KIND:UPPER )",
+      ", KIND:UPPER ,",
+      ", KIND:UPPER KIND:REF_OPEN",
+      ", KIND:UPPER [",
+      ", KIND:UPPER ]"
+     ],
+     "policy": "P2"
     },
     {
      "rule": "paramType",
@@ -1987,6 +2159,23 @@
      "policy": "P3"
     },
     {
+     "rule": "letStmt",
+     "where": "alternative",
+     "branches": [
+      1,
+      2
+     ],
+     "shared": [
+      "let ( (",
+      "let ( -",
+      "let ( ..",
+      "let ( ..<",
+      "let ( KIND:BYTES",
+      "let ( KIND:DEC"
+     ],
+     "policy": "P3"
+    },
+    {
      "rule": "forStmt",
      "where": "alternative",
      "branches": [
@@ -2044,11 +2233,28 @@
      ],
      "shared": [
       "catch KIND:LOWER {",
+      "or fail !",
       "or fail !=",
       "or fail %",
       "or fail &",
-      "or fail &&",
-      "or fail ("
+      "or fail &&"
+     ],
+     "policy": "P2"
+    },
+    {
+     "rule": "outcomeExpr",
+     "where": "option",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "( ! !",
+      "( ! (",
+      "( ! -",
+      "( ! KIND:BYTES",
+      "( ! KIND:DEC",
+      "( ! KIND:DUR"
      ],
      "policy": "P2"
     },
@@ -2406,7 +2612,7 @@
      "where": "alternative",
      "branches": [
       0,
-      2
+      1
      ],
      "shared": [
       "{ KIND:LOWER :",
@@ -2556,6 +2762,23 @@
       "from KIND:LOWER =>",
       "from KIND:LOWER KIND:NL",
       "from KIND:LOWER ]"
+     ],
+     "policy": "P2"
+    },
+    {
+     "rule": "fnType",
+     "where": "option",
+     "branches": [
+      0,
+      1
+     ],
+     "shared": [
+      "fails KIND:LOWER .",
+      "fails KIND:UPPER )",
+      "fails KIND:UPPER ,",
+      "fails KIND:UPPER =",
+      "fails KIND:UPPER =>",
+      "fails KIND:UPPER KIND:NL"
      ],
      "policy": "P2"
     }

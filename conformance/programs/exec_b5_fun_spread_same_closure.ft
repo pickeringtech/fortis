@@ -1,0 +1,18 @@
+// accept
+// requires: runtime
+// execute: 0
+// covers: LANG-08-04
+// B5 verified D-157.1 on both checkers and all three backends.
+import fortis.host { Console }
+class A {
+  export run: fn(Int) Int
+}
+
+func run() Int {
+  let a = A(run: pure noalloc fn(x: Int) Int => x)
+  let again = A(...move a)
+  discard again
+  return 0
+}
+
+func main(console: Console) { console.print("${run()}") }

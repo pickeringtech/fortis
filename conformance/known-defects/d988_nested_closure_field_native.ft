@@ -1,0 +1,18 @@
+// D-988: a class field whose type is a class holding a closure (`Outer { k: Keeper }`, `Keeper { f: fn(Int) Int }`)
+// does not build natively: the generated Rust puts `impl Trait` in a field type (rustc E0562), reported as
+// E-INT-002. Both checkers accept it, and the interpreter and the VM print 3. Family of D-864.
+import fortis.host { Console }
+
+class Keeper {
+    f: fn(Int) Int
+}
+
+class Outer {
+    k: Keeper
+}
+
+func main(console: Console) {
+    let o = Outer(k: Keeper(f: fn(n: Int) Int => Int.wrappingAdd(n, 1)))
+    let g = alias o.k.f
+    console.print("${g(2)}")
+}

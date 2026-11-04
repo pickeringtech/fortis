@@ -1,0 +1,158 @@
+[
+  {
+    "name": "changed_line",
+    "input": {
+      "old": "a\nb\nc",
+      "new": "a\nx\nc"
+    },
+    "expect": [
+      "-2: b",
+      "+2: x"
+    ]
+  },
+  {
+    "name": "added_line",
+    "input": {
+      "old": "a\nc",
+      "new": "a\nb\nc"
+    },
+    "expect": [
+      "+2: b"
+    ]
+  },
+  {
+    "name": "removed_line",
+    "input": {
+      "old": "a\nb\nc",
+      "new": "a\nc"
+    },
+    "expect": [
+      "-2: b"
+    ]
+  },
+  {
+    "name": "appended",
+    "input": {
+      "old": "a",
+      "new": "a\nb"
+    },
+    "expect": [
+      "+2: b"
+    ]
+  },
+  {
+    "name": "removed_first",
+    "input": {
+      "old": "a\nb",
+      "new": "b"
+    },
+    "expect": [
+      "-1: a"
+    ]
+  },
+  {
+    "name": "all_different",
+    "input": {
+      "old": "a\nb",
+      "new": "c\nd"
+    },
+    "expect": [
+      "-1: a",
+      "-2: b",
+      "+1: c",
+      "+2: d"
+    ]
+  },
+  {
+    "name": "moved_line",
+    "input": {
+      "old": "a\nb\nc",
+      "new": "b\nc\na"
+    },
+    "expect": [
+      "-1: a",
+      "+3: a"
+    ]
+  },
+  {
+    "name": "empty_to_text",
+    "input": {
+      "old": "",
+      "new": "a"
+    },
+    "expect": [
+      "-1: ",
+      "+1: a"
+    ]
+  },
+  {
+    "name": "blank_line_added",
+    "input": {
+      "old": "a\nb",
+      "new": "a\n\nb"
+    },
+    "expect": [
+      "+2: "
+    ]
+  },
+  {
+    "name": "capped",
+    "input": {
+      "old": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59",
+      "new": "row 0\nrow 1\nrow 2\nrow 3\nrow 4\nrow 5\nrow 6\nrow 7\nrow 8\nrow 9\nrow 10\nrow 11\nrow 12\nrow 13\nrow 14\nrow 15\nrow 16\nrow 17\nrow 18\nrow 19\nrow 20\nrow 21\nrow 22\nrow 23\nrow 24\nrow 25\nrow 26\nrow 27\nrow 28\nrow 29\nrow 30\nrow 31\nrow 32\nrow 33\nrow 34\nrow 35\nrow 36\nrow 37\nrow 38\nrow 39\nrow 40\nrow 41\nrow 42\nrow 43\nrow 44\nrow 45\nrow 46\nrow 47\nrow 48\nrow 49\nrow 50\nrow 51\nrow 52\nrow 53\nrow 54\nrow 55\nrow 56\nrow 57\nrow 58\nrow 59"
+    },
+    "expect": [
+      "-1: line 0",
+      "-2: line 1",
+      "-3: line 2",
+      "-4: line 3",
+      "-5: line 4",
+      "-6: line 5",
+      "-7: line 6",
+      "-8: line 7",
+      "-9: line 8",
+      "-10: line 9",
+      "-11: line 10",
+      "-12: line 11",
+      "-13: line 12",
+      "-14: line 13",
+      "-15: line 14",
+      "-16: line 15",
+      "-17: line 16",
+      "-18: line 17",
+      "-19: line 18",
+      "-20: line 19",
+      "-21: line 20",
+      "-22: line 21",
+      "-23: line 22",
+      "-24: line 23",
+      "-25: line 24",
+      "-26: line 25",
+      "-27: line 26",
+      "-28: line 27",
+      "-29: line 28",
+      "-30: line 29",
+      "-31: line 30",
+      "-32: line 31",
+      "-33: line 32",
+      "-34: line 33",
+      "-35: line 34",
+      "-36: line 35",
+      "-37: line 36",
+      "-38: line 37",
+      "-39: line 38",
+      "-40: line 39",
+      "-41: line 40",
+      "-42: line 41",
+      "-43: line 42",
+      "-44: line 43",
+      "-45: line 44",
+      "-46: line 45",
+      "-47: line 46",
+      "-48: line 47",
+      "-49: line 48",
+      "-50: line 49",
+      "... 70 more"
+    ]
+  }
+]

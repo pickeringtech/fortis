@@ -1,0 +1,19 @@
+// execute: 0 passed, 1 failed
+// tests: run
+// requires: runtime
+// covers: LANG-14-05
+// Shrinking must stay on the failure being reproduced: demo.high for every n above 10, never demo.low.
+error Low {
+  code: "demo.low"
+}
+error High {
+  code: "demo.high"
+}
+try func classify(n: Int<1..20>) Int fails Low, High {
+  if n < 5 { fail Low() }
+  if n > 10 { fail High() }
+  return n
+}
+property "identity" forall (n: Int<1..20>) {
+  expect classify(n) == n
+}

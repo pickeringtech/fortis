@@ -165,7 +165,7 @@ export pure func classRank(kind: AccountClass) Int<0..4> {
 }
 
 // True for the classes whose balances are normally debits (positive).
-export pure func isDebitNormal(kind: AccountClass) Bool {
+pure func isDebitNormal(kind: AccountClass) Bool {
   return match kind {
     Assets | Expenses => true
     Liabilities | Equity | Income => false

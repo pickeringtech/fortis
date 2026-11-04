@@ -1,0 +1,15 @@
+// execute: created|polled|7
+import exec.e2.future.forward.source { passthrough }
+import fortis.host { Console }
+async func work(out: owned Shared[Console]) Int {
+  out.print("polled")
+  return 7
+}
+noalloc func make(out: owned Shared[Console]) Future[Int] => passthrough(work(move out))
+async func main(console: Console) {
+  let out = Shared.create(move console)
+  let pending = make(out.retain())
+  out.print("created")
+  let value = await move pending
+  out.print("${value}")
+}

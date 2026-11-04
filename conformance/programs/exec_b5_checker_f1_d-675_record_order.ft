@@ -1,0 +1,10 @@
+// accept
+// requires: runtime
+// execute: 3 true
+// B5 verified D-675 on both checkers and all three backends.
+import fortis.host { Console }
+func reorder(value: { flag: Bool, count: Int }) { count: Int, flag: Bool } { return value }
+func main(console: Console) {
+  let value = reorder({ flag: true, count: 3 })
+  console.print("${value.count} ${value.flag}")
+}

@@ -1,0 +1,6 @@
+// accept
+// covers: LANG-11-07
+// X-803, X-804: nominal authority and explicit provenance.
+import fortis.host { Console }
+class Permit implements Authority { source: Shared[Console] }
+func mint(c: Shared[Console]) Permit => Permit(source: c.retain())

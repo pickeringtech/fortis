@@ -4,9 +4,9 @@
   "normative": "Language Reference 11.6, 15",
   "adapter": "compiler/crates/fortis-native/src/host.rs",
   "handle": {
-    "representation": "a zero-sized Copy struct with a private constructor (Appendix C.1)",
+    "representation": "a Copy handle selecting the process environment or the empty test environment",
     "ownership": "carries no state, so a copy is the capability itself; a future that holds one owns it and may be detached",
-    "created_by": "Host.capabilities(), called once by main (11.6); every other handle of this type is derived from that one"
+    "created_by": "Runtime entry parameters or one Host.capabilities() call in main (11.6); deterministic test parameters are the other creation point (14, X-817)."
   },
   "operations": {
     "get": {

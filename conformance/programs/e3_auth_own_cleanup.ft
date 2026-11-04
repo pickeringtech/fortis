@@ -1,0 +1,7 @@
+// accept
+// covers: LANG-11-07
+// X-803, X-804: nominal authority and explicit provenance.
+import fortis.host { Console }
+class Holder { export c: Shared[Console]
+  cleanup(editable self) { self.c.print("drop") } }
+func dropIt(h: owned Holder) {}

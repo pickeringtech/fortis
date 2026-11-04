@@ -1,0 +1,11 @@
+[
+  {
+    "name": "create_and_move",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc make() dynamic fn(Int) Int {\n    let base = 2\n    return fn[base](x: Int) Int => Int.saturatingAdd(x, base)\n}\nnoalloc func transfer(f: owned dynamic fn(Int) Int) dynamic fn(Int) Int => move f\nfunc main(console: Console) {\n    let f = make()\n    let mut g = transfer(move f)\n    let n = g(1)\n    console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  }
+]

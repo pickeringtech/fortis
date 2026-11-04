@@ -1,0 +1,23 @@
+// D-996: a place of type `(Plain, Int)` lent to a read parameter of type `(dynamic Getter, Int)` is accepted by both
+// checkers and runs on the interpreter and the VM (`v 1`), but native code does not compile (E-INT-002, mismatched
+// types): a loan makes no new value, so nothing boxes the element. A fresh tuple converts where it is made.
+import fortis.host { Console }
+
+interface Getter {
+    pure func get(self) Int
+}
+
+class Plain {
+    k: Int
+}
+
+implement Getter for Plain {
+    export pure func get(self) Int => self.k
+}
+
+func use(t: (dynamic Getter, Int)) Int => t.0.get()
+
+func main(out: Console) {
+    let x = (Plain(k: 1), 2)
+    out.print("v ${use(x)}")
+}

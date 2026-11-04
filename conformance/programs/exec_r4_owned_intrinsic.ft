@@ -5,6 +5,6 @@ import fortis.host { Console }
 
 func main(console: Console) {
   let make = Shared[String].create
-  let s = make("abc" as String)
+  let s = make("abc")
   console.print("${s.scalarCount()}")
 }

@@ -473,5 +473,60 @@
       "b": 63
     },
     "expect": 0
+  },
+  {
+    "name": "reading_shift_right_negative",
+    "input": {
+      "op": "shiftRight",
+      "a": -9,
+      "b": 1
+    },
+    "expect": -5
+  },
+  {
+    "name": "reading_shift_right_zero",
+    "input": {
+      "op": "shiftRight",
+      "a": 9,
+      "b": 0
+    },
+    "expect": 9
+  },
+  {
+    "name": "reading_shift_right_last",
+    "input": {
+      "op": "shiftRight",
+      "a": -9,
+      "b": 63
+    },
+    "expect": -1
+  },
+  {
+    "name": "reading_shift_right_negative_bits",
+    "input": {
+      "op": "shiftRight",
+      "a": 9,
+      "b": -1
+    },
+    "expect": {
+      "code": "numeric.shift_range",
+      "payload": {
+        "bits": -1
+      }
+    }
+  },
+  {
+    "name": "reading_shift_right_large_bits",
+    "input": {
+      "op": "shiftRight",
+      "a": 9,
+      "b": 64
+    },
+    "expect": {
+      "code": "numeric.shift_range",
+      "payload": {
+        "bits": 64
+      }
+    }
   }
 ]

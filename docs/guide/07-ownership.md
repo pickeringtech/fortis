@@ -448,7 +448,9 @@ where it happens (LR 7.8):
 | `w.retain()` | `Weak[T]` | another weak handle |
 
 Reading through a `Shared[T]` is a read loan of the value (`s.field`, `s.method()`); a `Shared` gives read access
-only, so mutation needs a `Mutex` or an atomic (LR 7.8, LR 12.7). `retain` and `downgrade` have no effects, so a
+only, so mutation needs a `Mutex` or an atomic (LR 7.8, LR 12.7). Neither ever hands its value back to be
+consumed, so a `Shared`, `Weak` or `Mutex` of a linear type, such as a class holding an `Outcome`, is `E-OBL-003`:
+consume the linear part first (LR 6.12, X-868). `retain` and `downgrade` have no effects, so a
 `pure` function may create and pass handles; `upgrade` is `nondet`, because its answer depends on whether another
 task has dropped the last strong handle (LR 7.8). Cycles of `Shared` handles leak and the checker does not detect
 them; a back-reference uses `Weak`.
@@ -505,6 +507,12 @@ A value is destroyed at exactly one of these events (LR 7.9):
 | `break`, `continue`, `return`, `fail` | each block left, innermost first, in block-exit order |
 | a failed constructor function | the locals it initialised, in reverse order |
 | a class value | its own `cleanup` method if it declares one, then its fields in declaration order |
+
+A temporary is any value the statement makes and nothing takes. That includes a closure that owns a capture and
+is called at once or discarded (`makeCap(r)(3)`), and a value whose type is a type parameter or a `dynamic`
+interface: each is destroyed at the end of its statement with what it owns. When the body of a `for` that owns its
+items returns or fails, the item it has goes first, then the items not yet visited, then the blocks it leaves (LR
+7.9).
 
 A linear value is never destroyed implicitly: the obligation rules make that unreachable (LR 7.9). The order is
 the same on every backend (LR 7.9):

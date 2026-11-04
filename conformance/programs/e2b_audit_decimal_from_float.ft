@@ -1,0 +1,3 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+noalloc try func probe(a: Float) Decimal => Decimal.fromFloat(a, 1, RoundingMode.HalfEven) or fail

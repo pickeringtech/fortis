@@ -1,0 +1,142 @@
+[
+  {
+    "name": "seed_1",
+    "input": {
+      "seed": 1,
+      "edges": [
+        [
+          3
+        ],
+        [],
+        [
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "alloc": [
+        true,
+        false,
+        true,
+        true
+      ],
+      "writes": [
+        false,
+        false,
+        true,
+        false
+      ],
+      "parametric": true
+    },
+    "expect": [
+      {
+        "alloc": true,
+        "write": false
+      },
+      {
+        "alloc": false,
+        "write": false
+      },
+      {
+        "alloc": true,
+        "write": true
+      },
+      {
+        "alloc": true,
+        "write": false
+      }
+    ]
+  },
+  {
+    "name": "seed_2",
+    "input": {
+      "seed": 2,
+      "edges": [
+        [],
+        [],
+        [],
+        [
+          1
+        ]
+      ],
+      "alloc": [
+        false,
+        true,
+        false,
+        false
+      ],
+      "writes": [
+        false,
+        true,
+        false,
+        false
+      ],
+      "parametric": true
+    },
+    "expect": [
+      {
+        "alloc": false,
+        "write": false
+      },
+      {
+        "alloc": true,
+        "write": true
+      },
+      {
+        "alloc": false,
+        "write": false
+      },
+      {
+        "alloc": true,
+        "write": true
+      }
+    ]
+  },
+  {
+    "name": "seed_3",
+    "input": {
+      "seed": 3,
+      "edges": [
+        [],
+        [],
+        [],
+        [
+          1
+        ]
+      ],
+      "alloc": [
+        false,
+        false,
+        true,
+        false
+      ],
+      "writes": [
+        true,
+        false,
+        false,
+        true
+      ],
+      "parametric": true
+    },
+    "expect": [
+      {
+        "alloc": false,
+        "write": true
+      },
+      {
+        "alloc": false,
+        "write": false
+      },
+      {
+        "alloc": true,
+        "write": false
+      },
+      {
+        "alloc": false,
+        "write": true
+      }
+    ]
+  }
+]

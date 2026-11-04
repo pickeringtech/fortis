@@ -1,0 +1,7 @@
+// accept
+import acme.coverage { price, reserve, SoldOut }
+import acme.coverage.tests.price { testPrice }
+func main() {}
+test "imported default" { expect price() == 20 }
+test "imported failure" { expect reserve(true) fails SoldOut }
+test "test-only helper" { expect testPrice() == 17 }

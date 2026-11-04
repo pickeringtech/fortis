@@ -3,7 +3,7 @@
 <!-- covers: LR 1 -->
 *Human mode. Source of truth: the LR; each note cites the section that states the rule.*
 
-> Preview: async with join (LR 12.3, LR 12.5) arrives in v0.3. Newtypes (LR 6.9) are in v0.1.
+> Preview: async with join (LR 12.3, LR 12.5) arrives in v0.7. Newtypes (LR 6.9) are in v0.1.
 
 TypeScript adds static types to a dynamic language and leaves the runtime alone. Fortis is statically checked
 and compiled all the way down: the checker's view is the program's behaviour, there is no `any`, and a type can

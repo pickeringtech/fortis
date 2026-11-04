@@ -234,6 +234,22 @@ pub fn declarations<'a>(module: N<'a>) -> Vec<DeclInfo<'a>> {
         };
         let aspects = decl.child_nodes("aspectUse");
         out.push(DeclInfo { kind, name: nm.map(|t| t.text.clone()), exported, node: inner, token: nm, aspects });
+        // Only declaration and member attachment points can contain examples.
+        let mut blocks = Vec::new();
+        if kind == "class" || kind == "enum" {
+            for member in inner.kids().into_iter().filter_map(|c| c.node()) {
+                let member = if member.name() == "enumMember" { member.child_node("classMember") } else { Some(member) };
+                if let Some(member) = member.filter(|m| m.name() == "classMember") { blocks.extend(member.child_nodes("examplesBlock")); }
+            }
+        }
+        blocks.extend(decl.child_nodes("examplesBlock"));
+        for examples in blocks {
+            for test in examples.kids().into_iter().filter_map(|c| c.node()) {
+                let kind = match test.name() { "testDecl" => "test", "propertyDecl" => "property", _ => continue };
+                let title = test.direct_tokens()[1];
+                out.push(DeclInfo { kind, name: Some(title.text.clone()), exported: false, node: test, token: Some(title), aspects: vec![] });
+            }
+        }
     }
     out
 }

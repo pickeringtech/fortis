@@ -14,8 +14,8 @@ def check(test, data, expect):
         row = fmt_check.canonical("example.ft", "guide#1")
     test.assertEqual(row["ok"], expect)
     test.assertEqual(row["exit"], data["code"])
-    test.assertEqual(run.call_args.args[0], [fmt_check.FORTISC, "fmt", "--check", "example.ft"])
-    test.assertGreater(run.call_args.kwargs["timeout"], 0)
+    test.assertEqual(run.call_args.args[0], [fmt_check.FORTISC, "fmt", "--layout", "--check", "example.ft"])
+    test.assertEqual(run.call_args.kwargs["timeout"], 600)
 
 
 class Canonical(unittest.TestCase):

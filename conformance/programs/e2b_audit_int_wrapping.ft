@@ -1,0 +1,3 @@
+// accept
+// covers: LANG-11-03
+noalloc func probe(a: Int, b: Int) Int => Int.wrappingAdd(a, b)

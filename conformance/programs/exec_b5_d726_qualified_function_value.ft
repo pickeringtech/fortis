@@ -1,0 +1,10 @@
+// accept
+// requires: runtime
+// execute: 2
+// B5 verified D-726 on both checkers and all three backends.
+import fortis.text as words
+import fortis.host { Console }
+func main(console: Console) {
+  let f = words.graphemes
+  console.print("${f("aé")}")
+}

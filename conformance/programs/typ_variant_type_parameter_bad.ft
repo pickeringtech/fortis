@@ -1,0 +1,27 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-06-01
+// A bare variant whose name is also a type parameter in scope is ambiguous where the expected type is the enum
+// (LR 9.7): the body's `Blue` names the type parameter, so the qualified form says which is meant (D-922).
+import fortis.host { Console }
+
+enum Colour derive Equatable {
+  Red
+  Blue
+}
+
+func same[Blue](c: Colour, x: Blue) Bool => c == Blue     // reject: E-TYP-040 — the type parameter `Blue`
+
+func pick[Blue](x: Blue) Colour {
+  return Blue                                              // reject: E-TYP-040 — the type parameter `Blue`
+}
+
+class Box[Red] {
+  c: Colour
+  item: Red
+
+  func isRed(self) Bool => self.c == Red                   // reject: E-TYP-040 — the class's type parameter `Red`
+}
+
+func main(console: Console) {
+  console.print("${same(Colour.Red, 1)} ${pick(1) == Colour.Blue}")
+}

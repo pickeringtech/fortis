@@ -1,0 +1,5 @@
+// reject: E-OWN-001
+// covers: LANG-14-06, LANG-14-04, LANG-11-07
+import fortis.host { Clock }
+func consume(clock: owned Clock) {}
+test "read loan" (clock: Clock) { consume(move clock) }

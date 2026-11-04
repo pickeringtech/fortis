@@ -1,0 +1,9 @@
+// reject: E-OWN-010
+// covers: LANG-07-05
+// X-754: the nearest invalid case stays rejected.
+class Cell {
+  export value: Int
+}
+func use(xs: editable List[Cell]) { let mut pair = (xs.get(0), 1)
+  pair = (xs.get(1), 2)
+  let v = xs.pop() }

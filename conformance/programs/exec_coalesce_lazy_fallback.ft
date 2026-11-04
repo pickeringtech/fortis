@@ -18,12 +18,12 @@ export class Item {
 
 func noisy(console: Console, label: StringView) String {
   console.print("fallback ${label}")
-  return "fb" as String
+  return "fb"
 }
 
 func noisyItem(console: Console) Item {
   console.print("fallback item")
-  return Item(name: "fb" as String)
+  return Item(name: "fb")
 }
 
 try func boom(console: Console) String {
@@ -46,14 +46,14 @@ func showItem(console: Console, label: StringView, it: Item) {
 
 func maybe(given: Bool) String? {
   if given {
-    return "o" as String
+    return "o"
   }
   return null
 }
 
 func maybeItem(given: Bool) Item? {
   if given {
-    return Item(name: "it" as String)
+    return Item(name: "it")
   }
   return null
 }
@@ -93,12 +93,12 @@ func ownedItem(console: Console, given: Bool) {
 // a fallback that fails leaves the function only when the left side is null
 try func loanTextFail(console: Console, xs: List[String]) String {
   show(console, "list", xs.get(0) ?? (boom(console) or fail))
-  return "kept" as String
+  return "kept"
 }
 
 try func loanItemFail(console: Console, items: List[Item]) String {
   showItem(console, "item", items.get(0) ?? (boomItem(console) or fail))
-  return "kept" as String
+  return "kept"
 }
 
 try func ownedFail(console: Console, given: Bool) String {
@@ -129,10 +129,10 @@ recovers func main(console: Console) {
   loanItem(console, noItems)
   loanMap(console, m)
   loanMap(console, noMap)
-  loanParam(console, "p" as String)
+  loanParam(console, "p")
   loanParam(console, null)
-  loanPlace(console, texts, "dd" as String)
-  loanPlace(console, noTexts, "dd" as String)
+  loanPlace(console, texts, "dd")
+  loanPlace(console, noTexts, "dd")
   ownedText(console, true)
   ownedText(console, false)
   ownedItem(console, true)

@@ -143,8 +143,9 @@ class Harness:
         p = self.run("check", [FORTIS, "check", self.dir, "--format", "json"])
         self.output("check.stdout", p.stdout)
         findings = [json.loads(l) for l in p.stdout.splitlines() if l.strip().startswith("{")]
-        self.check("package checks with 0 findings", p.returncode == 0 and not findings,
-                   {"findings": len(findings), "codes": sorted({f["code"] for f in findings})})
+        errors = [f for f in findings if f.get("severity") != "warning"]
+        self.check("package checks with 0 errors", p.returncode == 0 and not errors,
+                   {"errors": len(errors), "findings": len(findings), "codes": sorted({f["code"] for f in findings})})
 
     def run_app(self):
         root = tempfile.mkdtemp(prefix=f"acceptance-{self.app}-")

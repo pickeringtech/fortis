@@ -14,7 +14,7 @@ class There derive Equatable {
 }
 
 test "imported" {
-  let c = Code.validate(String.from("GBP")) or fail
+  let c = "GBP" as String as Code
   let plain = There(code: copy c)
   let plain2 = copy plain
   let t: There? = There(code: copy c)

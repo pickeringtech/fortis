@@ -1,0 +1,20 @@
+// accept
+// execute: ok
+// requires: runtime
+// covers: LANG-06-01, LANG-06-14, LANG-14-02
+// X-784 with X-771: refined parsing keeps T2's implied propagation and failure expectations.
+import fortis.host { Console }
+test "refined parse in a test" {
+  let quantity = "2" as Int<1..9>
+  expect quantity == 2
+}
+test "explicit refined parse in a test" {
+  let quantity = "2" as Int<1..9>
+  expect quantity == 2
+}
+test "refined parse failure paths" {
+  expect "bad" as Int<1..9> fails
+  expect "0" as Int<1..9> fails
+  expect "9223372036854775808" as Int<1..9> fails
+}
+func main(console: Console) { console.print("ok") }

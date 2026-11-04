@@ -1,0 +1,3 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+noalloc try func probe(s: StringView, i: Int) StringView from s => s.slice(i, i) or fail

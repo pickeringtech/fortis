@@ -4,7 +4,7 @@
 // D-562: bind the owner first; static and named branches lend without making an owner.
 import fortis.host { Console }
 pure func constant(text: StringView) StringView from static => "static"
-pure func fresh() String => " temp " as String
+pure func fresh() String => " temp "
 export error Missing {
   code: "demo.missing"
 }

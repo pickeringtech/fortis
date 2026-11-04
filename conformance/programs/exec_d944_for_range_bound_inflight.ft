@@ -1,0 +1,79 @@
+// accept
+// requires: runtime
+// execute: cleanup fown|cleanup local|-- forRange ok 3|cleanup fown|cleanup local|-- forRange fail 0|cleanup cown|cleanup local|-- forCatch 99|cleanup ftmp|cleanup fown|cleanup local|-- forNested 0|-- forLow 3
+// D-944: a ranged `for` whose bound is a call with an operand in flight (`0..<take(mk(c, "fown"), risky(k) or fail)`)
+// builds and runs on every backend: native code puts each bound in parentheses, so the bound's block is not read as
+// the loop's body, and every backend destroys the operands in flight, newest first, before the function's locals
+// when the bound fails or a `catch` returns (5.3, 7.9).
+// covers: LANG-05-04, LANG-05-07
+import fortis.host { Console }
+
+export error Bad {
+    code: "demo.bad"
+}
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+try func risky(k: Int) Int {
+    if k > 0 {
+        return k
+    }
+    fail Bad()
+}
+
+func take(r: owned Resource, n: Int) Int => n
+func two(r: Resource, n: Int) Int => n
+func mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())
+
+try func forRange(c: Shared[Console], k: Int) Int {
+    let local = mk(c, "local")
+    let mut total = 0
+    for i in 0..<take(mk(c, "fown"), risky(k) or fail) {
+        total = Int.saturatingAdd(total, i)
+    }
+    return total
+}
+
+recovers func forCatch(c: Shared[Console], k: Int) Int {
+    let local = mk(c, "local")
+    let mut total = 0
+    for i in 0..<take(mk(c, "cown"), risky(k) catch e {
+        return 99
+    }) {
+        total = Int.saturatingAdd(total, i)
+    }
+    return total
+}
+
+try func forNested(c: Shared[Console]) Int {
+    let local = mk(c, "local")
+    for i in 0..<take(mk(c, "fown"), two(mk(c, "ftmp"), risky(0) or fail)) {
+        c.print("body")
+    }
+    return 0
+}
+
+try func forLow(k: Int) Int {
+    let mut total = 0
+    for i in (risky(k) or fail)..<4 {
+        total = Int.saturatingAdd(total, i)
+    }
+    return total
+}
+
+recovers func main(out: Console) {
+    let console = Shared.create(move out)
+    let a = forRange(console.retain(), 3) or recover 0
+    console.print("-- forRange ok ${a}")
+    let b = forRange(console.retain(), 0) or recover 0
+    console.print("-- forRange fail ${b}")
+    console.print("-- forCatch ${forCatch(console.retain(), 0)}")
+    let d = forNested(console.retain()) or recover 0
+    console.print("-- forNested ${d}")
+    let e = forLow(3) or recover 0
+    console.print("-- forLow ${e}")
+}

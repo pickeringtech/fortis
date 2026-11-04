@@ -5,4 +5,4 @@ contract FastCalculation {
   pure
   noalloc
 }
-FastCalculation func square(value: Int<-1000000..1000000>) Int => value * value
+FastCalculation pure noalloc func square(value: Int<-1000000..1000000>) Int => value * value

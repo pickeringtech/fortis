@@ -1,0 +1,376 @@
+[
+  {
+    "name": "construct",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nnoalloc func make() Future[Int] => work()\n"
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "function make": []
+      }
+    }
+  },
+  {
+    "name": "discard_cold",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nnoalloc func skip() { discard work() }\n"
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "function skip": []
+      }
+    }
+  },
+  {
+    "name": "await_direct",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nnoalloc async func use() Int => await work()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "await_stored",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nnoalloc async func use() Int { let task = work()\nreturn await move task }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "await_annotated",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nnoalloc async func use() Int { let task: Future[Int] = work()\nreturn await move task }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "await_returned",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nfunc make() Future[Int] => work()\nnoalloc async func use() Int => await make()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "generic_identity",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nfunc identity[T](value: owned T) T where T: linear => move value\nnoalloc async func use() Int => await identity(work())\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "generic_poll",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nasync func poll[T](value: owned Future[T]) T where T: linear => await move value\nnoalloc async func use() Int => await poll(work())\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "generic_poll_clean",
+    "input": {
+      "source": "noalloc async func work() Int => 7\nnoalloc async func poll[T](value: owned Future[T]) T where T: linear => await move value\nnoalloc async func use() Int => await poll(work())\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "argument_allocation",
+    "input": {
+      "source": "async func work(value: owned String) Int => 7\nnoalloc func make() Future[Int] => work(String.from(\"argument\"))\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "branch_joins",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nnoalloc async func clean() Int => 0\nfunc choose(which: Bool) Future[Int] => if which { give work() } else { give clean() }\nnoalloc async func use() Int => await choose(true)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "creation_retains_generic_claim",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { discard String.from(\"cleanup\") } }\nnoalloc async func consume[T](value: owned T) {}\nfunc use() { discard consume(Resource()) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "cold_owned_cleanup",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { discard String.from(\"cleanup\") } }\nasync func consume(value: owned Resource) {}\nnoalloc func use() { discard consume(Resource()) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "returned_constructor_cleanup",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { discard String.from(\"cleanup\") } }\nasync func consume(value: owned Resource) {}\nnoalloc func make(value: owned Resource) Future[Void] => consume(move value)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "generic_async_block",
+    "input": {
+      "source": "interface Work { func work(self) Void }\nclass Worker implements Work { callback: fn() Void\nexport func work(self) { let callback = alias self.callback\ncallback() } }\nasync func run[T](value: T) where T implements Work { value.work() }\nfunc use(value: Worker) { discard run(value) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ],
+      "message": "route the blocking work through a pool"
+    }
+  },
+  {
+    "name": "function_value_poll",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nnoalloc async func poll(value: owned Future[Int]) Int => await move value\nnoalloc async func use() Int { let f: noalloc async fn(owned Future[Int]) Int = poll\nreturn await f(work()) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "foreign_future",
+    "input": {
+      "source": "import source { make }\nnoalloc async func use() Int => await make()\n",
+      "modules": {
+        "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nexport pure noalloc func make() Future[Int] => work()\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "foreign_future_clean",
+    "input": {
+      "source": "import source { make }\nnoalloc async func use() Int => await make()\n",
+      "modules": {
+        "source": "noalloc async func work() Int => 7\nexport pure noalloc func make() Future[Int] => work()\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "returned_branch_clean",
+    "input": {
+      "source": "noalloc async func work() Int => 7\nnoalloc func make(which: Bool) Future[Int] { if which { return work() }\nreturn work() }\nnoalloc async func use() Int => await make(true)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "join_poll",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nnoalloc async func use() (Int, Int) => await join(work(), work())\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "join_clean",
+    "input": {
+      "source": "noalloc async func work() Int => 7\nnoalloc async func use() (Int, Int) => await join(work(), work())\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "future_parameter_claim",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nnoalloc async func poll(value: owned Future[Int]) Int => await move value\nfunc use() { discard poll(work()) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "future_does_not_grant_authority",
+    "input": {
+      "source": "import fortis.host { Console }\nasync func work(console: Console) { console.print(\"x\") }\nasync func use(future: owned Future[Void]) { await move future\nConsole.print(\"x\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "borrowed_field_diagnostic",
+    "input": {
+      "source": "class Holder { export job: Future[Int] }\nasync func use(h: Holder) Int => await h.job\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ]
+    }
+  },
+  {
+    "name": "opaque_field_permissions",
+    "input": {
+      "source": "class Holder { export job: Future[Int] }\nnoalloc async recovers func use(h: owned Holder) Int { let Holder(job: j) = move h\nreturn await j }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "opaque_field_recovers",
+    "input": {
+      "source": "class Holder { export job: Future[Int] }\nasync recovers func use(h: owned Holder) Int { let Holder(job: j) = move h\nreturn await j }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "dynamic_construction_allocates",
+    "input": {
+      "source": "interface Work { noalloc async func run(self) Int }\nclass Worker implements Work { export noalloc async func run(self) Int => 7 }\nnoalloc func skip(worker: dynamic Work) { discard worker.run() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "static_construction_inline",
+    "input": {
+      "source": "interface Work { noalloc async func run(self) Int }\nclass Worker implements Work { export noalloc async func run(self) Int => 7 }\nnoalloc func skip(worker: Worker) { discard worker.run() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "branch_joins_reverse",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nnoalloc async func clean() Int => 0\nfunc choose(which: Bool) Future[Int] => if which { give clean() } else { give work() }\nnoalloc async func use() Int => await choose(true)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "optional_branch_poll",
+    "input": {
+      "source": "async func work() Int { discard String.from(\"work\")\nreturn 7 }\nfunc choose(which: Bool) Future[Int]? => if which { give work() } else { give null }\nnoalloc async func use() Int {\nlet pending = choose(true)\nreturn match move pending { present(value) => await move value\nnull => 0 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "foreign_future_passthrough",
+    "input": {
+      "source": "import source { passthrough }\nasync func work() Int { discard String.from(\"poll\")\nreturn 7 }\nnoalloc func make() Future[Int] => passthrough(work())\n",
+      "modules": {
+        "source": "export pure noalloc func passthrough(value: owned Future[Int]) Future[Int] => move value\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "foreign_future_passthrough_poll",
+    "input": {
+      "source": "import source { passthrough }\nasync func work() Int { discard String.from(\"poll\")\nreturn 7 }\nnoalloc func make() Future[Int] => passthrough(work())\nnoalloc async func use() Int => await make()\n",
+      "modules": {
+        "source": "export pure noalloc func passthrough(value: owned Future[Int]) Future[Int] => move value\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "async_failure_closed",
+    "input": {
+      "source": "error Broken { code: \"unit.broken\"\n}\ncontract Later { async }\nLater try func work() Int { discard String.from(\"work\")\nfail Broken() }\nasync recovers func use() Int => (await work()) catch f { recover match move f { is Broken => 7 } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "async_failure_poll_alloc",
+    "input": {
+      "source": "error Broken { code: \"unit.broken\"\n}\ncontract Later { async }\nLater try func work() Int { discard String.from(\"work\")\nfail Broken() }\nnoalloc async recovers func use() Int => (await work()) catch f { recover match move f { is Broken => 7 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  }
+]

@@ -1,0 +1,849 @@
+[
+  {
+    "name": "every_operator",
+    "input": {
+      "kind": "enumerate",
+      "source": "func f(a: Int, b: Int, ok: Bool) Bool {\n  if a < 10 && !ok {\n    return a + 1 == b\n  }\n  return a >= b - 2 || false\n}\n"
+    },
+    "expect": {
+      "mutants": [
+        [
+          2,
+          8,
+          "relational-boundary",
+          "a < 10",
+          "a <= 10",
+          "no test fails; add a case with a 10"
+        ],
+        [
+          2,
+          10,
+          "integer-constant",
+          "10",
+          "11",
+          null
+        ],
+        [
+          2,
+          13,
+          "boolean",
+          "a < 10 && !ok",
+          "a < 10 || !ok",
+          null
+        ],
+        [
+          2,
+          16,
+          "negation",
+          "!ok",
+          "ok",
+          null
+        ],
+        [
+          3,
+          14,
+          "arithmetic",
+          "a + 1",
+          "a - 1",
+          null
+        ],
+        [
+          3,
+          16,
+          "integer-constant",
+          "1",
+          "2",
+          null
+        ],
+        [
+          3,
+          18,
+          "equality",
+          "a + 1 == b",
+          "a + 1 != b",
+          null
+        ],
+        [
+          5,
+          12,
+          "relational-boundary",
+          "a >= b - 2",
+          "a > b - 2",
+          "no test fails; add a case where a == b - 2"
+        ],
+        [
+          5,
+          17,
+          "arithmetic",
+          "b - 2",
+          "b + 2",
+          null
+        ],
+        [
+          5,
+          19,
+          "integer-constant",
+          "2",
+          "3",
+          null
+        ],
+        [
+          5,
+          21,
+          "boolean",
+          "a >= b - 2 || false",
+          "a >= b - 2 && false",
+          null
+        ],
+        [
+          5,
+          24,
+          "boolean-constant",
+          "false",
+          "true",
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "test_code_is_not_mutated",
+    "input": {
+      "kind": "enumerate",
+      "source": "pure func one() Int => 1\nexamples {\n  test \"one\" { expect one() == 1 }\n}\ntest \"two\" { expect one() + 1 == 2 }\nproperty \"p\" forall (n: Int<0..10>) { expect n >= 0 }\n"
+    },
+    "expect": {
+      "mutants": [
+        [
+          1,
+          24,
+          "integer-constant",
+          "1",
+          "2",
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "types_patterns_constants_and_strings",
+    "input": {
+      "kind": "enumerate",
+      "source": "const limit: Int = 5\nfunc g(n: Int<0..100>, step: Int = 3) Int {\n  let s = \"n is ${n + 1}\"\n  return match n {\n    0 => 7\n    otherwise => n\n  }\n}\n"
+    },
+    "expect": {
+      "mutants": [
+        [
+          5,
+          10,
+          "integer-constant",
+          "7",
+          "8",
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "call_statements",
+    "input": {
+      "kind": "enumerate",
+      "source": "import fortis.host { Console }\nasync func save(console: Console, items: List[Int]) {\n  console.print(\"saving\")\n  discard items.count()\n  let n = items.count()\n  helper(n)\n  n + 1\n  report e\n  await tick()\n  Log.write(n)\n  editable items.push(n)\n  discard n\n}\n"
+    },
+    "expect": {
+      "mutants": [
+        [
+          3,
+          3,
+          "statement-removal",
+          "console.print(\"saving\")",
+          "",
+          null
+        ],
+        [
+          4,
+          3,
+          "statement-removal",
+          "discard items.count()",
+          "",
+          null
+        ],
+        [
+          6,
+          3,
+          "statement-removal",
+          "helper(n)",
+          "",
+          null
+        ],
+        [
+          7,
+          5,
+          "arithmetic",
+          "n + 1",
+          "n - 1",
+          null
+        ],
+        [
+          7,
+          7,
+          "integer-constant",
+          "1",
+          "2",
+          null
+        ],
+        [
+          8,
+          3,
+          "statement-removal",
+          "report e",
+          "",
+          null
+        ],
+        [
+          9,
+          3,
+          "statement-removal",
+          "await tick()",
+          "",
+          null
+        ],
+        [
+          10,
+          3,
+          "statement-removal",
+          "Log.write(n)",
+          "",
+          null
+        ],
+        [
+          11,
+          3,
+          "statement-removal",
+          "editable items.push(n)",
+          "",
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "boundary_hints",
+    "input": {
+      "kind": "enumerate",
+      "source": "func h(qty: Int, a: Int, b: Int, o: Order) Bool {\n  let one = qty > 0\n  let two = 10 <= a\n  let three = b < -1\n  let four = a > b\n  let five = o.qty >= 0x10\n  return check(a) < 3\n}\n"
+    },
+    "expect": {
+      "mutants": [
+        [
+          2,
+          17,
+          "relational-boundary",
+          "qty > 0",
+          "qty >= 0",
+          "no test fails; add a case with qty 0"
+        ],
+        [
+          2,
+          19,
+          "integer-constant",
+          "0",
+          "1",
+          null
+        ],
+        [
+          3,
+          13,
+          "integer-constant",
+          "10",
+          "11",
+          null
+        ],
+        [
+          3,
+          16,
+          "relational-boundary",
+          "10 <= a",
+          "10 < a",
+          "no test fails; add a case with a 10"
+        ],
+        [
+          4,
+          17,
+          "relational-boundary",
+          "b < -1",
+          "b <= -1",
+          "no test fails; add a case with b -1"
+        ],
+        [
+          4,
+          20,
+          "integer-constant",
+          "1",
+          "2",
+          null
+        ],
+        [
+          5,
+          16,
+          "relational-boundary",
+          "a > b",
+          "a >= b",
+          "no test fails; add a case where a == b"
+        ],
+        [
+          6,
+          20,
+          "relational-boundary",
+          "o.qty >= 0x10",
+          "o.qty > 0x10",
+          "no test fails; add a case with o.qty 16"
+        ],
+        [
+          6,
+          23,
+          "integer-constant",
+          "0x10",
+          "17",
+          null
+        ],
+        [
+          7,
+          19,
+          "relational-boundary",
+          "check(a) < 3",
+          "check(a) <= 3",
+          "no test fails; add a case where check(a) == 3"
+        ],
+        [
+          7,
+          21,
+          "integer-constant",
+          "3",
+          "4",
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "lambdas_and_methods",
+    "input": {
+      "kind": "enumerate",
+      "source": "class Box {\n  value: Int\n  func bigger(self, n: Int) Bool => self.value > n\n}\nfunc k(xs: List[Int]) List[Int] {\n  return xs.map(fn(x) => x - 1)\n}\n"
+    },
+    "expect": {
+      "mutants": [
+        [
+          3,
+          48,
+          "relational-boundary",
+          "self.value > n",
+          "self.value >= n",
+          "no test fails; add a case where self.value == n"
+        ],
+        [
+          6,
+          28,
+          "arithmetic",
+          "x - 1",
+          "x + 1",
+          null
+        ],
+        [
+          6,
+          30,
+          "integer-constant",
+          "1",
+          "2",
+          null
+        ]
+      ]
+    }
+  },
+  {
+    "name": "removal_keeps_line_breaks",
+    "input": {
+      "kind": "apply",
+      "source": "func k(console: Console) {\n  console.print(\n    \"a\")\n  console.print(\"b\")\n}\n",
+      "index": 0
+    },
+    "expect": {
+      "source": "func k(console: Console) {\n  \n\n  console.print(\"b\")\n}\n",
+      "operator": "statement-removal"
+    }
+  },
+  {
+    "name": "negation_removed",
+    "input": {
+      "kind": "apply",
+      "source": "func f(ok: Bool) Bool {\n  return !ok\n}\n",
+      "index": 0
+    },
+    "expect": {
+      "source": "func f(ok: Bool) Bool {\n  return ok\n}\n",
+      "operator": "negation"
+    }
+  },
+  {
+    "name": "boundary_applied",
+    "input": {
+      "kind": "apply",
+      "source": "func f(n: Int) Bool {\n  return n < 10\n}\n",
+      "index": 0
+    },
+    "expect": {
+      "source": "func f(n: Int) Bool {\n  return n <= 10\n}\n",
+      "operator": "relational-boundary"
+    }
+  },
+  {
+    "name": "hex_constant_applied",
+    "input": {
+      "kind": "apply",
+      "source": "func f() Int {\n  return 0x1_F\n}\n",
+      "index": 0
+    },
+    "expect": {
+      "source": "func f() Int {\n  return 32\n}\n",
+      "operator": "integer-constant"
+    }
+  },
+  {
+    "name": "score_rounds_half_up",
+    "input": {
+      "kind": "percent",
+      "detected": 1,
+      "killable": 16
+    },
+    "expect": {
+      "score": "6.3"
+    }
+  },
+  {
+    "name": "score_preview",
+    "input": {
+      "kind": "percent",
+      "detected": 398,
+      "killable": 412
+    },
+    "expect": {
+      "score": "96.6"
+    }
+  },
+  {
+    "name": "score_none_killable",
+    "input": {
+      "kind": "percent",
+      "detected": 0,
+      "killable": 0
+    },
+    "expect": {
+      "score": "100.0"
+    }
+  },
+  {
+    "name": "score_two_thirds",
+    "input": {
+      "kind": "percent",
+      "detected": 2,
+      "killable": 3
+    },
+    "expect": {
+      "score": "66.7"
+    }
+  },
+  {
+    "name": "min_exact_ratio",
+    "input": {
+      "kind": "below",
+      "value": "90",
+      "detected": 899,
+      "killable": 1000
+    },
+    "expect": {
+      "below": true
+    }
+  },
+  {
+    "name": "min_met",
+    "input": {
+      "kind": "below",
+      "value": "90",
+      "detected": 9,
+      "killable": 10
+    },
+    "expect": {
+      "below": false
+    }
+  },
+  {
+    "name": "min_nothing_killable",
+    "input": {
+      "kind": "below",
+      "value": "100",
+      "detected": 0,
+      "killable": 0
+    },
+    "expect": {
+      "below": false
+    }
+  },
+  {
+    "name": "min_fraction",
+    "input": {
+      "kind": "below",
+      "value": "33.3",
+      "detected": 1,
+      "killable": 3
+    },
+    "expect": {
+      "below": false
+    }
+  },
+  {
+    "name": "min_over_100",
+    "input": {
+      "kind": "min",
+      "value": "100.1"
+    },
+    "expect": {
+      "valid": false
+    }
+  },
+  {
+    "name": "min_negative",
+    "input": {
+      "kind": "min",
+      "value": "-1"
+    },
+    "expect": {
+      "valid": false
+    }
+  },
+  {
+    "name": "min_not_a_number",
+    "input": {
+      "kind": "min",
+      "value": "nan"
+    },
+    "expect": {
+      "valid": false
+    }
+  },
+  {
+    "name": "min_too_many_places",
+    "input": {
+      "kind": "min",
+      "value": "1.0000000000000000001"
+    },
+    "expect": {
+      "valid": false
+    }
+  },
+  {
+    "name": "min_leading_point",
+    "input": {
+      "kind": "min",
+      "value": ".5"
+    },
+    "expect": {
+      "valid": false
+    }
+  },
+  {
+    "name": "classify_timeout",
+    "input": {
+      "kind": "classify",
+      "code": null,
+      "stdout": ""
+    },
+    "expect": {
+      "status": "timeout"
+    }
+  },
+  {
+    "name": "classify_survived",
+    "input": {
+      "kind": "classify",
+      "code": 0,
+      "stdout": "{\"failed\": 0, \"kind\": \"test-summary\", \"passed\": 2, \"rule\": \"PROG-TST-01\"}\n"
+    },
+    "expect": {
+      "status": "survived"
+    }
+  },
+  {
+    "name": "classify_stillborn",
+    "input": {
+      "kind": "classify",
+      "code": 1,
+      "stdout": "{\"class\": \"Type\", \"code\": \"E-TYP-040\", \"severity\": \"error\"}\n"
+    },
+    "expect": {
+      "status": "stillborn"
+    }
+  },
+  {
+    "name": "classify_killed",
+    "input": {
+      "kind": "classify",
+      "code": 1,
+      "stdout": "{\"failed\": 1, \"kind\": \"test-summary\", \"passed\": 0, \"rule\": \"PROG-TST-01\"}\n"
+    },
+    "expect": {
+      "status": "killed"
+    }
+  },
+  {
+    "name": "classify_warning_survives",
+    "input": {
+      "kind": "classify",
+      "code": 0,
+      "stdout": "{\"class\": \"Name\", \"code\": \"E-NAM-007\", \"severity\": \"warning\"}\n"
+    },
+    "expect": {
+      "status": "survived"
+    }
+  },
+  {
+    "name": "limit_spreads_evenly",
+    "input": {
+      "kind": "limit",
+      "count": 10,
+      "limit": 3
+    },
+    "expect": {
+      "indices": [
+        0,
+        3,
+        6
+      ]
+    }
+  },
+  {
+    "name": "limit_above_count",
+    "input": {
+      "kind": "limit",
+      "count": 2,
+      "limit": 5
+    },
+    "expect": {
+      "indices": [
+        0,
+        1
+      ]
+    }
+  },
+  {
+    "name": "report_text",
+    "input": {
+      "kind": "text",
+      "records": [
+        {
+          "kind": "mutant",
+          "id": "src/model.ft:41:7:relational-boundary",
+          "file": "src/model.ft",
+          "line": 41,
+          "column": 7,
+          "operator": "relational-boundary",
+          "original": "qty > 0",
+          "mutated": "qty >= 0",
+          "status": "survived",
+          "hint": "no test fails; add a case with qty 0",
+          "rule": "PROG-TST-01"
+        },
+        {
+          "kind": "mutant",
+          "id": "src/model.ft:42:7:equality",
+          "file": "src/model.ft",
+          "line": 42,
+          "column": 7,
+          "operator": "equality",
+          "original": "a == b",
+          "mutated": "a != b",
+          "status": "killed",
+          "hint": null,
+          "rule": "PROG-TST-01"
+        },
+        {
+          "kind": "mutant",
+          "id": "src/cli.ft:88:3:statement-removal",
+          "file": "src/cli.ft",
+          "line": 88,
+          "column": 3,
+          "operator": "statement-removal",
+          "original": "report e",
+          "mutated": "",
+          "status": "survived",
+          "hint": null,
+          "rule": "PROG-TST-01"
+        },
+        {
+          "kind": "mutant",
+          "id": "src/cli.ft:90:3:integer-constant",
+          "file": "src/cli.ft",
+          "line": 90,
+          "column": 3,
+          "operator": "integer-constant",
+          "original": "1",
+          "mutated": "2",
+          "status": "no-coverage",
+          "hint": null,
+          "rule": "PROG-TST-01"
+        },
+        {
+          "kind": "mutant",
+          "id": "src/cli.ft:90:9:boolean-constant",
+          "file": "src/cli.ft",
+          "line": 90,
+          "column": 9,
+          "operator": "boolean-constant",
+          "original": "true",
+          "mutated": "false",
+          "status": "no-coverage",
+          "hint": null,
+          "rule": "PROG-TST-01"
+        },
+        {
+          "kind": "mutant",
+          "id": "src/cli.ft:95:3:arithmetic",
+          "file": "src/cli.ft",
+          "line": 95,
+          "column": 3,
+          "operator": "arithmetic",
+          "original": "a + b",
+          "mutated": "a - b",
+          "status": "stillborn",
+          "hint": null,
+          "rule": "PROG-TST-01"
+        }
+      ],
+      "summary": {
+        "kind": "mutation-summary",
+        "mutants": 6,
+        "killed": 1,
+        "survived": 2,
+        "no_coverage": 2,
+        "timeout": 0,
+        "stillborn": 1,
+        "score": "20.0",
+        "rule": "PROG-TST-01"
+      }
+    },
+    "expect": {
+      "text": "6 mutants, 1 killed, 2 survived, 2 no coverage, 1 stillborn (20.0%)\nsurvived: src/model.ft:41  `qty > 0` -> `qty >= 0`\n          no test fails; add a case with qty 0\nsurvived: src/cli.ft:88    removed `report e`\nno coverage: src/cli.ft:90"
+    }
+  },
+  {
+    "name": "summary_counts",
+    "input": {
+      "kind": "summary",
+      "statuses": [
+        "survived",
+        "killed",
+        "survived",
+        "no-coverage",
+        "no-coverage",
+        "stillborn"
+      ]
+    },
+    "expect": {
+      "summary": {
+        "kind": "mutation-summary",
+        "mutants": 6,
+        "killed": 1,
+        "survived": 2,
+        "no_coverage": 2,
+        "timeout": 0,
+        "stillborn": 1,
+        "score": "20.0",
+        "rule": "PROG-TST-01"
+      }
+    }
+  },
+  {
+    "name": "steps_from_the_unmutated_run",
+    "input": {
+      "kind": "steps",
+      "stderr": "{\"kind\": \"coverage\"}\nfortis-test-steps: 20003\n"
+    },
+    "expect": {
+      "taken": 20003,
+      "allowance": 50006
+    }
+  },
+  {
+    "name": "steps_last_report_wins",
+    "input": {
+      "kind": "steps",
+      "stderr": "fortis-test-steps: 5\nfortis-test-steps: 12\n"
+    },
+    "expect": {
+      "taken": 12,
+      "allowance": 10024
+    }
+  },
+  {
+    "name": "steps_through_native_records",
+    "input": {
+      "kind": "steps",
+      "stderr": "record: fortis-test-steps: 34\n"
+    },
+    "expect": {
+      "taken": 34,
+      "allowance": 10068
+    }
+  },
+  {
+    "name": "steps_absent",
+    "input": {
+      "kind": "steps",
+      "stderr": "fortis-test-steps: many\n"
+    },
+    "expect": {
+      "taken": 0,
+      "allowance": 10000
+    }
+  },
+  {
+    "name": "refused_update_snapshots",
+    "input": {
+      "kind": "refused",
+      "option": "--update-snapshots"
+    },
+    "expect": {
+      "refused": true
+    }
+  },
+  {
+    "name": "refused_coverage",
+    "input": {
+      "kind": "refused",
+      "option": "--coverage"
+    },
+    "expect": {
+      "refused": true
+    }
+  },
+  {
+    "name": "refused_no_check",
+    "input": {
+      "kind": "refused",
+      "option": "--no-check"
+    },
+    "expect": {
+      "refused": true
+    }
+  },
+  {
+    "name": "accepted_seed",
+    "input": {
+      "kind": "refused",
+      "option": "--seed"
+    },
+    "expect": {
+      "refused": false
+    }
+  }
+]

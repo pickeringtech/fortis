@@ -1,0 +1,36 @@
+// accept
+// requires: runtime
+// execute: inner defer|drop inner|outer defer|drop outer|end
+// B5 verified D-181 on both checkers and all three backends.
+// execute-trace: loans-end|defer|drop Res|loans-end|defer|drop Res
+import fortis.host { Host, Console, Capabilities }
+
+export class Res {
+  console: Shared[Console]
+  label: String
+  cleanup(editable self) Void {
+    self.console.print("drop ${self.label}")
+  }
+}
+
+func run(console: Shared[Console]) Void {
+  let outer = Res(console: console.retain(), label: "outer")
+  defer {
+    console.print("outer defer")
+  }
+  {
+    let inner = Res(console: console.retain(), label: "inner")
+    defer {
+      console.print("inner defer")
+    }
+    return
+  }
+}
+
+export func main(args: List[String]) Void {
+  let caps = Host.capabilities()
+  let Capabilities(console: out, fileSystem: fs, network: net, clock: clock, random: rnd, environment: env, process: proc, supervisor: sup, secretAccess: sec, rawSql: sql) = move caps
+  let console = Shared.create(move out)
+  run(console)
+  console.print("end")
+}

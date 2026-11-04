@@ -1,0 +1,6 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+class Key implements Hashable, Equatable { export pure func hash(self, into: editable Hasher) {}
+  export pure func equals(self, other: Key) Bool { discard String.from("eq")
+    return true } }
+noalloc func find(xs: Set[Key], key: Key) { discard xs.contains(key) }

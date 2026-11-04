@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: trace.lib
+version: 0.1.0
+exports: [work]
+dependencies:
+  fortis: "1.0"

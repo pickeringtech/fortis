@@ -69,8 +69,8 @@ func merged(a: SortedSet[Int], b: SortedSet[Int]) SortedSet[Int] {
 
 func main(console: Console) {
   let mut names: Deque[String] = Deque.default()
-  enqueue(editable names, "ada" as String)
-  enqueue(editable names, "bo" as String)
+  enqueue(editable names, "ada")
+  enqueue(editable names, "bo")
   console.print("${depth(names)} ${firstOrNone(names)} ${lengths(names)}")
   let mut handles: Deque[Handle] = Deque.default()
   handles.pushBack(Handle(guard: Mutex.create(0), name: "db" as String))

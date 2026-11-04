@@ -1,0 +1,26 @@
+[
+  {
+    "name": "construct",
+    "input": {
+      "async": true,
+      "await": false
+    },
+    "expect": false
+  },
+  {
+    "name": "sync_call",
+    "input": {
+      "async": false,
+      "await": false
+    },
+    "expect": true
+  },
+  {
+    "name": "poll",
+    "input": {
+      "async": true,
+      "await": true
+    },
+    "expect": true
+  }
+]

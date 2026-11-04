@@ -10,7 +10,7 @@ fn text(data: &Json, key: &str) -> String {
 
 fn typ(data: &Json) -> Type {
     if data.get("name").is_some() {
-        return Type::Named(NamedT {
+        return Type::Named(NamedT { deferred: None, failures: None,
             name: text(data, "name"),
             args: data
                 .get("args")
@@ -41,7 +41,7 @@ fn typ(data: &Json) -> Type {
     }
     if let Some(x) = data.get("fn") {
         let pair = x.as_arr().unwrap();
-        return Type::Fn {
+        return Type::Fn { deferred: Default::default(), failures: None,
             capture_origins: Vec::new(),
             params: pair[0].as_arr().unwrap().iter().map(typ).collect(),
             ret: Box::new(typ(&pair[1])),

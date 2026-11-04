@@ -724,7 +724,7 @@ struct Builder<'v, 'p> {
 
 impl Builder<'_, '_> {
     fn default_of(&mut self, e: &Expr) -> D<Value> {
-        let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true };
+        let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true, live: Vec::new() };
         self.vm.eval(&mut fr, e).map_err(|_| Invalid { code: "codec.invalid", detail: "a field default could not be evaluated".into() })
     }
 
@@ -1243,7 +1243,7 @@ impl<'p> Vm<'p> {
             Ok(v) => v,
             Err(inv) => {
                 let origin = self.stack.last().cloned().unwrap_or_else(|| "main".into());
-                Value::Failure(shared(FailureVal {
+                Value::Failure(shared(FailureVal { identity: Rc::from(""),
                     code: Rc::from(inv.code),
                     payload: vec![(Rc::from("detail"), Value::str(&inv.detail))],
                     origin: Rc::from(origin.as_str()),

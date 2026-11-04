@@ -21,6 +21,7 @@ def shown_path(file: str, package_dir: Optional[str] = None) -> str:
 
 
 SCHEMAS: Dict[str, Dict[str, type]] = {
+    "coverage": {"kind": str, "module": str, "file": str, "lines": dict, "branches": dict, "failures": dict, "line_hits": list, "branch_hits": list, "failure_hits": list, "rule": str},
     # a failing `try main` (exactly one), each `report` (exactly one per execution of the statement)
     "runtime-failure": {"kind": str, "code": str, "message": str, "payload": dict, "origin": dict, "cause": list, "annotations": list, "reported_by": str, "rule": str},
     # the observation frame of one activation of a function carrying @observe(Schema) (13)
@@ -30,10 +31,17 @@ SCHEMAS: Dict[str, Dict[str, type]] = {
     # one test or property case (14): status pass | fail | error, evidence from the failing `expect`
     "test-result": {"kind": str, "test": str, "case": str, "status": str, "evidence": dict, "rule": str},
     # a property's or fuzz target's failing input, minimised, with what replays it (Programme 8.2, 8.3; PROG-TST-02)
-    "property-failure": {"kind": str, "test": str, "mode": str, "seed": str, "case": str, "original": dict, "minimal": dict, "shrinks": int,
+    "property-failure": {"protocol": int, "domain": dict, "inputs": dict, "attempts": int, "budget_ended": bool, "kind": str, "test": str, "mode": str, "seed": str, "case": str, "original": dict, "minimal": dict, "shrinks": int,
                          "evidence": dict, "replay": str, "rule": str},
     # the end of a test run: the cases that passed and failed (PROG-TST-01)
     "test-summary": {"kind": str, "passed": int, "failed": int, "rule": str},
+    # one mutant of `test --mutants` and its verdict, killed | survived | no-coverage | timeout | stillborn (R29);
+    # `hint` is a string for a survivor whose operator gives one, else null
+    "mutant": {"kind": str, "id": str, "file": str, "line": int, "column": int, "operator": str, "original": str,
+               "mutated": str, "status": str, "hint": (str, type(None)), "rule": str},
+    # the end of a mutation run: each verdict's count and the score, killed and timed out of the killable (R29)
+    "mutation-summary": {"kind": str, "mutants": int, "killed": int, "survived": int, "no_coverage": int,
+                         "timeout": int, "stillborn": int, "score": str, "rule": str},
     # a never-polled future discarded, or a task cancelled before it started (12.3)
     "task-lifecycle": {"kind": str, "function": str, "state": str, "rule": str},
     # a detached task completed: what its supervisor observes (12.6)
@@ -53,6 +61,10 @@ class RecordError(Exception):
 
 def validate(rec: Dict[str, Any]) -> Dict[str, Any]:
     kind = rec.get("kind")
+    if kind == "coverage":
+        import diagnostics
+        errors = diagnostics.validate_coverage(rec)
+        if errors: raise RecordError("; ".join(errors))
     schema = SCHEMAS.get(kind)
     if schema is None:
         raise RecordError(f"unknown record kind {kind!r}")
@@ -60,8 +72,13 @@ def validate(rec: Dict[str, Any]) -> Dict[str, Any]:
         if k not in rec:
             raise RecordError(f"{kind} record lacks `{k}`")
         if not isinstance(rec[k], t):
-            raise RecordError(f"{kind} record field `{k}` is {type(rec[k]).__name__}, expected {t.__name__}")
-    extra = set(rec) - set(schema)
+            expected = " or ".join(x.__name__ for x in t) if isinstance(t, tuple) else t.__name__
+            raise RecordError(f"{kind} record field `{k}` is {type(rec[k]).__name__}, expected {expected}")
+    optional = {"capabilities": list, "seed": str, "clock": str, "printed": list} if kind == "test-result" else {}
+    for k, t in optional.items():
+        if k in rec and (not isinstance(rec[k], t) or t is list and not all(isinstance(x, str) for x in rec[k])):
+            raise RecordError(f"{kind} record field `{k}` has the wrong type")
+    extra = set(rec) - set(schema) - set(optional)
     if extra:
         raise RecordError(f"{kind} record has unknown fields {sorted(extra)}")
     return rec
@@ -70,6 +87,9 @@ def validate(rec: Dict[str, Any]) -> Dict[str, Any]:
 def render(rec: Dict[str, Any]) -> str:
     """The text a person sees, carrying nothing the record does not."""
     k = rec["kind"]
+    if k == "coverage":
+        from interpreter.coverage import render
+        return render(rec)
     if k == "runtime-failure":
         where = rec["origin"].get("function", "")
         pay = ", ".join(f"{a}: {b}" for a, b in rec["payload"].items())
@@ -94,7 +114,8 @@ def render(rec: Dict[str, Any]) -> str:
         case = f" / {rec['case']}" if rec["case"] else ""
         ev = rec["evidence"]
         detail = (f": expected {ev['expected']}, actual {ev['actual']}" + (f" (line {ev['line']})" if "line" in ev else "")) if "actual" in ev else ""
-        return f"{rec['status'].upper()} {rec['test']}{case}{detail}"
+        changes = "".join(f"\n  {d}" for d in ev.get("diff", []))      # a snapshot's changed lines (14, X-861)
+        return f"{rec['status'].upper()} {rec['test']}{case}{detail}{changes}"
     if k == "property-failure":
         return (f"  minimal failing input ({rec['mode']} seed {rec['seed']}, {rec['shrinks']} shrinks from {json.dumps(rec['original'])}): "
                 f"{json.dumps(rec['minimal'])}\n  replay: {rec['replay']}")

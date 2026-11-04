@@ -1,0 +1,7 @@
+// reject: E-OWN-053
+// covers: LANG-08-04
+class Holder { export work: fn() Int }
+func make() Holder {
+  let s = "owned" as String
+  return Holder(work: fn[alias s]() Int => s.byteCount())
+}

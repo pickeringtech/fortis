@@ -115,6 +115,29 @@ pub enum Want {
     Any,
 }
 
+/// A statement being lowered (5.7, 7.9): the block depth it sits in, the temporaries it owns, and what it has made
+/// and not handed on so far, in creation order. An exit from inside it destroys `live` newest first, then the
+/// locals of its block, as the interpreter and the VM do (D-918..D-920).
+struct OpenStmt {
+    depth: usize,
+    temps: Vec<LocalId>,
+    /// temporaries a `for` moved into its iterator: Rust owns them there, and the statement does not drop them
+    skip: Vec<LocalId>,
+    /// temporaries a field was moved out of: their other fields wait in hold slots, dropped with them
+    split: HashSet<LocalId>,
+    live: Vec<Live>,
+}
+
+/// One value a statement made and has not handed on: a temporary in its slot, or an operand evaluated into a
+/// binding of its own (`__inflightN`), with the Rust that destroys it.
+enum Live {
+    Temp(LocalId),
+    Flight(String, String),
+    /// the current item of a `for` that owns its items (the binding's local, if it has one): destroyed untraced,
+    /// unless the body moved it, as the interpreter destroys a loop binding (7.9; D-948)
+    Item(String, Option<LocalId>),
+}
+
 pub struct FnGen<'p> {
     pub prog: &'p Program,
     pub f: &'p Function,
@@ -149,6 +172,10 @@ pub struct FnGen<'p> {
     /// a closure whose result is a function type: Rust closures cannot return `impl Fn…`, so its result type is
     /// `Box<dyn Fn…>` and every value it returns is boxed (D-34: a lambda that returns a lambda)
     pub box_result: bool,
+    /// Numbered alternatives of a callable result, represented inline (X-791).
+    callable_choice: Option<usize>,
+    /// the next block is a loop's body: each pass spends a step of a test case's budget (X-870)
+    step_block: bool,
     pub test: bool,
     labels: usize,
     /// lets an awaited call borrows. The `await` places them around the poll: a block whose value was the
@@ -248,6 +275,17 @@ pub struct FnGen<'p> {
     /// destruction of each statement being lowered, innermost last; a control transfer runs it before the jump
     transfer_drops: Vec<String>,
     in_transfer: bool,
+    /// the statements being lowered, innermost last, each with what it has made and not handed on so far, in
+    /// creation order: its statement temporaries and the operands in flight (a constructor's fields, a call's
+    /// owned arguments, an aggregate's items). An exit destroys them newest first, before the locals of the block
+    /// the statement sits in (5.7, 7.9, 11.3; D-916, D-918..D-920)
+    open: Vec<OpenStmt>,
+    /// operands already evaluated into a binding of their own, by expression identity (D-916)
+    preset: HashMap<usize, String>,
+    /// aggregates whose operands are being bound, so their own lowering is the ordinary one (D-916)
+    binding_operands: HashSet<usize>,
+    /// the operand bindings the aggregate's lowering used (D-916)
+    preset_hits: HashSet<String>,
     pub audit: &'p mut Audit,
     pub fn_names: &'p HashMap<String, String>,
     pub errors: Vec<LowerError>,
@@ -285,10 +323,12 @@ impl<'p> FnGen<'p> {
                 Mode::Owned => Form::Owned,
                 Mode::Editable => Form::RefMut,
                 Mode::Read => {
-                    if opt_read_inner(t, prog).is_some() {
+                    if matches!(strip(t), Type::Fn { kind, .. } if kind == "fn mut") {
+                        Form::RefMut
+                    } else if opt_read_inner(t, prog).is_some() {
                         Form::OptRef
                     } else if trivial(t, prog) || matches!(strip(t), Type::Fn { kind, .. } if kind != "fn") {
-                        // `fn mut` and `fn once` are still passed by value. A plain `fn` is `&impl Fn` (see `fn_read_borrowed`).
+                        // `fn once` is passed by value. A plain `fn` is `&impl Fn` (see `fn_read_borrowed`).
                         Form::Owned
                     } else {
                         Form::Ref
@@ -303,7 +343,7 @@ impl<'p> FnGen<'p> {
             }
         }
         let manual = manual_locals(prog, f);
-        FnGen { prog, f, names, forms, is_try: f.is_try(), is_async: f.has("async"), scopes: vec![None], quiet: vec![false], pending_scope: None, deferred_lets: vec![], deferred_binds: vec![], future_fns: HashMap::new(), deferred_decls: vec![], detachable: detached_tasks(f), launch_detachable: false, closure_as_future: false, box_result: false, test: f.label.starts_with("test "), labels: 0, await_lets: vec![], await_depth: 0, give: vec![], recover: vec![], arm_prelude: vec![], arm_guards: vec![], boxed_locals: vec![], last_box: None, guard_prelude: vec![], pat_guards: vec![], pat_ref: false, in_guard: false, guard_as_ref: vec![], closure_refs: None, closure_generic: None, give_ty: vec![], recover_ty: vec![], recover_held: vec![], abandonable: vec![vec![]], cleanups: vec![owned_cleanup_params(prog, f)], discards: vec![vec![]], arm_discards: vec![], discard_ord: vec![], defers: vec![vec![]], loops: vec![], give_depth: vec![], recover_depth: vec![], moved: Default::default(), partial: HashSet::new(), manual, hoist: vec![], hoist_owners: vec![], emitted_temps: vec![], temp_inits: HashMap::new(), mo_temps: HashSet::new(), held: HashMap::new(), split_hoisted: HashSet::new(), transfer_drops: vec![], in_transfer: false, audit, fn_names, errors: vec![] }
+        FnGen { prog, f, names, forms, is_try: f.is_try(), is_async: f.has("async"), scopes: vec![None], quiet: vec![false], pending_scope: None, deferred_lets: vec![], deferred_binds: vec![], future_fns: HashMap::new(), deferred_decls: vec![], detachable: detached_tasks(f), launch_detachable: false, closure_as_future: false, box_result: false, callable_choice: None, step_block: false, test: f.label.starts_with("test "), labels: 0, await_lets: vec![], await_depth: 0, give: vec![], recover: vec![], arm_prelude: vec![], arm_guards: vec![], boxed_locals: vec![], last_box: None, guard_prelude: vec![], pat_guards: vec![], pat_ref: false, in_guard: false, guard_as_ref: vec![], closure_refs: None, closure_generic: None, give_ty: vec![], recover_ty: vec![], recover_held: vec![], abandonable: vec![vec![]], cleanups: vec![owned_cleanup_params(prog, f)], discards: vec![vec![]], arm_discards: vec![], discard_ord: vec![], defers: vec![vec![]], loops: vec![], give_depth: vec![], recover_depth: vec![], moved: Default::default(), partial: HashSet::new(), manual, hoist: vec![], hoist_owners: vec![], emitted_temps: vec![], temp_inits: HashMap::new(), mo_temps: HashSet::new(), held: HashMap::new(), split_hoisted: HashSet::new(), transfer_drops: vec![], in_transfer: false, open: vec![], preset: HashMap::new(), binding_operands: HashSet::new(), preset_hits: HashSet::new(), audit, fn_names, errors: vec![] }
     }
 
     pub fn err_pub(&mut self, line: u32, m: impl Into<String>) -> String {
@@ -376,13 +416,13 @@ impl<'p> FnGen<'p> {
         for pr in &p.proj {
             match pr {
                 Proj::Field(f) => {
-                    if name_of(&t) == Some("Shared") {
-                        s = format!("{s}.{}()", if write { "write" } else { "read" });
-                    }
                     // a field of an optional: only reachable where the checker narrowed it to present
                     if let Type::Optional(inner) = strip(&t).clone() {
                         s = format!("{s}.{}().unwrap()", if write { "as_mut" } else { "as_ref" });
                         t = *inner;
+                    }
+                    if name_of(&t) == Some("Shared") {
+                        s = format!("{s}.{}()", if write { "write" } else { "read" });
                     }
                     s.push('.');
                     s.push_str(&ident(f));
@@ -509,7 +549,7 @@ impl<'p> FnGen<'p> {
         }
         let fb = match nested {
             Some(n) => n,
-            None if place => format!("rt::MaybeOwned::Borrowed({})", self.expr(b, Want::Ref)),
+            None if place || matches!(b.kind, ExprKind::Temp { .. }) => format!("rt::MaybeOwned::Borrowed({})", self.expr(b, Want::Ref)),
             None => format!("rt::MaybeOwned::Owned({})", self.expr(b, Want::Value)),
         };
         format!("(match {l} {{ Some(__v) => rt::IntoMaybeOwned::into_maybe_owned(__v), None => {fb} }})")
@@ -595,12 +635,25 @@ impl<'p> FnGen<'p> {
                 return self.temp_tuple_use(p, u, ty, want, line);
             }
         }
-        if matches!(strip(&declared), Type::Optional(_)) && fortis_types::types::known(ty) && !matches!(strip(ty), Type::Optional(_)) && name_of(ty) != Some("Never") {
+        let layers = fortis_mir::build::optional_depth(&declared).saturating_sub(fortis_mir::build::optional_depth(ty));
+        if layers > 0 && fortis_types::types::known(ty) && name_of(ty) != Some("Never") {
             let code = self.place(p);
             let form = self.forms[p.local as usize];
-            let base = if p.proj.is_empty() && form != Form::Owned { format!("(*{code})") } else { code };
+            let mut base = if p.proj.is_empty() && form != Form::Owned { format!("(*{code})") } else { code };
+            for _ in 1..layers {
+                base = if matches!(u, Use::Move) || trivial(ty, self.prog) { format!("{base}.unwrap()") }
+                    else { format!("{base}.as_ref().unwrap()") };
+            }
+            if u == Use::Move && matches!(want, Want::Value | Want::Any) {
+                return format!("{base}.unwrap()");
+            }
+            if u == Use::Copy && want == Want::Value && !trivial(ty, self.prog) {
+                self.audit.clone_at(&self.f.name, line, "copy");
+                return format!("{base}.as_ref().unwrap().clone() /* copy */");
+            }
             return match want {
-                Want::Ref | Want::Str | Want::RefMut => format!("{base}.as_ref().unwrap()"),
+                Want::Ref | Want::Str => format!("{base}.as_ref().unwrap()"),
+                Want::RefMut => format!("{base}.as_mut().unwrap()"),
                 _ if trivial(ty, self.prog) => format!("{base}.unwrap()"),
                 _ => format!("{base}.as_ref().unwrap()"),
             };
@@ -738,7 +791,9 @@ impl<'p> FnGen<'p> {
             }
             (Want::Value, Use::Read) if !trivial(ty, self.prog) => take,
             (Want::Value, Use::Read) => format!("*{name}.as_ref().unwrap()"),
-            (Want::Value, Use::Editable) | (Want::RefMut, _) => format!("{name}.as_mut().unwrap()"),
+            // an editable use reborrows mutably whatever form is wanted: a receiver of a mutating method (`push`)
+            // asks for any form (D-949: a `List[T]` local moved on one path is `Option` too)
+            (Want::Value | Want::Any, Use::Editable) | (Want::RefMut, _) => format!("{name}.as_mut().unwrap()"),
             (Want::Value, Use::Alias) | (Want::Ref, _) | (Want::Str, _) | (Want::Any, _) => format!("{name}.as_ref().unwrap()"),
         }
     }
@@ -748,18 +803,23 @@ impl<'p> FnGen<'p> {
     /// null and lending it on take it as it is); a `copy` builds an owned `T` or `T?`.
     fn opt_ref_read(&mut self, p: &Place, u: Use, ty: &Type, want: Want, line: u32) -> String {
         let code = self.place(p);
-        let narrowed = fortis_types::types::known(ty) && !matches!(strip(ty), Type::Optional(_)) && name_of(ty) != Some("Never");
+        let layers = fortis_mir::build::optional_depth(&self.place_ty(p))
+            .saturating_sub(fortis_mir::build::optional_depth(ty));
         let copy = u == Use::Copy && want == Want::Value;
         if copy {
             self.audit.clone_at(&self.f.name, line, "copy");
         }
-        match (narrowed, copy) {
-            (true, true) if is_string(ty, self.prog) => format!("{code}.unwrap().to_string() /* copy */"),
-            (true, true) => format!("{code}.unwrap().clone() /* copy */"),
-            (true, false) => format!("{code}.unwrap()"),
-            (false, true) if matches!(strip(ty), Type::Optional(i) if is_string(i, self.prog)) => format!("{code}.map(|v| v.to_string()) /* copy */"),
-            (false, true) => format!("{code}.cloned() /* copy */"),
-            (false, false) => code,
+        if layers > 0 && fortis_types::types::known(ty) && name_of(ty) != Some("Never") {
+            let mut value = format!("{code}.unwrap()");
+            for _ in 1..layers { value = format!("{value}.as_ref().unwrap()"); }
+            return if copy && is_string(ty, self.prog) { format!("{value}.to_string() /* copy */") }
+                else if copy { format!("{value}.clone() /* copy */") }
+                else { value };
+        }
+        match copy {
+            true if matches!(strip(ty), Type::Optional(i) if is_string(i, self.prog)) => format!("{code}.map(|v| v.to_string()) /* copy */"),
+            true => format!("{code}.cloned() /* copy */"),
+            false => code,
         }
     }
 
@@ -769,6 +829,10 @@ impl<'p> FnGen<'p> {
         let text = is_string(inner, self.prog);
         match &e.kind {
             ExprKind::Present(x) => {
+                if matches!(strip(inner), Type::Dynamic(_)) {
+                    let arg = Arg { param: "value".into(), mode: Mode::Read, value: (**x).clone() };
+                    return format!("Some({})", self.arg(&arg, Some(inner)));
+                }
                 if text {
                     let v = self.expr(x, Want::Str);
                     format!("Some(AsRef::<str>::as_ref({v}))")
@@ -777,10 +841,12 @@ impl<'p> FnGen<'p> {
                 }
             }
             ExprKind::Const(Const::Null) => "None".into(),
-            ExprKind::Place(p, _) if p.proj.is_empty() && self.forms[p.local as usize] == Form::OptRef => self.place(p),
+            ExprKind::Place(p, _) if p.proj.is_empty() && self.forms[p.local as usize] == Form::OptRef
+                && fortis_mir::build::optional_depth(&self.place_ty(p)) == fortis_mir::build::optional_depth(&e.ty) => self.place(p),
             // an optional loan of a value that is not trivial (`xs.get(0)`, `m.get(k)`, a binding of one) is already
-            // `Option<&T>`: it passes on as it is (D-338)
-            _ if !text && matches!(&e.ty, Type::Optional(i) if matches!(&**i, Type::Loan { inner: li, .. } if !trivial(li, self.prog) && !is_string(li, self.prog))) => {
+            // `Option<&T>`: it passes on as it is (D-338). A guard declared `from` its mutex is owned by its binding
+            // (7.7), so it is lent below with `as_ref` (D-891)
+            _ if !text && matches!(&e.ty, Type::Optional(i) if matches!(&**i, Type::Loan { inner: li, .. } if !trivial(li, self.prog) && !is_string(li, self.prog) && name_of(li) != Some("MutexGuard"))) => {
                 self.expr(e, Want::Any)
             }
             // an optional loan of text lent to a parameter whose present type is a type parameter (`Optional.map`,
@@ -797,7 +863,7 @@ impl<'p> FnGen<'p> {
             }
             _ => {
                 let v = self.expr(e, Want::Any);
-                if text {
+                if text || matches!(strip(inner), Type::Dynamic(_)) {
                     format!("({v}).as_deref()")
                 } else {
                     format!("({v}).as_ref()")
@@ -810,6 +876,20 @@ impl<'p> FnGen<'p> {
 
     /// An expression where a value of type `ty` is expected: a variant-keyed record literal is a `VariantMap`.
     pub fn expr_as(&mut self, e: &Expr, ty: &Type) -> String {
+        if let Some(code) = self.in_flight_operands(e, &mut |g| g.expr_as(e, ty)) {
+            return code;
+        }
+        if let Some(adapted) = self.callable_conversion(e, ty, Want::Value) { return adapted; }
+        if optional_bottom_conversion(&e.ty, ty, "__value", self.prog).is_some() {
+            if matches!(e.kind, ExprKind::Const(Const::Null)) {
+                return "None".into();
+            }
+            if let (ExprKind::Present(payload), Type::Optional(inner)) = (&e.kind, strip(ty)) {
+                return format!("Some({})", self.expr_as(payload, inner));
+            }
+            let value = self.expr(e, Want::Value);
+            return optional_bottom_conversion(&e.ty, ty, &value, self.prog).unwrap();
+        }
         if let Type::Optional(inner) = strip(ty) {
             if !matches!(strip(&e.ty), Type::Optional(_)) && !matches!(e.kind, ExprKind::Const(Const::Null)) && name_of(&e.ty) != Some("Never") {
                 return format!("Some({})", self.expr_as(e, inner));
@@ -829,6 +909,22 @@ impl<'p> FnGen<'p> {
             return format!("vec![{}]", items.join(", "));
         }
         self.expr(e, Want::Value)
+    }
+
+    /// Widening a non-failing callable to `try fn` wraps its result exactly once.
+    /// The adapter retains a concrete environment and evaluates the source only at creation.
+    fn callable_conversion(&mut self, e: &Expr, target: &Type, want: Want) -> Option<String> {
+        let Type::Fn { modifiers: have, .. } = strip(&e.ty) else { return None };
+        let Type::Fn { params, param_modes, ret, modifiers, .. } = strip(target) else { return None };
+        if have.iter().any(|m| m == "try") || !modifiers.iter().any(|m| m == "try") { return None; }
+        let asynchronous = modifiers.iter().any(|m| m == "async");
+        let ps = params.iter().enumerate().map(|(i, t)| format!("__a{i}: {}", param_ty_in_fn(t, fn_param_mode(param_modes, i), self.prog))).collect::<Vec<_>>();
+        let args = (0..params.len()).map(|i| format!("__a{i}")).collect::<Vec<_>>().join(", ");
+        let value = self.expr(e, want);
+        let result = callable_result(ret, modifiers, self.prog);
+        let body = if asynchronous { format!("Ok(Ok(__f({args}).await?))") } else { format!("Ok(__f({args}))") };
+        let result = if asynchronous { format!("rt::task::Async<{result}>") } else { result };
+        Some(format!("{{ let mut __f = {value}; {}move |{}| -> {result} {{ {body} }} }}", if asynchronous { "async " } else { "" }, ps.join(", ")))
     }
 
     /// `present(v)` / `success(v)`. A statement temporary is forwarded by reference: the statement still
@@ -875,6 +971,13 @@ impl<'p> FnGen<'p> {
 
     fn expr_raw(&mut self, e: &Expr, want: Want) -> String {
         let line = e.line;
+        if let Some(name) = self.preset.get(&(e as *const Expr as usize)).cloned() {
+            self.preset_hits.insert(name.clone());
+            return name;
+        }
+        if let Some(code) = self.in_flight_operands(e, &mut |g| g.expr_raw(e, want)) {
+            return code;
+        }
         match &e.kind {
             ExprKind::Const(c) => self.konst(c, &e.ty, want),
             ExprKind::Place(p, u) => self.place_expr(p, *u, &e.ty, want, line),
@@ -899,7 +1002,7 @@ impl<'p> FnGen<'p> {
             }
             ExprKind::And(a, b) => format!("({} && {})", self.expr(a, Want::Value), self.expr(b, Want::Value)),
             ExprKind::Or(a, b) => format!("({} || {})", self.expr(a, Want::Value), self.expr(b, Want::Value)),
-            ExprKind::Call { callee, args } => self.call(callee, args, &e.ty, line),
+            ExprKind::Call { callee, args } => self.call(callee, args, &e.ty, line, &e.owner_args),
             ExprKind::Construct { ty, fields } => {
                 let mut fs: Vec<String> = fields.iter().map(|(n, v)| {
                     let ft = self.member_ty(&e.ty, n);
@@ -950,7 +1053,8 @@ impl<'p> FnGen<'p> {
                     Some(TypeKind::Error { code, message, .. }) => (code.clone(), message.clone()),
                     _ => (ty.clone(), String::new()),
                 };
-                let mut s = format!("rt::Failure::new({code:?}, {:?})", source_name(self.f));
+                let identity = self.prog.failure_identity(ty);
+                let mut s = format!("rt::Failure::new({code:?}, {:?}).identity({identity:?})", source_name(self.f));
                 if !message.is_empty() {
                     s.push_str(&format!(".message({message:?})"));
                 }
@@ -1109,8 +1213,8 @@ impl<'p> FnGen<'p> {
             // an optional read parameter is `Option<&T>` (D-2): a borrowed result borrows the fallback too; an owned
             // result copies the present value, as for an optional loan below
             ExprKind::Coalesce(a, b) if matches!(&a.kind, ExprKind::Place(p, _) if p.proj.is_empty() && self.forms[p.local as usize] == Form::OptRef) => {
-                let l = match &a.kind {
-                    ExprKind::Place(p, _) => self.place(p),
+                let l = match strip(&a.ty) {
+                    Type::Optional(inner) => self.opt_read_arg(a, inner),
                     _ => unreachable!(),
                 };
                 let text = matches!(strip(&a.ty), Type::Optional(i) if is_string(i, self.prog));
@@ -1243,6 +1347,10 @@ impl<'p> FnGen<'p> {
                 }
             }
             ExprKind::OrFail(a) => {
+                let failure = |name: &str| match e.test_fail_site {
+                    Some((line, col)) => format!("TestFailure::Expect(format!(\"expect:{line}.{col}:actual=failure {{}} expected=success\", {name}.code))"),
+                    None => format!("{name}.into()"),
+                };
                 // a discarded or borrowed success stays in its temporary slot, so the statement drop announces
                 // it. Taking it here would drop the handle with no `drop` event (7.9). An owned use still takes.
                 if let ExprKind::Temp { local, .. } = &a.kind {
@@ -1252,9 +1360,9 @@ impl<'p> FnGen<'p> {
                         let probe = self.expr(a, Want::RefMut);
                         let name = self.names[local as usize].clone();
                         let fail = if ab.is_empty() && !self.is_async {
-                            self.fail_ret("e.into()")
+                            self.fail_ret(&failure("e"))
                         } else {
-                            format!("{ab} {}", self.fail_ret("e.into()"))
+                            format!("{ab} {}", self.fail_ret(&failure("e")))
                         };
                         let reborrow = match want {
                             Want::RefMut => format!("{name}.as_mut().unwrap().as_mut().unwrap()"),
@@ -1267,7 +1375,11 @@ impl<'p> FnGen<'p> {
                 let v = self.expr(a, Want::Value);
                 let ab = self.abandon_live();
                 if ab.is_empty() && !self.is_async {
-                    format!("{v}?")
+                    if e.test_fail_site.is_some() {
+                        format!("({v}).map_err(|__f| {})?", failure("__f"))
+                    } else {
+                        format!("{v}?")
+                    }
                 } else {
                     // The outcome is destroyed inside `outcome_err`. An inlined match keeps that destructor in
                     // this function, and rustc then rejects a drop of a local the operand borrows (a mutex still
@@ -1275,7 +1387,7 @@ impl<'p> FnGen<'p> {
                     let id = self.next_id();
                     let tmp = format!("__of{id}");
                     let err = format!("__oe{id}");
-                    format!("{{ let {tmp} = {v}; if {tmp}.is_err() {{ let {err} = rt::outcome_err({tmp}); {ab} {}; }} match {tmp} {{ Ok(v) => v, Err(_) => unreachable!() }} }}", self.fail_ret(&format!("{err}.into()")))
+                    format!("{{ let {tmp} = {v}; if {tmp}.is_err() {{ let {err} = rt::outcome_err({tmp}); {ab} {}; }} match {tmp} {{ Ok(v) => v, Err(_) => unreachable!() }} }}", self.fail_ret(&failure(&err)))
                 }
             }
             ExprKind::OrRecover(a, b) => {
@@ -1290,7 +1402,9 @@ impl<'p> FnGen<'p> {
                     ExprKind::Const(Const::Str(s)) if opt_loan_text(&e.ty, self.prog) => format!("Some({s:?})"),
                     _ => self.expr(b, Want::Value),
                 };
-                format!("(match {} {{ Ok(v) => v, Err(_) => {fb} }})", self.expr(a, Want::Value))
+                // the success value takes the present layers the expression's deeper optional type adds (D-952)
+                let ok = success_injected(&e.ty, &a.ty);
+                format!("(match {} {{ Ok(v) => {ok}, Err(_) => {fb} }})", self.expr(a, Want::Value))
             }
             ExprKind::Catch { value, bind, handler } => {
                 if recovery_holder_inner(e, self.prog).is_some() {
@@ -1312,7 +1426,11 @@ impl<'p> FnGen<'p> {
                     _ => None,
                 };
                 let present = matches!(strip(&e.ty), Type::Optional(_)) && inner_ty.map_or(true, |t| !matches!(strip(&t), Type::Optional(_)));
-                let ok = if present { "Some(v)" } else { "v" };
+                // the success value takes the present layers the expression's deeper optional type adds (D-952)
+                let ok = match fortis_mir::build::success_layers(&e.ty, &value.ty) {
+                    0 if present => "Some(v)".to_string(),
+                    _ => success_injected(&e.ty, &value.ty),
+                };
                 format!("(match {v} {{ Ok(v) => {ok}, Err({}) => {l}: {{\n{}\n}} }})", self.binding(*bind), indent(&h, 1))
             }
             ExprKind::If { cond, then, els } => {
@@ -1328,13 +1446,14 @@ impl<'p> FnGen<'p> {
             }
             ExprKind::Fail(a) => {
                 let v = self.expr(a, Want::Value);
-                // `fail` leaves the function: the statement's temporaries drop before the blocks do (7.9, 10.8)
-                let drops = self.pull_drops();
-                let ab = self.exit_code(0, true);
-                if ab.is_empty() && drops.is_empty() {
+                // `fail` leaves the function: the open statements' temporaries and operands in flight drop newest
+                // first, before the blocks do (7.9, 10.8; D-920). An expression is not the statement's last word:
+                // the statement still drops its temporaries at its end when this branch does not run.
+                let ab = self.abandon_live();
+                if ab.is_empty() {
                     self.fail_ret(&v)
                 } else {
-                    format!("{{ let __f = {v}; {drops} {ab} {} }}", self.fail_ret("__f.into()"))
+                    format!("{{ let __f = {v}; {ab} {} }}", self.fail_ret("__f.into()"))
                 }
             }
             ExprKind::Validate { value, lo, hi, length } => {
@@ -1351,6 +1470,10 @@ impl<'p> FnGen<'p> {
             }
             ExprKind::Wrap { value, .. } => self.expr(value, Want::Value),
             ExprKind::ToDynamic { iface, value, borrowed } => {
+                if matches!(strip(&e.ty), Type::Fn { .. }) {
+                    self.audit.dynamic_closures += 1;
+                    return format!("(::std::boxed::Box::new({}) as {})", self.expr(value, Want::Value), rust_ty(&e.ty, self.prog));
+                }
                 let tr = match strip(&e.ty) {
                     Type::Dynamic(n) => dyn_name(n, self.prog),
                     Type::Loan { inner, .. } => match &**inner {
@@ -1372,7 +1495,11 @@ impl<'p> FnGen<'p> {
                 let fut = self.awaitable(x);
                 self.await_depth -= 1;
                 let ab = self.exit_code(0, true);
-                let body = format!("(match {fut}.await {{ Ok(__v) => __v, Err(__c) => {{ {ab} return Err(__c); }} }})");
+                let body = if self.test && !self.is_async {
+                    format!("rt::task::block_on({fut}).unwrap_or_else(|_| rt::dynamic(\"test task cancelled\"))")
+                } else {
+                    format!("(match {fut}.await {{ Ok(__v) => __v, Err(__c) => {{ {ab} return Err(__c); }} }})")
+                };
                 if self.await_lets.is_empty() {
                     body
                 } else {
@@ -1404,6 +1531,7 @@ impl<'p> FnGen<'p> {
                     self.hoist_owners.push(*local);
                     self.forms[*local as usize] = Form::Owned;
                     self.temp_inits.insert(*local, code.clone());
+                    self.note_temp(*local);
                     code
                 } else {
                     self.emitted_temps.push(*local);
@@ -1413,6 +1541,7 @@ impl<'p> FnGen<'p> {
                     self.forms[*local as usize] = Form::Owned;
                     let code = self.expr(value, Want::Value);
                     self.temp_inits.insert(*local, code.clone());
+                    self.note_temp(*local);
                     code
                 };
                 let init = format!("if {n}.is_none() {{ {n} = Some({v}); }}");
@@ -1426,11 +1555,30 @@ impl<'p> FnGen<'p> {
         }
     }
 
+    /// The value a loan payload may own through a conditional aggregate fallback.
+    fn loan_payload_type(ty: &Type) -> Option<&Type> {
+        match ty {
+            Type::Loan { inner, .. } => Some(inner),
+            Type::Optional(inner) => Self::loan_payload_type(inner),
+            _ => None,
+        }
+    }
+
     /// The class name a dropped value announces, when that value itself has `cleanup` (a field's cleanup is
     /// announced by destroying the field, as the interpreter announces only the instance it drops).
     fn cleanup_trace(&self, ty: &Type) -> Option<String> {
         let n = name_of(ty)?;
         self.prog.type_def(n).filter(|d| d.cleanup.is_some()).map(|_| n.to_string())
+    }
+
+    /// The call that destroys an owned value of type `ty`. A type parameter's class, or the class behind a `dynamic`
+    /// value, is unknown here: the runtime lets the value's own cleanup announce it, when it has one (D-771, D-959).
+    fn drop_call(ty: &Type) -> &'static str {
+        match strip(ty) {
+            Type::TypeParam(_) => "rt::trace::drop_generic",
+            Type::Dynamic(_) => "rt::trace::drop_dynamic",
+            _ => "drop",
+        }
     }
 
     /// Statement temporaries, reverse creation order (7.9). Each slot is an `Option`: a skipped operand left
@@ -1446,25 +1594,69 @@ impl<'p> FnGen<'p> {
             if skip.contains(&t) {
                 continue;
             }
-            let ty = self.f.locals[t as usize].ty.clone();
-            let name = self.names[t as usize].clone();
-            out.push(if self.mo_temps.contains(&t) { self.temp_holder_drop_slot(&name, &ty) } else { self.temp_drop_slot(&name, &ty) });
-            if moved_fields.contains(&t) {
-                if let Some(fields) = self.splittable_fields(&ty) {
-                    for (fname, _) in fields {
-                        let slot = self.hold_slot(t, &fname);
-                        out.push(format!("if let Some(__r) = {slot}.take() {{ drop(__r); }}"));
-                    }
-                }
-            }
-            let paths = tuple_paths_in_fn(self.f, t);
-            if !paths.is_empty() {
-                for (slot, _) in self.tuple_hold_plan(t, &ty, &paths) {
+            out.push(self.temp_drop(t, moved_fields.contains(&t)));
+        }
+        out.join(" ")
+    }
+
+    /// The drop of one statement temporary's slot, and of the hold slots of the parts a field or element move
+    /// left behind. `take` finds `None` when the value was never made or was moved on, so it destroys nothing.
+    fn temp_drop(&self, t: LocalId, fields_moved: bool) -> String {
+        let mut out = Vec::new();
+        let ty = self.f.locals[t as usize].ty.clone();
+        let name = self.names[t as usize].clone();
+        out.push(if self.mo_temps.contains(&t) { self.temp_holder_drop_slot(&name, &ty) } else { self.temp_drop_slot(&name, &ty) });
+        if fields_moved {
+            if let Some(fields) = self.splittable_fields(&ty) {
+                for (fname, _) in fields {
+                    let slot = self.hold_slot(t, &fname);
                     out.push(format!("if let Some(__r) = {slot}.take() {{ drop(__r); }}"));
                 }
             }
         }
+        let paths = tuple_paths_in_fn(self.f, t);
+        if !paths.is_empty() {
+            for (slot, _) in self.tuple_hold_plan(t, &ty, &paths) {
+                out.push(format!("if let Some(__r) = {slot}.take() {{ drop(__r); }}"));
+            }
+        }
         out.join(" ")
+    }
+
+    /// What an exit runs for the statements open in block `depth`, innermost first: each one's live temporaries
+    /// and operands in flight, newest first (5.7, 7.9; D-918..D-920). A transfer statement (`return`, `break`,
+    /// `continue`, `give`, `recover`, `fail`) drops its own temporaries itself, after its value, so it is left out.
+    fn open_drops(&self, depth: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        let last = self.open.len().wrapping_sub(1);
+        for (i, st) in self.open.iter().enumerate().rev() {
+            if st.depth != depth || (i == last && self.in_transfer) {
+                continue;
+            }
+            for l in st.live.iter().rev() {
+                match l {
+                    Live::Temp(t) if st.skip.contains(t) => {}
+                    Live::Temp(t) => out.push(self.temp_drop(*t, st.split.contains(t))),
+                    Live::Flight(_, drop) => out.push(drop.clone()),
+                    Live::Item(name, local) => match local {
+                        Some(l) if self.manual.contains(l) => out.push(format!("drop({name}.take());")),
+                        Some(l) if self.moved.contains(l) || self.partial.contains(l) => {}
+                        _ => out.push(format!("drop({name});")),
+                    },
+                }
+            }
+        }
+        out
+    }
+
+    /// A statement temporary has been made: it joins the record of the open statement that owns it (5.7; D-920).
+    fn note_temp(&mut self, t: LocalId) {
+        let at = self.open.iter().rposition(|o| o.temps.contains(&t)).or_else(|| self.open.len().checked_sub(1));
+        if let Some(i) = at {
+            if !self.open[i].live.iter().any(|l| matches!(l, Live::Temp(x) if *x == t)) {
+                self.open[i].live.push(Live::Temp(t));
+            }
+        }
     }
 
     /// A field of a statement temporary (7.4, 7.9). The parent slot stays occupied for a read or a copy.
@@ -1703,11 +1895,12 @@ impl<'p> FnGen<'p> {
             }
         }
         let trace = self.cleanup_trace(cur).map(|n| format!("rt::trace::event(\"drop {n}\"); ")).unwrap_or_default();
+        let drop = Self::drop_call(cur);
         if layers == 0 {
-            format!("{{ {trace}drop({expr}); }}")
+            format!("{{ {trace}{drop}({expr}); }}")
         } else {
             let pat = format!("{}__d{}", "Some(".repeat(layers), ")".repeat(layers));
-            format!("{{ if let {pat} = {expr} {{ {trace}drop(__d); }} }}")
+            format!("{{ if let {pat} = {expr} {{ {trace}{drop}(__d); }} }}")
         }
     }
 
@@ -1763,6 +1956,13 @@ impl<'p> FnGen<'p> {
             }
         }
         if op == BinOp::Eq || op == BinOp::Ne {
+            if let (Type::Optional(ai), Type::Optional(bi)) = (strip(&a.ty), strip(&b.ty)) {
+                // Compare read representations. A generic optional parameter is
+                // Option<&T>; injected T must be Some(&T), without a Clone bound.
+                let x = self.opt_read_arg(a, ai);
+                let y = self.opt_read_arg(b, bi);
+                return format!("({x} {sym} {y})");
+            }
             let (ao, bo) = (matches!(strip(&a.ty), Type::Optional(_)), matches!(strip(&b.ty), Type::Optional(_)));
             if ao != bo && fortis_types::types::known(&a.ty) && fortis_types::types::known(&b.ty) {
                 // a present `T` compared with a `T?` (present injection, 6.8)
@@ -1810,12 +2010,7 @@ impl<'p> FnGen<'p> {
         }
         if p.proj.is_empty() && self.forms[p.local as usize] == Form::OptRef {
             // an optional read parameter is `Option<&T>` (D-2): narrowed, it is the `&T`
-            let code = self.place(p);
-            return Some(match u {
-                Use::Copy if is_string(inner, self.prog) => format!("{code}.unwrap().to_string()"),
-                Use::Copy => format!("{code}.unwrap().clone()"),
-                _ => format!("{code}.unwrap()"),
-            });
+            return Some(self.opt_ref_read(p, *u, want, Want::Value, e.line));
         }
         let code = self.place(p);
         let base = if p.proj.is_empty() && self.forms[p.local as usize] != Form::Owned { format!("(*{code})") } else { code };
@@ -1838,7 +2033,17 @@ impl<'p> FnGen<'p> {
         }
         let t = pty.unwrap_or(&a.value.ty).clone();
         let t = &t;
+        if a.mode != Mode::Editable && optional_bottom_conversion(&a.value.ty, t, "__value", self.prog).is_some() {
+            let value = self.expr_as(&a.value, t);
+            return if a.mode == Mode::Read && !trivial(t, self.prog) && opt_read_inner(t, self.prog).is_none() {
+                format!("&({value})")
+            } else { value };
+        }
         if let Type::Fn { params, param_modes, .. } = strip(t) {
+            let mode = if a.mode == Mode::Read && fn_read_borrowed(t) { Want::Ref } else if a.mode == Mode::Editable { Want::RefMut } else { Want::Value };
+            if let Some(code) = self.callable_conversion(&a.value, t, mode) {
+                return if a.mode == Mode::Read && fn_read_borrowed(t) { format!("&({code})") } else { code };
+            }
             // a closure value (not a literal) passed where `fn(T) U` takes generic parameters by reference: adapt it
             if !matches!(a.value.kind, ExprKind::Closure { .. }) {
                 if let Type::Fn { params: have, .. } = strip(&a.value.ty) {
@@ -1857,8 +2062,8 @@ impl<'p> FnGen<'p> {
             // a closure passed for `fn(T) U` takes each non-trivial (or generic) parameter by reference
             self.closure_refs = Some(params.iter().enumerate().map(|(i, p)| fn_param_mode(param_modes, i) == Mode::Read && !trivial(p, self.prog)).collect());
             self.closure_generic = Some(params.iter().enumerate().map(|(i, p)| fn_param_mode(param_modes, i) == Mode::Read && matches!(strip(p), Type::TypeParam(_))).collect());
-            // a read-mode plain `fn` borrows (`&impl Fn`). `fn mut`, `fn once` and `owned` take the value.
-            let want = if a.mode == Mode::Editable {
+            // Read-mode `fn` borrows (`&impl Fn`), and `fn mut` borrows exclusively. `fn once` and `owned` take the value.
+            let want = if a.mode == Mode::Editable || (a.mode == Mode::Read && matches!(strip(t), Type::Fn { kind, .. } if kind == "fn mut")) {
                 Want::RefMut
             } else if a.mode == Mode::Read && fn_read_borrowed(t) {
                 Want::Ref
@@ -1943,7 +2148,7 @@ impl<'p> FnGen<'p> {
         }
     }
 
-    fn call(&mut self, callee: &Callee, args: &[Arg], ty: &Type, line: u32) -> String {
+    fn call(&mut self, callee: &Callee, args: &[Arg], ty: &Type, line: u32, owner_args: &[Type]) -> String {
         match callee {
             Callee::Intrinsic(name) => intrinsics::call(self, name, args, ty, line),
             Callee::Func(name) => {
@@ -1955,9 +2160,24 @@ impl<'p> FnGen<'p> {
                     Some(n) => n.clone(),
                     None => return self.err(line, format!("no Rust name for `{name}`")),
                 };
+                let rust = if owner_args.is_empty() {
+                    rust
+                } else if let Some((owner, method)) = rust.rsplit_once("::") {
+                    format!("{owner}::<{}>::{method}", owner_args.iter().map(|t| rust_ty(t, self.prog)).collect::<Vec<_>>().join(", "))
+                } else { rust };
                 // arguments in parameter order; when one is an exclusive loan, the others are evaluated first into
                 // temporaries (the reservation of 5.7: taking a loan has no effect, so source order is kept)
                 let ordered = self.ordered_args(g, args, line);
+                // A generic structural result has the callee's record family in Rust. Rebuild
+                // its concrete family by moving each field once, in source order (X-792).
+                let result_target = if g.has("async") { args_of(ty).first().cloned().unwrap_or_else(|| ty.clone()) } else { ty.clone() };
+                let result_source = if g.is_try() { fortis_types::types::named_args("Outcome", vec![g.ret.clone()]) } else { g.ret.clone() };
+                let conversion = record_conversion(&result_source, &result_target, "__record");
+                let finish = |call: String| match &conversion {
+                    None => call,
+                    Some(convert) if g.has("async") => format!("{{ let __future = {call}; async move {{ __future.await.map(|__record| {convert}) }} }}"),
+                    Some(convert) => format!("{{ let __record = {call}; {convert} }}"),
+                };
                 // a generic result lent from the receiver (`(alias T from self)?`) of a trivial instantiation is read by value
                 let generic_loan = |t: &Type| matches!(t, Type::Loan { inner, .. } if matches!(**inner, Type::TypeParam(_)));
                 let adapt = match &g.ret {
@@ -1994,9 +2214,9 @@ impl<'p> FnGen<'p> {
                         }
                     }
                     if pre.is_empty() {
-                        return format!("{rust}({})", final_args.join(", "));
+                        return finish(format!("{rust}({})", final_args.join(", ")));
                     }
-                    let call = format!("{rust}({})", final_args.join(", "));
+                    let call = finish(format!("{rust}({})", final_args.join(", ")));
                     // the future borrows these temporaries. Returning them from this block would drop them
                     // before the await (E0597); the await expression holds the lets for the poll.
                     if self.await_depth > 0 && g.has("async") {
@@ -2005,7 +2225,7 @@ impl<'p> FnGen<'p> {
                     }
                     return format!("{{ {} {call} }}", pre.join(" "));
                 }
-                format!("{rust}({})", ordered.join(", "))
+                finish(format!("{rust}({})", ordered.join(", ")))
             }
             Callee::Virtual { method } => {
                 // through a type parameter: the bound's trait, named, so neither another bound's method of the same
@@ -2111,7 +2331,9 @@ impl<'p> FnGen<'p> {
     fn declared_args(&mut self, ms: &MethodSig, args: &[Arg]) -> Vec<String> {
         let by_name = ms.params.iter().all(|(n, _, _)| args.iter().filter(|a| a.param == *n).count() <= 1) && args.iter().all(|a| ms.params.iter().any(|(n, _, _)| *n == a.param));
         if by_name {
-            ms.params.iter().filter_map(|(n, _, t)| args.iter().find(|a| a.param == *n).map(|a| (a.clone(), t.clone()))).collect::<Vec<_>>().into_iter().map(|(a, t)| self.arg(&a, Some(&t))).collect()
+            // each argument by its own identity, so an operand already bound in flight is that binding (D-919)
+            let picks: Vec<(usize, Type)> = ms.params.iter().filter_map(|(n, _, t)| args.iter().position(|a| a.param == *n).map(|i| (i, t.clone()))).collect();
+            picks.into_iter().map(|(i, t)| self.arg(&args[i], Some(&t))).collect()
         } else {
             args.iter().enumerate().map(|(k, a)| { let t = ms.params.get(k).map(|(_, _, t)| t.clone()); self.arg(a, t.as_ref()) }).collect()
         }
@@ -2143,6 +2365,12 @@ impl<'p> FnGen<'p> {
         }
         let tp = Type::TypeParam(p.to_string());
         match (method, args.len()) {
+            // `Displayable` is `rt::Show`: `display` writes the text interpolation shows into the builder (D-930)
+            ("display", 2) if bounds.iter().any(|(bp, i, _)| bp == p && iface_closure(self.prog, i).iter().any(|x| is_core_iface(self.prog, x, "Displayable"))) => {
+                let r = recv(self);
+                let into = self.expr(&args[1].value, Want::RefMut);
+                Some(format!("({into}).append({r})"))
+            }
             ("equals", 2) => {
                 let r = recv(self);
                 let o = self.arg(&args[1], Some(&tp));
@@ -2161,15 +2389,48 @@ impl<'p> FnGen<'p> {
         }
     }
 
+    /// An argument lowered from its copy with the parameter's mode: an operand already bound (D-916) is that binding.
+    fn arg_of_copy(&mut self, a: &Arg, copy: &Arg, pty: &Type) -> String {
+        let bound = self.preset.get(&(&a.value as *const Expr as usize)).cloned();
+        let key = &copy.value as *const Expr as usize;
+        if let Some(name) = &bound {
+            self.preset.insert(key, name.clone());
+        }
+        let code = self.arg(copy, Some(pty));
+        if bound.is_some() {
+            self.preset.remove(&key);
+        }
+        code
+    }
+
     fn ordered_args(&mut self, g: &Function, args: &[Arg], line: u32) -> Vec<String> {
         let mut out = Vec::new();
+        let lend = self.mixed_optional_params(g, args);
         for p in &g.params {
             let pty = g.locals[p.local as usize].ty.clone();
             match args.iter().find(|a| a.param == p.name) {
+                Some(a) if lend.contains(&p.name) => {
+                    // one instantiation for every argument of the type parameter: each optional lent in its read
+                    // form, `Option<&T>` (D-186)
+                    let inner = opt_read_inner(&a.value.ty, self.prog).or_else(|| match &a.value.ty {
+                        Type::Optional(i) => match &**i { Type::Loan { inner, .. } => Some((**inner).clone()), _ => None },
+                        _ => None,
+                    });
+                    match inner {
+                        Some(inner) => out.push(format!("&({})", self.opt_read_arg(&a.value, &inner))),
+                        None => {
+                            let mut a2 = a.clone();
+                            a2.mode = p.mode;
+                            let code = self.arg_of_copy(a, &a2, &pty);
+                            out.push(code);
+                        }
+                    }
+                }
                 Some(a) => {
                     let mut a2 = a.clone();
                     a2.mode = p.mode;
-                    out.push(self.arg(&a2, Some(&pty)));
+                    let code = self.arg_of_copy(a, &a2, &pty);
+                    out.push(code);
                 }
                 None => match &p.default {
                     Some(d) => {
@@ -2181,6 +2442,55 @@ impl<'p> FnGen<'p> {
             }
         }
         out
+    }
+
+    /// An optional argument already in its read form, `Option<&T>`: an optional read parameter or a binding of one
+    /// (D-2), or an optional loan such as `xs.get(0)` (D-338).
+    fn optional_lent(&self, e: &Expr) -> bool {
+        if let ExprKind::Place(p, _) = &e.kind {
+            if p.proj.is_empty() && self.forms[p.local as usize] == Form::OptRef {
+                return true;
+            }
+        }
+        matches!(&e.ty, Type::Optional(i) if matches!(&**i, Type::Loan { inner, mode, .. } if mode != "editable" && !trivial(inner, self.prog)))
+    }
+
+    /// The read parameters whose arguments would instantiate one type parameter with two representations: one
+    /// argument a lent optional (`Option<&T>`) and another an optional the caller owns (`Option<T>`). The type
+    /// parameter must appear only as the bare type of read parameters, never in the result or inside another
+    /// parameter's type, so lending every one of its optionals changes nothing outside the call (D-186).
+    fn mixed_optional_params(&self, g: &Function, args: &[Arg]) -> HashSet<String> {
+        let mut lend = HashSet::new();
+        let mut groups: Vec<(String, Vec<&Param>)> = Vec::new();
+        for p in &g.params {
+            if p.mode != Mode::Read {
+                continue;
+            }
+            if let Type::TypeParam(tp) = strip(&g.locals[p.local as usize].ty) {
+                match groups.iter_mut().find(|(n, _)| n == tp) {
+                    Some((_, ps)) => ps.push(p),
+                    None => groups.push((tp.clone(), vec![p])),
+                }
+            }
+        }
+        for (tp, ps) in groups {
+            if ps.len() < 2 || mentions_param(&g.ret, &tp) {
+                continue;
+            }
+            let elsewhere = g.params.iter().any(|q| !ps.iter().any(|p| p.name == q.name) && mentions_param(&g.locals[q.local as usize].ty, &tp));
+            if elsewhere {
+                continue;
+            }
+            let values: Vec<(&str, &Expr)> = ps.iter()
+                .filter_map(|p| args.iter().find(|a| a.param == p.name).map(|a| (p.name.as_str(), &a.value)))
+                .collect();
+            let lent = values.iter().any(|(_, e)| self.optional_lent(e));
+            let owned = values.iter().any(|(_, e)| !self.optional_lent(e) && opt_read_inner(&e.ty, self.prog).is_some());
+            if lent && owned {
+                lend.extend(values.iter().filter(|(_, e)| !matches!(e.kind, ExprKind::Const(Const::Null))).map(|(n, _)| n.to_string()));
+            }
+        }
+        lend
     }
 
     fn closure(&mut self, func: &str, captures: &[Expr], line: u32) -> String {
@@ -2291,7 +2601,12 @@ impl<'p> FnGen<'p> {
             };
             params.push(format!("{}: {pt}", sub.names[p.local as usize]));
         }
-        let ret = if lam.is_try() { format!("rt::Outcome<{}>", rust_ty(&lam.ret, self.prog)) } else { rust_ty(&lam.ret, self.prog) };
+        let return_type = if let Type::Fn { .. } = strip(&lam.ret) {
+            let mut boxed = strip(&lam.ret).clone();
+            if let Type::Fn { dynamic, .. } = &mut boxed { *dynamic = true; }
+            rust_ty(&boxed, self.prog)
+        } else { rust_ty(&lam.ret, self.prog) };
+        let ret = if lam.is_try() { format!("rt::Outcome<{return_type}>") } else { return_type };
         // a closure declares no lifetimes: a view `from` a capture is returned with its lifetime elided
         let ret = elide_lifetimes(&ret);
         let body = match &lam.body {
@@ -2325,6 +2640,35 @@ impl<'p> FnGen<'p> {
 
     /// A function body: its statements, then `Ok(())` when a `try` function can fall off the end.
     pub fn fn_body(&mut self, b: &Block) -> String {
+        if !self.box_result && matches!(strip(&self.f.ret), Type::Fn { dynamic: false, .. }) {
+            self.callable_choice = Some(0);
+            let body = self.fn_body_inner(b);
+            let count = self.callable_choice.take().unwrap();
+            if count > 0 { return self.callable_choice_body(body, count); }
+            return body;
+        }
+        self.fn_body_inner(b)
+    }
+
+    fn callable_choice_body(&self, body: String, count: usize) -> String {
+        let Type::Fn { params, param_modes, kind, modifiers, ret, .. } = strip(&self.f.ret) else { unreachable!() };
+        let types = (0..count).map(|i| format!("__F{i}")).collect::<Vec<_>>();
+        let variants = types.iter().enumerate().map(|(i, t)| format!("V{i}({t})")).collect::<Vec<_>>();
+        let ps = params.iter().enumerate().map(|(i, t)| format!("__a{i}: {}", param_ty_in_fn(t, fn_param_mode(param_modes, i), self.prog))).collect::<Vec<_>>();
+        let args = (0..params.len()).map(|i| format!("__a{i}")).collect::<Vec<_>>().join(", ");
+        let asynchronous = modifiers.iter().any(|m| m == "async");
+        let wait = if asynchronous { ".await" } else { "" };
+        let arms = (0..count).map(|i| format!("__CallableChoice::V{i}(f) => f({args}){wait}")).collect::<Vec<_>>();
+        let borrow = match kind.as_str() { "fn mut" => "&mut ", "fn once" => "", _ => "&" };
+        let result = callable_result(ret, modifiers, self.prog);
+        let result = if asynchronous { format!("rt::task::Async<{result}>") } else { result };
+        let callback = format!("{}move |{}| -> {result} {{ match {borrow}__choice {{ {} }} }}", if asynchronous { "async " } else { "" }, ps.join(", "), arms.join(", "));
+        let construction = if self.is_async { format!("(async {{ {body} }}).await?") } else { format!("(|| {{ {body} }})()") };
+        let construction = if self.is_try { format!("{construction}?") } else { construction };
+        format!("enum __CallableChoice<{}> {{ {} }}\nlet mut __choice = {construction};\n{}", types.join(", "), variants.join(", "), self.wrap_ok(&callback))
+    }
+
+    fn fn_body_inner(&mut self, b: &Block) -> String {
         // a branch-moved parameter is shadowed for the whole body: the caller's value moves into the wrapper once
         let mut heads = Vec::new();
         for p in &self.f.params {
@@ -2336,6 +2680,11 @@ impl<'p> FnGen<'p> {
         let mut s = self.block_stmts(b);
         if !heads.is_empty() {
             s = format!("{}\n{s}", heads.join("\n"));
+        }
+        // a call of a function, method, closure or cleanup written in the program is one step of a test case's
+        // budget (14.3, X-870); the test's own body is not a call
+        if self.f.call_is_step() {
+            s = format!("{}\n{s}", self.step_code());
         }
         let falls = !crate::terminates(b);
         if falls {
@@ -2354,10 +2703,15 @@ impl<'p> FnGen<'p> {
     /// A block used as a value (`give`): a labelled block. `ty` is the block's value type (a give into an
     /// optional is wrapped).
     fn value_block_typed(&mut self, b: &Block, ty: &Type) -> String {
+        self.value_block_from(b, ty, self.defers.len())
+    }
+
+    /// A match arm's `give` exits its payload frame as well as its body (7.9; X-802; D-769).
+    fn value_block_from(&mut self, b: &Block, ty: &Type, exit_depth: usize) -> String {
         let l = self.label();
         self.give.push(l.clone());
         self.give_ty.push(ty.clone());
-        self.give_depth.push(self.defers.len());
+        self.give_depth.push(exit_depth);
         let s = self.block_stmts(b);
         self.give_depth.pop();
         self.give_ty.pop();
@@ -2367,6 +2721,16 @@ impl<'p> FnGen<'p> {
 
     fn value_block(&mut self, b: &Block) -> String {
         self.value_block_typed(b, &fortis_types::types::unknown(""))
+    }
+
+    /// One step of a test case's budget (14.3, X-870). In a cleanup's own body, a step that finds the case's
+    /// remaining cleanups abandoned returns from the generated cleanup at once, never unwinding inside `Drop` (X-873).
+    fn step_code(&self) -> String {
+        if self.f.closure.is_none() && self.f.label.starts_with("cleanup ") {
+            "#[cfg(feature = \"fortis_testing\")] { if rt::testing::cleanup_step() { return; } }".to_string()
+        } else {
+            "#[cfg(feature = \"fortis_testing\")] rt::testing::step();".to_string()
+        }
     }
 
     pub fn block_stmts(&mut self, b: &Block) -> String {
@@ -2380,6 +2744,11 @@ impl<'p> FnGen<'p> {
         self.scopes.push(scope.clone());
         self.quiet.push(false);
         let mut out: Vec<String> = flags.iter().map(|f| format!("let mut {f} = false;")).collect();
+        out.push(format!("#[cfg(feature = \"fortis_testing\")] rt::testing::tick({});", b.line));
+        // one step of a test case's budget at each pass of a loop written in the program (14.3, X-870)
+        if std::mem::take(&mut self.step_block) && self.f.written_in_program() {
+            out.push(self.step_code());
+        }
         if let Some(sv) = &scope {
             out.insert(0, format!("let {sv} = rt::task::Scope::new();"));
             // the block's own locals that do not depend on the task set are declared before it, in their order, so
@@ -2515,7 +2884,13 @@ impl<'p> FnGen<'p> {
                 }
                 "Clock.sleep" => {
                     let d = args.get(1).map(|a| self.expr(&a.value, Want::Value)).unwrap_or_default();
-                    return format!("rt::task::sleep(({d}).0)");
+                    // a `Shared[Clock]` receiver is read through its handle (7.8); the copied clock's future holds no guard (D-902)
+                    let clock = match args.first() {
+                        Some(a) if name_of(&a.value.ty) == Some("Shared") => format!("{{ let __clock = *{}.read(); __clock }}", self.expr(&a.value, Want::Any)),
+                        Some(a) => self.expr(&a.value, Want::Value),
+                        None => String::new(),
+                    };
+                    return format!("({clock}).sleep({d})");
                 }
                 "Mutex.lock" => {
                     let m = args.first().map(|a| self.expr(&a.value, Want::Any)).unwrap_or_default();
@@ -2561,10 +2936,13 @@ impl<'p> FnGen<'p> {
     pub fn exit_code(&mut self, from: usize, unwinding: bool) -> String {
         let mut out = Vec::new();
         for depth in (from..self.defers.len()).rev() {
+            // the statements open in this block made their values after its locals: theirs go first (D-920)
+            out.extend(self.open_drops(depth));
             // a scope's exit: its unjoined tasks are cancelled and joined, before the block's deferred blocks (12.5)
             let scope = self.scopes.get(depth).cloned().flatten();
             let registered: Vec<&String> = self.defers[depth].iter().filter(|(_, b)| b.is_some()).map(|(f, _)| f).collect();
             let mut noisy: Vec<String> = registered.iter().map(|f| f.to_string()).collect();
+            let mut owed = false;
             if let Some(sv) = &scope {
                 noisy.push(format!("{sv}.has_tasks()"));
             }
@@ -2622,7 +3000,25 @@ impl<'p> FnGen<'p> {
                     noisy.extend(held_live);
                     noisy.extend(opt_live);
                 }
-                if !noisy.is_empty() {
+                // a live value whose type is a type parameter (at any optional depth) runs a cleanup only when its
+                // instantiation declares one: when nothing else ended the loans, the exit owes its `loans-end` to
+                // that value's drop, which records it when a cleanup claims it (7.9; D-889)
+                let generic_live = depth > 0
+                    && self.cleanups.get(depth).map_or(false, |v| {
+                        v.iter().any(|l| {
+                            !self.manual.contains(l) && !self.held.contains_key(l) && !self.moved.contains(l) && !self.partial.contains(l)
+                                && self.forms[*l as usize] == Form::Owned
+                                && crate::generic_value(&self.f.locals[*l as usize].ty)
+                        })
+                    });
+                if generic_live {
+                    owed = true;
+                    if noisy.is_empty() {
+                        out.push("rt::trace::owe_loans_end();".into());
+                    } else {
+                        out.push(format!("if {} {{ rt::trace::event(\"loans-end\"); }} else {{ rt::trace::owe_loans_end(); }}", noisy.join(" || ")));
+                    }
+                } else if !noisy.is_empty() {
                     out.push(format!("if {} {{ rt::trace::event(\"loans-end\"); }}", noisy.join(" || ")));
                 }
             }
@@ -2631,7 +3027,7 @@ impl<'p> FnGen<'p> {
             }
             for (flag, body) in self.defers[depth].iter().rev() {
                 if let Some(b) = body {
-                    out.push(format!("if {flag} {{ rt::trace::event(\"defer\"); rt::records::enter_cleanup(); {b} rt::records::leave_cleanup(); }}"));
+                    out.push(format!("if {flag} {{ rt::trace::event(\"defer\"); let __cleanup_depth = rt::records::CleanupDepth::enter(); {b} }}"));
                 }
             }
             if unwinding && depth < self.abandonable.len() {
@@ -2675,6 +3071,18 @@ impl<'p> FnGen<'p> {
                 if self.forms[*l as usize] != Form::Owned {
                     continue;
                 }
+                // Loan-typed aggregate parts can be references or owned fallbacks. End each in reverse binding order,
+                // using its runtime ownership, before the next payload's cleanup (X-802; D-769).
+                if let Some(inner) = Self::loan_payload_type(&self.f.locals[*l as usize].ty) {
+                    if self.partial.contains(l) || (self.moved.contains(l) && !self.manual.contains(l)) {
+                        continue;
+                    }
+                    let name = &self.names[*l as usize];
+                    let value = if self.manual.contains(l) { format!("{name}.take()") } else { name.clone() };
+                    let trace = crate::cleanup_name(self.prog, inner).map(|n| format!("Some({n:?})")).unwrap_or_else(|| "None".into());
+                    out.push(format!("rt::drop_loan_payload({value}, {trace});"));
+                    continue;
+                }
                 let abandoned = unwinding && self.abandonable.get(depth).map_or(false, |a| a.contains(l));
                 if self.manual.contains(l) {
                     if abandoned {
@@ -2685,7 +3093,7 @@ impl<'p> FnGen<'p> {
                     if let Some(n) = crate::cleanup_name(self.prog, &self.f.locals[*l as usize].ty) {
                         body.push_str(&format!("rt::trace::event(\"drop {n}\"); "));
                     }
-                    body.push_str("drop(__held);");
+                    body.push_str(&format!("{}(__held);", Self::drop_call(&self.f.locals[*l as usize].ty)));
                     out.push(format!("if let Some(__held) = {name}.take() {{ {body} }}"));
                     continue;
                 }
@@ -2698,11 +3106,25 @@ impl<'p> FnGen<'p> {
                 if let Type::Optional(inner) = strip(&self.f.locals[*l as usize].ty) {
                     if !inner.is_loan() {
                         let name = self.names[*l as usize].clone();
+                        // a type parameter under any number of optional layers is destroyed through every layer by
+                        // the generic drop, so its class announces it (D-888); a nested optional announces its
+                        // present payload's class, as the interpreter does; an owned parameter, which Rust binds
+                        // without `mut`, is destroyed by move (D-890)
+                        let ty = self.f.locals[*l as usize].ty.clone();
+                        let mut payload: &Type = inner;
+                        while let Type::Optional(i) = payload {
+                            payload = i;
+                        }
+                        let nested = matches!(strip(inner), Type::Optional(_)) && !payload.is_loan();
+                        if crate::generic_value(&ty) || nested || self.f.params.iter().any(|p| p.local == *l) {
+                            out.push(self.drop_owned(&name, &ty));
+                            continue;
+                        }
                         let mut body = String::new();
                         if let Some(n) = crate::cleanup_name(self.prog, inner) {
                             body.push_str(&format!("rt::trace::event(\"drop {n}\"); "));
                         }
-                        body.push_str("drop(__held);");
+                        body.push_str(&format!("{}(__held);", Self::drop_call(inner)));
                         out.push(format!("if let Some(__held) = {name}.take() {{ {body} }}"));
                         continue;
                     }
@@ -2710,20 +3132,103 @@ impl<'p> FnGen<'p> {
                 if let Some(n) = crate::cleanup_name(self.prog, &self.f.locals[*l as usize].ty) {
                     out.push(format!("rt::trace::event(\"drop {n}\");"));
                 }
-                out.push(format!("drop({});", self.names[*l as usize]));
+                out.push(format!("{}({});", Self::drop_call(&self.f.locals[*l as usize].ty), self.names[*l as usize]));
             }
             // fields matched by `_` follow the named bindings, in declaration order, with no `drop` trace:
             // destroying a field through the consumed value is not a second drop of a local (7.9, 9.8)
             if let Some(ds) = self.discards.get(depth).cloned() {
                 out.extend(ds);
             }
+            if owed {
+                out.push("rt::trace::settle_loans_end();".into());
+            }
         }
         out.join(" ")
     }
 
-    /// `abandon` for each live Abandonable local of the open blocks, innermost and latest first (12.4).
+    /// What a failure leaving the function runs: the open statements' temporaries and operands in flight and
+    /// the open blocks' exits, innermost first, with `abandon` for each live Abandonable local (7.9, 12.4).
     fn abandon_live(&mut self) -> String {
         self.exit_code(0, true)
+    }
+
+    /// An aggregate (a constructor, a variant, a tuple, a record, a call) one of whose operands can leave the
+    /// statement (`or fail`, `fail`, or a `return`, `break`, `continue` or `fail` in a `catch` handler, a match arm
+    /// or a branch) after an earlier operand that owns a cleanup was evaluated: Rust would drop that operand by
+    /// itself, after the blocks' locals and with no trace. Bind the operands, in evaluation order, up to the last
+    /// one that can leave, and build the aggregate from the bindings: an exit destroys the operands evaluated
+    /// before it first, newest first, announced as the interpreter and the VM do (7.9, 11.3; D-916, D-919). A
+    /// call through an interface bound or a dynamic value has its receiver as operand 0, and a call of a closure
+    /// value has the closure (evaluated first). Places and literals have no effect and stay in place. A statement
+    /// temporary is made in its turn into its slot. An operand that is a loan of a computed value (`local.view()`,
+    /// a `??` whose left side lends) is bound in its turn too: what it borrows is a place or a statement temporary's
+    /// slot, both of which outlive the statement, so the owned operands beside it are destroyed in order (D-951).
+    fn in_flight_operands(&mut self, e: &Expr, render: &mut dyn FnMut(&mut Self) -> String) -> Option<String> {
+        let key = e as *const Expr as usize;
+        if self.binding_operands.contains(&key) || self.open.is_empty() {
+            return None;
+        }
+        let ops: Vec<(&Expr, bool)> = match &e.kind {
+            ExprKind::Call { callee: Callee::Func(_) | Callee::Intrinsic(_) | Callee::Virtual { .. }, args } => args.iter().map(|a| (&a.value, a.mode == Mode::Owned)).collect(),
+            // a consumed closure (`move f(…)`) is handed to the call: it keeps the ordinary lowering
+            ExprKind::Call { callee: Callee::Value(f), args } if !matches!(f.kind, ExprKind::Place(_, Use::Move)) => {
+                std::iter::once((&**f, false)).chain(args.iter().map(|a| (&a.value, a.mode == Mode::Owned))).collect()
+            }
+            ExprKind::Construct { fields, .. } | ExprKind::Variant { fields, .. } | ExprKind::Record(fields) => fields.iter().map(|(_, x)| (x, true)).collect(),
+            ExprKind::Tuple(es) => es.iter().map(|x| (x, true)).collect(),
+            _ => return None,
+        };
+        let last = ops.iter().rposition(|(x, _)| can_leave(x))?;
+        let carries = |g: &Self, x: &Expr, owned: bool| owned && !x.ty.is_loan() && !matches!(x.kind, ExprKind::Const(_)) && g.explicit_drop_ty(&x.ty);
+        (0..last).find(|i| carries(self, ops[*i].0, ops[*i].1))?;
+        let inert = |x: &Expr| matches!(x.kind, ExprKind::Place(_, Use::Read | Use::Alias | Use::Editable | Use::Copy) | ExprKind::Const(_));
+        let audit = self.audit.clone();
+        let errors = self.errors.len();
+        let mut lines = Vec::new();
+        let mut names = Vec::new();
+        // the operands join the record of the innermost open statement, after what it made before them (D-918)
+        let at = self.open.len() - 1;
+        for (x, owned) in ops.iter().take(last + 1) {
+            if inert(x) {
+                continue;
+            }
+            // a statement temporary is made here, in its turn, into its slot (which joins the statement's record);
+            // the aggregate then reads the slot, whose `is_none` guard does not make the value again (5.7; D-920)
+            if let ExprKind::Temp { local, .. } = &x.kind {
+                let _ = self.expr(x, Want::Any);
+                if let Some(code) = self.temp_inits.get(local).cloned() {
+                    let n = self.names[*local as usize].clone();
+                    lines.push(format!("if {n}.is_none() {{ {n} = Some({code}); }}"));
+                }
+                continue;
+            }
+            let code = self.expr(x, Want::Value);
+            let name = format!("__inflight{}", self.next_id());
+            lines.push(format!("let {name} = {code};"));
+            if carries(self, x, *owned) {
+                let drop = self.drop_owned(&name, &x.ty);
+                self.open[at].live.push(Live::Flight(name.clone(), drop));
+            }
+            names.push(name.clone());
+            self.preset.insert(*x as *const Expr as usize, name);
+        }
+        // handed on: the aggregate owns them from here
+        self.open[at].live.retain(|l| !matches!(l, Live::Flight(n, _) if names.contains(n)));
+        self.binding_operands.insert(key);
+        let body = render(self);
+        self.binding_operands.remove(&key);
+        for (x, _) in ops.iter().take(last + 1) {
+            self.preset.remove(&(*x as *const Expr as usize));
+        }
+        // every binding must be the operand the aggregate uses: a path that lowers a copy of an operand would
+        // evaluate it twice, so it keeps the ordinary lowering instead
+        if !names.iter().all(|n| self.preset_hits.remove(n)) {
+            names.iter().for_each(|n| { self.preset_hits.remove(n); });
+            *self.audit = audit;
+            self.errors.truncate(errors);
+            return None;
+        }
+        Some(format!("{{ {} {body} }}", lines.join(" ")))
     }
 
     fn block(&mut self, b: &Block) -> String {
@@ -2777,9 +3282,16 @@ impl<'p> FnGen<'p> {
                 let ExprKind::Const(Const::Bytes(b)) = &e.kind else { unreachable!() };
                 format!("&{b:?}")
             }
-            (None, Some(e)) => self.expr(e, if by_mut { Want::RefMut } else if by_ref { Want::Ref } else { Want::Value }),
+            (None, Some(e)) if !by_mut && !by_ref => self.expr_as(e, &self.f.ret.clone()),
+            (None, Some(e)) => self.expr(e, if by_mut { Want::RefMut } else { Want::Ref }),
             (None, None) => "()".into(),
         };
+        if v.is_some() {
+            if let Some(index) = &mut self.callable_choice {
+                val = format!("__CallableChoice::V{}({val})", *index);
+                *index += 1;
+            }
+        }
         // an optional loan of text is `Option<&str>` in the signature; a value that is not already one bridges
         // here (D-353). A `null` needs no bridge: its `None` is the option the signature says, and a bare `None`
         // gives the bridge's generic referent nothing to infer (D-390)
@@ -2811,11 +3323,14 @@ impl<'p> FnGen<'p> {
 
     fn stmt(&mut self, s: &Stmt) -> String {
         let mark = self.hoist.len();
-        let drops = self.temp_drops(s, &rust_moved_temps(s));
+        let skip = rust_moved_temps(s);
+        let drops = self.temp_drops(s, &skip);
         self.transfer_drops.push(drops.clone());
         let saved = self.in_transfer;
         self.in_transfer = false;
+        self.open.push(OpenStmt { depth: self.defers.len() - 1, temps: s.temps.clone(), skip, split: field_moved_temps(s), live: vec![] });
         let body = self.stmt_body(s);
+        self.open.pop();
         let transferred = self.in_transfer;
         self.in_transfer = saved;
         self.transfer_drops.pop();
@@ -2950,7 +3465,26 @@ impl<'p> FnGen<'p> {
                 format!("let {}{name}{ann} = {stored};", if mutable || manual { "mut " } else { "" })
             }
             StmtKind::LetPattern { pattern, init } => {
-                let v = self.expr(init, Want::Value);
+                // an optional the checker narrowed to present (`if pair == null { return }`, then `let (a, b) = move
+                // pair`) is unwrapped first, as every other narrowed use is (D-981)
+                let present = match (&init.kind, pattern) {
+                    (ExprKind::Place(p, _), Pattern::Tuple(_) | Pattern::Record(_) | Pattern::Class { .. }) => match strip(&self.place_ty(p)) {
+                        Type::Optional(inner) => Some((**inner).clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let v = match (&init.kind, &present) {
+                    // a moved local: taken, so that an exit after the destructuring finds it empty and destroys
+                    // nothing twice
+                    (ExprKind::Place(p, Use::Move), Some(_)) if p.proj.is_empty() && self.forms[p.local as usize] == Form::Owned => {
+                        format!("{}.take().unwrap()", self.place(p))
+                    }
+                    _ => match present.as_ref().and_then(|t| self.narrowed(init, t)) {
+                        Some(code) => code,
+                        None => self.expr(init, Want::Value),
+                    },
+                };
                 let (at, guards_at) = (self.arm_prelude.len(), self.arm_guards.len());
                 // bindings declared before their scope's task set (D-10) are bound here under fresh names, then moved in
                 let mut binds = Vec::new();
@@ -2970,7 +3504,7 @@ impl<'p> FnGen<'p> {
                 // here, which is when the destructuring releases it (7.9, D-305). The drop is not traced: the
                 // part is not a block local. A fallback that still matches `_` records the same drop.
                 let mut discards = Vec::new();
-                let p = self.let_pat(pattern, &init.ty, &mut discards);
+                let p = self.let_pat(pattern, present.as_ref().unwrap_or(&init.ty), &mut discards);
                 let mut extra = std::mem::take(&mut self.arm_discards);
                 extra.sort_by(|a, b| a.0.cmp(&b.0));
                 let extra_drops: Vec<String> = extra.into_iter().map(|(_, s)| s).collect();
@@ -3065,11 +3599,12 @@ impl<'p> FnGen<'p> {
                             if let Some(n) = crate::cleanup_name(self.prog, &self.f.locals[p.local as usize].ty) {
                                 trace = format!("rt::trace::event(\"drop {n}\"); ");
                             }
+                            let drop = Self::drop_call(&self.f.locals[p.local as usize].ty);
                             if manual {
-                                return format!("if let Some(__held) = {name}.take() {{ {trace}drop(__held); }}");
+                                return format!("if let Some(__held) = {name}.take() {{ {trace}{drop}(__held); }}");
                             }
                             self.moved.insert(p.local);
-                            return format!("{{ {trace}drop({name}); }}");
+                            return format!("{{ {trace}{drop}({name}); }}");
                         }
                         if matches!(u, Use::Read | Use::Alias) {
                             if manual {
@@ -3089,14 +3624,15 @@ impl<'p> FnGen<'p> {
                 // was destroyed by that move, so it is not dropped again. One trace per destroyed value.
                 let ty = self.place_ty(p);
                 let trace = self.cleanup_trace(&ty).map(|n| format!("rt::trace::event(\"drop {n}\"); ")).unwrap_or_default();
+                let drop = Self::drop_call(&ty);
                 if p.proj.is_empty() && self.manual.contains(&p.local) {
                     let name = self.names[p.local as usize].clone();
-                    format!("if let Some(__held) = {name}.take() {{ {trace}drop(__held); }}")
+                    format!("if let Some(__held) = {name}.take() {{ {trace}{drop}(__held); }}")
                 } else if self.moved.contains(&p.local) {
                     String::new()
                 } else {
                     let code = self.place_expr(p, Use::Move, &ty, Want::Value, line);
-                    format!("{{ {trace}drop({code}); }}")
+                    format!("{{ {trace}{drop}({code}); }}")
                 }
             }
             StmtKind::If { cond, then, els } => {
@@ -3114,6 +3650,7 @@ impl<'p> FnGen<'p> {
                 let rl = self.loop_label(label);
                 let l = format!("{rl}: ");
                 self.loops.push((label.clone(), self.defers.len(), rl));
+                self.step_block = true;
                 let b = self.block(body);
                 self.loops.pop();
                 format!("{l}loop {b}")
@@ -3122,18 +3659,29 @@ impl<'p> FnGen<'p> {
                 let rl = self.loop_label(label);
                 let l = format!("{rl}: ");
                 let var = binding.map_or("_".to_string(), |b| self.names[b as usize].clone());
+                // a loop that owns its items, whose items may own a cleanup: its iterator is named, so that an exit
+                // from the body that leaves the loop (`return`, `fail`, a `break` or `continue` of an outer loop)
+                // destroys the current item and then the items not yet visited, in order, before the enclosing
+                // blocks' locals, as the interpreter and the VM do; Rust would drop them after (7.9; D-948)
+                let mut owning_iter = false;
                 let src = match source {
                     ForSource::Range { lo, hi, inclusive } => {
                         if let Some(b) = binding {
                             self.forms[*b as usize] = Form::Owned;
                         }
-                        format!("{}{}{}", self.expr(lo, Want::Value), if *inclusive { "..=" } else { ".." }, self.expr(hi, Want::Value))
+                        // each bound in parentheses: a bound with an operand in flight is a block, and `0..{ … }` in a
+                        // `for` header reads the block as the loop's body (D-944)
+                        format!("({}){}({})", self.expr(lo, Want::Value), if *inclusive { "..=" } else { ".." }, self.expr(hi, Want::Value))
                     }
                     ForSource::Items(e) => {
                         let kind = name_of(&e.ty).unwrap_or("");
+                        // a field or element of a statement temporary (`for i in make().items`) stays in the slot the
+                        // statement drops at its end: the loop walks it through a borrow, as it walks a place (7.9;
+                        // D-938)
+                        let of_temp = projects_temp(e);
                         // a cursor is what `iterate()` of a class that implements `Iterable` gave the loop (5.3, D-545):
                         // it lends its items, so the loop owns none of them
-                        let moving = kind != "ListCursor" && (matches!(e.kind, ExprKind::Place(_, Use::Move)) || !matches!(e.kind, ExprKind::Place(..)));
+                        let moving = kind != "ListCursor" && !of_temp && (matches!(e.kind, ExprKind::Place(_, Use::Move)) || !matches!(e.kind, ExprKind::Place(..)));
                         if let Some(b) = binding {
                             let et = self.local_ty(*b).clone();
                             self.forms[*b as usize] = if moving || trivial(&et, self.prog) { Form::Owned } else { Form::Ref };
@@ -3141,7 +3689,19 @@ impl<'p> FnGen<'p> {
                         // a statement temporary moves into the iterator (`Want::Value`). The statement does not
                         // drop it again (`rust_moved_temps`)
                         let src = self.expr(e, if moving || matches!(e.kind, ExprKind::Temp { .. }) { Want::Value } else { Want::Any });
+                        let src = if of_temp { format!("({src})") } else { src };
                         let triv = binding.map_or(true, |b| trivial(&self.local_ty(b).clone(), self.prog));
+                        if moving && kind != "ListCursor" {
+                            let item = match binding {
+                                Some(b) => Some(self.local_ty(*b).clone()),
+                                None if kind == "Map" => match args_of(&e.ty).as_slice() {
+                                    [k, v] => Some(Type::Tuple(vec![k.clone(), v.clone()])),
+                                    _ => None,
+                                },
+                                None => args_of(&e.ty).first().cloned(),
+                            };
+                            owning_iter = item.map_or(false, |t| self.explicit_drop_ty(&t));
+                        }
                         match (kind, moving) {
                             ("ListCursor", _) if triv => format!("{src}.copied()"),
                             ("ListCursor", _) => src,
@@ -3154,9 +3714,21 @@ impl<'p> FnGen<'p> {
                         }
                     }
                 };
+                let iter = format!("__forit{}", self.next_id());
+                let item = if owning_iter && binding.is_none() { format!("__foritem{}", self.next_id()) } else { var.clone() };
+                let at = self.open.len().wrapping_sub(1);
+                if owning_iter {
+                    // newest first at an exit: the current item, then the iterator with the items it still holds
+                    self.open[at].live.push(Live::Flight(iter.clone(), format!("drop({iter});")));
+                    self.open[at].live.push(Live::Item(item.clone(), *binding));
+                }
                 self.loops.push((label.clone(), self.defers.len(), rl));
+                self.step_block = true;
                 let b = self.block(body);
                 self.loops.pop();
+                if owning_iter {
+                    self.open[at].live.retain(|x| !matches!(x, Live::Flight(n, _) | Live::Item(n, _) if *n == iter || *n == item));
+                }
                 // a binding moved on one path is `Option` (D-181). The iterator yields `T`, so the body wraps it
                 // before any `.take()`. The wrapper encloses the body's drops.
                 let b = if let Some(id) = binding {
@@ -3168,6 +3740,10 @@ impl<'p> FnGen<'p> {
                 } else {
                     b
                 };
+                if owning_iter {
+                    // the item lives until the end of its iteration, as a `for` binding does
+                    return format!("{{ let mut {iter} = ::std::iter::IntoIterator::into_iter({src});\n{l}while let Some({item}) = {iter}.next() {b} }}");
+                }
                 format!("{l}for {var} in {src} {b}")
             }
             StmtKind::Break(l) | StmtKind::Continue(l) => {
@@ -3293,7 +3869,21 @@ impl<'p> FnGen<'p> {
                 self.pending_scope = Some(name);
                 self.block(body)
             }
-            StmtKind::Expect { cond, evidence: Some((_, sym, _)) } if matches!(cond.kind, ExprKind::Binary(..)) => {
+            StmtKind::Expect { cond, column, snapshot: Some(name), .. } => {
+                // the value's text (a String) against the runner's snapshot file (14, X-861)
+                let value = self.expr(cond, Want::Value);
+                let fail = if self.f.closure.is_some() { "rt::expect_failed(__m);" } else { "#[cfg(feature = \"fortis_testing\")] rt::testing::end_case(&__m); return Err(TestFailure::Expect(__m));" };
+                let module = &self.f.module;
+                format!("if let Some(__m) = rt::snapshot::check({module:?}, {name:?}, rt::show::s(&{value}), {}, {column}) {{ {fail} }}", cond.line)
+            }
+            StmtKind::Expect { cond, column, failure: Some(code), failure_identity, .. } => {
+                let value = self.expr(cond, Want::Value);
+                let expected = if code.is_empty() { "failure".to_string() } else { format!("failure {code}") };
+                let ev = format!("format!(\"expect:{}.{column}:actual={{}} expected={expected}\", __actual)", cond.line);
+                let fail = if self.f.closure.is_some() { format!("rt::expect_failed({ev});") } else { format!("{{ let __ev = {ev}; #[cfg(feature = \"fortis_testing\")] rt::testing::end_case(&__ev); return Err(TestFailure::Expect(__ev)); }}") };
+                format!("{{ let __actual = match {value} {{ Ok(_) => Some(String::from(\"success\")), Err(__failure) => if ({code:?}.is_empty() && {failure_identity:?}.is_empty()) || __failure.matches({code:?}, {failure_identity:?}) {{ None }} else {{ Some(format!(\"failure {{}}\", __failure.code)) }} }}; if let Some(__actual) = __actual {{ {fail} }} }}")
+            }
+            StmtKind::Expect { cond, evidence: Some((_, sym, _)), column, .. } if matches!(cond.kind, ExprKind::Binary(..)) => {
                 // a comparison's operands are evaluated once and compared through references; the evidence shows
                 // those values (14; X-121)
                 let (op, a, b) = match &cond.kind {
@@ -3304,7 +3894,7 @@ impl<'p> FnGen<'p> {
                     if trivial(&x.ty, g.prog) {
                         (format!("let {name} = &({});", g.expr(x, Want::Value)), name.to_string())
                     } else {
-                        (format!("let {name} = &({});", g.expr(x, Want::Ref)), format!("*{name}"))
+                        (format!("let {name} = &({});", g.expr(x, Want::Ref)), format!("(*{name})"))
                     }
                 };
                 let a_null = matches!(a.kind, ExprKind::Const(Const::Null));
@@ -3330,10 +3920,11 @@ impl<'p> FnGen<'p> {
                 };
                 let show = |r: &str, null: bool| if null { "\"null\".to_string()".to_string() } else { format!("rt::Show::show({r})") };
                 let ev = format!("format!(\"actual={{}} expected={sym} {{}}\", {}, {})", show(&ra, a_null), show(&rb, b_null));
-                let fail = if self.f.closure.is_some() { format!("rt::expect_failed({ev});") } else { format!("return Err(TestFailure::Expect({ev}));") };
+                let ev = format!("format!(\"expect:{}.{column}:{{}}\", {ev})", cond.line);
+                let fail = if self.f.closure.is_some() { format!("rt::expect_failed({ev});") } else { format!("{{ let __ev = {ev}; #[cfg(feature = \"fortis_testing\")] rt::testing::end_case(&__ev); return Err(TestFailure::Expect(__ev)); }}") };
                 format!("{{\n    {la}\n    {lb}\n    if !{cmp} {{\n        {fail}\n    }}\n}}")
             }
-            StmtKind::Expect { cond, evidence } => {
+            StmtKind::Expect { cond, evidence, column, .. } => {
                 let c = self.expr(cond, Want::Value);
                 let ev = match evidence {
                     Some((a, op, b)) => {
@@ -3345,10 +3936,12 @@ impl<'p> FnGen<'p> {
                 };
                 // the evidence re-evaluates the operands on failure only, as the interpreter does (14); inside a closure
                 // the failure unwinds to the test runner (test builds unwind), as the interpreter's exception does
+                let ev = format!("format!(\"expect:{}.{column}:{{}}\", {ev})", cond.line);
                 if self.f.closure.is_some() {
                     format!("if !({c}) {{\n    rt::expect_failed({ev});\n}}")
                 } else {
-                    format!("if !({c}) {{\n    return Err(TestFailure::Expect({ev}));\n}}")
+                    // the evidence is built before the case ends, as in the other arms, since it re-evaluates the operands
+                    format!("if !({c}) {{\n    let __ev = {ev};\n    #[cfg(feature = \"fortis_testing\")] rt::testing::end_case(&__ev);\n    return Err(TestFailure::Expect(__ev));\n}}")
                 }
             }
         }
@@ -3531,7 +4124,11 @@ impl<'p> FnGen<'p> {
                 let mut binds = Vec::new();
                 collect_binds(&a.pattern, &mut binds);
                 for l in binds {
-                    if self.forms[l as usize] == Form::Owned && self.explicit_drop_ty(self.local_ty(l)) {
+                    let ty = self.local_ty(l);
+                    // a lent payload of a type parameter is a plain reference (B5): only a payload that owns a cleanup
+                    // may be an owned fallback here
+                    let conditional = Self::loan_payload_type(ty).map_or(false, |inner| matches!(strip(inner), Type::Fn { .. }) || crate::owns_cleanup(self.prog, inner, &mut Vec::new()));
+                    if self.forms[l as usize] == Form::Owned && (self.explicit_drop_ty(ty) || conditional) {
                         arm_clean.push(l);
                     }
                 }
@@ -3577,7 +4174,7 @@ impl<'p> FnGen<'p> {
                 }
                 ArmBody::Block(b) => {
                     if value {
-                        self.value_block_typed(b, ty)
+                        self.value_block_from(b, ty, arm_depth.unwrap_or(self.defers.len()))
                     } else {
                         self.block(b)
                     }
@@ -3946,7 +4543,7 @@ impl<'p> FnGen<'p> {
                         self.arm_prelude.push(format!("let {} = {acc};", self.names[*l as usize]));
                     }
                 }
-                format!("{n} if {n}.code == {code:?}")
+                { let identity = self.prog.failure_identity(ty); format!("{n} if {n}.matches({code:?}, {identity:?})") }
             }
             Pattern::Tuple(ps) => {
                 let items = match strip(t) {
@@ -4027,7 +4624,7 @@ impl<'p> FnGen<'p> {
     /// A value whose block-end drop must be explicit: it owns a `cleanup`, or it is a function value whose
     /// captures might (7.9).
     fn explicit_drop_ty(&self, t: &Type) -> bool {
-        matches!(strip(t), Type::Fn { .. }) || crate::owns_cleanup(self.prog, t, &mut Vec::new())
+        matches!(strip(t), Type::Fn { .. }) || crate::may_own_cleanup(self.prog, t)
     }
 
     /// One field of a variant pattern. A field that lowers as `Box<T>` is not matched by looking inside the box
@@ -4367,9 +4964,81 @@ impl<'p> FnGen<'p> {
     }
 }
 
+/// Reify the fields of an abstract structural result without allocation, copying or type erasure.
+fn record_conversion(from: &Type, to: &Type, value: &str) -> Option<String> {
+    match (strip(from), strip(to)) {
+        (Type::Record(source), Type::Record(target)) if record_name(source) != record_name(target) => {
+            let mut fields = Vec::new();
+            for (name, have) in source {
+                let (_, want) = target.iter().find(|(n, _)| n == name)?;
+                let access = format!("{value}.{}", ident(name));
+                fields.push(format!("{}: {}", ident(name), record_conversion(have, want, &access).unwrap_or(access)));
+            }
+            Some(format!("{} {{ {} }}", record_name(target), fields.join(", ")))
+        }
+        (Type::Optional(a), Type::Optional(b)) => record_conversion(a, b, "__field").map(|v| format!("{value}.map(|__field| {v})")),
+        (Type::Named(a), Type::Named(b)) if a.name == "Outcome" && b.name == "Outcome" && a.package.is_empty() && b.package.is_empty() => {
+            record_conversion(a.args.first()?, b.args.first()?, "__field").map(|v| format!("{value}.map(|__field| {v})"))
+        }
+        _ => None,
+    }
+}
+
 /// Whether dropping a value of type `t` may use a loan it holds: a task handle, a future or a guard (their drop runs
 /// code over what they borrow), or a type not known here. A plain loan, a view or a closure holds its loans without
 /// using them when dropped, and an owned value holds none (X-137), so Rust lets those outlive the task set (D-10).
+/// Widen only the uninhabited payload of an optional. Mapping preserves every
+/// tag and evaluates the source once; the innermost closure cannot be called.
+fn optional_bottom_conversion(source: &Type, target: &Type, value: &str, prog: &Program) -> Option<String> {
+    match (strip(source), strip(target)) {
+        (Type::Optional(a), Type::Optional(b)) => {
+            optional_bottom_conversion(a, b, "__bottom", prog).map(|inner| format!("{value}.map(|__bottom| {inner})"))
+        }
+        (a, b) if name_of(a) == Some("Never") && !user_type("Never", prog) && name_of(b) != Some("Never") && !matches!(b, Type::Unknown(_)) => {
+            Some("unreachable!(\"Never has no value\")".into())
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod optional_bottom_tests {
+    use super::*;
+    use fortis_types::types::{named, optional};
+
+    #[test]
+    fn widening_preserves_every_optional_layer() {
+        fortis_testkit::forall(|r| r.between(1, 16) as usize, 64, Some(832), |&depth| {
+            let wrap = |mut t| { for _ in 0..depth { t = optional(t); } t };
+            let code = optional_bottom_conversion(&wrap(named("Never")), &wrap(named("Int")), "value", &Program::default()).unwrap();
+            assert_eq!(code.matches(".map(").count(), depth);
+            assert_eq!(code.matches("value.map").count(), 1);
+        });
+    }
+
+    #[test]
+    fn widening_does_not_convert_inhabited_payloads_or_containers() {
+        for target in [named("Int"), named("String")] {
+            assert!(optional_bottom_conversion(&optional(named("Bool")), &optional(target), "value", &Program::default()).is_none());
+        }
+        assert!(optional_bottom_conversion(&optional(named("Never")), &optional(named("Never")), "value", &Program::default()).is_none());
+        assert!(optional_bottom_conversion(&named("List"), &named("Map"), "value", &Program::default()).is_none());
+    }
+
+    #[test]
+    fn a_user_class_named_never_is_not_uninhabited() {
+        let mut prog = Program::default();
+        prog.types.push(TypeDef {
+            name: "Never".into(), module: "main".into(),
+            kind: TypeKind::Class { fields: vec![] },
+            type_params: vec![], bounds: vec![], trivial: true, copyable: true,
+            implements: vec![], derives: vec![], mixins: vec![], lifetimes: vec![],
+            cleanup: None, methods: vec![], iface_args: vec![], requires: vec![], sigs: vec![],
+        });
+        assert!(optional_bottom_conversion(&optional(named("Never")), &optional(named("Int")), "value", &prog).is_none());
+    }
+}
+
 fn may_hold_loan(t: &Type) -> bool {
     match strip(t) {
         Type::Unknown(_) | Type::TypeParam(_) | Type::Dynamic(_) => true,
@@ -4382,6 +5051,7 @@ fn may_hold_loan(t: &Type) -> bool {
 
 /// A type whose Rust spelling is complete without inference: no loans, functions, unknowns or lifetimes.
 fn annotatable(t: &Type, prog: &Program) -> bool {
+    if name_of(t).and_then(|n| prog.type_def(n)).map_or(false, |d| !callable_fields(d).is_empty()) { return false; }
     match t {
         Type::Loan { .. } | Type::Fn { .. } | Type::Unknown(_) | Type::Dynamic(_) => false,
         // a future's, a task's and a scope's Rust types are unnameable or carry lifetimes: inferred
@@ -4472,6 +5142,42 @@ fn or_else(opt: String, fallback: String, inline: bool) -> String {
         format!("(match {opt} {{ Some(__v) => __v, None => {fallback} }})")
     } else {
         format!("{opt}.unwrap_or_else(|| {fallback})")
+    }
+}
+
+/// Whether evaluating `e` can leave the statement it is part of before its aggregate is built: `or fail` or a
+/// `fail` expression, or a `return`, `break`, `continue` or `fail` statement in a block inside it (a `catch`
+/// handler, a match arm, a branch, a value block). A loop inside the operand whose `break` stays inside it is
+/// counted too: binding the operands then costs nothing but a `let` (7.9; D-919).
+fn can_leave(e: &Expr) -> bool {
+    fn block_leaves(b: &Block) -> bool {
+        b.stmts.iter().any(|s| match &s.kind {
+            StmtKind::Return(_) | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Fail(_) => true,
+            StmtKind::If { then, els, .. } => block_leaves(then) || els.as_ref().map_or(false, block_leaves),
+            StmtKind::Loop { body, .. } | StmtKind::Block(body) | StmtKind::Scope { body, .. } | StmtKind::For { body, .. } => block_leaves(body),
+            StmtKind::Match { arms, .. } => arms.iter().any(|a| matches!(&a.body, ArmBody::Block(b) if block_leaves(b))),
+            _ => false,
+        })
+    }
+    let mut found = false;
+    crate::visit_expr(e, &mut |x| {
+        found |= match &x.kind {
+            ExprKind::OrFail(_) | ExprKind::Fail(_) => true,
+            ExprKind::Catch { handler, .. } => block_leaves(handler),
+            ExprKind::If { then, els, .. } => block_leaves(then) || block_leaves(els),
+            ExprKind::Match { arms, .. } => arms.iter().any(|a| matches!(&a.body, ArmBody::Block(b) if block_leaves(b))),
+            ExprKind::Block(b) => block_leaves(b),
+            _ => false,
+        };
+    });
+    found
+}
+
+/// A field or tuple element, at any depth, of a statement temporary: its value stays in the temporary's slot.
+fn projects_temp(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Field(a, _) | ExprKind::TupleField(a, _) => matches!(a.kind, ExprKind::Temp { .. }) || projects_temp(a),
+        _ => false,
     }
 }
 
@@ -4969,7 +5675,7 @@ fn owned_cleanup_params(prog: &Program, f: &Function) -> Vec<LocalId> {
         .filter(|p| p.mode == Mode::Owned)
         .filter(|p| {
             let t = &f.locals[p.local as usize].ty;
-            matches!(strip(t), Type::Fn { .. }) || crate::owns_cleanup(prog, t, &mut Vec::new())
+            matches!(strip(t), Type::Fn { .. }) || crate::may_own_cleanup(prog, t)
         })
         .map(|p| p.local)
         .collect()
@@ -5003,7 +5709,7 @@ fn manual_locals(prog: &Program, f: &Function) -> HashSet<LocalId> {
     }
     found.retain(|l| {
         let t = &f.locals[*l as usize].ty;
-        matches!(strip(t), Type::Fn { .. }) || crate::owns_cleanup(prog, t, &mut Vec::new())
+        matches!(strip(t), Type::Fn { .. }) || crate::may_own_cleanup(prog, t)
     });
     found
 }
@@ -5035,7 +5741,7 @@ fn walk_stmt_moves(s: &Stmt, cond: u32, out: &mut HashSet<LocalId>) {
                 walk_expr_moves(e, cond, out);
             }
         }
-        StmtKind::Expect { cond: c, evidence } => {
+        StmtKind::Expect { cond: c, evidence, .. } => {
             walk_expr_moves(c, cond, out);
             if let Some((a, _, b)) = evidence {
                 walk_expr_moves(a, cond, out);
@@ -5216,4 +5922,11 @@ fn pattern_locals(p: &Pattern) -> Vec<LocalId> {
     }
     walk(p, &mut out);
     out
+}
+
+/// `v`, the success value of an `or recover` or a `catch`, wrapped in the present layers the expression's type adds
+/// to the outcome's success type (6.8; D-952).
+fn success_injected(result: &Type, outcome: &Type) -> String {
+    let k = fortis_mir::build::success_layers(result, outcome);
+    format!("{}v{}", "Some(".repeat(k), ")".repeat(k))
 }

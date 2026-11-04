@@ -1,0 +1,4 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+class Resource { cleanup(editable self) { discard String.from("cleanup") } }
+noalloc func replace(xs: editable Array[Resource, 1], item: owned Resource) { editable xs.set(0, move item) }

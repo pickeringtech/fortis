@@ -31,22 +31,35 @@ impl<'a> Typer<'a> {
         let moving = kids.iter().any(|k| k.text_is("move"));
         let scrut = kids.iter().filter_map(|k| k.node()).find(|k| k.name() == "expr" || k.name() == "place");
         self.mark_consumed(scrut); // a `match` consumes its outcome itself (14)
-        let mut st = strip(&self.infer(scrut, env, None)).clone();
+        let scrut_type = self.infer(scrut, env, None);
+        let mut st = strip(&scrut_type).clone();
         if is_strlit(&st) {
             st = string_view();
         }
+        if !as_statement { self.optional_reading(node, &st, moving); }
         let sp = match scrut {
             Some(s) if s.name() == "place" => Some(self.path_of_place(s)),
             other => self.path_of_expr(other),
         };
+        // Transfer nested loans before releasing only the consumed holder (7.3; X-802; D-402, D-768).
+        // Arm bindings and onward recipients keep the original owner and region, as for a lending temporary.
+        let mut scrut_loans: Vec<Loan> = if sp.is_none() { self.carried.iter().filter(|l| l.borrow().holder.is_none()).cloned().collect() } else { vec![] };
         if let (Some(p), true) = (&sp, moving) {
             self.use_place(Some(p), ftok(scrut.unwrap()), "move", env);
             self.own.move_(p);
+            if self.use_ok {
+                scrut_loans = self.own.loans.iter().filter(|l| l.borrow().holder.as_deref() == Some(p.as_str())).cloned().collect();
+                self.own.loans.retain(|l| l.borrow().holder.as_deref() != Some(p.as_str()));
+                self.own.holders.remove(p);
+            }
         }
         let owning = moving || sp.is_none();
-        // a temporary scrutinee that lends (`match xs.get(0)`): the loans it carries are held by the arms' payload
-        // bindings, so the owner cannot change while an arm reads them (7.3; D-355)
-        let scrut_loans: Vec<Loan> = if sp.is_none() { self.carried.iter().filter(|l| l.borrow().holder.is_none()).cloned().collect() } else { vec![] };
+        if sp.is_none() {
+            if let Some(scrut) = scrut {
+                self.hand_on(Some(scrut)); // the match takes the value apart (R28)
+                self.charge_fresh(&scrut_type, ftok(scrut));
+            }
+        }
         let mut handed: Vec<Loan> = Vec::new();
         let mut owned_arm = false;
         let kw = ctok(kids[0]).clone();
@@ -96,7 +109,16 @@ impl<'a> Typer<'a> {
             let mut cov: BTreeSet<String> = BTreeSet::new();
             let mut is_catch = false;
             for p in &pats {
-                let (c, k) = self.pattern(*p, &st, &e, moving);
+                let mut arm_st = st.clone();
+                if core_name(&st) == Some("Failure") {
+                    let mut fs = failure_set(&st);
+                    fs.identities = fs.identities.difference(&covered).cloned().collect();
+                    arm_st = with_failures(arm_st, fs);
+                }
+                let saved_owner = self.pattern_owner;
+                self.pattern_owner = (owning, if closed.is_some() && guard.is_none() { Some(p.id()) } else { None });
+                let (c, k) = self.pattern(*p, &arm_st, &e, moving);
+                self.pattern_owner = saved_owner;
                 cov.extend(c);
                 is_catch = is_catch || k;
             }
@@ -135,7 +157,7 @@ impl<'a> Typer<'a> {
             } else if !scrut_loans.is_empty() {
                 for b in bound.clone() {
                     if let Some(bb) = env_local(&e, &b) {
-                        if self.is_bearing(&bb.ty) || self.holds_loan(&bb.ty) {
+                        if self.holds_loan(&bb.ty) || ((!moving || matches!(&scrut_type, Type::Loan { .. })) && self.is_bearing(&bb.ty)) {
                             for l in &scrut_loans {
                                 let ld = l.borrow().clone();
                                 let d = self.depth + 1;
@@ -248,6 +270,9 @@ impl<'a> Typer<'a> {
                 let outer_pending = self.pending.clone();
                 self.pending = None;
                 let t = self.infer(Some(body_node), &e, expected);
+                if !as_statement {
+                    self.hand_on(Some(body_node)); // the match expression takes the arm's value (R28)
+                }
                 let n_carried = self.carried.len();
                 handed.extend(self.handed_on(Some(body_node), &t).into_iter().skip(n_carried)); // what the arm's bindings lend; its calls' loans are carried already
                 owned_arm = owned_arm || self.owns_value(Some(body_node), &t, &e) || self.has_owned_part(Some(body_node));
@@ -279,7 +304,7 @@ impl<'a> Typer<'a> {
         let mut exhaustive = true;
         if let Some(closed) = closed {
             if let Some(ca) = catch_all {
-                self.rec("E-MAT-002", format!("catch-all arm over the closed type {}: name every case instead", st.show()), "LANG-09-05", &ca, mat(vec![], &st.show()));
+                if core_name(&st) != Some("Failure") { self.rec("E-MAT-002", format!("catch-all arm over the closed type {}: name every case instead", st.show()), "LANG-09-05", &ca, mat(vec![], &st.show())); }
             } else {
                 let missing: Vec<String> = closed.iter().filter(|v| !self.covers(v, &covered, &st)).cloned().collect();
                 exhaustive = missing.is_empty();
@@ -402,7 +427,7 @@ impl<'a> Typer<'a> {
             st.opt_inner().cloned()
         } else {
             match st {
-                Type::Named(n) if n.package.is_empty() && n.name == "Outcome" && !n.args.is_empty() && v == "success" => Some(n.args[0].clone()),
+                Type::Named(n) if n.package.is_empty() && n.name == "Outcome" && !n.args.is_empty() && (v == "success" || v == "failure") => Some(if v == "success" { n.args[0].clone() } else { with_failures(named("Failure"), failure_set(st)) }),
                 _ => match self.decl_of(st) {
                     Some(d) if d.kind == "enum" => match d.variants.get(v) {
                         Some(p) if p.len() == 1 => {
@@ -493,6 +518,7 @@ impl<'a> Typer<'a> {
             other => other.clone(),
         };
         if let Type::Named(n) = &st {
+            if core_name(&st) == Some("Failure") && !failure_set(&st).open { return Some(failure_set(&st).identities.into_iter().collect()); }
             if n.package.is_empty() && n.name == "Outcome" {
                 return Some(vec!["success".into(), "failure".into()]);
             }
@@ -509,6 +535,29 @@ impl<'a> Typer<'a> {
     }
 
     /// Bind the pattern's names in env against the scrutinee type; (covered cases, is catch-all).
+    /// A `_` or a bare `otherwise` binds nothing, so in a pattern that owns what it matches (an owning `match`, a
+    /// destructuring `let`) it destroys the value or part it matches: a linear one is lost, E-OBL-001, at the top level
+    /// or nested (9.8: `_` only for non-linear fields; D-976). A `Failure` is discharged there, as an `is` arm without
+    /// `as` discharges it (10.5), so the function must be `recovers` (10.4; D-979), and a catch-all arm over a closed
+    /// type is E-MAT-002 already.
+    fn wildcard_drop(&mut self, pat: N<'a>, st: &Type, tok: &Token) {
+        let (owning, reported) = self.pattern_owner;
+        if !owning {
+            return;
+        }
+        let s = strip(st).clone();
+        if known(&s) && core_name(&s) == Some("Failure") {
+            self.discharges.push((tok.line, "wildcard over a failure".into())); // discharged: recovers effect (D-979)
+            self.eff.add("recovers", "proved", Some(tok));
+            return;
+        }
+        if reported == Some(pat.id()) || !known(&s) || !self.is_linear(st) {
+            return;
+        }
+        let origin = format!("{}:{}", tok.line, tok.col);
+        self.obl_err("E-OBL-001", format!("`{}` matches the linear value {} and binds nothing, so it is destroyed here without being consumed: bind it to a name and consume it (`_` and `otherwise` discard only non-linear values; 9.8)", tok.text, s.show()), tok, &origin, "wildcard pattern", "LANG-10-01");
+    }
+
     pub fn pattern(&mut self, pat: N<'a>, st: &Type, env: &Env, moving: bool) -> (BTreeSet<String>, bool) {
         for b in self.names_in(pat) {
             self.own.reinit(&b);
@@ -533,11 +582,14 @@ impl<'a> Typer<'a> {
         let head = ts[0];
         let one = |s: &str| -> BTreeSet<String> { [s.to_string()].into_iter().collect() };
         if head.text == "_" {
+            self.wildcard_drop(pat, st, head);
             return (BTreeSet::new(), true);
         }
         if head.text == "otherwise" {
             if ts.len() >= 3 {
                 env_set(env, &ts[2].text, st.clone(), false, "pattern");
+            } else {
+                self.wildcard_drop(pat, st, head);
             }
             return (BTreeSet::new(), true);
         }
@@ -553,6 +605,7 @@ impl<'a> Typer<'a> {
             return (one(&head.text), false);
         }
         if pat.kid(0).map_or(false, |k| k.is("literal")) {
+            if head.kind == Kind::Dec && crate::effects::lowering_allocates("decimal_literal") { self.eff.add("alloc", "proved", Some(head)); }
             let lt = self.stamp_literal(literal_type(pat.tokens()[0]));
             if known(st) {
                 let a = if is_strlit(&lt) { string_view() } else { lt };
@@ -591,7 +644,7 @@ impl<'a> Typer<'a> {
             let mut inner = unknown("");
             match st {
                 Type::Named(n) if n.package.is_empty() && n.name == "Outcome" && !n.args.is_empty() => {
-                    inner = if head.text == "success" { n.args[0].clone() } else { named("Failure") };
+                    inner = if head.text == "success" { n.args[0].clone() } else { with_failures(named("Failure"), failure_set(st)) };
                 }
                 _ => {
                     if known(st) {
@@ -611,7 +664,8 @@ impl<'a> Typer<'a> {
                 let displays = diagnostic_types(&[&st, &named("Failure")]);
                 self.typ("E-TYP-040", format!("`is` pattern against {}, which is not a {expected}", displays[0], expected = displays[1]), head, &displays[1], &displays[0], "is", "LANG-06-01");
             }
-            let ename = ts[1].text.clone();
+            let ei = if ts.len() > 3 && ts[1].kind == Kind::Lower && ts[2].text == "." { 3 } else { 1 };
+            let ename = ts[1..=ei].iter().map(|t| t.text.as_str()).collect::<String>();
             let ed = self.dc.table.get(&ename).cloned();
             let payload: BTreeMap<String, Type> = match &ed {
                 Some(ed) if ed.kind == "error" => ed.payload.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
@@ -627,11 +681,12 @@ impl<'a> Typer<'a> {
                 None => vec![],
             };
             let _ = payload;
-            self.pattern_fields(pat, &order, env, moving, ts[1], &ename, false);
+            self.pattern_fields(pat, &order, env, moving, ts[ei], &ename, false, None);
+            let fs = ed.as_ref().map(|d| FailureSet::singleton(named_of_decl(d, vec![]).named_ref().unwrap().interface_key())).unwrap_or_else(FailureSet::open);
             if let Some(i) = words.iter().position(|w| w == "as") {
-                env_set(env, &ts[i + 1].text, named("Failure"), false, "pattern");
+                env_set(env, &ts[i + 1].text, with_failures(named("Failure"), fs.clone()), false, "pattern");
             }
-            return (BTreeSet::new(), false);
+            return (fs.identities, false);
         }
         if head.text == "(" {
             let items: Vec<Type> = match st {
@@ -663,6 +718,8 @@ impl<'a> Typer<'a> {
                 let t = fields.get(&k.text).cloned().unwrap_or_else(|| unknown(""));
                 self.pattern(*p, &t, env, moving);
             }
+            let rest: Vec<(String, Type)> = fields.iter().filter(|(f, _)| !keys.iter().any(|k| k.text == **f)).map(|(f, t)| (f.clone(), t.clone())).collect();
+            self.left_out_drop(&rest, head, "the record pattern");
             return (BTreeSet::new(), subs.iter().all(|p| self.irrefutable(*p)));
         }
         if head.kind == Kind::Upper {
@@ -678,7 +735,8 @@ impl<'a> Typer<'a> {
                     };
                     let mm = self.recv_subst(st, d);
                     let fields: Vec<(String, Type)> = payload.iter().map(|(k, v)| (k.clone(), self.subst(v, &mm))).collect();
-                    let covs = self.pattern_fields(pat, &fields, env, moving, head, &format!("{}.{}", d.name, head.text), false);
+                    let what = format!("the variant pattern `{}`", head.text);
+                    let covs = self.pattern_fields(pat, &fields, env, moving, head, &format!("{}.{}", d.name, head.text), false, Some(&what));
                     // D-79: a variant is covered by irrefutable payload patterns, or, for a one-field payload, by refutable
                     // ones that cover the field's cases together (`Flag(true)` and `Flag(false)`)
                     if self.field_patterns(pat).iter().all(|fp| self.irrefutable(*fp)) {
@@ -696,15 +754,30 @@ impl<'a> Typer<'a> {
                         return (BTreeSet::new(), false);
                     }
                     let mat = |arm: &str| Json::obj([("missing_variants", Json::Arr(vec![])), ("arm_set", Json::str(arm))]);
+                    self.class_pattern_uses.insert((head.line, head.col));
                     if !moving {
                         self.rec("E-MAT-002", format!("destructuring class {} needs `match move` / `let … = move` (9.8)", d.name), "LANG-09-06", head, mat(&d.name));
                     }
                     if d.has_cleanup {
                         self.rec("E-MAT-002", format!("class {} has a cleanup and cannot be destructured", d.name), "LANG-09-06", head, mat(&d.name));
                     }
+                    if self.foreign(d) {
+                        // a class pattern names every field, so like the constructor it needs them all visible here (9.8; D-882)
+                        let hidden: Vec<String> = d.fields.iter().filter(|(_, (_, exp, _))| !exp).map(|(f, _)| f.clone()).collect();
+                        if !hidden.is_empty() {
+                            let s = if hidden.len() > 1 { "s" } else { "" };
+                            let list = hidden.iter().map(|h| format!("`{h}`")).collect::<Vec<_>>().join(", ");
+                            self.rec("E-NAM-004", format!("class pattern {}(…) is not usable here: field{s} {list} not exported ({} is declared in {})", d.name, d.name, d.module), "LANG-09-02", head, Self::nam(&d.name, hidden));
+                        }
+                    }
                     let mm = self.recv_subst(st, d);
                     let fields: Vec<(String, Type)> = d.fields.iter().map(|(k, v)| (k.clone(), self.subst(&v.0, &mm))).collect();
-                    self.pattern_fields(pat, &fields, env, moving, head, &d.name.clone(), true);
+                    let saved_owner = self.pattern_owner;
+                    if !moving || d.has_cleanup {
+                        self.pattern_owner = (false, None); // the destructure is refused already (E-MAT-002)
+                    }
+                    self.pattern_fields(pat, &fields, env, moving, head, &d.name.clone(), true, None);
+                    self.pattern_owner = saved_owner;
                     // D-79: a class destructure always matches only when every field pattern is irrefutable
                     let always = self.field_patterns(pat).iter().all(|fp| self.irrefutable(*fp));
                     return (BTreeSet::new(), always);
@@ -887,9 +960,10 @@ impl<'a> Typer<'a> {
         }
     }
 
-    /// Bind each field pattern; return each typed field pattern's (covered cases, is catch-all) in order (D-79).
+    /// Bind each field pattern; return each typed field pattern's (covered cases, is catch-all) in order (D-79). With
+    /// `drops_rest` (a variant pattern), each payload field the pattern leaves out is matched by `_` (9.8; D-986).
     #[allow(clippy::too_many_arguments)]
-    pub fn pattern_fields(&mut self, pat: N<'a>, fields: &[(String, Type)], env: &Env, moving: bool, tok: &Token, label: &str, require_all: bool) -> Vec<(BTreeSet<String>, bool)> {
+    pub fn pattern_fields(&mut self, pat: N<'a>, fields: &[(String, Type)], env: &Env, moving: bool, tok: &Token, label: &str, require_all: bool, drops_rest: Option<&str>) -> Vec<(BTreeSet<String>, bool)> {
         let mut covs: Vec<(BTreeSet<String>, bool)> = vec![];
         let pfs = match pat.find("patternFields") {
             Some(pf) => pf.child_nodes("patternField"), // its own, not a nested pattern's
@@ -931,7 +1005,33 @@ impl<'a> Typer<'a> {
                 self.typ("E-TYP-050", format!("destructure of {label} lacks field{s} {}", missing.join(", ")), tok, &missing.join(", "), "absent", label, "LANG-09-06");
             }
         }
+        if let Some(what) = drops_rest {
+            let rest: Vec<(String, Type)> = fields.iter().filter(|(f, _)| !seen.contains(f)).cloned().collect();
+            self.left_out_drop(&rest, tok, what);
+        }
         covs
+    }
+
+    /// A payload or record field that a variant or record pattern leaves out (a bare `Has`, `Both(a: a)`, `{ n: n }`)
+    /// is matched by `_` (9.8, X-876; D-986): in a pattern that owns what it matches it is destroyed, so a linear one is
+    /// E-OBL-001 and a `Failure` is discharged, adding `recovers` (10.4; D-979), as `_` written out would be.
+    fn left_out_drop(&mut self, rest: &[(String, Type)], tok: &Token, what: &str) {
+        if !self.pattern_owner.0 {
+            return;
+        }
+        for (fname, ft) in rest {
+            let s = strip(ft).clone();
+            if !known(&s) {
+                continue;
+            }
+            if core_name(&s) == Some("Failure") {
+                self.discharges.push((tok.line, "left-out failure field".into())); // discharged: recovers effect (D-986)
+                self.eff.add("recovers", "proved", Some(tok));
+            } else if self.is_linear(ft) {
+                let origin = format!("{}:{}", tok.line, tok.col);
+                self.obl_err("E-OBL-001", format!("{what} leaves out the linear field `{fname}` ({}), so it is destroyed here without being consumed: a left-out field is matched by `_`; name it in the pattern and consume it (9.8)", s.show()), tok, &origin, fname, "LANG-10-01");
+            }
+        }
     }
 
     pub fn names_in(&self, pat: N<'a>) -> Vec<String> {

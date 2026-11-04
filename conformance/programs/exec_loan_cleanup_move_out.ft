@@ -22,7 +22,7 @@ func consume(console: Shared[Console], t: owned Token) {
 }
 
 func moved(console: Shared[Console]) {
-  let own = Token(label: "moved" as String, console: console.retain())
+  let own = Token(label: "moved", console: console.retain())
   {
     let a = alias own
     console.print("lent ${a.label}")
@@ -46,7 +46,7 @@ func popped(console: Shared[Console]) {
 }
 
 func matched(console: Shared[Console]) {
-  let own = Token(label: "matched" as String, console: console.retain())
+  let own = Token(label: "matched", console: console.retain())
   {
     let a = alias own
     console.print("lent ${a.label}")

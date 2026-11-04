@@ -89,7 +89,11 @@ def main(argv):
     diag = [l for l in tested if is_diag(l)]
     # then the plan step's records (E-EFF-030), which check never writes (PROG-VM-04)
     plan = [l for l in diag if json.loads(l)["code"] == "E-EFF-030"]
-    expect("test writes the records check writes, before anything runs (then the plan step's)", [l for l in diag if l not in plan] == piped and len(plan) == 1, f"{len(diag)} against {len(piped)}")
+    # one plan record for each corpus program whose header expects E-EFF-030 and that check leaves to the plan step
+    checked_plan = {json.loads(l)["file"] for l in piped if json.loads(l)["code"] == "E-EFF-030"}
+    plan_programs = {f for f in files if "E-EFF-030" in open(os.path.join(ROOT, f), encoding="utf-8").readline() and f not in checked_plan}
+    expect("test writes the records check writes, before anything runs (then the plan step's)", [l for l in diag if l not in plan] == piped and sorted(json.loads(l)["file"] for l in plan) == sorted(plan_programs) and plan_programs,
+           f"{len(diag)} against {len(piped)}; plan records for {sorted(json.loads(l)['file'] for l in plan)}, expected for {sorted(plan_programs)}")
     # 2. pipe, terminal and the override
     sample = [f for f in STATUS_FIXTURES] + ["conformance/programs/syntax_semicolon.ft", "conformance/programs/syntax_logical_then_coalesce.ft"]
     as_json = run([FORTISC, "check", "--format", "json"] + sample).stdout

@@ -1,0 +1,6 @@
+// accept
+// covers: LANG-14-06
+import fortis.host { Clock }
+test "table" (clock: Clock) cases {
+  "one": { n: 1 }
+} as row { expect row.n == 1 }

@@ -1,0 +1,6 @@
+{
+  "args": [
+    "--api-baseline",
+    "{old}"
+  ]
+}

@@ -117,8 +117,8 @@ def main(argv):
                m1.get("target", {}).get("feature_set") and fns and all(set(v) == {"effects", "authorities"} for v in fns.values()), m1.get("target"))
         crate_graph = subprocess.run(["cargo", "metadata", "--offline", "--format-version", "1"], capture_output=True, text=True, cwd=gen)
         pkgs = sorted(p["name"] for p in json.loads(crate_graph.stdout)["packages"]) if crate_graph.returncode == 0 else []
-        expect("the crate graph holds only the generated crate and the toolchain's vendored runtime crates, none with a build script",
-               pkgs == ["fb_orders", "fortis-native", "fortis-runtime"], pkgs)
+        expect("the crate graph holds only the generated crate and the toolchain's vendored support crates, none with a build script",
+               pkgs == ["fb_orders", "fortis-diag", "fortis-native", "fortis-runtime"], pkgs)
         # 1, in one checkout: where a package lies does not reach its executable (D-302). Two copies build to the
         # same bytes, and neither executable holds the directory it was built from.
         places = [os.path.join(work, "here", "orders"), os.path.join(work, "a-second-place", "deeper", "orders")]

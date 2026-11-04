@@ -12,6 +12,11 @@ pure func all(self, holds: pure fn(T) Bool) Bool
 pure func find(self, holds: pure fn(T) Bool) (alias T from self)?
 pure func indexWhere(self, holds: pure fn(T) Bool) Int?
 pure func contains(self, target: T) Bool where T implements Equatable
+pure try func sumOf(self, value: pure fn(T) Int) Int
+pure func countBy(self, holds: pure fn(T) Bool) Int
+pure func minBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable
+pure func maxBy[K](self, key: pure fn(T) K) T? where T implements Copyable, K implements Comparable
+pure func toSet(self) Set[T] where T implements Copyable, T implements Hashable
 pure func sortedBy[K](self, key: pure fn(T) K) List[T] where T implements Copyable, K implements Comparable
 pure func enumerate(self) List[(Int, T)] where T implements Copyable
 pure func zip[U](self, other: ListView[U]) List[(T, U)] where T implements Copyable, U implements Copyable

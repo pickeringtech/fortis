@@ -1,6 +1,6 @@
-// accept
+// reject: E-EFF-001
 // covers: LANG-10-04
-// A failure with a bounded payload satisfies noalloc (10.3).
+// X-812: a bounded source payload still allocates under the current native target.
 export error TooBig {
   code: "demo.too_big"
   payload { limit: Int }

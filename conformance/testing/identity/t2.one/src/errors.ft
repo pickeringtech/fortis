@@ -1,0 +1,5 @@
+// accept
+export error Problem {
+  code: "shared.problem"
+}
+export try func problem() Int { fail Problem() }

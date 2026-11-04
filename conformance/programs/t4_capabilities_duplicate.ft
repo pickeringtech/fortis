@@ -1,0 +1,4 @@
+// reject: E-TST-002
+// covers: LANG-14-06
+import fortis.host { Clock }
+test "duplicate" (a: Clock, b: Clock) { expect true }

@@ -39,7 +39,7 @@ func copied(console: Console) {
   }
   let first = match xs.get(1) {
     present(w) => copy w
-    null => Item(label: "none" as String)
+    null => Item(label: "none")
   }
   let v = xs.pop()
   console.print("${c?.label ?? "none"} ${first.label} ${v?.label ?? "none"}")
@@ -90,7 +90,7 @@ func mapKey(console: Console) {
   m.set("k" as String, "v" as String)
   let mut key = "k" as String
   let v = m.get(key)
-  key = "j" as String
+  key = "j"
   console.print("${v ?? "none"} ${key}")
 }
 

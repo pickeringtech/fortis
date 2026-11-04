@@ -20,12 +20,12 @@ class Member {
 
 func noisy(console: Console, label: StringView) String {
   console.print("fallback ${label}")
-  return "fb" as String
+  return "fb"
 }
 
 func noisyItem(console: Console) Item {
   console.print("fallback item")
-  return Item(name: "fb" as String)
+  return Item(name: "fb")
 }
 
 func show(console: Console, label: StringView, s: String) {
@@ -38,14 +38,14 @@ func showItem(console: Console, label: StringView, it: Item) {
 
 func maybe(given: Bool) String? {
   if given {
-    return "oo" as String
+    return "oo"
   }
   return null
 }
 
 func maybeItem(given: Bool) Item? {
   if given {
-    return Item(name: "o" as String)
+    return Item(name: "o")
   }
   return null
 }
@@ -73,23 +73,23 @@ func lentItem(console: Console, given: Bool, ys: List[Item]) {
 }
 
 func main(console: Console) {
-  let named = Member(nick: "ann" as String)
+  let named = Member(nick: "ann")
   let plain = Member(nick: null)
   console.print("label ${named.label()}")
   console.print("label ${plain.label()}")
   let mut ys: List[String] = List.default()
   ys.push("yo" as String)
   let none: List[String] = List.default()
-  console.print("text ${nestedText(null, ys, "dd" as String)}")
-  console.print("text ${nestedText(null, none, "dd" as String)}")
-  console.print("text ${nestedText("oo" as String, ys, "dd" as String)}")
+  console.print("text ${nestedText(null, ys, "dd")}")
+  console.print("text ${nestedText(null, none, "dd")}")
+  console.print("text ${nestedText("oo", ys, "dd")}")
   let mut items: List[Item] = List.default()
   items.push(Item(name: "b" as String))
   let noItems: List[Item] = List.default()
-  console.print("item ${nestedItem(items, Item(name: "d" as String)).name}")
+  console.print("item ${nestedItem(items, Item(name: "d")).name}")
   console.print("item ${nestedItem(noItems, noisyItem(console)).name}")
-  console.print("param ${param("p" as String, "dd" as String)}")
-  console.print("param ${param(null, "dd" as String)}")
+  console.print("param ${param("p", "dd")}")
+  console.print("param ${param(null, "dd")}")
   lent(console, true, ys)
   lent(console, false, ys)
   lent(console, false, none)

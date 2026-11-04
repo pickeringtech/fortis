@@ -4,9 +4,9 @@
   "normative": "Language Reference 11.6, 15",
   "adapter": "compiler/crates/fortis-native/src/host.rs",
   "handle": {
-    "representation": "a Copy struct holding a reference to a SplitMix64 state cell that lives for the program (one pointer)",
+    "representation": "a Copy handle selecting the live or test-owned SplitMix64 state",
     "ownership": "every copy of a handle draws from the same stream; `seeded` creates an independent stream",
-    "created_by": "Host.capabilities(), called once by main (11.6); every other handle of this type is derived from that one"
+    "created_by": "Runtime entry parameters or one Host.capabilities() call in main (11.6); deterministic test parameters are the other creation point (14, X-817)."
   },
   "operations": {
     "below": {

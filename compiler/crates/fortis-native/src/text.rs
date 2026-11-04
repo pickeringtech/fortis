@@ -77,7 +77,7 @@ pub fn words(s: &str) -> Vec<String> {
 }
 
 // The everyday text operations (6.6, X-479) are the runtime's own: the VM calls the same functions.
-pub use fortis_runtime::text::{ascii_lower, ascii_upper, find, lines, replace, split, trim, trim_end, trim_start};
+pub use fortis_runtime::text::{ascii_lower, ascii_upper, find, lines, replace, split, split_once, trim, trim_end, trim_start};
 
 /// `s.startsWith(prefix)`.
 #[inline]

@@ -16,19 +16,24 @@ import elaboration  # noqa: E402
 import lexer  # noqa: E402
 import names  # noqa: E402
 import resolve  # noqa: E402
+import tree  # noqa: E402
 
 from checker.decls import DeclChecker, Session  # noqa: E402
 from checker.typer import Typer  # noqa: E402
 
 CODES = {
+    "E-NAM-008", "E-NAM-011",  # test-only package paths and ignored-source warning (R24)
+    "E-NAM-007",  # baseline/strict unused-import lint, collected separately (X-809)
     "E-NAM-001", "E-NAM-003", "E-NAM-004", "E-NAM-010",                       # names and visibility (DEL-06, DEL-07)
     "E-TYP-010", "E-TYP-020", "E-TYP-030",                                    # DEL-07 / DEL-10 declaration-level
     "E-TYP-060", "E-TYP-070", "E-TYP-080", "E-TYP-090", "E-TYP-100",          # DEL-10
     "E-OWN-030", "E-MIX-001",                                                 # DEL-10
-    "E-NAM-002", "E-MAT-001", "E-MAT-002", "E-MAT-003", "E-TYP-050", "E-TYP-110", "E-TYP-120", "E-TYP-130",   # DEL-12
+    "E-NAM-002", "E-MAT-001", "E-MAT-002", "E-MAT-003", "E-TYP-050", "E-TYP-110", "E-TYP-120", "E-TST-001", "E-TST-002", "E-TST-003", "E-TYP-130",   # DEL-12
     "E-TYP-160",                                                                                  # DEL-40: uninferred type arguments (6.10, X-128)
     "E-TYP-170", "E-TYP-171",                                                                     # Language 1.0 limits (6.10, X-180)
     "E-TYP-172",                                                                                  # dynamic eligibility (9.5, LANG-09-07)
+    "E-EFF-040", "E-EFF-070", "E-EFF-080",  # API and opt-in lint warnings (X-807)
+    "E-EFF-060",  # written failure-set bounds (10.1, X-805)
     "E-EFF-050",                                                                                  # contradictory contract (11.5)
     "E-TYP-180", "E-TYP-181",                                                                     # v0.1 R18: conversions, `as` (6.13, X-475)
     "E-TYP-182", "E-TYP-183", "E-TYP-184",                                                        # v0.1 R18: declared `convert` members (6.13, X-551)
@@ -57,6 +62,8 @@ PARTIAL = {"E-TYP-040": "expression typing (DEL-12); unjudged only where a type 
 
 INFERRED_HEADS = {}
 LAMBDA_MODES = {}
+LAMBDA_MODIFIERS = {}
+FUNCTION_MODIFIERS = {}
 
 
 def elaborate_captures(mtree, file: str):
@@ -86,20 +93,37 @@ def check_tree(lib: names.Library, mtree, file: str, module: str = "main", packa
     # a module of a package (a non-empty `package`) is judged by the manifest's entry (resolve.py `check_entry`);
     # a module checked on its own is its package's entry module (LR 4.6, D-51.2)
     r = names.Resolver(lib, file, entry=not package)
+    r.test_module = module in lib.test_modules
+    r.defer_import_lints = True
     records = list(r.resolve_module(mtree))
     dc = DeclChecker(lib, file, module, package, session, entry)
     dc.load(mtree)
     dc.check()
+    from checker import snapshots
+    snapshots.records(dc, mtree)                # snapshot names and places (14, X-858)
     ty = Typer(dc)
     if RECORD_TYPES:
         ty.node_types = {}
     ty.run(mtree)
+    records += r.finish_bare_variants(ty.bare_variant_uses, ty.compared_variants)
+    records += r.finish_class_patterns(ty.class_pattern_uses)
     INFERRED_HEADS[os.path.abspath(file)] = dict(ty.inferred_heads)
     LAMBDA_MODES[os.path.abspath(file)] = dict(ty.lambda_modes)
+    LAMBDA_MODIFIERS[os.path.abspath(file)] = dict(ty.lambda_modifiers)
+    FUNCTION_MODIFIERS[os.path.abspath(file)] = dict(ty.function_modifiers)
+    for decl in dc.table.decls.values():
+        path = file if decl.module == module else getattr(lib.modules.get(decl.module), 'file', None)
+        if path is None:
+            continue
+        for sig in ([decl.sig] if decl.sig is not None else []) + list(decl.methods.values()):
+            if sig.contracts and sig.node is not None:
+                at = tree.tokens(sig.node)[0]
+                FUNCTION_MODIFIERS.setdefault(os.path.abspath(path), {})[(at.line, at.col)] = sig.modifiers
     global LAST_ELABORATIONS, LAST_TYPER, LAST_DC
     LAST_ELABORATIONS = list(ty.elaborations)
     LAST_TYPER, LAST_DC = ty, dc
     IMPLIED[file] = set(ty.implied_fails)
+    SNAPSHOT_KINDS[file] = dict(ty.snapshot_kinds)
     CONVERSIONS[os.path.abspath(file)] = dict(ty.conversions)
     for key in [key for key in MIXIN_CONVERSIONS if key[1] == os.path.abspath(file)]:
         del MIXIN_CONVERSIONS[key]
@@ -110,6 +134,7 @@ def check_tree(lib: names.Library, mtree, file: str, module: str = "main", packa
 MIXIN_CONVERSIONS: Dict[tuple, dict] = {}  # lexical file, applying file and class -> per-application conversion facts
 CONVERSIONS: Dict[str, dict] = {}    # absolute file -> resolved `as` rows (newtypes erase their runtime identity)
 IMPLIED: Dict[str, set] = {}        # file -> the positions of its test bodies' calls with an implied `or fail` (14; D-319)
+SNAPSHOT_KINDS: Dict[str, dict] = {}  # file -> (line, column) of each snapshot `expect` -> text, lines or display (14, X-859)
 LAST_ELABORATIONS: List[str] = []   # aspect elaboration records of the last checked module (golden tests, LANG-11-09)
 RECORD_TYPES = False                 # when set, the typer records each expression's type (experimental lowering, DEL-25)
 LAST_TYPER = None
@@ -132,6 +157,12 @@ def package_libs(ps: resolve.PackageSet):
     session = Session()                            # the package modules' tables, built once for this check
     for p in ps.packages.values():                 # every library is complete before any module is checked
         lib = libs[p.identity]
+        for m in p.modules.values():
+            for imp in m.imports:
+                pkg_name, rest = ps.split(p, imp["path"])
+                if pkg_name == p.name and p.is_test_path(".".join(rest) if rest else (p.root or "")):
+                    lib.test_modules.add(".".join(imp["path"]))
+        lib.test_modules.update(f"{p.name}.{m}" for m in p.test_paths)
         visible = dict(ps.visible_packages(p))
         visible[p.name] = p
         for q in visible.values():
@@ -162,38 +193,60 @@ def seed_inferred_consts(ps: resolve.PackageSet, libs, session: Session, entry: 
             break
 
 
-def check_package_set(ps: resolve.PackageSet) -> List[dict]:
+def check_package(ps: resolve.PackageSet, lint_options=None) -> List[dict]:
+    """Load/name findings and the type pass; warnings never suppress a judgement."""
+    records = ps.run()
+    if not any(r.get("severity") == "error" for r in records):
+        records += check_package_set(ps, lint_options)
+    return records
+
+
+def check_package_set(ps: resolve.PackageSet, lint_options=None) -> List[dict]:
     """Every module of every package in the set, each seeing exactly the packages visible to it."""
     out: List[dict] = []
     entry = entry_key(ps)
     libs, session = package_libs(ps)
     seed_inferred_consts(ps, libs, session, entry)
     for p in ps.packages.values():
+        from checker import api
+        package_options = lint_options or (api.Options() if "lint" in p.manifest else None)
         for m in p.modules.values():
             if m.tree is None:
                 continue
             key = f"{p.name}.{m.path}"
-            out += check_tree(libs[p.identity], m.tree, os.path.relpath(m.file, ROOT), key, p.identity, session, entry)
+            # Facts use source identity, never the caller-relative diagnostic spelling (D-668).
+            source_file = os.path.abspath(m.file)
+            display_file = resolve.rel(source_file)
+            if package_options is None:
+                records = check_tree(libs[p.identity], m.tree, source_file, key, p.identity, session, entry)
+            else:
+                from checker import api
+                opts = package_options.with_project(p.lint)
+                records = names.with_import_lints(opts.strict, lambda: check_tree(libs[p.identity], m.tree, source_file, key, p.identity, session, entry))
+                if p is ps.root and not any(r.get("severity") == "error" for r in records):
+                    records += api.lints(LAST_TYPER, m.tree, opts.strict, opts.local)
+            IMPLIED[display_file] = IMPLIED[source_file]
+            SNAPSHOT_KINDS[display_file] = SNAPSHOT_KINDS[source_file]
+            for record in records:
+                if record.get("file") == source_file:
+                    record["file"] = display_file
+            out += records
     # modules that use the Dependency injection kit were read elaborated (project.py); its findings join the
     # core's as fortis-di reports them (D-90)
     return elaboration.report(out, [m for p in ps.packages.values() for m in p.modules.values()])
 
 
 def check_package_set_plans(ps: resolve.PackageSet) -> List[dict]:
-    """The plan step (PROG-VM-04) of every module of the root package, each seeing exactly the packages visible to
-    it as check_package_set gives them: an imported type (a sibling's alias of `Int`) resolves as the checker
-    resolves it, so a trivial field is not wrongly held allocating (a standalone plan context cannot see the
-    sibling's modules). The root package's modules are the step's scope, as in production (fortis-types
-    plans::check_path walks the directory's own src/); a dependency's modules were plan-checked as their own
-    package."""
+    """Apply the application's native plan to every loaded package, including dependencies.
+    Each module retains its own visibility and policy-site identity (LR 11.4, X-761)."""
     from . import plans
     out: List[dict] = []
     entry = entry_key(ps)
     libs, session = package_libs(ps)
-    p = ps.root
-    for m in p.modules.values():
-        if m.tree is None:
-            continue
-        key = f"{p.name}.{m.path}"
-        out += plans.check_module(libs[p.identity], m.tree, os.path.relpath(m.file, ROOT), key, p.identity, session, entry)
+    for p in ps.packages.values():
+        for m in p.modules.values():
+            if m.tree is None:
+                continue
+            key = f"{p.name}.{m.path}"
+            out += plans.check_module(libs[p.identity], m.tree, os.path.relpath(m.file, ROOT), key, p.identity, session, entry)
     return out

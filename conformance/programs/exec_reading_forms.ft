@@ -1,0 +1,48 @@
+// execute: Ann|Ann|nobody|true true true true|3|large:2|caught reading.missing|caught conversion.parse|caught refinement.out_of_range|caught conversion.out_of_range|3|field 4
+// requires: runtime
+// covers: LANG-06-01, LANG-06-08, LANG-06-14, LANG-10-03
+// X-780, X-781, X-783, X-784: contextual text, both equality operands, owned split and direct refined parse.
+import fortis.host { Console }
+
+error BadOrder {
+  code: "reading.missing"
+  message: "missing separator"
+}
+enum Size derive Equatable { Small
+  Large }
+class Person { name: String }
+func identity[T](value: owned T) T => move value
+func name() String => "Ann"
+func optional() String? => "Ann"
+try func order(line: StringView) String {
+  let (size, text) = line.splitOnce(",") or fail BadOrder()
+  let quantity = text as Int<1..9> or fail
+  return "${size}:${quantity}"
+}
+recovers func show(console: Console, result: owned Outcome[String]) {
+  let text = move result catch problem { recover "caught ${problem.code}" }
+  console.print(text)
+}
+try recovers func main(console: Console) {
+  console.print(name())
+  let person = Person(name: identity("Ann"))
+  console.print(person.name)
+  let absent: String? = null
+  console.print(absent ?? "nobody")
+  let size: Size = Large
+  let maybeSize: Size? = Size.Large
+  console.print("${size == Large} ${Small != size} ${Large == maybeSize} ${maybeSize == Large}")
+  let sizes: List[Size] = List.of(Large, Small, Large)
+  console.print("${sizes.count()}")
+  show(console, order("large,2"))
+  show(console, order("large"))
+  show(console, order("large,no"))
+  show(console, order("large,10"))
+  show(console, order("large,9223372036854775808"))
+  let (empty, rest) = "abc".splitOnce("") or fail BadOrder()
+  discard empty
+  console.print("${rest.scalarCount()}")
+  let Person(name: field) = Person(name: "field")
+  let { number: part } = { number: 4 }
+  console.print("${field} ${part}")
+}

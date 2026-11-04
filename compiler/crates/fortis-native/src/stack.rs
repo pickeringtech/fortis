@@ -22,6 +22,7 @@ fn here() -> usize {
 /// Record the program's stack base (at its entry).
 #[inline(never)]
 pub fn init() {
+    fortis_runtime::output::install_panic_drain();
     BASE.store(here(), Ordering::Relaxed);
 }
 

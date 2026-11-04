@@ -1,0 +1,4 @@
+name: t3.app
+version: 1.0.0
+dependencies:
+  t3.dep: "1.0.0"

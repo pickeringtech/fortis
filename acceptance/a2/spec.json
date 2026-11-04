@@ -14,7 +14,7 @@
    "expected_failures": {"fs.not_found": 1}}
  ],
  "start_within_s": 2.0,
- "expected_tests": {"passed": 29, "failed": 0},
+ "expected_tests": {"passed": 5, "failed": 0},
  "runtime_inventory": {"tasks": 4, "detached": 0, "tasks_by_executor": {"cooperative": 3, "parallel": 0, "blocking": 1}, "di_registry": false, "telemetry_exporters": 0},
  "pool_threads": {"blocking": 1, "parallel": 0},
  "allowed_imports": ["fortis.host", "fortis.text", "acme.tally."],

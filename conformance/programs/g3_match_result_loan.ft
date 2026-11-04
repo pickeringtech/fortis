@@ -1,0 +1,9 @@
+// reject: E-OWN-010
+// X-802: consumption preserves every onward loan.
+class Cell { export value: Int }
+func use() { let mut xs = List.of(Cell(value: 1))
+  let o = xs.get(0)
+  let saved = match move o { present(v) => present(v)
+    null => null }
+  xs.push(Cell(value: 2))
+  let seen_saved = alias saved }

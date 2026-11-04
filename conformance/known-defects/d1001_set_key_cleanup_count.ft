@@ -1,0 +1,40 @@
+// D-1001: natively, the cleanup of a Set element or a Map key runs twice (the native map keeps the key twice), and
+// the VM never destroys a duplicate that Set.add rejects; the interpreter destroys each value once. Verdicts agree;
+// the cleanup records and step counts differ. v0.1.0 the same.
+// a set of values whose cleanup reports: how many cleanups run, with no failure anywhere
+export error Oops {
+    code: "t.oops"
+}
+
+func tell(n: Int) Int {
+    report Oops()
+    return n
+}
+
+class Tag derive Equatable, Hashable {
+    n: Int
+    cleanup(editable self) {
+        discard tell(self.n)
+    }
+}
+
+test "a set, passing" {
+    let mut s: Set[Tag] = Set.default()
+    discard s.add(Tag(n: 1))
+    discard s.add(Tag(n: 2))
+    expect s.count() == 2
+}
+
+test "a set, adding a duplicate" {
+    let mut s: Set[Tag] = Set.default()
+    discard s.add(Tag(n: 1))
+    discard s.add(Tag(n: 1))
+    expect s.count() == 1
+}
+
+test "a map keyed by tags" {
+    let mut m: Map[Tag, Int] = Map.default()
+    m.set(Tag(n: 1), 1)
+    m.set(Tag(n: 2), 2)
+    expect m.count() == 2
+}

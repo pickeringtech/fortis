@@ -14,7 +14,7 @@ class Target derive convert from Source {
   export label: String
 }
 
-class Legacy derive From[Source] {
+class Legacy derive convert from Source {
   export label: String
   export count: Int
 }
@@ -39,14 +39,14 @@ class Output derive convert from Input {
 }
 
 func toLegacy(source: Source) Legacy {
-  return source.to()
+  return source as Legacy
 }
 
 try func main(console: Console) {
   let count = 7 as Int32 or fail
-  let src = Source(label: "hello", count: count)
-  let a = Legacy.from(src)
-  let b: Target = src.to()
+  let src = Source(label: "hello", count)
+  let a = src as Legacy
+  let b: Target = src as Target
   let c = src as Target
   console.print("${a.label}/${b.count}/${c.label}")
   let old = toLegacy(src)

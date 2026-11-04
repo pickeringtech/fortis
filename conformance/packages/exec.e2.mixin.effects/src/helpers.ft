@@ -1,0 +1,9 @@
+// accept
+// covers: LANG-11-03
+// D-778: private helpers of an applied mixin reach a fixed point.
+func first() { second() }
+func second() { third() }
+func third() { fourth() }
+func fourth() { discard "x" as String }
+export mixin Worker { export func run(self) Int { first()
+  return 7 } }

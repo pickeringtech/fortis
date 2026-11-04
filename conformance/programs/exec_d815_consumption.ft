@@ -1,0 +1,72 @@
+// accept
+// requires: runtime
+// execute: 9|7|3|7|true|3|false:true:false:null:null:3|true|true|7
+// covers: LANG-06-08, LANG-06-11
+
+import fortis.host { Console }
+func classify(x: (Int?)?) Int {
+  return match x { present(y) => match y { present(n) => n
+    null => 7 }
+    null => 9 }
+}
+trivial class Box { value: (Int?)? }
+func main(console: Console) {
+  // absent
+  {
+    let inner: Int? = null
+    let x: (Int?)? = null
+    console.print("${classify(x)}")
+  }
+  // inner_absent
+  {
+    let inner: Int? = null
+    let x: (Int?)? = present(inner)
+    console.print("${classify(x)}")
+  }
+  // inner_present
+  {
+    let inner: Int? = null
+    let x: (Int?)? = present(present(3))
+    console.print("${classify(x)}")
+  }
+  // coalesce
+  {
+    let x: (Int?)? = present(null)
+    let y = x ?? present(4)
+    console.print("${y ?? 7}")
+  }
+  // if_layers
+  {
+    let x: (Int?)? = present(null)
+    if x != null { console.print("${x == null}") }
+  }
+  // if_inner
+  {
+    let x: (Int?)? = present(present(3))
+    if x != null { if x != null { console.print("${x}") } }
+  }
+  // equality_print
+  {
+    let a: (Int?)? = null
+    let b: (Int?)? = present(null)
+    let c: (Int?)? = present(present(3))
+    console.print("${a == b}:${b == b}:${b == c}:${a}:${b}:${c}")
+  }
+  // field_narrow
+  {
+    let box = Box(value: present(null))
+    if box.value != null { console.print("${box.value == null}") }
+  }
+  // copy_narrow
+  {
+    let x: (Int?)? = present(null)
+    if x != null { let y = copy x
+      console.print("${y == null}") }
+  }
+  // three_layers
+  {
+    let x: ((Int?)?)? = present(present(null))
+    let y = x ?? null
+    console.print("${classify(y)}")
+  }
+}

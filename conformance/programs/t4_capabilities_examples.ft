@@ -1,0 +1,5 @@
+// accept
+// covers: LANG-14-06
+import fortis.host { Clock }
+func f() Int => 1
+examples { test "example" (clock: Clock) { expect f() == 1 } }

@@ -1,0 +1,32 @@
+// accept
+// requires: runtime
+// execute: 7|0
+// covers: LANG-06-08, LANG-07-01
+
+import fortis.host { Console }
+
+class Amount {
+  export units: Int
+}
+
+class Posting {
+  export amount: Amount?
+}
+
+class Kept {
+  export amount: Amount
+}
+
+pure func keep(p: Posting) Int {
+  let amount = copy p.amount
+  if amount != null {
+    let k = Kept(amount: move amount)
+    return k.amount.units
+  }
+  return 0
+}
+
+func main(console: Console) {
+  console.print("${keep(Posting(amount: Amount(units: 7)))}")
+  console.print("${keep(Posting(amount: null))}")
+}

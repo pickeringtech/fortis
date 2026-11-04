@@ -78,8 +78,10 @@
   `Mutex[T]` or an atomic; cycles leak; neither `Shared` nor `Weak` is linear. A `Shared[A]` of an authority
   carries `A` (LR 11.6).
 - Destruction order (LR 7.9): block exit = loans end, `defer`s last-first, locals in reverse initialisation;
-  assignment = evaluate new, drop old, store; temporaries at statement end in reverse creation; a class value =
-  its `cleanup`, then fields in declaration order. Only an owner destroys: a loan's end (`xs.get(0)`, `alias p`, a
+  assignment = evaluate new, drop old, store; temporaries at statement end in reverse creation (including an
+  unbound closure that owns a capture, and a type-parameter or `dynamic` value); a class value = its `cleanup`,
+  then fields in declaration order. An exit from an owning `for`'s body destroys its current item, then the items
+  not yet visited, then the blocks left. Only an owner destroys: a loan's end (`xs.get(0)`, `alias p`, a
   `from` result, a parameter that is not `owned`, a borrowed pattern or loop binding) runs no `cleanup`, which
   runs once per value, at its owner's destruction.
 

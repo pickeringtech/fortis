@@ -1,0 +1,25 @@
+// Mutation testing on both runners (R29): fortisc's tests/mutants.rs runs `fortis test --mutants` and
+// `fortisc test --mutants` on this package and compares their records. Its mutants are killed, survive (the
+// boundaries no test reaches), have no coverage (`unused`), and are stillborn (`10` -> `11` breaks `Int<0..10>`).
+export error TooMany {
+  code: "acme.too_many"
+}
+
+export pure try func discount(count: Int) Int fails TooMany {
+  if count > 100 {
+    fail TooMany()
+  }
+  if count >= 10 && count != 50 {
+    return 10
+  }
+  return 0
+}
+
+export pure func total(pennies: Int<0..10000>, count: Int<0..100>) Int {
+  let fee: Int<0..10> = 10
+  return pennies * count + fee - fee
+}
+
+pure func unused(flag: Bool) Bool {
+  return !flag
+}

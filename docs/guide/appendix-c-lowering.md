@@ -247,6 +247,50 @@ async func main(console: Console) {
 6
 ```
 
+## Programs native code now builds
+
+<!-- no-citation: the native backend's fixed and remaining defects, not language rules -->
+
+The shapes above are refused by design. Separately, the native backend used to fail on some programs that both
+checkers accept and that the interpreter and VM run; v0.2 fixes four of them. Each now builds natively and prints
+the same output on all three backends (D-186, D-346, D-831, D-832):
+
+- a helper that returns a mutex guard `from` its mutex, such as `lockIt` below; the lock is released when the
+  returned guard leaves scope;
+- a generic function returning an optional borrowed from a read parameter, such as `func first[T](xs: List[T])
+  T? from xs`, including nested optionals;
+- an `Optional.map` callback that returns an unannotated `null`, when the result flows into a concrete
+  optional type;
+- a generic function called with a borrowed optional and an owned optional of the same type; nothing is copied
+  or moved.
+
+```fortis
+// accept
+import fortis.host { Console }
+
+try func lockIt(m: Mutex[Int]) MutexGuard[Int] from m {
+  return m.lockBlocking() or fail
+}
+
+try func main(console: Console) {
+  let m = Mutex.create(5)
+  {
+    let g = lockIt(alias m) or fail
+    console.print("held ${g.get()}")
+  }
+  console.print("done")
+}
+```
+
+```output
+held 5
+done
+```
+
+Three native refusals remain in v0.2: a tuple argument that holds a loan (D-360), a binding that is a loan on
+one path and owned on another (D-361), and a class with a `Future[T]` field (D-864). Run those programs on the
+interpreter or the VM; [Known limitations](known-limitations.md) gives each one's workaround.
+
 ## What counts as allocation
 
 `noalloc` is decided by matching the lowering against a fixed list of allocation-free patterns, not by looking at

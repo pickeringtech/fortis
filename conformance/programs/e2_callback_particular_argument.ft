@@ -1,0 +1,4 @@
+// reject: E-EFF-020
+// covers: LANG-08-04, LANG-11-03, LANG-11-09
+func invoke(f: fn() Void) { f() }
+async func caller() { invoke(pure noalloc fn() {}) }

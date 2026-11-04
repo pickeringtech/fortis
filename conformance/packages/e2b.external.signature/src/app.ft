@@ -1,0 +1,6 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+import e2b.external.signature.remote { work }
+noalloc func apply() { work() }
+
+func main() {}

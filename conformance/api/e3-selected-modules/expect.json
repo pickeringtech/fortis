@@ -1,0 +1,8 @@
+{
+  "old": "root",
+  "new": "root",
+  "args": [
+    "--lint",
+    "no-local-mutation"
+  ]
+}

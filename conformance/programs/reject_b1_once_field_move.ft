@@ -1,0 +1,8 @@
+// reject: E-OWN-040, E-OBL-001
+// covers: LANG-08-04
+class Holder { export work: fn once() Int }
+func value() Int {
+  let h = Holder(work: fn once() Int => 3)
+  let f = move h.work
+  return move f()
+}

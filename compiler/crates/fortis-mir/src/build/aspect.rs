@@ -65,12 +65,14 @@ impl<'t, 'a> Builder<'t, 'a> {
                 }
                 match &info.base {
                     None => {
+                        let substitution = info.type_param.iter().map(|p| (p.clone(), target.ret.clone())).collect();
+                        for (_, pt, _) in &mut bound { *pt = self.ty.subst(pt, &substitution); }
                         let mut needs = Vec::new();
                         for (nn, nt, _) in &info.needs {
                             let want = base_name(strip(nt)).map(|s| s.to_string());
                             let p = target.params.iter().find(|p| base_name(strip(&target.locals[p.local as usize].ty)).map(|s| s.to_string()) == want);
                             if let Some(p) = p {
-                                needs.push((nn.clone(), nt.clone(), p.local));
+                                needs.push((nn.clone(), self.ty.subst(nt, &substitution), p.local));
                             }
                         }
                         out.push(Applied { decl: d.clone(), args: bound, needs });
@@ -120,7 +122,7 @@ impl<'t, 'a> Builder<'t, 'a> {
 
     /// A hook block as a `try` function over the aspect's parameters, its needs and the hook's own binding.
     fn hook_fn(&mut self, a: &Applied<'a>, kind: &str, blk: N<'a>, extra: Option<(String, Type)>, ret: Type, target: &str) -> BResult<String> {
-        let label = format!("aspect {} {kind}@{}", a.decl.name, line_of(blk));
+        let label = format!("aspect {} {kind}@{} for {}::{target}", a.decl.name, line_of(blk), self.ir_module);
         let name = self.qualified(&a.decl.module, &label);
         if self.prog.functions.iter().any(|f| f.name == name) {
             return Ok(name);
@@ -188,7 +190,11 @@ impl<'t, 'a> Builder<'t, 'a> {
         let line = sig.node.map(line_of).unwrap_or(0);
         let is_try = sig.has_mod("try");
         let target = self.target_fb(sig, label, self_t);
-        let chain = self.applied(&uses, &target)?;
+        // Constant function values and capture-free closures still need a local resolver frame.
+        self.fbs.push(Fb::new("aspect arguments", &self.ir_module, void(), false));
+        let chain = self.applied(&uses, &target);
+        self.fbs.pop();
+        let chain = chain?;
         let succ = sig.ret.clone();
         let outcome = |t: &Type| named_args("Outcome", vec![t.clone()]);
         // hook functions
@@ -197,6 +203,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         let mut handlers: Vec<Option<(String, String)>> = Vec::new();
         for a in &chain {
             let info = a.decl.aspect.as_ref().unwrap();
+            let substitution = info.type_param.iter().map(|p| (p.clone(), succ.clone())).collect();
             let mut bs = Vec::new();
             for blk in info.before.clone() {
                 bs.push(self.hook_fn(a, "before", blk, None, void(), label)?);
@@ -204,13 +211,16 @@ impl<'t, 'a> Builder<'t, 'a> {
             befores.push(bs);
             afters.push(match info.after.clone() {
                 Some((rn, rt, Some(blk))) => {
-                    let rt = if known(&rt) { rt } else { succ.clone() };
+                    let rt = if known(&rt) { self.ty.subst(&rt, &substitution) } else { succ.clone() };
                     Some((rn.clone(), self.hook_fn(a, "after", blk, Some((rn, rt)), void(), label)?))
                 }
                 _ => None,
             });
             handlers.push(match info.on_failure.clone() {
-                Some((fname, ht, Some(blk), _)) => Some((fname.clone(), self.hook_fn(a, "failure", blk, Some((fname, named("Failure"))), ht, label)?)),
+                Some((fname, ht, Some(blk), _)) => {
+                    let ht = if known(&ht) { self.ty.subst(&ht, &substitution) } else { succ.clone() };
+                    Some((fname.clone(), self.hook_fn(a, "failure", blk, Some((fname, named("Failure"))), ht, label)?))
+                },
                 _ => None,
             });
         }
@@ -224,7 +234,7 @@ impl<'t, 'a> Builder<'t, 'a> {
             let mut vs = Vec::new();
             for (pn, pt, v) in &a.args {
                 let l = fb.declare(&format!("{}.{pn}", a.decl.name), pt.clone(), false, LocalKind::Temp);
-                stmts.push(Stmt { line, temps: vec![], kind: StmtKind::Let { local: l, init: v.clone() } });
+                stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Let { local: l, init: v.clone() } });
                 vs.push((pn.clone(), l, pt.clone()));
             }
             vals.push(vs);
@@ -245,7 +255,7 @@ impl<'t, 'a> Builder<'t, 'a> {
             let _ = fb;
             let call = Expr::new(ExprKind::Call { callee: Callee::Func(handlers_name.clone()), args }, outcome(&succ), line);
             let v = if is_try { Expr::new(ExprKind::OrFail(Box::new(call)), succ.clone(), line) } else { call };
-            Stmt { line, temps: vec![], kind: StmtKind::Return(Some(v)) }
+            Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Return(Some(v)) }
         };
         let guard = |fb: &mut Fb, call: Expr, ty: Type, stmts_handler: &dyn Fn(&mut Fb, Expr) -> Stmt| -> Expr {
             fb.push_scope();
@@ -258,27 +268,33 @@ impl<'t, 'a> Builder<'t, 'a> {
             for b in &befores[i] {
                 let call = Expr::new(ExprKind::Call { callee: Callee::Func(b.clone()), args: Self::hook_args(a, &vals[i], &needs[i], None, line) }, outcome(&void()), line);
                 let g = guard(&mut fb, call, void(), &handle_call);
-                stmts.push(Stmt { line, temps: vec![], kind: StmtKind::Expr(g) });
+                stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Expr(g) });
             }
         }
         let body_args: Vec<Arg> = fb.params.iter().map(|p| Arg { param: p.name.clone(), mode: p.mode, value: Expr::new(ExprKind::Place(Place::local(p.local), if p.mode == Mode::Owned { Use::Move } else { Use::Read }), fb.locals[p.local as usize].ty.clone(), line) }).collect();
-        let body_call = Expr::new(ExprKind::Call { callee: Callee::Func(self.qualified(&self.ir_module, &body_label)), args: body_args }, if is_try { outcome(&succ) } else { succ.clone() }, line);
+        let body_result = if is_try { outcome(&succ) } else { succ.clone() };
+        let body_call = Expr::new(ExprKind::Call { callee: Callee::Func(self.qualified(&self.ir_module, &body_label)), args: body_args }, if sig.has_mod("async") { named_args("Future", vec![body_result.clone()]) } else { body_result.clone() }, line);
+        // The async wrapper polls its body before running after/failure hooks.
+        // Constructing or discarding the wrapper itself still runs no hook.
+        let body_call = if sig.has_mod("async") { Expr::new(ExprKind::Await(Box::new(body_call)), body_result, line) } else { body_call };
         let result = fb.declare("result", succ.clone(), false, LocalKind::Temp);
         let init = if is_try { guard(&mut fb, body_call, succ.clone(), &handle_call) } else { body_call };
-        stmts.push(Stmt { line, temps: vec![], kind: StmtKind::Let { local: result, init } });
+        stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Let { local: result, init } });
         for (i, a) in chain.iter().enumerate().rev() {
             if let Some((rn, f)) = &afters[i] {
                 let rv = Expr::new(ExprKind::Place(Place::local(result), Use::Read), succ.clone(), line);
                 let call = Expr::new(ExprKind::Call { callee: Callee::Func(f.clone()), args: Self::hook_args(a, &vals[i], &needs[i], Some((rn.clone(), rv)), line) }, outcome(&void()), line);
                 let g = guard(&mut fb, call, void(), &handle_call);
-                stmts.push(Stmt { line, temps: vec![], kind: StmtKind::Expr(g) });
+                stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Expr(g) });
             }
         }
-        stmts.push(Stmt { line, temps: vec![], kind: StmtKind::Return(Some(Expr::new(ExprKind::Place(Place::local(result), Use::Move), succ.clone(), line))) });
+        stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Return(Some(Expr::new(ExprKind::Place(Place::local(result), Use::Move), succ.clone(), line))) });
         let locals = fb.pop_scope();
         let body = Block { stmts, locals, line, defers: vec![] };
         let effects = self.effects_of(label);
-        self.prog.functions.push(fb.finish(line, Some(body), sig.modifiers.clone(), effects, None, None));
+        let mut f = fb.finish(line, Some(body), sig.modifiers.clone(), effects, None, None);
+        f.source = sig.node.map(|n|self.source_point(n)).into_iter().collect();
+        self.prog.functions.push(f);
         Ok(())
     }
 
@@ -327,34 +343,36 @@ impl<'t, 'a> Builder<'t, 'a> {
             let r = fb.add_local("handled", outcome.clone(), false, LocalKind::Temp);
             let f2 = fb.add_local("next", named("Failure"), false, LocalKind::Binding);
             let v = fb.add_local("value", succ.clone(), false, LocalKind::Binding);
-            stmts.push(Stmt { line, temps: vec![], kind: StmtKind::Let { local: r, init: call } });
-            stmts.push(Stmt {
+            stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Let { local: r, init: call } });
+            stmts.push(Stmt { source: vec![],
                 line,
                 temps: vec![],
                 kind: StmtKind::Match {
                     scrutinee: Expr::new(ExprKind::Place(Place::local(r), Use::Move), outcome.clone(), line),
                     arms: vec![
                         Arm {
+            coverage_site: None,
                             pattern: Pattern::Failure(Box::new(Pattern::Bind(f2))),
                             guard: None,
                             locals: vec![f2],
                             body: ArmBody::Block(Block {
-                                stmts: vec![Stmt { line, temps: vec![], kind: StmtKind::Assign { place: Place::local(cur), value: Expr::new(ExprKind::Place(Place::local(f2), Use::Move), named("Failure"), line), drop_old: false } }],
+                                stmts: vec![Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Assign { place: Place::local(cur), value: Expr::new(ExprKind::Place(Place::local(f2), Use::Move), named("Failure"), line), drop_old: false } }],
                                 line,
                                 ..Default::default()
                             }),
                         },
                         Arm {
+            coverage_site: None,
                             pattern: Pattern::Success(Box::new(Pattern::Bind(v))),
                             guard: None,
                             locals: vec![v],
-                            body: ArmBody::Block(Block { stmts: vec![Stmt { line, temps: vec![], kind: StmtKind::Return(Some(Expr::new(ExprKind::Place(Place::local(v), Use::Move), succ.clone(), line))) }], line, ..Default::default() }),
+                            body: ArmBody::Block(Block { stmts: vec![Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Return(Some(Expr::new(ExprKind::Place(Place::local(v), Use::Move), succ.clone(), line))) }], line, ..Default::default() }),
                         },
                     ],
                 },
             });
         }
-        stmts.push(Stmt { line, temps: vec![], kind: StmtKind::Fail(Expr::new(ExprKind::Place(Place::local(cur), Use::Move), named("Failure"), line)) });
+        stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Fail(Expr::new(ExprKind::Place(Place::local(cur), Use::Move), named("Failure"), line)) });
         let name = fb.name.clone();
         let effects = self.effects_of(label);
         self.prog.functions.push(fb.finish(line, Some(Block { stmts, line, ..Default::default() }), vec!["try".into()], effects, None, None));

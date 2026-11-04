@@ -139,6 +139,8 @@ fn reference_modules() -> &'static Vec<(String, String, String, Arc<Parsed>)> {
 
 pub struct Library {
     pub modules: BTreeMap<String, Arc<LibraryModule>>,
+    pub test_modules: BTreeSet<String>,
+    pub test_files: BTreeSet<String>,
 }
 
 impl Library {
@@ -149,8 +151,25 @@ impl Library {
             lm.path = file.clone();
             modules.insert(key.clone(), Arc::new(lm));
         }
-        Library { modules }
+        Library { modules, test_modules: BTreeSet::new(), test_files: BTreeSet::new() }
     }
+    /// Package identity facts shared by batch and incremental name resolution.
+    pub fn note_test_modules(&mut self, package: &crate::project::Package) {
+        self.test_modules.extend(package.test_paths.iter().map(|m| format!("{}.{}", package.name, m)));
+        if package.root.as_ref().map_or(false, |m| package.is_test_path(m)) {
+            self.test_modules.insert(package.name.clone());
+        }
+        for (path, module) in &package.modules {
+            if package.is_test_path(path) {
+                self.test_files.insert(module.file.display().to_string());
+                self.test_files.insert(crate::resolve::rel(&module.file));
+            }
+            for import in module.imports() {
+                if package.is_test_import(&import.path) { self.test_modules.insert(import.path.join(".")); }
+            }
+        }
+    }
+
     pub fn prelude(&self) -> Option<&Arc<LibraryModule>> {
         self.modules.get("fortis.prelude")
     }

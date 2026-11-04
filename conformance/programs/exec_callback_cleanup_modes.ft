@@ -12,7 +12,7 @@ func edit(t: editable Token, f: fn(editable Token) Int) Int => f(editable t)
 func own(t: owned Token, f: fn(owned Token) Int) Int => f(move t)
 func main(out: Console) {
   let console = Shared.create(move out)
-  let mut t = Token(label: "x" as String, console: console.retain())
+  let mut t = Token(label: "x", console: console.retain())
   let a = read(t, fn(t) => t.label.byteCount())
   console.print("read ${a}")
   let b = edit(editable t, fn(t) => t.label.byteCount())

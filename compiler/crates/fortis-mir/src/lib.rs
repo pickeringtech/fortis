@@ -72,9 +72,9 @@ fn build_package_with(dir: &std::path::Path, search: &std::path::Path, lib: &bui
                 out.functions.extend(p.functions);
                 out.types.extend(p.types);
                 out.consts.extend(p.consts);
-                // with `tests_of`, only that module of the root package keeps its tests (a dependency's module of
-                // the same name, or a second version of the root package, keeps none)
-                if tests_of.map_or(true, |m| is_root && key == format!("{pkg}.{m}")) {
+                // The runner selects the root package, never its dependencies (D-854). With `tests_of`, only
+                // that root module keeps its tests, including when another version shares its name.
+                if is_root && tests_of.map_or(true, |m| key == format!("{pkg}.{m}")) {
                     out.tests.extend(p.tests);
                     out.unbuilt_tests.extend(p.unbuilt_tests);
                 }
@@ -114,10 +114,12 @@ fn declared_types(m: &fortis_names::project::Module) -> std::collections::BTreeS
 }
 
 pub fn build_source(src: &str, file: &str, lib: &build::LibIndex) -> Result<Program, (Vec<Record>, Vec<build::BuildError>)> {
-    let parsed = match fortis_syntax::parse_module(src) {
-        Ok(p) => p,
-        Err(_) => return Err((vec![Record::new("E-SYN-000", "the module does not parse", "LANG-02-01", file, 1, 1, fortis_diag::Json::obj([("expected", fortis_diag::Json::str("a module")), ("found", fortis_diag::Json::str(""))]))], vec![])),
-    };
+    let syntax = fortis_syntax::check::try_parse(file, src, "module", 0);
+    if !syntax.ok {
+        return Err((syntax.records, vec![]));
+    }
+    let mut parsed = syntax.parsed.expect("successful module syntax has a tree");
+    if !fortis_names::project::test_modules_enabled() { fortis_names::project::program_tree(&mut parsed.root); }
     let (records, built) = fortis_types::check::check_parsed_typed(&parsed, file, |ty, root| build::build_module(ty, root, "main", lib));
     let errors: Vec<Record> = records.into_iter().filter(|r| r.severity == "error").collect();
     if !errors.is_empty() {
@@ -145,7 +147,26 @@ pub fn build_library_module(root: &std::path::Path, m: &str, lib: &build::LibInd
 }
 
 /// The core library's typed IR, built once per process.
+/// The stack of the thread that builds the library's MIR (64 MiB, as the backend test fixture builds a program).
+pub const LIBRARY_STACK: usize = 64 * 1024 * 1024;
+
+/// The standard library's MIR. The builder recurses through each expression, a chain of frames per precedence
+/// level, so its depth follows the library's deepest expression; an unoptimised build's frames are large, and a
+/// caller's thread (2 MiB for a test thread) overflowed (the rc.3 release gate). The work runs on its own thread
+/// with an explicit stack, as the VM's run and the test fixture's build do, whatever thread calls it.
 pub fn library_program(root: &std::path::Path, lib: &build::LibIndex) -> Program {
+    std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .name("fortis-mir-library".into())
+            .stack_size(LIBRARY_STACK)
+            .spawn_scoped(s, || library_program_here(root, lib))
+            .expect("spawn the library build thread")
+            .join()
+            .expect("the library build thread")
+    })
+}
+
+fn library_program_here(root: &std::path::Path, lib: &build::LibIndex) -> Program {
     let mut out = Program::default();
     for m in build::LIBRARY_MODULES {
         if let Ok(p) = build_library_module(root, m, lib) {

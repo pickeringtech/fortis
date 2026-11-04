@@ -194,7 +194,7 @@ fn stmt(s: &mut Stmt, f: &mut dyn FnMut(&mut Type)) {
             arms.iter_mut().for_each(|a| arm(a, f));
         }
         StmtKind::Record { fields, .. } => fields.iter_mut().for_each(|(_, e)| expr(e, f)),
-        StmtKind::Expect { cond, evidence } => {
+        StmtKind::Expect { cond, evidence, .. } => {
             expr(cond, f);
             if let Some((a, _, b)) = evidence {
                 expr(a, f);
@@ -310,8 +310,8 @@ mod tests {
     #[test]
     fn types_are_renamed_inside_other_types() {
         let q = q();
-        let item = Type::Named(NamedT { name: "Item".into(), args: vec![], package: "acme.right@1.0.0/acme.right.items".into(), origin: String::new() });
-        let mut t = Type::Optional(Box::new(Type::Named(NamedT { name: "List".into(), args: vec![item], package: String::new(), origin: String::new() })));
+        let item = Type::Named(NamedT { deferred: None, failures: None, name: "Item".into(), args: vec![], package: "acme.right@1.0.0/acme.right.items".into(), origin: String::new() });
+        let mut t = Type::Optional(Box::new(Type::Named(NamedT { deferred: None, failures: None, name: "List".into(), args: vec![item], package: String::new(), origin: String::new() })));
         q.apply(&mut t);
         assert_eq!(format!("{t:?}").matches("Item@acme.right.items").count(), 1);
     }

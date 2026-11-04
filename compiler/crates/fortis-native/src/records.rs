@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use fortis_runtime::telemetry;
+use fortis_runtime::output::{self, Stream};
 
 use crate::failure::Failure;
 use crate::show::Show;
@@ -16,6 +17,7 @@ pub const OBSERVATION_BOUND: usize = 1000;
 const HELD_BYTES: usize = 16 * 1024;
 
 thread_local! {
+    static QUIET: Cell<bool> = const { Cell::new(false) };
     static COUNT: Cell<usize> = const { Cell::new(0) };
     static DROPPED: Cell<usize> = const { Cell::new(0) };
     /// the record at the bound, held back: a later record turns it into the buffer-overflow record
@@ -27,6 +29,8 @@ thread_local! {
     /// source name -> declaring module file; the first name wins, as the interpreter's `setdefault` (D-325)
     static DECL_FILES: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
 }
+
+pub fn quiet(value: bool) { QUIET.with(|q| q.set(value)); }
 
 pub fn set_file(f: &str) {
     FILE.with(|x| *x.borrow_mut() = f.to_string());
@@ -61,6 +65,7 @@ fn q(s: &str) -> String {
 
 /// Emit one record given as sorted (key, JSON value) pairs; past the bound, one buffer-overflow record counts.
 pub fn emit(mut fields: Vec<(&str, String)>) {
+    if QUIET.with(|q| q.get()) { return; }
     let n = COUNT.with(|c| c.get());
     fields.sort_by(|a, b| a.0.cmp(b.0));
     let body: Vec<String> = fields.iter().map(|(k, v)| format!("{}: {v}", q(k))).collect();
@@ -77,26 +82,25 @@ pub fn emit(mut fields: Vec<(&str, String)>) {
         PENDING.with(|p| *p.borrow_mut() = Some(line));
         return;
     }
-    eprintln!("{line}");
+    output::line(Stream::Stderr, &line);
 }
 
 /// The end of a run: the held record, or the overflow record with its final count.
 pub fn flush() {
     if let Some(l) = PENDING.with(|p| p.borrow_mut().take()) {
-        eprintln!("{l}");
+        output::line(Stream::Stderr, &l);
     }
     HELD.with(|h| {
         let mut h = h.borrow_mut();
         let n = std::mem::take(&mut h.1);
         if n > 0 {
-            use std::io::Write;
-            let _ = std::io::stderr().lock().write_all(&h.0[..n]);
+            output::write(Stream::Stderr, &h.0[..n]);
         }
     });
     crate::trace::flush();
     let d = DROPPED.with(|c| c.get());
     if d > 0 {
-        eprintln!("{{\"bound\": {OBSERVATION_BOUND}, \"dropped\": {d}, \"kind\": \"buffer-overflow\", \"rule\": \"PROG-NFR-13\"}}");
+        output::line(Stream::Stderr, &format!("{{\"bound\": {OBSERVATION_BOUND}, \"dropped\": {d}, \"kind\": \"buffer-overflow\", \"rule\": \"PROG-NFR-13\"}}"));
     }
 }
 
@@ -105,6 +109,25 @@ pub fn enter_cleanup() {
 }
 pub fn leave_cleanup() {
     CLEANUP.with(|c| c.set(c.get().saturating_sub(1)));
+}
+/// A cleanup or deferred block running (12.1; D-154): a `report` from it says `reported_by: "cleanup"`. The depth
+/// is restored when the guard is dropped, also when the block is left by an unwinding (an abandoned cleanup, a
+/// failed `expect` in a closure it calls), so a later `report` is never labelled as a cleanup's.
+pub struct CleanupDepth(());
+impl CleanupDepth {
+    pub fn enter() -> Self {
+        enter_cleanup();
+        CleanupDepth(())
+    }
+}
+impl Drop for CleanupDepth {
+    fn drop(&mut self) {
+        leave_cleanup();
+    }
+}
+/// The cleanup depth now: above zero while a cleanup or deferred block runs.
+pub fn cleanup_depth() -> usize {
+    CLEANUP.with(|c| c.get())
 }
 
 /// A log statement (13, LANG-13-04): one `log` record on the diagnostic plane (standard error), never on the
@@ -122,7 +145,11 @@ pub fn report(f: &Failure, where_: &str) {
         c = x.cause.as_deref();
     }
     let shown: Vec<(&str, String)> = f.payload.iter().map(|(k, v)| (*k, v.show())).collect();
-    let payload: Vec<String> = shown.iter().map(|(k, v)| format!("{}: {}", q(k), q(v))).collect();
+    // the record's payload keys in one order on every runner: sorted, as the interpreter's and the VM's JSON
+    // write them (W5); the text a person reads keeps declaration order
+    let mut sorted: Vec<&(&str, String)> = shown.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(b.0));
+    let payload: Vec<String> = sorted.iter().map(|(k, v)| format!("{}: {}", q(k), q(v))).collect();
     // the message template rendered with the payload as the record shows it (10.3; D-340)
     let message = fortis_runtime::failure::render_message(&f.message, &shown);
     let origin = if f.origin.is_empty() { where_.to_string() } else { f.origin.to_string() };
@@ -141,8 +168,8 @@ pub fn report(f: &Failure, where_: &str) {
     ]);
 }
 
-/// A field value of a `record`, written as the JSON string the interpreter writes (its display), straight to the
-/// stream: an integer, a Boolean or text needs no heap (11.4; Appendix C.3, a record of a bounded frame).
+/// A field value of a `record`, encoded as the JSON string the interpreter writes (its display).
+/// Integers, Booleans and text need no temporary display string; the output buffer owns their encoded bytes.
 pub trait Value {
     fn write_to(&self, w: &mut dyn std::io::Write) -> std::io::Result<()>;
     /// the display text, for the telemetry adapter (which allocates the canonical record anyway)
@@ -237,8 +264,8 @@ fn write_event(w: &mut dyn std::io::Write, schema: &str, fields: &[(&str, &dyn V
     w.write_all(b"}\n")
 }
 
-/// `record Schema(field: value, ...)` (13), its fields in key order: written straight to the record stream, so a
-/// record of integers, Booleans and text allocates nothing. The record at the stream's bound is held back in fixed
+/// `record Schema(field: value, ...)` (13), its fields in key order, encoded for the ordered output writer.
+/// Each record owns its encoded bytes (X-814). The record at the stream's bound is held back in fixed
 /// storage, as `emit` holds it. The stream carries the values only under `permit-all` (Language Reference 15); under
 /// a telemetry policy the canonical permitted record goes to the policy's channel (Platform 6.3).
 pub fn event_with(schema: &str, version: u32, fields: &[(&str, &dyn Value)]) {
@@ -278,9 +305,9 @@ pub fn event_with(schema: &str, version: u32, fields: &[(&str, &dyn Value)]) {
         });
         return;
     }
-    let stderr = std::io::stderr();
-    let mut lock = stderr.lock();
-    let _ = write_event(&mut lock, schema, fields);
+    let mut bytes = Vec::new();
+    let _ = write_event(&mut bytes, schema, fields);
+    output::write(Stream::Stderr, &bytes);
 }
 
 /// An `@observe` function's frame, emitted at its exit (13), its values as `event_with` writes them.

@@ -1,0 +1,5 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-11-02, LANG-11-03
+// X-755 to X-758: cleanup list.
+class Resource { cleanup(editable self) { let text = String.from("drop") } }
+noalloc func drop(value: owned List[Resource]) {}

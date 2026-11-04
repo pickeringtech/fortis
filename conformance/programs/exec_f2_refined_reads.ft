@@ -5,8 +5,7 @@
 import fortis.host { Console }
 
 try func value(text: StringView) Int<0..10> {
-  let n = text as Int or fail
-  return n as Int<0..10> or fail
+  return text as Int<0..10> or fail
 }
 
 try func visit(n: Int) { discard n }

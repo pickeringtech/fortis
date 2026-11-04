@@ -11,6 +11,6 @@ export trivial class Day {
     if n > 31 {
       fail BadDay(day: n)
     }
-    return Day(n: n)
+    return Day(n)
   }
 }

@@ -1,0 +1,16 @@
+// reject: E-EFF-001
+// covers: LANG-11-01
+// D-932: `h.work()` on an anonymous record calls the value of its field `work` exactly as `(h.work)()` does, so the
+// call has the field's effects: an unrestricted `fn` may do anything, which a `pure` function may not.
+import fortis.host { Console }
+
+pure func use(h: { work: fn() Void }) {
+  h.work()
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let c = console.retain()
+  use({ work: fn[move c]() { c.print("io from pure") } })
+  console.print("done")
+}

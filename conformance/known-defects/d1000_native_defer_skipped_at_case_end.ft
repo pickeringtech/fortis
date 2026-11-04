@@ -1,0 +1,73 @@
+// D-1000: natively, a test's deferred blocks are skipped when its case ends by a failed expect, a lambda's failed
+// expect or a budget that runs out: the interpreter and the VM run them (here each defer reports, reported_by
+// cleanup), native code does not; the verdicts agree. v0.1.0's native code skipped them too.
+// deferred blocks on each way a case ends: a budget run out, a closure's failure in a called function, a failure
+// in a cleanup the block destroys, a top-level failed expectation
+export error Oops {
+    code: "t.oops"
+}
+
+func tell(n: Int) Int {
+    report Oops()
+    return n
+}
+
+func forever(n: Int) Int {
+    let mut i = n
+    while i >= 0 {
+        i = Int.wrappingAdd(i, 1)
+    }
+    return i
+}
+
+func work(g: fn(Int) Int) Int {
+    defer {
+        discard tell(2)
+    }
+    return g(3)
+}
+
+class Item {
+    f: dynamic fn() Int
+    cleanup(editable self) {
+        let cb = alias self.f
+        discard cb()
+    }
+}
+
+test "ran out with a defer" {
+    defer {
+        discard tell(1)
+    }
+    expect forever(1) == 2
+}
+
+test "a called function's defer, a closure fails" {
+    let g = fn(n: Int) Int {
+        expect n == 0
+        return n
+    }
+    expect work(g) == 3
+}
+
+test "a cleanup's closure fails, then the block's defer" {
+    defer {
+        discard tell(4)
+    }
+    let i = Item(f: fn() Int {
+        expect 5 == 6
+        return 1
+    })
+    expect 1 == 1
+}
+
+test "a top-level failure with a defer" {
+    defer {
+        discard tell(7)
+    }
+    expect 8 == 9
+}
+
+test "after" {
+    expect tell(10) == 10
+}

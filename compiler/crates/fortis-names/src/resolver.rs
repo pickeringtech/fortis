@@ -2,6 +2,8 @@
 //! conformance/tools/names.py. Scopes live in an arena; a lambda's scope records the scope enclosing it, so an
 //! uncaptured outer name is E-FUN-011 rather than E-NAM-001.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -27,6 +29,34 @@ const UNINSTALLED_HEADS: &[(&str, &str, &str)] = &[
     ("component", "Web UI", "fortis.web.components"),
 ];
 
+thread_local! {
+    static IMPORT_LINTS: RefCell<Option<(bool, Vec<Record>)>> = const { RefCell::new(None) };
+}
+
+/// Collect lints separately, so they cannot stop an intermediate checking pass.
+pub fn with_import_lints(strict: bool, check: impl FnOnce() -> Vec<Record>) -> Vec<Record> {
+    struct Restore(Option<(bool, Vec<Record>)>);
+    impl Drop for Restore {
+        fn drop(&mut self) { IMPORT_LINTS.with(|slot| { slot.replace(self.0.take()); }); }
+    }
+    let _restore = Restore(IMPORT_LINTS.with(|slot| slot.replace(Some((strict, vec![])))));
+    let mut records = check();
+    if !records.iter().any(|r| r.severity == "error") {
+        IMPORT_LINTS.with(|slot| { records.append(&mut slot.borrow_mut().as_mut().unwrap().1); });
+    }
+    records
+}
+
+/// A caller computing its own per-package lint policy must not publish into an outer collector.
+pub fn without_import_lints<T>(check: impl FnOnce() -> T) -> T {
+    struct Restore(Option<(bool, Vec<Record>)>);
+    impl Drop for Restore {
+        fn drop(&mut self) { IMPORT_LINTS.with(|slot| { slot.replace(self.0.take()); }); }
+    }
+    let _restore = Restore(IMPORT_LINTS.with(|slot| slot.replace(None)));
+    check()
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Info {
     pub kind: String,
@@ -35,6 +65,8 @@ pub struct Info {
     pub module: Option<String>,
     pub has_module: bool,
     pub path: String,
+    pub used: Rc<Cell<bool>>,
+    pub test_only: bool,
 }
 
 fn info(kind: &str) -> Info {
@@ -58,11 +90,62 @@ pub struct Resolver<'l> {
     scopes: Vec<Scope>,
     module_scope: usize,
     enum_variants: BTreeSet<String>,
+    test_scope: bool,
+    pub defer_import_lints: bool,
+    class_patterns: Vec<(usize, Token, bool)>,
+    /// undeclared bare names the typer may read as variants of their expected enum (9.7, D-905)
+    bare_names: Vec<((usize, usize), Record)>,
+    test_module: bool,
+    import_bindings: Vec<(String, String, Token, Rc<Cell<bool>>)>,
 }
 
 impl<'l> Resolver<'l> {
     pub fn new(lib: &'l Library, file: &str, entry: bool) -> Resolver<'l> {
-        Resolver { lib, file: file.to_string(), entry, records: vec![], scopes: vec![], module_scope: 0, enum_variants: BTreeSet::new() }
+        Resolver { lib, file: file.to_string(), entry, records: vec![], scopes: vec![], module_scope: 0, enum_variants: BTreeSet::new(), test_scope: false, defer_import_lints: false, class_patterns: vec![], bare_names: vec![], test_module: lib.test_files.contains(file), import_bindings: vec![] }
+    }
+
+    // A variant spelling is not a reference to an unrelated import (D-855).
+    fn use_pattern_names(&mut self, pat: N<'_>, scope: usize) {
+        let ts = pat.direct_tokens();
+        if ts.first().is_some_and(|t| t.text == "is") && ts.len() > 1 {
+            self.use_name(scope, ts[1]);
+        } else if ts.first().is_some_and(|t| t.kind == Kind::Upper) {
+            self.class_patterns.push((scope, ts[0].clone(), self.test_scope));
+        }
+        if let Some(range) = pat.child_node("rangePattern") {
+            self.resolve_expr(C::N(range), scope);
+        }
+        if let Some(fields) = pat.child_node("patternFields") {
+            for field in fields.child_nodes("patternField") {
+                if let Some(sub) = field.find("pattern") {
+                    self.use_pattern_names(sub, scope);
+                }
+            }
+        }
+        for sub in pat.child_nodes("pattern") {
+            self.use_pattern_names(sub, scope);
+        }
+    }
+
+    fn use_name(&mut self, scope: usize, tok: &Token) -> Option<Info> {
+        let info = self.lookup(scope, &tok.text)?.clone();
+        info.used.set(true);
+        if info.test_only && !(self.test_scope || self.test_module) {
+            let path = if info.path.is_empty() { &info.origin } else { &info.path };
+            let name = &tok.text;
+            self.rec("E-TYP-120", format!("test-only import `{name}` from {path} used outside a test or property body"), "LANG-14-04", tok,
+                Json::obj([("expected_type", Json::str("a test or property body")), ("actual_type", Json::str("program code")), ("primary_span", Json::str(name)), ("import", Json::str(path))]));
+        }
+        Some(info)
+    }
+
+    pub fn unused_imports(&self, strict: bool) -> Vec<Record> {
+        self.import_bindings.iter().filter(|(_, _, _, used)| !used.get()).map(|(name, path, tok, _)| {
+            let mut r = Record::new("E-NAM-007", format!("unused import `{name}` from {path}"),
+                "LANG-04-03", &self.file, tok.line, tok.col, Self::nf(name, vec![path.clone()]));
+            r.severity = if strict { "error" } else { "warning" }.into();
+            r
+        }).collect()
     }
 
     fn rec(&mut self, code: &str, msg: String, rule: &str, tok: &Token, fields: Json) {
@@ -204,11 +287,22 @@ impl<'l> Resolver<'l> {
         for imp in imports(mtree) {
             let path = imp.path.join(".");
             let libmod: Option<Arc<LibraryModule>> = self.lib.modules.get(&path).cloned();
+            let test_only = self.lib.test_modules.contains(&path);
+            // a program projection strips the test bodies that use a test-only import, and program code may not use
+            // one (E-TYP-120), so it is not linted there: the full check judges it (D-914)
+            let linted = !(test_only && !crate::project::test_modules_included());
+            if libmod.is_none() && !test_only && imp.path.first().is_some_and(|p| p == "fortis") {
+                // every program depends on the standard library, and the toolchain holds all of it: a module path in the
+                // `fortis` package that names none of its modules imports nothing (4.3; D-953, X-863)
+                let cands = self.lib.modules.keys().filter(|k| k.starts_with("fortis.")).cloned().collect();
+                self.rec("E-NAM-001", format!("there is no module {path}: the fortis package does not declare it (4.3)"), "LANG-04-03", imp.token, Self::nf(&path, cands));
+            }
             match &imp.members {
                 None => {
                     let alias = imp.alias.clone().unwrap_or_else(|| imp.path.last().unwrap().clone());
                     self.bind_import(&mut bound, &alias, &path, imp.token);
-                    self.declare(m, &alias, Info { kind: "module".into(), module: libmod.as_ref().map(|_| path.clone()), has_module: libmod.is_some(), path: path.clone(), ..Default::default() });
+                    self.declare(m, &alias, Info { kind: "module".into(), module: libmod.as_ref().map(|_| path.clone()), has_module: libmod.is_some(), path: path.clone(), test_only, ..Default::default() });
+                    if linted { self.import_bindings.push((alias.clone(), path.clone(), imp.token.clone(), self.scopes[m].names[&alias].used.clone())); }
                 }
                 Some(members) => {
                     for mm in members {
@@ -223,8 +317,9 @@ impl<'l> Resolver<'l> {
                         self.declare(
                             m,
                             mm,
-                            Info { kind: d.as_ref().map_or("imported".into(), |d| d.kind.to_string()), members: d.as_ref().map_or_else(BTreeSet::new, |d| d.members.clone()), origin: path.clone(), ..Default::default() },
+                            Info { kind: d.as_ref().map_or("imported".into(), |d| d.kind.to_string()), members: d.as_ref().map_or_else(BTreeSet::new, |d| d.members.clone()), origin: path.clone(), test_only, ..Default::default() },
                         );
+                        if linted { self.import_bindings.push((mm.clone(), path.clone(), imp.token.clone(), self.scopes[m].names[mm].used.clone())); }
                         if let Some(d) = d {
                             if d.kind == "enum" {
                                 self.enum_variants.extend(d.members.iter().cloned());
@@ -251,8 +346,59 @@ impl<'l> Resolver<'l> {
         }
         self.check_entry(&decls);
         for d in &decls {
+            self.test_scope = matches!(d.kind, "test" | "property");
             self.resolve_decl(d);
         }
+        self.test_scope = false;
+        if !self.defer_import_lints { self.publish_import_lints(); }
+        std::mem::take(&mut self.records)
+    }
+
+    fn publish_import_lints(&self) {
+        if self.records.is_empty() {
+            IMPORT_LINTS.with(|slot| {
+                if let Some((strict, records)) = slot.borrow_mut().as_mut() {
+                    records.extend(self.unused_imports(*strict));
+                }
+            });
+        }
+    }
+
+    /// A bare variant uses the import that binds its enum, by identity, not by spelling: `resolved` maps each bare
+    /// name the typer read as a variant of its expected enum (9.7) to that enum's (module, name). An operand of `==`
+    /// or `!=` (`compared`) takes its enum from the other operand, so it is declared whether or not this module
+    /// imports the enum (D-905).
+    pub fn finish_bare_variants(&mut self, resolved: &BTreeMap<(usize, usize), (String, String)>, compared: &BTreeSet<(usize, usize)>) -> Vec<Record> {
+        for (at, record) in std::mem::take(&mut self.bare_names) {
+            if !compared.contains(&at) {
+                self.records.push(record);
+            }
+        }
+        let enums: BTreeSet<&(String, String)> = resolved.values().collect();
+        for (name, path, _, used) in &self.import_bindings {
+            let bound = self.lib.modules.get(path);
+            let binds = |(module, enum_name): &&(String, String)| {
+                name == enum_name
+                    && (path == module || bound.zip(self.lib.modules.get(module)).is_some_and(|(a, b)| Arc::ptr_eq(a, b)))
+            };
+            if enums.iter().any(binds) {
+                used.set(true);
+            }
+        }
+        std::mem::take(&mut self.records)
+    }
+
+    /// Only the typed class identity distinguishes a destructure from a variant (D-855).
+    pub fn finish_class_patterns(&mut self, resolved: &BTreeSet<(usize, usize)>) -> Vec<Record> {
+        let saved = self.test_scope;
+        for (scope, tok, test_scope) in std::mem::take(&mut self.class_patterns) {
+            if resolved.contains(&(tok.line, tok.col)) {
+                self.test_scope = test_scope;
+                self.use_name(scope, &tok);
+            }
+        }
+        self.test_scope = saved;
+        self.publish_import_lints();
         std::mem::take(&mut self.records)
     }
 
@@ -295,6 +441,7 @@ impl<'l> Resolver<'l> {
         let kind = d.kind;
         let ms = self.module_scope;
         let scope = self.scope(Some(ms));
+        for aspect in &d.aspects { self.use_aspect(*aspect, scope); }
         for tp in node.find_all("typeParams") {
             for t in tp.tokens() {
                 if t.kind == Kind::Upper {
@@ -348,6 +495,17 @@ impl<'l> Resolver<'l> {
             }
             return;
         }
+        if kind == "contract" {
+            // `requires capability C` and `excludes capability C` name an authority type: a use of the binding that
+            // names it, an import included (LR 4.3: a use in a contract counts; 11.5)
+            for item in node.find_all("contractItem") {
+                let ts = item.tokens();
+                if ts.len() == 3 && ts[1].text == "capability" && ts[2].kind == Kind::Upper {
+                    let tok = ts[2].clone();
+                    self.use_name(scope, &tok);
+                }
+            }
+        }
         self.check_types_beside(node, scope);
         if kind == "error" {
             self.check_error_message(node);
@@ -361,7 +519,15 @@ impl<'l> Resolver<'l> {
         }
     }
 
+    fn use_aspect(&mut self, node: N, scope: usize) {
+        if let Some(tok) = node.direct_tokens().iter().find(|t| t.kind == Kind::Lower) {
+            self.use_name(scope, tok);
+        }
+        for arg in node.find_all("arg") { self.resolve_expr(C::N(arg), scope); }
+    }
+
     fn resolve_member(&mut self, m: N, scope: usize) {
+        for aspect in m.child_nodes("aspectUse") { self.use_aspect(aspect, scope); }
         let s = self.scope(Some(scope));
         if let Some(head) = m.find("methodHead") {
             let body = m.find("funcBody");
@@ -491,7 +657,7 @@ impl<'l> Resolver<'l> {
         }
         if let Some(mods) = head.find("modifiers") {
             for t in mods.tokens() {
-                if t.kind == Kind::Upper && self.lookup(scope, &t.text).is_none() {
+                if t.kind == Kind::Upper && self.use_name(scope, t).is_none() {
                     self.rec("E-NAM-001", format!("contract `{}` is not declared", t.text), "LANG-04-05", t, Self::nf(&t.text, vec![]));
                 }
             }
@@ -500,6 +666,9 @@ impl<'l> Resolver<'l> {
         if let Some(sig) = sig {
             if let Some(rt) = sig.find("returnType") {
                 self.check_types_in(rt, s, &empty);
+            }
+            if let Some(fc) = sig.find("failureClause") {
+                self.check_types_in(fc, s, &empty);
             }
             if let Some(wc) = sig.find("whereClause") {
                 self.check_types_in(wc, s, &empty);
@@ -557,7 +726,7 @@ impl<'l> Resolver<'l> {
         match inner.name() {
             "letStmt" => {
                 let ts = inner.direct_tokens();
-                let pat = inner.child_node("pattern");
+                let pat = inner.child_node("pattern").or_else(|| inner.child_node("destructurePattern"));
                 for c in inner.kids() {
                     if c.is("expr") {
                         self.resolve_expr(c, scope);
@@ -569,6 +738,7 @@ impl<'l> Resolver<'l> {
                     self.resolve_place(pl, scope);
                 }
                 if let Some(pat) = pat {
+                    self.use_pattern_names(pat, scope);
                     for b in pattern_bindings(pat) {
                         self.declare_binding(b, scope, "let");
                     }
@@ -638,6 +808,10 @@ impl<'l> Resolver<'l> {
                 if let Some(al) = inner.find("argList") {
                     self.resolve_expr(C::N(al), scope);
                 }
+            }
+            "expectStmt" => {
+                if let Some(e) = inner.child_node("expr") { self.resolve_expr(C::N(e), scope); }
+                if let Some(tr) = inner.child_node("typeRef") { self.check_types_in(tr, scope, &BTreeSet::new()); }
             }
             "block" => self.resolve_block(inner, scope),
             "exprStmt" => match reading::log_call(inner) {
@@ -716,7 +890,7 @@ impl<'l> Resolver<'l> {
     }
 
     fn check_root(&mut self, tok: &Token, scope: usize) -> Option<Info> {
-        if let Some(i) = self.lookup(scope, &tok.text) {
+        if let Some(i) = self.use_name(scope, tok) {
             return Some(i.clone());
         }
         if let Some(outer) = self.lambda_outer(scope) {
@@ -810,7 +984,16 @@ impl<'l> Resolver<'l> {
         for tr in Self::find_all_skipping(node, "typeRef", skip) {
             self.check_typeref(tr, scope);
         }
+        self.check_refinements(node, scope, skip);
         self.check_origins(node, scope, skip);
+    }
+
+    fn check_refinements(&mut self, node: N, scope: usize, skip: &BTreeSet<&str>) {
+        for refinement in Self::find_all_skipping(node, "refinement", skip) {
+            if let Some(range) = refinement.find("range") {
+                self.resolve_expr(C::N(range), scope);
+            }
+        }
     }
 
     /// The types of a declaration with an initialiser (a field, a constant, a parameter): every child but its own
@@ -855,7 +1038,7 @@ impl<'l> Resolver<'l> {
     fn check_typeref(&mut self, tr: N, scope: usize) {
         let ts = tr.direct_tokens();
         if ts.len() >= 2 && ts[0].kind == Kind::Lower && ts[1].text == "." {
-            let m = self.lookup(scope, &ts[0].text).cloned();
+            let m = self.use_name(scope, ts[0]);
             match m {
                 None => {
                     self.rec("E-NAM-001", format!("module alias `{}` is not imported", ts[0].text), "LANG-04-03", ts[0], Self::nf(&ts[0].text, vec![]));
@@ -869,7 +1052,7 @@ impl<'l> Resolver<'l> {
             return;
         }
         if let Some(up) = ts.iter().find(|t| t.kind == Kind::Upper) {
-            if up.text != "Self" && self.lookup(scope, &up.text).is_none() {
+            if up.text != "Self" && self.use_name(scope, up).is_none() {
                 self.rec("E-NAM-001", format!("type `{}` is not declared", up.text), "LANG-04-05", up, Self::nf(&up.text, vec![]));
             }
         }
@@ -884,7 +1067,7 @@ impl<'l> Resolver<'l> {
         }
     }
 
-    fn interpolation_holes(&mut self, tok: &Token) -> Vec<Arc<Parsed>> {
+    fn interpolation_holes(&mut self, tok: &Token) -> Vec<(String, Arc<Parsed>)> {
         let cs: Vec<char> = tok.text.chars().collect();
         let body: Vec<char> = cs[1..cs.len() - 1].to_vec();
         let (mut i, mut out) = (0usize, Vec::new());
@@ -905,7 +1088,7 @@ impl<'l> Resolver<'l> {
                 }
                 let src: String = body[i + 2..j.saturating_sub(1).max(i + 2)].iter().collect();
                 if let Ok(p) = parse_from(&src, "expr") {
-                    out.push(Arc::new(p));
+                    out.push((src, Arc::new(p)));
                 }
                 i = j;
             } else {
@@ -919,13 +1102,26 @@ impl<'l> Resolver<'l> {
         let node = match node {
             C::T(t) => {
                 if t.kind == Kind::Str && t.text.contains("${") {
-                    for hole in self.interpolation_holes(t) {
-                        let before = self.records.len();
+                    let mut places = &t.interps[..];
+                    for (src, hole) in self.interpolation_holes(t) {
+                        let (before, deferred) = (self.records.len(), self.bare_names.len());
                         self.resolve_expr(C::N(N::new(&hole.root, &hole.toks)), scope);
                         for r in &mut self.records[before..] {
                             r.line = t.line;
                             r.column = t.col;
                             r.correction = None; // its edits are relative to the hole, not the file
+                        }
+                        // the typer reads a hole's tokens moved to the hole's place in the file (typer `parse_hole`, D-143)
+                        let at = places.iter().position(|p| p.0 == src);
+                        let (line, col) = at.map_or((t.line, t.col), |k| (places[k].1, places[k].2));
+                        if let Some(k) = at {
+                            places = &places[k + 1..];
+                        }
+                        for (pos, r) in &mut self.bare_names[deferred..] {
+                            r.line = t.line;
+                            r.column = t.col;
+                            r.correction = None;
+                            *pos = (pos.0 + line - 1, pos.1 + if pos.0 == 1 { col - 1 } else { 0 });
                         }
                     }
                 }
@@ -1002,6 +1198,7 @@ impl<'l> Resolver<'l> {
                     // the alternatives of an or-pattern `A | B` (9.8): a name declared once
                     let mut seen: Vec<String> = Vec::new();
                     for pat in arm.child_nodes("pattern") {
+                        self.use_pattern_names(pat, s);
                         for b in pattern_bindings(pat) {
                             if !seen.contains(&b.text) {
                                 seen.push(b.text.clone());
@@ -1049,7 +1246,7 @@ impl<'l> Resolver<'l> {
             "primaryExpr" => {
                 let ts = node.direct_tokens();
                 if let Some(t0) = ts.first() {
-                    if t0.kind == Kind::Lower {
+                    if t0.kind == Kind::Lower || t0.text == "self" {
                         self.check_root(t0, scope);
                         return;
                     }
@@ -1066,7 +1263,7 @@ impl<'l> Resolver<'l> {
                     if trs.len() >= 2 && trs[0].kind == Kind::Lower && trs[1].text == "." {
                         self.check_typeref(tr, scope); // the head only: its type arguments follow, its arguments below
                     } else if let Some(up) = up {
-                        let inf = self.lookup(scope, &up.text).cloned();
+                        let inf = self.use_name(scope, up);
                         let kids = node.kids();
                         let mut member: Option<&Token> = None;
                         for (i, k) in kids.iter().enumerate() {
@@ -1083,7 +1280,13 @@ impl<'l> Resolver<'l> {
                                 if !(member.is_none() && self.enum_variants.contains(&up.text)) {
                                     let first = up.text.chars().next().unwrap().to_string();
                                     let cands: Vec<String> = self.enum_variants.iter().filter(|v| v.starts_with(&first)).take(6).cloned().collect();
-                                    self.rec("E-NAM-001", format!("`{}` is not declared", up.text), "LANG-04-05", up, Self::nf(&up.text, cands));
+                                    let record = Record::new("E-NAM-001", format!("`{}` is not declared", up.text), "LANG-04-05", &self.file, up.line, up.col, Self::nf(&up.text, cands));
+                                    if member.is_none() && self.defer_import_lints {
+                                        // the expected type may name an enum this module does not import (9.7, D-905): the typer decides
+                                        self.bare_names.push(((up.line, up.col), record));
+                                    } else {
+                                        self.records.push(record);
+                                    }
                                 }
                             }
                             Some(i) => {
@@ -1107,6 +1310,7 @@ impl<'l> Resolver<'l> {
                             self.check_typeref(sub, scope);
                         }
                     }
+                    self.check_refinements(tr, scope, &empty);
                     self.check_origins(tr, scope, &empty);
                     for c in node.kids() {
                         if c.is("argList") {
@@ -1162,7 +1366,8 @@ impl<'l> Resolver<'l> {
                                 self.check_typeref(sub, scope);
                             }
                         }
-                        self.check_origins(tr, scope, &empty);
+                        self.check_refinements(tr, scope, &empty);
+                    self.check_origins(tr, scope, &empty);
                         for c in node.kids().into_iter().skip(1) {
                             self.resolve_expr(c, scope);
                         }

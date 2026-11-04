@@ -1,0 +1,16 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+// R5, X-822: the null return still owns the parameter and destroys it, so its cleanup's I/O is the function's own.
+import fortis.host { Console }
+class Resource {
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup") }
+}
+pure func maybe(r: owned Resource, flag: Bool) Resource? {
+  if flag {
+    return present(move r)
+  }
+  return null
+}
+func main() {
+}

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
@@ -22,7 +22,7 @@ pub enum Action {
 }
 
 pub struct Policy {
-    channel: Mutex<std::fs::File>,
+    channel: Arc<Mutex<std::fs::File>>,
     key_id: String,
     key: Vec<u8>,
     producer: String,
@@ -49,7 +49,7 @@ pub fn mode() -> &'static Mode {
             Ok(p) => Mode::Policy(p),
             Err(e) => {
                 // the policy is unusable: withhold everything, and say why without quoting the file
-                let _ = writeln!(std::io::stderr(), "telemetry: policy {path}: {e}; every captured field is withheld");
+                crate::output::line(crate::output::Stream::Stderr, &format!("telemetry: policy {path}: {e}; every captured field is withheld"));
                 Mode::Withhold
             }
         },
@@ -102,7 +102,7 @@ pub fn parse(text: &str) -> Result<Policy, String> {
         None => incarnation()?,
     };
     let file = std::fs::OpenOptions::new().create(true).append(true).open(&channel).map_err(|e| format!("channel unwritable ({})", e.kind()))?;
-    Ok(Policy { channel: Mutex::new(file), key_id, key, producer, fields, seq: AtomicU64::new(0) })
+    Ok(Policy { channel: Arc::new(Mutex::new(file)), key_id, key, producer, fields, seq: AtomicU64::new(0) })
 }
 
 /// A new producer incarnation: 128 bits from the operating system's random source (design 3.1.2).
@@ -143,9 +143,10 @@ pub struct Observation<'a> {
 pub fn observe(o: &Observation) {
     if let Mode::Policy(p) = mode() {
         let line = p.canonical(o);
-        if let Ok(mut f) = p.channel.lock() {
-            let _ = f.write_all(line.as_bytes());
-        }
+        let channel = p.channel.clone();
+        crate::output::work(move || {
+            if let Ok(mut f) = channel.lock() { let _ = f.write_all(line.as_bytes()); }
+        });
     }
 }
 

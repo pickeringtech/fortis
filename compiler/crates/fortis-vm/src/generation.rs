@@ -888,7 +888,7 @@ impl Item {
 /// A type with its type parameters replaced by a use's type arguments.
 fn subst(t: &Type, m: &HashMap<&str, &Type>) -> Type {
     use fortis_types::types::NamedT;
-    let named = |n: &NamedT| NamedT { name: n.name.clone(), args: n.args.iter().map(|a| subst(a, m)).collect(), package: n.package.clone(), origin: n.origin.clone() };
+    let named = |n: &NamedT| NamedT { deferred: n.deferred.clone(), failures: n.failures.clone(), name: n.name.clone(), args: n.args.iter().map(|a| subst(a, m)).collect(), package: n.package.clone(), origin: n.origin.clone() };
     match t {
         Type::TypeParam(p) => m.get(p.as_str()).map(|x| (*x).clone()).unwrap_or_else(|| t.clone()),
         Type::Named(n) => Type::Named(named(n)),
@@ -897,7 +897,7 @@ fn subst(t: &Type, m: &HashMap<&str, &Type>) -> Type {
         Type::Optional(i) => Type::Optional(Box::new(subst(i, m))),
         Type::Tuple(xs) => Type::Tuple(xs.iter().map(|x| subst(x, m)).collect()),
         Type::Record(fs) => Type::Record(fs.iter().map(|(n, x)| (n.clone(), subst(x, m))).collect()),
-        Type::Fn { capture_origins, param_modes, params, ret, kind, modifiers, origin, dynamic, identity } => Type::Fn {
+        Type::Fn { deferred, failures, capture_origins, param_modes, params, ret, kind, modifiers, origin, dynamic, identity } => Type::Fn { deferred: deferred.clone(), failures: failures.clone(),
             capture_origins: capture_origins.clone(),
             param_modes: param_modes.clone(),
             params: params.iter().map(|x| subst(x, m)).collect(),

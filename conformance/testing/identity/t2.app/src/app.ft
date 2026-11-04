@@ -1,0 +1,21 @@
+// accept
+// execute:
+// covers: LANG-14-02, LANG-14-03, LANG-14-04
+import t2.one.errors as first
+import t2.two.errors as second
+import t2.two.errors { Problem }
+func main() {}
+examples {
+  test "right identity" { expect first.problem() fails first.Problem }
+  test "wrong identity" { expect first.problem() fails second.Problem }
+  test "match identity" {
+    let result = first.problem() catch e {
+      match e {
+        is Problem => { expect false }
+        otherwise(other) => { expect true }
+      }
+      recover 0
+    }
+    expect result == 0
+  }
+}

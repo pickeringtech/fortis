@@ -1,0 +1,6 @@
+// reject: E-EFF-001
+// covers: LANG-11-03, LANG-12-01
+async func work() Int { discard String.from("work")
+  return 7 }
+func make() Future[Int] => work()
+noalloc async func use() Int => await make()

@@ -10,7 +10,7 @@ const cycle: Int = cycle
 
 type Small = Int<0..10>
 
-pure func a(n: Int<0..nothere>) Int => n                   // reject: E-TYP-020
+pure func a(n: Int<0..Small>) Int => n                   // reject: E-TYP-020
 pure func b(n: UInt8<0..top>) Int => 1                     // reject: E-TYP-020
 pure func b2(n: Int<0..text>) Int => n                     // reject: E-TYP-020
 pure func b3(n: Int<0..cycle>) Int => n                    // reject: E-TYP-020

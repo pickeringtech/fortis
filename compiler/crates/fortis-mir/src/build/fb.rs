@@ -123,6 +123,6 @@ impl Fb {
     }
 
     pub fn finish(self, line: u32, body: Option<Block>, modifiers: Vec<String>, effects: Effects, observe: Option<String>, closure: Option<ClosureDef>) -> Function {
-        Function { name: self.name, label: self.label, module: self.module, body_module: None, line, params: self.params, ret: self.ret, modifiers, locals: self.locals, body, effects, observe, closure, bounds: vec![] }
+        Function { name: self.name, label: self.label, module: self.module, body_module: None, source: vec![], line, params: self.params, ret: self.ret, modifiers, locals: self.locals, body, effects, observe, closure, bounds: vec![] }
     }
 }

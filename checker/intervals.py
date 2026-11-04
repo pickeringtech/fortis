@@ -102,7 +102,7 @@ FLIP = {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!="}
 class Facts:
     """Flow-sensitive facts about places: integer intervals, presence of optionals, index-below-length facts."""
     ints: Dict[str, Interval] = field(default_factory=dict)
-    present: Dict[str, bool] = field(default_factory=dict)
+    present: Dict[str, int] = field(default_factory=dict)
     below: Dict[str, str] = field(default_factory=dict)          # index place -> collection place whose length bounds it
 
     def copy(self) -> "Facts":
@@ -122,7 +122,7 @@ class Facts:
             h = hull(self.ints[k], other.ints[k])
             if h is not None:
                 ints[k] = h
-        present = {k: True for k in set(self.present) & set(other.present) if self.present[k] and other.present[k]}
+        present = {k: min(self.present[k], other.present[k]) for k in set(self.present) & set(other.present) if self.present[k] and other.present[k]}
         below = {k: v for k, v in self.below.items() if other.below.get(k) == v}
         return Facts(ints, present, below)
 

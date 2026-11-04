@@ -48,7 +48,7 @@ fn check_here(src: &str) -> Vec<String> {
         })
         .collect();
     let libs = Libraries {
-        libs: vec![Library { modules }],
+        libs: vec![Library { modules, test_modules: Default::default(), test_files: Default::default() }],
     };
     let sess = Session::new(&libs);
     let root = N::new(&parsed.root, &parsed.toks);

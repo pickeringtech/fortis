@@ -1,0 +1,44 @@
+// D-1005: a tuple becomes `dynamic Getter` unchecked (also a tuple or callable inside a type argument, and a
+// `dynamic J` as `dynamic I` inside a type argument); both checkers accept it (v0.1.0 too); every backend fails.
+import fortis.host { Console }
+
+export error A {
+    code: "rv.a"
+}
+
+pure try func riskyA(x: Int) Int {
+    if x > 0 {
+        fail A()
+    }
+    return x
+}
+
+interface Getter {
+    pure func get(self) Int
+}
+
+class LinG {
+    o: Outcome[Int]
+    n: Int
+}
+
+implement Getter for LinG {
+    export pure func get(self) Int => self.n
+}
+
+class NotImpl {
+    k: Int
+}
+
+class Plain {
+    k: Int
+}
+
+implement Getter for Plain {
+    export pure func get(self) Int => self.k
+}
+
+func main(out: Console) {
+    let g: dynamic Getter = (1, 2)
+    out.print("v ${g.get()}")
+}

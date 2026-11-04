@@ -1,0 +1,7 @@
+// reject: E-TST-003
+// covers: LANG-14-07
+// A snapshot name is a plain literal of ASCII letters, digits, `-`, `_` and `.`, beginning with a letter or digit, so
+// it is a file name on every system (14, X-858).
+test "names" {
+  expect "a" matches snapshot "../escape"     // reject: E-TST-003
+}

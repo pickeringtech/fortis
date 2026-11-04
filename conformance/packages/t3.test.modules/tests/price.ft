@@ -1,0 +1,7 @@
+// accept
+import t3.test.modules.api { price }
+import t3.test.modules.tests.fixtures { expected, Sample, quantity }
+test "black box" { let sample = Sample(value: expected())
+  expect price() == sample.value
+  expect quantity == 2 }
+property "non-negative" forall (n: Int<0..7>) { expect n <= price() }

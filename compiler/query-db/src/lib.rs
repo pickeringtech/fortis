@@ -16,7 +16,8 @@
 //! - **Cancellation.** A shared flag is checked at every query. A cancelled query stores nothing, so the database
 //!   stays consistent.
 //!
-//! `module` gives exactly the batch check's records (`fortis_types::check::check_parsed`).
+//! `module` gives exactly the batch check's records (`fortis_types::check::check_parsed`), with the unused-import
+//! lint `check` adds (`fortis_names::resolver::with_import_lints`; LR 4.3).
 
 pub mod daemon;
 pub mod alloc;
@@ -36,6 +37,15 @@ use fortis_types::incremental as inc;
 use fortis_types::typer::Unit;
 
 const MODULE: &str = "main";
+
+/// The unused-import records of a module checked on its own, as `check` adds them (a warning; `check` without a
+/// strict lint policy). A module that imports nothing has none, so it is not checked again.
+pub fn import_lints(p: &Parsed, file: &str) -> Vec<Record> {
+    if !p.toks.iter().any(|t| t.text == "import") {
+        return vec![];
+    }
+    fortis_names::resolver::with_import_lints(false, || fortis_types::check::check_parsed(p, file)).into_iter().filter(|r| r.code == "E-NAM-007").collect()
+}
 pub const SCHEMA: &str = "fortis.querydb/v1";
 
 /// A query: what it computes and for which stable IDs.
@@ -505,6 +515,13 @@ impl Db {
                         body.extend(self.pass(f, &u.id(), 2)?.records.iter().cloned());
                     }
                     out.extend(inc::dedupe(body));
+                }
+                // the unused-import lint (E-NAM-007, LR 4.3) judges the whole typed module, as `check` gives it: after
+                // the other records, and only when none is an error (fortis_names::resolver::with_import_lints)
+                if !out.iter().any(|r| r.severity == "error") {
+                    if let Some(p) = self.parsed(f, true)? {
+                        out.extend(import_lints(&p, f));
+                    }
                 }
                 Ok(Value::Records(Rc::new(out)))
             }

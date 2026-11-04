@@ -1,0 +1,6 @@
+// accept
+// covers: LANG-11-03
+import e2b.external.pure.signature.remote { work }
+pure noalloc func apply() { work() }
+
+func main() {}

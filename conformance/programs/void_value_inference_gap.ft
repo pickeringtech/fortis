@@ -1,5 +1,7 @@
-// reject: E-TYP-160
-// D-669: a bare Void callback needs an expected outcome type.
+// accept
+// execute: ok
+// requires: runtime
+// D-669, X-754: a bare Void callback fixes the generic result argument.
 // covers: LANG-06-11
 import fortis.host { Console }
 func main(console: Console) {

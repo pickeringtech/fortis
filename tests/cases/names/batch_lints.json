@@ -1,0 +1,29 @@
+[
+ {
+  "name": "dependency_warning_in_every_target",
+  "input": {
+   "targets": [
+    "conformance/packages/acme.app",
+    "conformance/packages/acme.billing",
+    "conformance/packages/acme.util@1.0.0",
+    "conformance/packages/acme.util@2.0.0"
+   ]
+  },
+  "expect": {
+   "conformance/packages/acme.app": [
+    ["E-NAM-007", "conformance/packages/acme.app/src/app.ft", 3],
+    ["E-NAM-007", "conformance/packages/acme.util@1.0.0/src/strings.ft", 2],
+    ["E-NAM-007", "conformance/packages/acme.util@2.0.0/src/strings.ft", 2]
+   ],
+   "conformance/packages/acme.billing": [
+    ["E-NAM-007", "conformance/packages/acme.util@1.0.0/src/strings.ft", 2]
+   ],
+   "conformance/packages/acme.util@1.0.0": [
+    ["E-NAM-007", "conformance/packages/acme.util@1.0.0/src/strings.ft", 2]
+   ],
+   "conformance/packages/acme.util@2.0.0": [
+    ["E-NAM-007", "conformance/packages/acme.util@2.0.0/src/strings.ft", 2]
+   ]
+  }
+ }
+]

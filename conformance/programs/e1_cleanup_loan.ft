@@ -1,0 +1,5 @@
+// accept
+// covers: LANG-11-01, LANG-11-02, LANG-11-03
+// X-755 to X-758: cleanup loan.
+class Resource { cleanup(editable self) { let text = "drop" as String } }
+noalloc func borrow(value: Resource) {}

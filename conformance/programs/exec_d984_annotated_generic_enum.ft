@@ -1,0 +1,80 @@
+// accept
+// requires: runtime
+// execute: cleanup eb|cleanup ex|cleanup ea|-- genEnum 1|cleanup hb|cleanup hx|cleanup ha|-- genHolder 1|cleanup lb|cleanup lx|cleanup la|-- genList 1|cleanup ob|cleanup ox|cleanup oa|-- genOpt 1|cleanup tb|cleanup tx|cleanup ta|-- genTuple 1
+// execute-trace: loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource
+// D-984: annotated generic locals of an enum (`Slot[T]`), a class (`Holder[T]`), a list (`List[T]`), an
+// optional and a tuple are destroyed in reverse initialisation order on every backend (7.9).
+// covers: LANG-07-07
+import fortis.host { Console }
+
+export error Bad {
+    code: "demo.bad"
+}
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+try func risky() Int {
+    fail Bad()
+}
+
+func mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())
+func mkList(c: Shared[Console], p: String) List[Resource] => List.of(mk(c, "${p}1"), mk(c, "${p}2"), mk(c, "${p}3"))
+func consume(r: owned Resource) Int => 1
+
+class Holder[T] {
+    v: T
+    n: Int
+}
+
+enum Slot[T] {
+    Full(v: T)
+    Empty
+}
+
+func genEnum[T](x: owned T, c: Shared[Console]) Int {
+    let a = mk(c, "ea")
+    let s: Slot[T] = Slot.Full(v: move x)
+    let b = mk(c, "eb")
+    return 1
+}
+
+func genHolder[T](x: owned T, c: Shared[Console]) Int {
+    let a = mk(c, "ha")
+    let s: Holder[T] = Holder(v: move x, n: 1)
+    let b = mk(c, "hb")
+    return 1
+}
+
+func genList[T](x: owned T, c: Shared[Console]) Int {
+    let a = mk(c, "la")
+    let s: List[T] = List.of(move x)
+    let b = mk(c, "lb")
+    return 1
+}
+
+func genOpt[T](x: owned T, c: Shared[Console]) Int {
+    let a = mk(c, "oa")
+    let s: T? = move x
+    let b = mk(c, "ob")
+    return 1
+}
+
+func genTuple[T](x: owned T, c: Shared[Console]) Int {
+    let a = mk(c, "ta")
+    let s = (move x, 1)
+    let b = mk(c, "tb")
+    return 1
+}
+
+recovers func main(out: Console) {
+    let console = Shared.create(move out)
+    console.print("-- genEnum ${genEnum(mk(console, "ex"), console.retain())}")
+    console.print("-- genHolder ${genHolder(mk(console, "hx"), console.retain())}")
+    console.print("-- genList ${genList(mk(console, "lx"), console.retain())}")
+    console.print("-- genOpt ${genOpt(mk(console, "ox"), console.retain())}")
+    console.print("-- genTuple ${genTuple(mk(console, "tx"), console.retain())}")
+}

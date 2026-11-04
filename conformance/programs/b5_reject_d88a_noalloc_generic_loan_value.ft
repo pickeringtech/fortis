@@ -1,0 +1,11 @@
+// reject: E-OWN-001, E-OWN-053
+// B5 verified D-88 on both checkers and all three backends.
+import fortis.host { Host }
+
+noalloc func same[T](x: T) T => x
+
+export func main(args: List[String]) Void {
+  let caps = Host.capabilities()
+  let s = "ada"
+  caps.console.print("${same(s)}")
+}

@@ -3,5 +3,5 @@ export contract Lean {
 }
 
 export interface Measured {
-  Lean func size(self) Int
+  Lean noalloc func size(self) Int
 }

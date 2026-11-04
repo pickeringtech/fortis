@@ -152,6 +152,25 @@ fortis_testkit::case_tests!("evaluation/fragments.json",check;
     lr5_nested_block
 );
 
+/// D-940: `=> e` is `{ return e }`: the expression's fresh values that the return does not take are temporaries of
+/// the body's return statement, so every backend destroys them when the function returns; the returned value is
+/// the caller's and is no temporary.
+#[test]
+fn an_expression_body_is_a_return_with_its_own_temporaries() {
+    let head = "class Res { n: Int\n cleanup(editable self) { } }\nclass Pair { r: Res\n n: Int }\nfunc mk() Pair => Pair(r: Res(n: 1), n: 2)\n";
+    for (source, temps) in [
+        (format!("{head}func value() Int => mk().n"), 1),
+        (format!("{head}func value() Pair => mk()"), 0),
+        (format!("{head}func value() Int {{ return mk().n }}"), 1),
+    ] {
+        let p = fixture::build(&source);
+        let f = p.functions.iter().find(|f| f.label == "function value").unwrap();
+        let s = &f.body.as_ref().unwrap().stmts[0];
+        assert!(matches!(s.kind, StmtKind::Return(Some(_))), "{source}");
+        assert_eq!(s.temps.len(), temps, "{source}: {s:?}");
+    }
+}
+
 #[test]
 fn lr6_3_refined_list_index_d656() {
     let rows = fortis_testkit::read_cases("evaluation/known_limits.json");

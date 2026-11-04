@@ -1,0 +1,9 @@
+// reject: E-NAM-007 (at the marked line)
+// D-923: under `lint: level: strict`, an import of a tests/ fixture that nothing uses is E-NAM-007 for `run`
+// and `build` as it is for `check`: the program commands judge the imports with the test syntax in place.
+import fortis.host { Console }
+import bad.d923.strict.unusedtestimport.tests.fixtures { fixture }  // reject: E-NAM-007 — nothing uses `fixture`
+
+func main(out: Console) {
+  out.print("hi")
+}

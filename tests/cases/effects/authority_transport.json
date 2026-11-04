@@ -1,0 +1,230 @@
+[
+  {
+    "name": "captured_callback",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nNoConsole func invoke(cb: fn() Void) { cb() }\nfunc main(c: Console) { invoke(fn[alias c]() { c.print(\"hidden\") }) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "callback_wrapper",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nfunc invoke(cb: fn() Void) { cb() }\nfunc wrap(cb: fn() Void) { invoke(cb) }\nNoConsole func denied(cb: fn() Void) { wrap(cb) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "stored_callback",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nclass Holder { callback: dynamic fn() Void\nNoConsole func invoke(self) { let cb = alias self.callback\ncb() } }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "interface_callback",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\ninterface Run { func run(self, cb: fn() Void) }\nNoConsole func denied[T](runner: T, cb: fn() Void) where T implements Run { runner.run(cb) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "interface_receiver",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\ninterface Run { func run(self) }\nNoConsole func denied[T](runner: T) where T implements Run { runner.run() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "interface_exclusion",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\ninterface Run { NoConsole func run(self) }\nNoConsole func allowed[T](runner: T) where T implements Run { runner.run() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "pure_callback",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nNoConsole func allowed(cb: pure fn() Void) { cb() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_diagnostic",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nfunc write() { log.info(\"ok\") }\nNoConsole func allowed() { write() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "lambda_wrong_authority",
+    "input": {
+      "source": "import fortis.host { Capabilities, Clock }\nfunc denied(c: Clock, caps: Capabilities) { let f = fn[alias caps]() { caps.console.print(\"bad\") }\nf() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "lambda_right_authority",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nfunc allowed(c: Console) { let f = fn[alias c]() { c.print(\"ok\") }\nf() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "receiver_capture",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nclass Holder { c: Shared[Console]\nNoConsole func run(self) { self.c.print(\"bad\") } }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "opaque_environment_cleanup",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nclass Holder { cb: pure fn() Void }\nNoConsole func consume(h: owned Holder) {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "generic_cleanup_exclusion",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nclass Resource { console: Shared[Console]\ncleanup(editable self) { self.console.print(\"cleanup\") } }\nNoConsole func consume[T](x: owned T) {}\nfunc main(console: Console) { consume(Resource(console: Shared.create(move console))) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "callable_cleanup_exclusion",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nclass Resource { console: Shared[Console]\ncleanup(editable self) { self.console.print(\"cleanup\") } }\nNoConsole func consume(cb: owned pure fn() Void) {}\nfunc main(console: Console) { let r = Resource(console: Shared.create(move console))\nconsume(pure fn[move r]() {}) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "generic_cleanup_wrapper",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nclass Resource { console: Shared[Console]\ncleanup(editable self) { self.console.print(\"cleanup\") } }\nNoConsole func consume[T](x: owned T) {}\nfunc wrap[U](x: owned U) { consume(move x) }\nfunc main(console: Console) { wrap(Resource(console: Shared.create(move console))) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "empty_cleanup_exclusion",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nNoConsole func consume(cb: owned pure fn() Void) {}\nfunc main() { consume(pure fn() {}) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "cleanup_specialised_value",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nclass Resource { console: Shared[Console]\ncleanup(editable self) { self.console.print(\"cleanup\") } }\nNoConsole func consume[T](value: owned T) {}\nfunc use() { let f: fn(owned Resource) Void = consume }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "cleanup_interface_specialisation",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract NoConsole { excludes capability Console }\nclass Resource { console: Shared[Console]\ncleanup(editable self) { self.console.print(\"cleanup\") } }\ninterface Sink[T] { NoConsole func take(self, value: owned T) Void }\nclass Box[U] implements Sink[U] { export NoConsole func take(self, value: owned U) Void {} }\nfunc use() { let box = Box[Resource]() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "foreign_cleanup_exclusion",
+    "input": {
+      "source": "import fortis.host { Console }\nimport remote { Resource }\ncontract NoConsole { excludes capability Console }\nNoConsole func consume(r: owned Resource) {}\n",
+      "modules": {
+        "remote": "import fortis.host { Console }\nexport class Resource { console: Shared[Console]\ncleanup(editable self) { self.console.print(\"cleanup\") } }\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "foreign_generic_cleanup_exclusion",
+    "input": {
+      "source": "import fortis.host { Console }\nimport remote { Resource }\ncontract NoConsole { excludes capability Console }\nNoConsole func consume[T](r: owned T) {}\nfunc use(r: owned Resource) { consume(move r) }\n",
+      "modules": {
+        "remote": "import fortis.host { Console }\nexport class Resource { console: Shared[Console]\ncleanup(editable self) { self.console.print(\"cleanup\") } }\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "foreign_loan_exclusion",
+    "input": {
+      "source": "import fortis.host { Console }\nimport remote { Resource }\ncontract NoConsole { excludes capability Console }\nNoConsole func borrow(r: Resource) {}\n",
+      "modules": {
+        "remote": "import fortis.host { Console }\nexport class Resource { console: Shared[Console]\ncleanup(editable self) { self.console.print(\"cleanup\") } }\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

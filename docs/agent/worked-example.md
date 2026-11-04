@@ -23,7 +23,8 @@ runs `main` and tests on all three backends. The guide contains the same complet
 | Test | example, cases, property | LANG-14-04: `expect` only in test code; refine generated quantities by their type (LR 14). |
 
 A declared `convert from String` member accepts literals and `StringView` sources as read loans; an `owned String`
-parameter copies those sources (LR 6.13). Property tests run today, with their full release scope still v0.2.
+parameter copies those sources (LR 6.13). Property tests share generation, shrinking and replay on all three
+backends (LR 14).
 
 ## Verification
 

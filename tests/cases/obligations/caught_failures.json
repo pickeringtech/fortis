@@ -1,0 +1,127 @@
+[
+  {
+    "name": "caught_failure_replaced_unreported",
+    "input": {
+      "source": "error A {\n  code: \"t.a\"\n}\n\nerror B {\n  code: \"t.b\"\n}\n\npure try func f() Int {\n  fail A()\n}\n\npure try func g() Int fails B {\n  let v = f() catch e {\n    fail B()\n  }\n  return v\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "message": "the failure caught in `e` is live at `fail`"
+    }
+  },
+  {
+    "name": "caught_failure_reported_then_replaced",
+    "input": {
+      "source": "error A {\n  code: \"t.a\"\n}\n\nerror B {\n  code: \"t.b\"\n}\n\npure try func f() Int {\n  fail A()\n}\n\ntry func g() Int fails B {\n  let v = f() catch e {\n    report e\n    fail B()\n  }\n  return v\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "caught_failure_chained",
+    "input": {
+      "source": "error A {\n  code: \"t.a\"\n}\n\nerror B {\n  code: \"t.b\"\n}\n\npure try func f() Int {\n  fail A()\n}\n\npure try func g() Int {\n  let v = f() catch e {\n    fail annotate(move e, \"reading g\")\n  }\n  return v\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "caught_failure_propagated",
+    "input": {
+      "source": "error A {\n  code: \"t.a\"\n}\n\nerror B {\n  code: \"t.b\"\n}\n\npure try func f() Int {\n  fail A()\n}\n\npure try func g() Int {\n  let v = f() catch e {\n    fail e\n  }\n  return v\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "caught_failure_matched",
+    "input": {
+      "source": "error A {\n  code: \"t.a\"\n}\n\nerror B {\n  code: \"t.b\"\n}\n\npure try func f() Int {\n  fail A()\n}\n\npure try recovers func g() Int fails B {\n  let v = f() catch e {\n    match move e {\n      is A => fail B()\n    }\n  }\n  return v\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "caught_failure_live_at_or_fail",
+    "input": {
+      "source": "error A {\n  code: \"t.a\"\n}\n\nerror B {\n  code: \"t.b\"\n}\n\npure try func f() Int {\n  fail A()\n}\n\npure try recovers func g() Int {\n  let v = f() catch e {\n    let w = f() or fail\n    recover w\n  }\n  return v\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "message": "the failure caught in `e` is live at `or fail`"
+    }
+  },
+  {
+    "name": "caught_failure_consumed_before_or_fail",
+    "input": {
+      "source": "error A {\n  code: \"t.a\"\n}\n\nerror B {\n  code: \"t.b\"\n}\n\npure try func f() Int {\n  fail A()\n}\n\ntry func g() Int {\n  let v = f() catch e {\n    report e\n    let w = f() or fail\n    recover w\n  }\n  return v\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "caught_failure_left_by_return",
+    "input": {
+      "source": "error A {\n  code: \"t.a\"\n}\n\nerror B {\n  code: \"t.b\"\n}\n\npure try func f() Int {\n  fail A()\n}\n\npure func g() Int {\n  let v = f() catch e {\n    return 0\n  }\n  return v\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "caught_failure_outer_live_in_inner_handler",
+    "input": {
+      "source": "error A {\n  code: \"t.a\"\n}\n\nerror B {\n  code: \"t.b\"\n}\n\npure try func f() Int {\n  fail A()\n}\n\ntry func g() Int fails B {\n  let v = f() catch e {\n    let w = f() catch inner {\n      report inner\n      fail B()\n    }\n    report e\n    recover w\n  }\n  return v\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "message": "the failure caught in `e` is live at `fail`"
+    }
+  },
+  {
+    "name": "discard_failure_lists_consumers",
+    "input": {
+      "source": "error A {\n  code: \"t.a\"\n}\n\npure try func f() Int {\n  fail A()\n}\n\nrecovers func g() Int {\n  let v = f() catch e {\n    discard e\n    recover 0\n  }\n  return v\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ],
+      "message": "consume the failure instead, `report e`, `fail e`, `fail annotate(move e, \"...\")`, or `recover` in its `catch`"
+    }
+  },
+  {
+    "name": "text_to_refined_newtype_two_steps",
+    "input": {
+      "source": "type OrderId = Int<1..999999>\n\npure try func parse(text: StringView) OrderId {\n  return text.trim() as OrderId\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-180"
+      ],
+      "message": "`as OrderId` takes its representation Int<1..999999>; convert in two steps, `let n = text as Int<1..999999> or fail`, then `OrderId(n)`"
+    }
+  },
+  {
+    "name": "text_to_refined_newtype_corrected",
+    "input": {
+      "source": "type OrderId = Int<1..999999>\n\npure try func parse(text: StringView) OrderId {\n  let n = text.trim() as Int<1..999999> or fail\n  return OrderId(n)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

@@ -1,0 +1,17 @@
+// execute: 5
+// requires: runtime
+// covers: LANG-10-01, LANG-09-05
+// X-805, X-806: failure identity and closed-set execution.
+import fortis.host { Console }
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+interface Reader { try func read(self) Int fails A }
+class Store implements Reader { export try func read(self) Int fails A { fail A() } }
+try func read(r: alias dynamic Reader) Int fails A => r.read() or fail
+recovers func main(console: Console) {
+  let r: dynamic Reader = Store()
+  let n = read(alias r) catch f { recover match move f { is A => 5 } }
+  console.print("${n}")
+}

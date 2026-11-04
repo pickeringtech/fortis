@@ -1,0 +1,99 @@
+[
+  {
+    "name": "closed_match",
+    "input": {
+      "source": "import fortis.host { Console }\nerror A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\ntry func choose(first: Bool) Int fails A, B {\n  if first { fail A() }\n  fail B()\n}\nrecovers func value(first: Bool) Int => choose(first) catch f {\n  recover match move f { is A => 1\n    is B => 2 }\n}\nrecovers func main(console: Console) { console.print(\"${value(true)} ${value(false)}\") }\n"
+    },
+    "expect": [
+      "1 2"
+    ]
+  },
+  {
+    "name": "bounded_callback",
+    "input": {
+      "source": "import fortis.host { Console }\nerror A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\ntry func one() Int { fail A() }\ntry func invoke(f: try fn() Int fails A) Int fails A => f() or fail\nrecovers func main(console: Console) {\n  let n = invoke(one) catch f { recover match move f { is A => 7 } }\n  console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "constructor_failure",
+    "input": {
+      "source": "import fortis.host { Console }\nerror A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\nfunc made() Outcome[Int] {\n  let f: Failure = A()\n  return Outcome.failure(move f)\n}\nfunc direct() Outcome[Int] => Outcome.failure(A())\nrecovers func main(console: Console) {\n  let a = made() or recover 3\n  let b = direct() or recover 4\n  console.print(\"${a} ${b}\")\n}\n"
+    },
+    "expect": [
+      "3 4"
+    ]
+  },
+  {
+    "name": "handler_residual",
+    "input": {
+      "source": "import fortis.host { Console }\nerror A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\ntry func choose(first: Bool) Int { if first { fail A() }\n  fail B()\n}\ntry recovers func handle(first: Bool) Int fails B => choose(first) catch f {\n  recover match move f { is A => 1\n    otherwise(other) => fail move other }\n}\nrecovers func value(first: Bool) Int => handle(first) catch f { recover match move f { is B => 2 } }\nrecovers func main(console: Console) { console.print(\"${value(true)} ${value(false)}\") }\n"
+    },
+    "expect": [
+      "1 2"
+    ]
+  },
+  {
+    "name": "qualified_pattern",
+    "input": {
+      "source": "import fortis.host { Console }\nimport fortis.money as money\ntry func one() Int fails money.CurrencyMismatch {\n  fail money.CurrencyMismatch(left: money.Currency.USD, right: money.Currency.GBP)\n}\nrecovers func main(console: Console) {\n  let n = one() catch f { recover match move f { is money.CurrencyMismatch => 9 } }\n  console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "9"
+    ]
+  },
+  {
+    "name": "bounded_interface",
+    "input": {
+      "source": "import fortis.host { Console }\nerror A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\ninterface Reader { try func read(self) Int fails A }\nclass Store implements Reader { export try func read(self) Int fails A { fail A() } }\ntry func read(r: alias dynamic Reader) Int fails A => r.read() or fail\nrecovers func main(console: Console) {\n  let r: dynamic Reader = Store()\n  let n = read(alias r) catch f { recover match move f { is A => 5 } }\n  console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "5"
+    ]
+  },
+  {
+    "name": "aspect_replaces_failures",
+    "input": {
+      "source": "import fortis.host { Console }\nerror A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\naspect change[R]() {\n  on failure(f: Failure) R { report f\n    fail B() }\n}\n@change()\ntry func work() Int fails B { fail A() }\nrecovers func main(console: Console) {\n  let value = work() catch f { recover match move f { is B => 8 } }\n  console.print(\"${value}\")\n}\n"
+    },
+    "expect": [
+      "8"
+    ]
+  },
+  {
+    "name": "aspect_recovers_failure",
+    "input": {
+      "source": "import fortis.host { Console }\nerror A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\naspect rescue[R]() { on failure(f: Failure) R { report f\nreturn 1 } }\n@rescue()\ntry func work() Int fails B { fail A() }\nrecovers func main(console: Console) {\n  let n = work() or recover 0\n  console.print(\"${n}\")\n}\n",
+      "hook_returns": [
+        "Int"
+      ]
+    },
+    "expect": [
+      "1"
+    ]
+  },
+  {
+    "name": "aspect_result_specialisation",
+    "input": {
+      "source": "import fortis.host { Console }\nerror A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\naspect rescue[R](fallback: pure noalloc fn() R) { on failure(f: Failure) R { report f\nreturn fallback() } }\npure noalloc func number() Int => 7\npure noalloc func flag() Bool => true\n@rescue(number)\ntry func first() Int fails B { fail A() }\n@rescue(flag)\ntry func second() Bool fails B { fail A() }\nrecovers func main(console: Console) {\n  let n = first() or recover 0\n  let b = second() or recover false\n  console.print(\"${n} ${b}\")\n}\n",
+      "hook_returns": [
+        "Bool",
+        "Int"
+      ]
+    },
+    "expect": [
+      "7 true"
+    ]
+  },
+  {
+    "name": "aspect_outer_hook_to_inner_handler",
+    "input": {
+      "source": "import fortis.host { Console }\nerror A { code: \"unit.a\"\n}\nerror B { code: \"unit.b\"\n}\naspect outside[R]() { before { fail A() } }\naspect outsideAfter[R]() { after(result: R) { fail A() } }\naspect inside[R]() { on failure(f: Failure) R { report f\nfail B() } }\n@outside()\n@inside()\ntry func work() Int fails B => 0\n@outsideAfter()\n@inside()\ntry func afterWork() Int fails B => 0\nrecovers func main(console: Console) {\n  let n = work() catch f { recover match move f { is B => 2 } }\n  let later = afterWork() catch f { recover match move f { is B => 2 } }\n  console.print(\"${n} ${later}\")\n}\n"
+    },
+    "expect": [
+      "2 2"
+    ]
+  }
+]

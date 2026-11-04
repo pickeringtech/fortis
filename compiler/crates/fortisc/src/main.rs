@@ -1,6 +1,6 @@
 //! fortisc: the production frontend's command (DEL-31 onwards).
 //!
-//!   fortisc check FILE.ft|DIR [--format json|text] [--api-baseline OLD]
+//!   fortisc check FILE.ft|DIR [--format json|text] [--api-baseline OLD] [--lint-level strict] [--lint no-local-mutation]
 //!                                         syntax, names, declarations and the typed walk; records to stdout as JSON
 //!                                         lines when stdout is not a terminal, text on one (PROG-DIA-07); `--json`
 //!                                         is the conformance harness's form (records grouped under `=== FILE`)
@@ -8,9 +8,12 @@
 //!                                         check with the target's feature set, then lower and build a native
 //!                                         executable offline, with a build manifest (PATH.build.json)
 //!   fortisc test FILE.ft|DIR [--test T] [--case C] [--seed S] [--cases N] [--fuzz [--budget N] [--corpus DIR]]
-//!                [--replay FILE] [--format json|text]
+//!                [--replay FILE] [--update-snapshots] [--format json|text]
 //!                                         check, then every test, table row and property on the VM; `--fuzz`
-//!                                         fuzzes each property (fortis_vm::testing); a FILE.ft that is a module
+//!                                         fuzzes each property (fortis_vm::testing); `--update-snapshots` writes
+//!                                         each snapshot assertion's value to its file and passes it (14, X-861:
+//!                                         snapshots/STEM.NAME.txt beside a file, tests/snapshots/MODULE.NAME.txt
+//!                                         in a package); a FILE.ft that is a module
 //!                                         of a package (the nearest project.yaml whose src/ holds it) is checked
 //!                                         and built as that package's module, and only its tests run (D-54)
 //!   fortisc elaborate FILE... [--plan]    the module as the core reads it: the Dependency injection kit's
@@ -26,6 +29,7 @@
 //!   fortisc decls FILE...                 the declaration IR of each module
 //!   fortisc cfg FILE...                   the control-flow graph of each block-bodied function
 mod build;
+mod mutants;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -164,7 +168,7 @@ fn package_dir_of(f: &Path) -> Option<PathBuf> {
     let mut d = abs.parent()?;
     loop {
         if d.join("project.yaml").is_file() {
-            return abs.starts_with(d.join("src")).then(|| d.to_path_buf());
+            return (abs.starts_with(d.join("src")) || abs.starts_with(d.join("tests"))).then(|| d.to_path_buf());
         }
         d = d.parent()?;
     }
@@ -190,6 +194,10 @@ fn records_for_file(recs: &[Record], want: &Option<PathBuf>, root: &Path) -> Vec
 /// cannot be judged at all. Checking the file alone would resolve its imports against nothing and accept an
 /// import of a member the imported module does not declare (D-51.8); `fortis check` agrees (bin/fortis).
 fn check_file_in_context(f: &str) -> Vec<Record> {
+    check_file_in_context_options(f, None)
+}
+
+fn check_file_in_context_options(f: &str, options: Option<&fortis_types::api::WarningOptions>) -> Vec<Record> {
     let p = Path::new(f);
     let Some(dir) = package_dir_of(p) else { return check_file(f) };
     let search = dir.parent().unwrap_or(Path::new("."));
@@ -218,7 +226,11 @@ fn check_file_in_context(f: &str) -> Vec<Record> {
                 // a sibling's name error made `run` skip the type pass, and the filter then dropped that sibling.
                 // This file is still type-checked. A clean file stays clean. The whole-package check still stops at
                 // the name error (`check_package_dir`). An unparsed sibling is the case above and is not type-checked.
-                mine = records_for_file(&fortis_types::check::check_package_set(&ps), &want, &root);
+                let records = match options {
+                    Some(options) => fortis_types::check::check_package_set_linted(&ps, options),
+                    None => fortis_types::check::check_package_set(&ps),
+                };
+                mine = records_for_file(&records, &want, &root);
             }
             mine
         }
@@ -295,9 +307,11 @@ fn check_source(path: &str, src: &str) -> Vec<Record> {
     if o.form != "module" {
         return vec![];
     }
-    let parsed = o.parsed.unwrap();
+    let mut parsed = o.parsed.unwrap();
+    // a single file under a program command is judged as a package module is, without its test syntax (R13)
+    if !fortis_names::project::test_modules_enabled() { fortis_names::project::program_tree(&mut parsed.root); }
     // `--units`: the same result computed unit by unit (the query database's decomposition, DEL-46)
-    if std::env::args().any(|a| a == "--units") {
+    if std::env::args().take_while(|a| a != "--").any(|a| a == "--units") {
         return fortis_types::incremental::from_scratch(&parsed, path, "main");
     }
     fortis_types::check::check_parsed(&parsed, path)
@@ -328,10 +342,10 @@ fn enclosing_package(f: &Path) -> Option<(std::path::PathBuf, String)> {
     let mut dir = abs.parent()?;
     loop {
         if dir.join("project.yaml").is_file() {
-            let rel = abs.strip_prefix(dir.join("src")).ok()?;
+            let (rel, prefix) = abs.strip_prefix(dir.join("src")).map(|r| (r, "")).or_else(|_| abs.strip_prefix(dir.join("tests")).map(|r| (r, "tests."))).ok()?;
             if rel.extension().map_or(false, |e| e == "ft") {
                 let module = rel.with_extension("").components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join(".");
-                return Some((dir.to_path_buf(), module));
+                return Some((dir.to_path_buf(), format!("{prefix}{module}")));
             }
             return None;
         }
@@ -346,6 +360,13 @@ struct RunUnit {
     root: PathBuf,
     /// set when the user named a module file of `root`
     module: Option<String>,
+}
+
+/// A package's name, as its manifest's `name:` line gives it (empty when it has none).
+fn manifest_name(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("project.yaml")).ok().and_then(|text| {
+        text.lines().find_map(|l| l.strip_prefix("name:").map(|n| n.trim().trim_matches('"').to_string()))
+    }).unwrap_or_default()
 }
 
 fn run_unit(f: &str) -> RunUnit {
@@ -470,6 +491,27 @@ fn report_files(user: &str) -> (String, Vec<(String, String)>) {
 
 /// A module of a package under a test run (D-54): the whole package is built, so the module's imports resolve, and
 /// the program holds that module's tests and no other module's.
+/// The module names of a package directory as `fortis test` names them: `src/a/b.ft` is `a.b`, `tests/c.ft` is `tests.c`.
+fn package_module_names(dir: &Path) -> Vec<String> {
+    fn walk(base: &Path, at: &Path, prefix: &str, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(at) else { return };
+        for e in rd.flatten() {
+            let path = e.path();
+            if path.is_dir() { walk(base, &path, prefix, out); }
+            else if path.extension().map_or(false, |x| x == "ft") {
+                if let Ok(rel) = path.strip_prefix(base) {
+                    let m = rel.with_extension("").components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join(".");
+                    out.push(format!("{prefix}{m}"));
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&dir.join("src"), &dir.join("src"), "", &mut out);
+    walk(&dir.join("tests"), &dir.join("tests"), "tests.", &mut out);
+    out
+}
+
 fn build_package_module_target(dir: &Path, module: &str, lib: &fortis_mir::build::LibIndex) -> Result<fortis_mir::model::Program, (Vec<fortis_diag::Record>, Vec<fortis_mir::build::BuildError>)> {
     let di = di_records(dir);
     if !di.is_empty() {
@@ -544,7 +586,9 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
         let unit = run_unit(f);
         let p = unit.root.as_path();
         // 1. the check, with the target's feature set: a module the target lacks fails here, before any native step
-        let mut recs = if p.is_dir() { fortis_types::check::check_package_dir(p, p.parent().unwrap_or(Path::new("."))) } else { check_file(f) };
+        // under a lint policy, a package's imports are judged with its test syntax in place, as `check` judges them (D-923)
+        let checked = || if p.is_dir() { fortis_types::check::check_package_dir(p, p.parent().unwrap_or(Path::new("."))) } else { check_file(f) };
+        let mut recs = if lint_policy_applies(p, &fortis_types::api::run_options()) { with_module_import_lints(checked, || program_files(p)) } else { checked() };
         with_di_records(&mut recs, p); // the kit's findings, as `check` reports them (D-139)
         recs.extend(target_records(p, &target));
         // plan compatibility (E-EFF-030), the build-time step check does not run (PROG-VM-04)
@@ -590,6 +634,16 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
         };
         if let Some(v) = fortis_validate::validate(&prog).into_iter().find(|v| user_violation(v)) {
             emit_records(&[internal_defect(f, v.line as usize, &format!("the typed IR is invalid ({} in {}): {}", v.check, v.function, v.message), "")], as_json);
+            bad = true;
+            continue;
+        }
+        // a program with no entry `main` (a file without one, a package whose manifest names no entry module) has
+        // nothing to run: the build refuses it with the message `run` and the VM give, rather than produce an
+        // executable that does nothing and succeeds (4.6; D-885)
+        if !has_entry_main(&prog) {
+            // a package's entry module without `main` is E-NAM-001 at the check, so a package here names no entry
+            // module, which `run` reports in the same words
+            eprintln!("{f}: not built: {}", if p.is_dir() { "the manifest names no entry module" } else { NO_MAIN });
             bad = true;
             continue;
         }
@@ -809,6 +863,14 @@ fn run_build(files: &[&String], flag: &dyn Fn(&str) -> Option<String>, as_json: 
     }
 }
 
+/// What `run` (the interpreter and the VM) and `build` say of a program with no entry `main` (D-885).
+const NO_MAIN: &str = "no main";
+
+/// Whether the linked program has an entry `main` to run: a file's own, or a package's entry module's (4.6).
+fn has_entry_main(p: &fortis_mir::model::Program) -> bool {
+    p.entry.as_ref().and_then(|e| p.function(e)).is_some()
+}
+
 /// An internal defect (`E-INT-001`): the compiler failed in a way no source program should cause.
 fn internal_defect(file: &str, line: usize, what: &str, reproduction: &str) -> Record {
     Record::new(
@@ -867,18 +929,26 @@ fn json_output(args: &[String]) -> bool {
     }
 }
 
-fn emit_records(recs: &[Record], json: bool) {
+thread_local! { static EMITTED_WARNINGS: std::cell::RefCell<std::collections::HashSet<String>> = Default::default(); }
+
+fn emit_records(recs: &[Record], json: bool) { emit_records_to(recs, json, false) }
+
+/// `to_stderr`: a program command's check records go to standard error, so standard output stays the program's (D-906).
+fn emit_records_to(recs: &[Record], json: bool, to_stderr: bool) {
     for r in recs {
-        if json {
-            outln!("{}", r.to_json_line());
-        } else {
-            outln!("{}", r.render_text());
+        // The lint policy is applied before a command runs and again by the command's own check: a warning
+        // already given in this run is not given twice.
+        if r.severity == "warning" && !EMITTED_WARNINGS.with(|seen| seen.borrow_mut().insert(r.to_json_line())) {
+            continue;
         }
+        let line = if json { r.to_json_line() } else { r.render_text() };
+        if to_stderr { eprintln!("{line}"); } else { outln!("{}", line); }
     }
 }
 
 /// A runtime record's text (interpreter/records.py `render`, extended with the test runner's records).
-fn render_runtime(r: &fortis_diag::Json) -> String {
+/// `order`: a reported failure's payload keys in declaration order (the JSON record sorts them).
+fn render_runtime(r: &fortis_diag::Json, order: Option<&Vec<String>>) -> String {
     use fortis_diag::Json;
     let s = |k: &str| match r.get(k) {
         Some(Json::Str(x)) => x.clone(),
@@ -889,10 +959,19 @@ fn render_runtime(r: &fortis_diag::Json) -> String {
         "test-result" => {
             let case = if s("case").is_empty() { String::new() } else { format!(" / {}", s("case")) };
             let detail = match (r.get("evidence").and_then(|e| e.get("actual")), r.get("evidence").and_then(|e| e.get("expected"))) {
-                (Some(Json::Str(a)), Some(Json::Str(e))) => format!(": expected {e}, actual {a}"),
+                // the line of the evidence, as the reference renderer writes it (interpreter/records.py)
+                (Some(Json::Str(a)), Some(Json::Str(e))) => format!(": expected {e}, actual {a}{}", match r.get("evidence").and_then(|e| e.get("line")) {
+                    Some(l) => format!(" (line {})", l.to_line()),
+                    None => String::new(),
+                }),
                 _ => String::new(),
             };
-            format!("{} {}{case}{detail}", s("status").to_uppercase(), s("test"))
+            // a snapshot's changed lines (14, X-861)
+            let changes: String = match r.get("evidence").and_then(|e| e.get("diff")) {
+                Some(Json::Arr(lines)) => lines.iter().filter_map(|l| l.as_str()).map(|l| format!("\n  {l}")).collect(),
+                _ => String::new(),
+            };
+            format!("{} {}{case}{detail}{changes}", s("status").to_uppercase(), s("test"))
         }
         "property-failure" => format!(
             "  minimal failing input ({} seed {}, {} shrinks from {}): {}\n  replay: {}",
@@ -912,8 +991,10 @@ fn render_runtime(r: &fortis_diag::Json) -> String {
                 None => String::new(),
             };
             let at = text(r.get("origin").and_then(|o| o.get("function")));
-            let pay = match r.get("payload") {
-                Some(Json::Obj(fields)) => fields.iter().map(|(k, v)| format!("{k}: {}", text(Some(v)))).collect::<Vec<_>>().join(", "),
+            // in declaration order, as `fortis test` prints it (W5)
+            let pay = match (r.get("payload"), order) {
+                (Some(Json::Obj(fields)), Some(keys)) => keys.iter().filter_map(|k| fields.get(k).map(|v| format!("{k}: {}", text(Some(v))))).collect::<Vec<_>>().join(", "),
+                (Some(Json::Obj(fields)), None) => fields.iter().map(|(k, v)| format!("{k}: {}", text(Some(v)))).collect::<Vec<_>>().join(", "),
                 _ => String::new(),
             };
             let pay = if pay.is_empty() { pay } else { format!(" ({pay})") };
@@ -924,30 +1005,259 @@ fn render_runtime(r: &fortis_diag::Json) -> String {
     }
 }
 
-/// The API changes from `old` to `new` (LANG-11-05): two files, or two package directories compared module by
-/// module (each `src/` file by its path).
-fn api_changes(old: &Path, new: &Path) -> Vec<Record> {
-    let api = |p: &Path| -> std::collections::BTreeMap<String, fortis_types::api::ApiFn> {
-        let src = read_module(p);
-        match fortis_syntax::parse_module(&src) {
-            Ok(parsed) => fortis_types::api::exported(&parsed, &p.display().to_string()),
-            Err(_) => Default::default(),
-        }
-    };
-    if new.is_dir() {
-        let mut files = Vec::new();
-        ft_files(&new.join("src"), &mut files);
-        let mut out = Vec::new();
-        for f in files {
-            let rel = f.strip_prefix(new).unwrap_or(&f).to_path_buf();
-            let before = old.join(&rel);
-            if before.is_file() {
-                out.extend(fortis_types::api::compare(&api(&before), &api(&f), &f.display().to_string()));
+type WarningData = std::collections::BTreeMap<String, (String, std::collections::BTreeMap<String, fortis_types::api::ApiFn>, Vec<Record>)>;
+
+/// Read one version in its own package context. Only root source modules receive lints.
+fn warning_data(path: &Path, strict: bool, local: bool) -> (WarningData, Vec<Record>) {
+    use fortis_types::{api, check};
+    use fortis_syntax::view::N;
+    let mut out = WarningData::new();
+    if path.is_dir() {
+        let search = path.parent().unwrap_or(Path::new("."));
+        let mut ps = match fortis_names::resolve::PackageSet::load(path, search) {
+            Ok(ps) => ps,
+            Err(_) => return (out, check::check_package_dir(path, search)),
+        };
+        let records = ps.run();
+        if records.iter().any(|r| r.severity == "error") { return (out, records); }
+        let root = ps.root().identity();
+        let (records, _) = check::check_package_set_typed(&ps, |ty, tree, key, package| {
+            if package.identity() == root {
+                let module = key.strip_prefix(&format!("{}.", package.name)).unwrap_or(key).to_string();
+                out.insert(module, (ty.dc.file.clone(), api::exported_typer(ty), api::lints(ty, tree, strict, local)));
+            }
+        });
+        (out, records)
+    } else {
+        let src = read_module(path);
+        let parsed = match fortis_syntax::parse_module(&src) {
+            Ok(p) => p,
+            Err(_) => return (out, check_file_in_context(&path.display().to_string())),
+        };
+        let shown = path.display().to_string();
+        let directory = package_dir_of(path);
+        let unit = directory.as_deref().map_or(check::Unit::Alone(&shown), |dir| check::Unit::Package { dir, file: path });
+        let (records, value) = check::check_unit_with(&parsed, &src, unit, |ty| {
+            (ty.dc.file.clone(), api::exported_typer(ty), api::lints(ty, N::new(&parsed.root, &parsed.toks), strict, local))
+        });
+        if let Some(value) = value { out.insert(String::new(), value); }
+        (out, records)
+    }
+}
+
+fn warning_records(path: &Path, options: &fortis_types::api::WarningOptions) -> Vec<Record> {
+    if options.baseline.is_none() && !options.strict && !options.local { return Vec::new(); }
+    let (current, _) = warning_data(path, options.strict, options.local);
+    let mut out: Vec<_> = current.values().flat_map(|(_, _, warnings)| warnings.iter().cloned()).collect();
+    if let Some(before) = &options.baseline {
+        let (previous, errors) = warning_data(Path::new(before), false, false);
+        if errors.iter().any(|r| r.severity == "error") { out.extend(errors); return out; }
+        for (key, (file, new, _)) in &current {
+            if let Some((_, old, _)) = previous.get(key) {
+                out.extend(fortis_types::api::compare(old, new, file));
             }
         }
-        out
+    }
+    out.sort_by(|a,b| (&a.file,a.line,a.column).cmp(&(&b.file,b.line,b.column)));
+    out
+}
+
+/// The effect report's rows for one target (R30, X-855): a file, a module of a package (checked in its package, its
+/// rows alone) or a package directory (every module of the root package); with the error records of a target the
+/// checker rejects, which then has no rows: inference over a rejected module is not a fact. bin/fortis's
+/// effect_rows reads the same targets.
+fn effect_rows(path: &Path) -> (Vec<fortis_types::effect_report::Row>, Vec<Record>) {
+    use fortis_types::{check, effect_report};
+    let root = fortis_names::library::repo_root();
+    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    // the error records of the modules reported: a record's file is relative to the repository or absolute
+    let errors_in = |records: &[Record], files: &[PathBuf]| -> Vec<Record> {
+        records.iter().filter(|r| {
+            let rf = Path::new(&r.file);
+            r.severity == "error" && files.contains(&canonical(&if rf.is_absolute() { rf.to_path_buf() } else { root.join(rf) }))
+        }).cloned().collect()
+    };
+    let mut rows = Vec::new();
+    let errors;
+    if path.is_dir() {
+        let search = path.parent().unwrap_or(Path::new("."));
+        let mut ps = match fortis_names::resolve::PackageSet::load(path, search) {
+            Ok(ps) => ps,
+            Err(_) => return (rows, check::check_package_dir(path, search)),
+        };
+        let records = ps.run();
+        if records.iter().any(|r| r.severity == "error") { return (rows, records.into_iter().filter(|r| r.severity == "error").collect()); }
+        let root_id = ps.root().identity();
+        let dir = canonical(path);
+        let mut files = Vec::new();
+        let (records, _) = check::check_package_set_typed(&ps, |ty, _, key, package| {
+            if package.identity() != root_id { return; }
+            let mpath = key.strip_prefix(&format!("{}.", package.name)).unwrap_or(key);
+            let Some(m) = package.modules.get(mpath) else { return };
+            let file = canonical(&m.file);
+            let shown = path.join(file.strip_prefix(&dir).unwrap_or(&file)).display().to_string();
+            rows.extend(effect_report::rows(ty, &shown));
+            files.push(file);
+        });
+        errors = errors_in(&records, &files);
     } else {
-        fortis_types::api::compare(&api(old), &api(new), &new.display().to_string())
+        let src = read_module(path);
+        let parsed = match fortis_syntax::parse_module(&src) {
+            Ok(p) => p,
+            Err(_) => return (rows, check_file_in_context(&path.display().to_string()).into_iter().filter(|r| r.severity == "error").collect()),
+        };
+        let shown = path.display().to_string();
+        let directory = package_dir_of(path);
+        let unit = directory.as_deref().map_or(check::Unit::Alone(&shown), |dir| check::Unit::Package { dir, file: path });
+        let (records, value) = check::check_unit_with(&parsed, &src, unit, |ty| effect_report::rows(ty, &shown));
+        errors = if directory.is_some() {
+            let resolved: Vec<Record> = records.iter().filter(|r| r.severity == "error" && value.is_none()).cloned().collect();
+            if resolved.is_empty() { errors_in(&records, &[canonical(path)]) } else { resolved }
+        } else {
+            records.into_iter().filter(|r| r.severity == "error").collect()
+        };
+        rows = value.unwrap_or_default();
+    }
+    if !errors.is_empty() { rows.clear(); }
+    rows.sort_by(|a, b| (&a.file, a.line, a.column).cmp(&(&b.file, b.line, b.column)));
+    (rows, errors)
+}
+
+/// `fmt --claims[=all] [--check|--write] PATH...` (R30, X-856): write the claims `effects` says would hold
+/// (fortis_fmt::claims). `--check` lists each function's claims and exits 1 when there are any; `--write` writes
+/// the files and counts the claims added; otherwise the result is printed. A rejected module is not formatted (exit
+/// 1); a result the formatter cannot verify is a defect (exit 4), and nothing is written.
+fn fmt_claims(paths: &[PathBuf], all: bool, check: bool, write: bool) -> ExitCode {
+    let (mut added, mut pending, mut failed, mut defect) = (0usize, 0usize, 0, 0);
+    for p in paths {
+        let src = match std::fs::read_to_string(p) {
+            Ok(s) => s,
+            Err(e) => { eprintln!("{}: {e}", p.display()); failed += 1; continue; }
+        };
+        let file = p.display().to_string();
+        let package = enclosing_package(p);
+        let unit = match &package {
+            None => fortis_fmt::Unit::Alone(&file),
+            Some((dir, _)) => fortis_fmt::Unit::Package { dir, file: p },
+        };
+        match fortis_fmt::claims::add(&src, unit, all) {
+            Ok(fortis_fmt::claims::Added { text: out, written: rows, left }) => {
+                for r in &left {
+                    eprintln!("{}:{}:{}: {}: {} not added: the module would check differently with it (a use of the function cannot take the claim)", r.file, r.line, r.column, r.name, r.adds.join(" "));
+                }
+                let n: usize = rows.iter().map(|r| r.adds.len()).sum();
+                if check {
+                    for r in &rows {
+                        outln!("{}:{}:{}: {}: add {}", r.file, r.line, r.column, r.name, r.adds.join(" "));
+                    }
+                    pending += n;
+                } else if write {
+                    if out != src {
+                        if let Err(e) = std::fs::write(p, &out) { eprintln!("{}: {e}", p.display()); failed += 1; continue; }
+                    }
+                    added += n;
+                } else {
+                    if paths.len() > 1 { outln!("=== {}", p.display()); }
+                    print!("{out}");
+                }
+            }
+            Err(e @ fortis_fmt::FormatError::Syntax(_)) => { eprintln!("{}: {e}", p.display()); failed += 1; }
+            Err(e) => { eprintln!("{}: {e}", p.display()); defect += 1; }
+        }
+    }
+    if write {
+        outln!("{added} claim{} added", if added == 1 { "" } else { "s" });
+    }
+    if defect > 0 {
+        ExitCode::from(4)
+    } else if failed > 0 || pending > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// Whether the project file or the command's flags set a lint policy: the check is then the linted one, and without
+/// either it is the unchanged default check.
+fn lint_policy_applies(path: &Path, options: &fortis_types::api::WarningOptions) -> bool {
+    if options.level_explicit || options.enable_explicit { return true; }
+    let directory = if path.is_dir() { Some(path.to_path_buf()) } else { package_dir_of(path) };
+    directory.as_deref().map_or(false, |dir| {
+        fortis_names::resolve::PackageSet::load(dir, dir.parent().unwrap_or(Path::new(".")))
+            .map_or(true, |ps| ps.packages.iter().any(|(_, p)| p.lint.configured))
+    })
+}
+
+/// The files of the program a program command builds from `path`: a standalone module, or every module the
+/// package set loads without its test modules.
+fn program_files(path: &Path) -> Vec<PathBuf> {
+    let directory = if path.is_dir() { Some(path.to_path_buf()) } else { package_dir_of(path) };
+    match directory {
+        None => vec![path.to_path_buf()],
+        Some(dir) => fortis_names::project::with_test_modules(false, || {
+            fortis_names::resolve::PackageSet::load(&dir, dir.parent().unwrap_or(Path::new(".")))
+                .map(|ps| ps.packages.iter().flat_map(|(_, p)| p.modules.values().map(|m| m.file.clone())).collect())
+                .unwrap_or_default()
+        }),
+    }
+}
+
+/// A program command types and builds the program without its test syntax (R13), but judges its imports as `check`
+/// does, on the module with its tests in place: a test's use of an import counts (LR 4.3), and an import of a tests/
+/// fixture that nothing uses is reported. `compute` gives the linted records; it runs once on the projection, whose
+/// unused-import records are dropped, and once with the tests in place, from which only those records are kept,
+/// for the program's own `files` (a tests/ module is no part of the program) (D-923). bin/fortis's
+/// with_module_import_lints does the same.
+fn with_module_import_lints(compute: impl Fn() -> Vec<Record>, files: impl FnOnce() -> Vec<PathBuf>) -> Vec<Record> {
+    let recs = compute();
+    if fortis_names::project::test_modules_enabled() {
+        return recs;
+    }
+    let want: std::collections::HashSet<PathBuf> = files().iter().filter_map(|f| f.canonicalize().ok()).collect();
+    let root = fortis_names::library::repo_root();
+    let program_file = |r: &Record| {
+        let rf = Path::new(&r.file);
+        [rf.to_path_buf(), root.join(rf)].iter().any(|p| p.canonicalize().is_ok_and(|c| want.contains(&c)))
+    };
+    let full: Vec<Record> = fortis_names::project::with_test_modules(true, &compute).into_iter().filter(|r| r.code == "E-NAM-007" && program_file(r)).collect();
+    let kept: Vec<Record> = recs.iter().filter(|r| r.code != "E-NAM-007").cloned().collect();
+    if full.is_empty() && kept.len() == recs.len() {
+        return recs;
+    }
+    let mut out = kept;
+    out.extend(full);
+    out.sort_by(|a, b| (&a.file, a.line, a.column).cmp(&(&b.file, b.line, b.column)));
+    out
+}
+
+fn command_records(path: &Path, options: &fortis_types::api::WarningOptions) -> Vec<Record> {
+    let package = path.is_dir() || package_dir_of(path).is_some();
+    let linted = lint_policy_applies(path, options);
+    let mut records = with_module_import_lints(|| linted_records(path, options, package, linted), || program_files(path));
+    let mut extra = options.clone();
+    if package && linted { extra.strict = false; extra.local = false; }
+    records.extend(warning_records(path, &extra));
+    records
+}
+
+fn linted_records(path: &Path, options: &fortis_types::api::WarningOptions, package: bool, linted: bool) -> Vec<Record> {
+    if !linted {
+        let mut recs = fortis_names::resolver::with_import_lints(options.strict, || if path.is_dir() {
+            fortis_types::check::check_package_dir(path, path.parent().unwrap_or(Path::new(".")))
+        } else {
+            check_file_in_context(&path.display().to_string())
+        });
+        if path.is_file() {
+            let selected = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+            recs.retain(|r| r.code != "E-NAM-007" || Path::new(&r.file).canonicalize().ok().as_ref() == Some(&selected));
+        }
+        recs
+    } else if path.is_dir() {
+        fortis_types::check::check_package_dir_linted(path, path.parent().unwrap_or(Path::new(".")), options)
+    } else if package {
+        check_file_in_context_options(&path.display().to_string(), Some(options))
+    } else {
+        fortis_names::resolver::with_import_lints(options.strict, || check_file_in_context(&path.display().to_string()))
     }
 }
 
@@ -1006,48 +1316,97 @@ fn user_violation(v: &fortis_validate::Violation) -> bool {
 }
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // a toolchain option is read before `--` only: what follows is the program's, `--tests` included (D-924)
+    let options = &args[..args.iter().position(|a| a == "--").unwrap_or(args.len())];
+    let include = !matches!(args.first().map(String::as_str), Some("build" | "run" | "vm" | "native")) || options.iter().any(|a| a == "--tests");
+    fortis_names::project::with_test_modules(include, command_main)
+}
+
+fn command_main() -> ExitCode {
     // invoked by rustc as the linker of `fortisc build`: time the link (build::link_shim)
     if let Some(code) = build::link_shim() {
         return ExitCode::from(code as u8);
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // everything after `--` is the program's own arguments, never an input file or an option (D-910)
+    let program_args: Vec<String> = match args.iter().position(|a| a == "--") {
+        Some(i) => { let rest = args.split_off(i); rest.into_iter().skip(1).collect() }
+        None => Vec::new(),
+    };
     if args == ["--version"] {
         outln!("fortisc {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        outln!("fortisc check|test|run|build FILE|DIR [--lint-level baseline|strict] [--lint no-local-mutation]");
+        outln!("fortisc vm FILE|DIR [--stdout] [-- ARGS...]   run main on the development VM; --stdout prints the console output verbatim, ARGS are the program's arguments");
+        outln!("fortisc native FILE|DIR                       build and run through the native backend");
+        outln!("fortisc test --mutants FILE|DIR [--mutants-min N] [--mutants-limit N]   mutation testing: change the program code one operator, constant or call statement at a time (reference/mutants.json), check and test each mutant, and report the ones no test kills; --mutants-min exits 1 below N% killed, --mutants-limit samples N");
+        outln!("fortisc test|native --tests ... --update-snapshots   write each snapshot assertion's value to its file and pass it");
+        outln!("fortisc effects FILE|DIR... [--format json|text]");
+        outln!("                                              one row per function and method: its inferred effects, its written claims and");
+        outln!("                                              the claims that would also hold (\"could be\"); JSON gives one record per row");
+        outln!("fortisc fmt --claims[=all] [--check|--write] PATH...");
+        outln!("                                              add `pure` and `noalloc` where `effects` says they would hold, and nothing else:");
+        outln!("                                              non-exported functions and methods unless --claims=all, never an implementation");
+        outln!("                                              of an interface or mixin member; --check lists them and exits 1");
+        outln!("project.yaml supplies package lint settings; explicit flags override the corresponding setting for this run.");
+        return ExitCode::SUCCESS;
+    }
     let json = args.iter().any(|a| a == "--json");
     // flags that take a value: their value is not a file
-    let valued = ["--corrupt", "--runs", "--query", "--symbol", "--search", "--api-baseline", "--format", "--test", "--case", "--seed", "--cases", "--budget", "--corpus", "--replay", "--target", "--out", "--script", "--events", "--metrics", "--frames"];
+    let valued = ["--corrupt", "--runs", "--query", "--symbol", "--search", "--api-baseline", "--lint-level", "--lint", "--format", "--test", "--case", "--seed", "--cases", "--budget", "--corpus", "--replay", "--shrink-budget", "--target", "--out", "--script", "--events", "--metrics", "--frames", "--coverage-min", "--coverage-out", "--mutants-min", "--mutants-limit"];
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let as_json = json_output(&args);
     let files: Vec<&String> = args.iter().enumerate().skip(1).filter(|(i, a)| !a.starts_with("--") && !valued.contains(&args[i - 1].as_str())).map(|(_, a)| a).collect();
     // an input that does not exist is an invalid invocation (Programme 9.2: exit status 2), never an empty program
     // that checks clean or builds a binary that does nothing (D-54)
-    let file_commands = ["check", "build", "test", "vm", "native", "mir", "ir", "decls", "cfg", "parse", "syntax", "elaborate", "summaries", "validate", "fmt"];
+    let file_commands = ["check", "build", "test", "run", "vm", "native", "mir", "ir", "decls", "cfg", "parse", "syntax", "elaborate", "summaries", "validate", "fmt", "effects"];
     if let Some(cmd) = args.first().filter(|c| file_commands.contains(&c.as_str())) {
         if let Some(missing) = files.iter().find(|f| !Path::new(f.as_str()).exists()) {
             eprintln!("fortisc {cmd}: {missing}: no such file or directory");
             return ExitCode::from(2);
         }
     }
+    // mutation testing (R29): each mutant is checked and tested by this command on a copy of the target
+    if args.first().map(String::as_str) == Some("test") && fortis_vm::mutants::wanted(&args) {
+        return mutants::main(&args[1..], as_json);
+    }
+    // Apply lint policy before execution/lowering, including standalone flag overrides.
+    if matches!(args.first().map(String::as_str), Some("test" | "run" | "vm" | "native" | "build")) {
+        let options = match fortis_types::api::WarningOptions::parse(&args[1..]) {
+            Ok((o, _)) => o,
+            Err(e) => { eprintln!("fortisc: {e}"); return ExitCode::from(2); }
+        };
+        fortis_types::api::set_run_options(&options);
+        for file in &files {
+            let path = Path::new(file);
+            let configured = lint_policy_applies(path, &options);
+            if !configured { continue; }
+            let records = command_records(path, &options);
+            emit_records_to(&records, as_json, !matches!(args.first().map(String::as_str), Some("test")));
+            if records.iter().any(|r| r.severity == "error") { return ExitCode::FAILURE; }
+        }
+    }
     match args.first().map(|s| s.as_str()) {
         Some("check") => {
             let mut bad = false;
-            let baseline = args.iter().position(|a| a == "--api-baseline").and_then(|i| args.get(i + 1)).cloned();
+            let options = match fortis_types::api::WarningOptions::parse(&args[1..]) {
+                Ok((options, _)) => options,
+                Err(error) => { eprintln!("fortisc check: {error}"); return ExitCode::from(2); }
+            };
+            if let Some(missing) = options.baseline.as_ref().filter(|p| !Path::new(p).exists()) {
+                eprintln!("fortisc check: {missing}: no such file or directory"); return ExitCode::from(2);
+            }
+            if files.is_empty() { eprintln!("fortisc check: a source file or package is required"); return ExitCode::from(2); }
             for f in files {
                 let p = Path::new(f);
-                let mut recs = if p.is_dir() {
-                    let search = p.parent().unwrap_or(Path::new("."));
-                    fortis_types::check::check_package_dir(p, search)
-                } else {
-                    check_file_in_context(f)
-                };
+                // each target's records are those of checking it alone: a dependency's warning given for an earlier
+                // target in this run is given again for this one (D-898)
+                EMITTED_WARNINGS.with(|seen| seen.borrow_mut().clear());
+                let mut recs = command_records(p, &options);
                 with_di_records(&mut recs, p);
-                // `--api-baseline OLD`: the previous version of this module or package; weakened exported
-                // modifiers are reported (LANG-11-05)
-                if let Some(old) = &baseline {
-                    recs.extend(api_changes(Path::new(old), p));
-                }
                 // `--target T`: the modules the target's feature set lacks (PLAT-01-03)
                 if let Some(t) = flag("--target") {
                     recs.extend(target_records(p, &t));
@@ -1065,6 +1424,26 @@ fn main() -> ExitCode {
             }
         }
         Some("build") => run_build(&files, &flag, as_json, args.iter().any(|a| a == "--emit-only")),
+        // `effects TARGET...` (R30): one row per function and method, with its inferred effects, its written claims
+        // and the claims that would also hold; exit status 1 when a target is rejected (its records are shown)
+        Some("effects") => {
+            if files.is_empty() { eprintln!("fortisc effects: a source file or package is required"); return ExitCode::from(2); }
+            let mut bad = false;
+            let mut rows = Vec::new();
+            for f in &files {
+                let (got, errors) = effect_rows(Path::new(f.as_str()));
+                emit_records(&errors, as_json);
+                bad |= !errors.is_empty();
+                rows.extend(got);
+            }
+            if as_json {
+                for r in &rows { outln!("{}", r.json().to_line()); }
+            } else {
+                let text = fortis_types::effect_report::text(&rows);
+                if !text.is_empty() { outln!("{}", text.trim_end_matches('\n')); }
+            }
+            if bad { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+        }
         // `daemon DIR`: the incremental daemon over a package (SP-12), JSON lines on standard input and output
         Some("daemon") => {
             // the daemon is its own executable beside this one, so that only it runs on the counting allocator (X-141)
@@ -1096,21 +1475,37 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("test") => {
+            let coverage_options = match fortis_vm::coverage::Options::parse(&args) {
+                Ok(o) => o, Err(e) => { eprintln!("fortis test: {e}"); return 2.into(); }
+            };
             let root = fortis_names::library::repo_root();
             let lib = fortis_mir::build::LibIndex::load(&root);
             let core = fortis_mir::library_program(&root, &lib);
             let mut bad = false;
+            // coverage is reported only for a run that happened: a check failure leaves nothing to count (D-894)
+            let mut ran = false;
+            let coverage_total = coverage_options.enabled.then(fortis_vm::coverage::Coverage::default);
+            let several = files.len() > 1;
             for f in files {
                 let p = Path::new(f);
                 // a file that is a module of a package (D-54): the enclosing package is loaded, checked and built,
                 // and this module's tests run with its imports resolved, as testing the package directory does
                 let module = if p.is_dir() { None } else { enclosing_package(p) };
                 let pkg_dir = module.as_ref().map(|(d, _)| d.as_path()).or_else(|| p.is_dir().then_some(p));
-                // the check comes first, with exactly the records `check` gives (PROG-DIA-07)
-                let mut recs = match pkg_dir {
+                // the check comes first, with exactly the records `check` gives (PROG-DIA-07): a target without a lint
+                // policy gets `check`'s unused-import lint too (LR 4.3); one with a policy wrote its linted records above
+                let warning_options = fortis_types::api::WarningOptions::parse(&args[1..]).map(|(o, _)| o).unwrap_or_default();
+                let linted = lint_policy_applies(p, &warning_options);
+                let checked = || match pkg_dir {
                     Some(d) => fortis_types::check::check_package_dir(d, d.parent().unwrap_or(Path::new("."))),
                     None => check_file(f),
                 };
+                let mut recs = if linted { checked() } else { fortis_names::resolver::with_import_lints(warning_options.strict, checked) };
+                if !linted && pkg_dir.is_none() {
+                    // as `check` of one file: the unused imports of that file only
+                    let selected = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+                    recs.retain(|r| r.code != "E-NAM-007" || Path::new(&r.file).canonicalize().ok().as_ref() == Some(&selected));
+                }
                 with_di_records(&mut recs, pkg_dir.unwrap_or(p));
                 emit_records(&recs, as_json);
                 if recs.iter().any(|r| r.severity == "error") {
@@ -1128,10 +1523,20 @@ fn main() -> ExitCode {
                 if !p.is_dir() && fortis_syntax::check::judge(f, &src).form != "module" {
                     continue;
                 }
-                let prog = match match &module {
-                    Some((d, m)) => build_package_module_target(d, m, &lib),
-                    None => build_target(f, &src, &lib),
-                } {
+                // a package is run module by module (src, then tests, by name), as `fortis test DIR` does, so the
+                // summary has the same per-module lines and one total on both runners (D-911)
+                let targets: Vec<(Option<String>, Result<fortis_mir::model::Program, (Vec<fortis_diag::Record>, Vec<fortis_mir::build::BuildError>)>)> = match (&module, p.is_dir()) {
+                    (Some((d, m)), _) => vec![(Some(m.clone()), build_package_module_target(d, m, &lib))],
+                    (None, true) => {
+                        let mut names = package_module_names(p);
+                        names.sort();
+                        names.into_iter().map(|m| { let built = build_package_module_target(p, &m, &lib); (Some(m), built) }).collect()
+                    }
+                    (None, false) => vec![(None, build_target(f, &src, &lib))],
+                };
+                let (mut passed, mut failed) = (0usize, 0usize);
+                for (label, built) in targets {
+                let prog = match built {
                     Ok(prog) => fortis_mir::link(prog, &core),
                     Err((recs, errs)) => {
                         emit_records(&recs, as_json);
@@ -1147,44 +1552,66 @@ fn main() -> ExitCode {
                     bad = true;
                     continue;
                 }
-                let base = pkg_dir.map(|d| d.to_path_buf()).unwrap_or_else(|| p.parent().unwrap_or(Path::new(".")).to_path_buf());
                 // records name files as `fortis test` names them: relative, never absolute (D-302)
                 let (report_file, decl_pairs) = report_files(f);
                 let mut decl_files = std::collections::HashMap::<String, String>::new();
                 for (name, path) in decl_pairs {
                     decl_files.entry(name).or_insert(path);
                 }
-                let opts = fortis_vm::testing::Options {
-                    test: flag("--test"),
-                    case: flag("--case"),
-                    seed: flag("--seed").and_then(|s| s.parse().ok()),
-                    cases: flag("--cases").and_then(|s| s.parse().ok()).unwrap_or(100),
-                    fuzz: args.iter().any(|a| a == "--fuzz").then(|| fortis_vm::testing::Fuzz {
-                        budget: flag("--budget").and_then(|s| s.parse().ok()).unwrap_or(10_000),
-                        corpus: Some(flag("--corpus").map(std::path::PathBuf::from).unwrap_or_else(|| base.join(".fortis").join("fuzz"))),
-                    }),
-                    replay: flag("--replay").map(std::path::PathBuf::from),
-                    command: format!("fortis test {f}"),
-                    decl_files,
-                    ..Default::default()
+                let protocol = match fortis_runtime::testing::Options::parse(&args, format!("fortis test {}", fortis_runtime::testing::shell_quote(f)), "vm") {
+                    Ok(o) => o,
+                    Err(e) => { eprintln!("fortis test: {e}"); return 2.into(); }
                 };
+                let mut opts = fortis_vm::testing::Options::from_protocol(protocol, decl_files);
+                // a package module's snapshots are in the package's tests/snapshots/, a single file's beside it (X-860)
+                opts.snapshots = Some(match (&label, pkg_dir) {
+                    (Some(m), Some(d)) => fortis_runtime::snapshot::Store::for_package(d, m, false),
+                    _ => fortis_runtime::snapshot::Store::for_file(p, false),
+                });
+                if coverage_options.enabled || opts.fuzz.is_some() {
+                    match test_coverage(f, &prog) {
+                        Ok(c) => opts.test_coverage = Some(c),
+                        Err(e) => { eprintln!("fortis test: {e}"); return 2.into(); }
+                    }
+                }
                 let out = fortis_vm::testing::run(&prog, &report_file, &opts);
+                ran = true;
                 // a test's records are runtime records, on standard error; the summary alone is the command's
                 // output, on standard output, as `fortis test` writes them (LR 4.6, 14)
-                for r in &out.records {
+                for (i, r) in out.records.iter().enumerate() {
                     if as_json {
                         eprintln!("{}", r.to_line());
                     } else {
-                        eprintln!("{}", render_runtime(r));
+                        eprintln!("{}", render_runtime(r, out.payload_orders.get(&i)));
                     }
                 }
-                let summary = fortis_diag::Json::obj([("kind", fortis_diag::Json::str("test-summary")), ("passed", fortis_diag::Json::Int(out.passed as i64)), ("failed", fortis_diag::Json::Int(out.failed as i64)), ("rule", fortis_diag::Json::str("PROG-TST-01"))]);
+                passed += out.passed;
+                failed += out.failed;
+                if let (Some(total), Some(c)) = (&coverage_total, &opts.test_coverage) { total.merge(c); }
+                if !as_json && pkg_dir.is_some() && out.passed + out.failed > 0 {
+                    if let Some(l) = &label { outln!("{}: {} passed, {} failed", l, out.passed, out.failed); }
+                }
+                }
+                fortis_runtime::testing::steps::report();
+                let summary = fortis_diag::Json::obj([("kind", fortis_diag::Json::str("test-summary")), ("passed", fortis_diag::Json::Int(passed as i64)), ("failed", fortis_diag::Json::Int(failed as i64)), ("rule", fortis_diag::Json::str("PROG-TST-01"))]);
                 if as_json {
                     outln!("{}", summary.to_line());
+                } else if several {
+                    // several targets: each total names its target, as `fortis test` names it (D-925)
+                    outln!("{f}: {} passed, {} failed", passed, failed);
                 } else {
-                    outln!("{}: {} passed, {} failed", f, out.passed, out.failed);
+                    outln!("{} passed, {} failed", passed, failed);
                 }
-                bad |= out.failed > 0;
+                bad |= failed > 0;
+            }
+            if let Some(c) = coverage_total.as_ref().filter(|_| ran) {
+                let records = c.records();
+                for r in &records { if as_json {outln!("{}",r.to_line());} else {outln!("{}",fortis_vm::coverage::render(r));} }
+                if let Some(path) = &coverage_options.output {
+                    if let Err(e) = std::fs::write(path,c.lcov()) { eprintln!("fortis test: cannot write coverage: {e}"); return 2.into(); }
+                }
+                let total = records.last().unwrap().get("lines").unwrap();
+                bad |= coverage_options.below(total.get("hit").unwrap().as_i64().unwrap() as u64,total.get("total").unwrap().as_i64().unwrap() as u64);
             }
             if bad {
                 ExitCode::FAILURE
@@ -1326,9 +1753,10 @@ fn main() -> ExitCode {
             let out_dir = root.join("build").join("native-prod");
             let _ = std::fs::create_dir_all(&out_dir);
             let keep = args.iter().any(|a| a == "--emit-only");
-            // a toolchain or backend failure ends non-zero; a program's own defined behaviour (a checker's
-            // refusal of a negative, its failure, a defect, a dynamic error) is what the harnesses read on the
-            // observed line and is not a failure of this command (D-55)
+            // a toolchain or backend failure ends non-zero, and so does a checker's refusal, as `vm` and `test` end
+            // (D-985): a CI step `fortisc native FILE --tests` must not pass when no test ran. The program's own
+            // run (its failure, a defect, a dynamic error) is what the harnesses read on the observed line and is
+            // not a failure of this command (D-55)
             let mut bad = false;
             for f in files {
                 let src = read_module(f);
@@ -1342,6 +1770,7 @@ fn main() -> ExitCode {
                 let check_at = unit.root.as_path();
                 if let Some(r) = di_records(check_at).first().or(plan_records(check_at).first()) {
                     println!("observed: refused:{}", r.code);
+                    bad = true;
                     continue;
                 }
                 let build_at = if check_at.is_dir() { check_at.to_string_lossy().into_owned() } else { f.to_string() };
@@ -1355,7 +1784,7 @@ fn main() -> ExitCode {
                     Err((recs, errs)) => {
                         let first = recs.first().map(|r| format!("refused:{}", r.code)).or_else(|| errs.first().map(|e| format!("unbuilt:line {}: {}", e.line, e.message))).unwrap_or_default();
                         println!("observed: {first}");
-                        bad |= !first.starts_with("refused:");
+                        bad = true;
                         continue;
                     }
                 };
@@ -1386,11 +1815,12 @@ fn main() -> ExitCode {
                 write_if_changed(&dir.join("Cargo.toml"), &lowered.cargo_toml);
                 write_if_changed(&dir.join("src").join("main.rs"), &lowered.main_rs);
                 println!(
-                    "audit: clones {} (unattributed 0), refcounts {}, boxed closures {}, boxed closure results {}",
+                    "audit: clones {} (unattributed 0), refcounts {}, boxed closures {}, boxed closure results {}, explicit dynamic closures {}",
                     lowered.audit.clones.len(),
                     lowered.audit.refcounts.len(),
                     lowered.audit.boxed_closures,
-                    lowered.audit.boxed_results
+                    lowered.audit.boxed_results,
+                    lowered.audit.dynamic_closures
                 );
                 if keep {
                     println!("observed: emitted {}", dir.display());
@@ -1406,12 +1836,13 @@ fn main() -> ExitCode {
                         // crate re-checks its loans and types; it is evidence about the generated code, never a
                         // proof about the source program, so it is recorded as `generated_checked`
                         let evidence = format!(
-                            "{{\n  \"program\": {:?},\n  \"ir_validator\": \"validated\",\n  \"rustc\": \"generated_checked\",\n  \"unsafe_code\": \"forbidden\",\n  \"clones\": {},\n  \"unattributed_clones\": 0,\n  \"refcounts\": {},\n  \"boxed_closures\": {},\n  \"boxed_closure_results\": {}\n}}\n",
+                            "{{\n  \"program\": {:?},\n  \"ir_validator\": \"validated\",\n  \"rustc\": \"generated_checked\",\n  \"unsafe_code\": \"forbidden\",\n  \"clones\": {},\n  \"unattributed_clones\": 0,\n  \"refcounts\": {},\n  \"boxed_closures\": {},\n  \"boxed_closure_results\": {},\n  \"explicit_dynamic_closures\": {}\n}}\n",
                             f,
                             lowered.audit.clones.len(),
                             lowered.audit.refcounts.len(),
                             lowered.audit.boxed_closures,
-                            lowered.audit.boxed_results
+                            lowered.audit.boxed_results,
+                            lowered.audit.dynamic_closures
                         );
                         let _ = std::fs::write(dir.join("evidence.json"), evidence);
                         println!("evidence: ir_validator=validated rustc=generated_checked unsafe_code=forbidden");
@@ -1429,9 +1860,34 @@ fn main() -> ExitCode {
                         continue;
                     }
                 }
+                // a program with no entry `main` has nothing to run: it is still lowered and built (the evidence
+                // above), but its outcome is the dynamic error `run` and the VM report, as `build` refuses it (D-885),
+                // rather than the empty output of an executable that does nothing
+                if !tests && !has_entry_main(&p) {
+                    println!("observed: dynamic:{NO_MAIN}");
+                    continue;
+                }
                 let exe = out_dir.join("target").join("release").join(&crate_name);
                 // the executor trace is reported as a record, for the fixtures that fix one (`execute-trace`)
                 let mut cmd = std::process::Command::new(&exe);
+                if tests {
+                    cmd.env("FORTIS_TEST_SOURCE", f);
+                    let test_flags = ["--test", "--case", "--seed", "--cases", "--budget", "--shrink-budget", "--corpus", "--replay"];
+                    for flag_name in test_flags { if let Some(v) = flag(flag_name) { cmd.args([flag_name, &v]); } }
+                    if args.iter().any(|x| x == "--fuzz") { cmd.arg("--fuzz"); }
+                    // where the tested module's snapshots are, as `fortisc test` finds them (14, X-860)
+                    // (a package directory builds every module's tests into one program: each names its own files)
+                    let store = match &module {
+                        Some(m) => fortis_runtime::snapshot::Store::for_package(&unit.root, m, false),
+                        None if check_at.is_dir() => fortis_runtime::snapshot::Store::for_package(&unit.root, "", false),
+                        None => fortis_runtime::snapshot::Store::for_file(Path::new(f), false),
+                    };
+                    cmd.env("FORTIS_SNAPSHOT_DIR", &store.dir).env("FORTIS_SNAPSHOT_MODULE", &store.module).env("FORTIS_SNAPSHOT_SHOWN", &store.shown);
+                    if module.is_some() || check_at.is_dir() {
+                        cmd.env("FORTIS_SNAPSHOT_PACKAGE", manifest_name(&unit.root));
+                    }
+                    if args.iter().any(|x| x == fortis_runtime::snapshot::UPDATE_FLAG) { cmd.arg(fortis_runtime::snapshot::UPDATE_FLAG); }
+                }
                 if !probe {
                     cmd.env("FORTIS_TRACE", "1");
                 }
@@ -1581,7 +2037,7 @@ fn main() -> ExitCode {
                 }
             }
         }
-        Some("vm") => {
+        Some("vm" | "run") => {
             // run each program's `main` on the VM; print what the conformance harness compares.
             // The process exit is the program's (LR 4.6): 0 success, 1 a failing main or a refusal, 2 a dynamic
             // check, 101 a defect. Several files take the worst of those. A source comment does not select tests
@@ -1601,8 +2057,12 @@ fn main() -> ExitCode {
                 metadata(format!("=== {f}"));
                 let unit = run_unit(f);
                 let check_at = unit.root.as_path();
-                // the DI kit's findings, then plan compatibility, the build-time step check does not run (PROG-VM-04)
-                if let Some(r) = di_records(check_at).first().or(plan_records(check_at).first()) {
+                // the DI kit's findings, then plan compatibility, the build-time step check does not run (PROG-VM-04).
+                // A refusal gives its records on standard error first, as `fortis run` does (D-929).
+                let di = di_records(check_at);
+                let refusal = if di.is_empty() { plan_records(check_at) } else { di };
+                if let Some(r) = refusal.first() {
+                    emit_records_to(&refusal, as_json, true);
                     metadata(format!("observed: refused:{}", r.code));
                     worst = worse_exit(worst, 1);
                     continue;
@@ -1657,7 +2117,13 @@ fn main() -> ExitCode {
                         for (name, path) in decl_pairs {
                             decl_files.entry(name).or_insert(path);
                         }
-                        let o = if tests { fortis_vm::run_tests(&p, &report_file, &decl_files) } else { fortis_vm::run_main(&p, &report_file, &[], &decl_files) };
+                        let o = if tests {
+                            let protocol = match fortis_runtime::testing::Options::parse(&args, format!("fortis test {}", fortis_runtime::testing::shell_quote(f)), "vm") {
+                                Ok(o) => o,
+                                Err(e) => { eprintln!("fortis vm --tests: {e}"); return 2.into(); }
+                            };
+                            fortis_vm::run_tests_with_options(&p, &report_file, &fortis_vm::testing::Options::from_protocol(protocol, decl_files))
+                        } else { fortis_vm::run_main(&p, &report_file, &program_args, &decl_files) };
                         if let Some(w) = watcher {
                             stop.store(true, std::sync::atomic::Ordering::Relaxed);
                             let _ = w.join();
@@ -1683,6 +2149,8 @@ fn main() -> ExitCode {
                     }
                     Err((recs, errs)) => {
                         let first = recs.first().map(|r| format!("refused:{}", r.code)).or_else(|| errs.first().map(|e| format!("unbuilt:line {}: {}", e.line, e.message))).unwrap_or_default();
+                        // the check's records on standard error, where and why, before the harness line (D-929)
+                        emit_records_to(&recs, as_json, true);
                         metadata(format!("observed: {first}"));
                         worst = worse_exit(worst, 1);
                     }
@@ -1830,6 +2298,14 @@ fn main() -> ExitCode {
                 } else {
                     ft_files(p, &mut paths);
                 }
+            }
+            // `--claims[=all]` (R30, X-856): the claims the effect report says would hold, and nothing else
+            if let Some(all) = args.iter().find(|a| a.as_str() == "--claims" || a.as_str() == "--claims=all").map(|a| a == "--claims=all") {
+                return fmt_claims(&paths, all, check, write);
+            }
+            if let Some(bad) = args.iter().find(|a| a.starts_with("--claims")) {
+                eprintln!("fortisc fmt: {bad}: write --claims or --claims=all");
+                return ExitCode::from(2);
             }
             let (mut changed, mut failed, mut defect) = (0, 0, 0);
             for p in &paths {
@@ -2044,12 +2520,17 @@ fn main() -> ExitCode {
                         continue;
                     }
                     let ds = fortis_view::declarations(&text, &src);
+                    let package = package_dir_of(p);
+                    let failure_sets = if symbol.is_none() { fortis_view::failure_sets(&text, &src, &shown, package.as_deref()) } else { Default::default() };
                     let lines: Vec<&str> = text.split('\n').collect();
                     for d in ds {
                         let qualified = match &d.member_of {
                             Some(o) => format!("{o}.{}", d.name),
                             None => d.name.clone(),
                         };
+                        let failure_label = if d.member_of.is_some() { format!("method {qualified}") } else { format!("function {}", d.name) };
+                        let failure_set = failure_sets.get(&failure_label);
+                        let failure_json = failure_set.map_or("null".into(), |fs| format!("{{\"identities\": [{}], \"open\": {}}}", fs.identities.iter().map(|n| fortis_view::js(n)).collect::<Vec<_>>().join(", "), fs.open));
                         if let Some(sym) = &symbol {
                             if *sym != qualified && *sym != d.name {
                                 continue;
@@ -2069,14 +2550,16 @@ fn main() -> ExitCode {
                         if json {
                             let list = |v: &[String]| format!("[{}]", v.iter().map(|x| fortis_view::js(x)).collect::<Vec<_>>().join(", "));
                             outln!(
-                                "{{\"aspects\": {}, \"column\": {}, \"contracts\": {}, \"declaration\": {}, \"doc\": {}, \"exported\": {}, \"head\": {}, \"kind\": \"declaration\", \"line\": {}, \"member_of\": {}, \"modifiers\": {}, \"name\": {}, \"path\": {}}}",
-                                list(&d.aspects), d.col, list(&d.contracts), fortis_view::js(&d.kind), fortis_view::js(&d.doc), d.exported, fortis_view::js(&d.head), d.line,
+                                "{{\"aspects\": {}, \"column\": {}, \"contracts\": {}, \"declaration\": {}, \"doc\": {}, \"examples\": {}, \"exported\": {}, \"failures\": {}, \"head\": {}, \"kind\": \"declaration\", \"line\": {}, \"member_of\": {}, \"modifiers\": {}, \"name\": {}, \"path\": {}}}",
+                                list(&d.aspects), d.col, list(&d.contracts), fortis_view::js(&d.kind), fortis_view::js(&d.doc), fortis_view::js(&d.examples), d.exported, failure_json, fortis_view::js(&d.head), d.line,
                                 d.member_of.as_deref().map_or("null".to_string(), fortis_view::js), list(&d.modifiers), fortis_view::js(&d.name), fortis_view::js(&shown)
                             );
                         } else {
                             let indent = if d.member_of.is_some() { "  " } else { "" };
                             let aspects = if d.aspects.is_empty() { String::new() } else { format!("{} ", d.aspects.join(" ")) };
                             outln!("{shown}:{}:{}: {indent}{aspects}{}{} {}  — {}", d.line, d.col, if d.exported { "export " } else { "" }, d.kind, qualified, d.head);
+                            if let Some(fs) = failure_set { outln!("    {indent}fails {}", fs.show()); }
+                            if !d.examples.is_empty() { outln!("    {indent}{}", d.examples); }
                             if !d.doc.is_empty() {
                                 outln!("    {indent}// {}", d.doc.replace('\n', " "));
                             }
@@ -2215,4 +2698,31 @@ fn coverage(root: &std::path::Path, lib: &fortis_mir::build::LibIndex, core: &fo
         rows.push(Json::obj(row));
     }
     Json::obj([("checks", Json::Arr(rows))])
+}
+
+/// Build a source inventory only for an explicitly requested coverage run.
+fn test_coverage(user: &str, prog: &fortis_mir::Program) -> Result<fortis_vm::coverage::Coverage,String> {
+    let unit = run_unit(user);
+    let mut coverage = fortis_vm::coverage::Coverage::default();
+    if !unit.root.join("project.yaml").is_file() {
+        let file=shown_path(Path::new(user),None);
+        let label=Path::new(&file).file_stem().unwrap_or_default().to_string_lossy();
+        coverage.add_source("main",&label,&file,&read_module(user),prog)?;
+        coverage.source_file("main",&Path::new(user).canonicalize().map_err(|e|e.to_string())?.to_string_lossy());
+    } else {
+        let root=unit.root.canonicalize().map_err(|e|e.to_string())?;
+        let ps=fortis_names::resolve::PackageSet::load(&root,root.parent().unwrap_or(Path::new("."))).map_err(|e|e.0)?;
+        for (pi,(_,pkg)) in ps.packages.iter().enumerate() {
+            if pkg.name=="fortis" {continue}
+            let imports=fortis_vm::coverage::module_imports(&ps,pi);
+            let versioned=ps.packages.iter().filter(|(_,p)|p.name==pkg.name).count()>1;
+            for (mpath,m) in &pkg.modules {
+                if m.file.strip_prefix(&pkg.dir).ok().and_then(|p|p.components().next()).is_some_and(|c|c.as_os_str()=="tests") {continue}
+                let key=format!("{}.{}{}",pkg.name,mpath,if versioned{format!("@{}",pkg.version)}else{String::new()});
+                coverage.add_source_with_imports(&key,&key,&shown_path(&m.file,Some(&pkg.dir)),&read_module(&m.file),prog,&imports)?;
+                coverage.source_file(&key,&m.file.to_string_lossy());
+            }
+        }
+    }
+    Ok(coverage)
 }

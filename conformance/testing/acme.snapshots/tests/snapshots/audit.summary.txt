@@ -1,0 +1,1 @@
+Entry(who: Ann, amount: 12)

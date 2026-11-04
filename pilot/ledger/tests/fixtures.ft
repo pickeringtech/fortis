@@ -1,0 +1,146 @@
+// Fixtures shared by the ledger's tests: sample journals and the helpers that load them. This module is test-only
+// (it lives in tests/): it is never part of a built or run program, and program code cannot use it.
+import pilot.ledger.amount { CommodityCode }
+import pilot.ledger.journal { Journal }
+import pilot.ledger.diagnostic { Diagnostic, settle }
+import pilot.ledger.parser { ParsedJournal, parseJournal }
+import pilot.ledger.validate { Loaded, loadJournal }
+import pilot.ledger.books { Balances }
+
+// Loads a journal for a test: the sink is settled before anything else can fail.
+export pure try recovers func loadedForTest(text: StringView) Loaded {
+  let mut sink: List[Failure] = List.default()
+  let loaded = loadJournal(text, editable sink)
+  discard settle(move sink)
+  return loaded or fail
+}
+
+// The header and postings shared by the tests below.
+export const baseDeclarations = """commodity GBP 2
+commodity USD 2
+account assets:bank
+account assets:cash
+account expenses:food
+account expenses:travel
+account income:salary
+"""
+
+// Loads a journal made of the shared baseDeclarations followed by `body`.
+export pure try recovers func loadWith(body: StringView) Loaded {
+  let text: String = "${baseDeclarations}${body}"
+  return loadedForTest(text) or fail
+}
+
+// The rendered problems of a load, in line order.
+export pure func problemsOf(loaded: Loaded) List[String] {
+  return loaded.diagnostics.inLineOrder().map(fn(d: Diagnostic) String => d.render())
+}
+
+// Parses a journal for a test: the failures in the sink are settled before anything else can fail, so that no
+// failure is left behind on a failing path.
+export pure try recovers func parsedForTest(text: StringView) ParsedJournal {
+  let mut sink: List[Failure] = List.default()
+  let parsed = parseJournal(text, editable sink)
+  discard settle(move sink)
+  return parsed or fail
+}
+
+// A small, well-formed journal used by the tests below.
+export const parserSample = """commodity GBP 2
+commodity JPY 0
+account assets:bank
+account assets:cash
+account expenses:food
+account income:salary
+
+; salary arrives
+2026-01-01 * Salary for January #work
+  assets:bank        2,000.00 GBP
+  income:salary     -2,000.00 GBP
+
+2026-01-02 Lunch #food #weekday
+  expenses:food         12.50 GBP
+  assets:cash
+"""
+
+// The diagnostics of a parse, rendered, in line order.
+export pure func rendered(parsed: ParsedJournal) List[String] {
+  return parsed.diagnostics.inLineOrder().map(fn(d: Diagnostic) String => d.render())
+}
+
+export const reportJournal = """commodity GBP 2
+commodity USD 2
+account assets:bank:current
+account assets:cash
+account expenses:food
+account expenses:travel
+account income:salary
+account liabilities:card
+account equity:opening
+
+2026-01-01 * Opening balance
+  assets:bank:current  1,000.00 GBP
+  equity:opening
+
+2026-01-15 * Salary #work
+  assets:bank:current  2,000.00 GBP
+  income:salary
+
+2026-01-20 Groceries #food
+  expenses:food  54.30 GBP
+  liabilities:card
+
+2026-02-02 ! Cash machine
+  assets:cash  100.00 GBP
+  assets:bank:current
+
+2026-02-03 Lunch abroad with a very long description
+  expenses:food  20.00 USD
+  expenses:travel  5.00 GBP
+  assets:cash  -20.00 USD
+  assets:cash
+"""
+
+// The lines of a report, loaded from the shared journal.
+export pure try recovers func journalForReports() Journal {
+  let loaded = loadedForTest(reportJournal) or fail
+  let Loaded(journal: journal, diagnostics: _) = move loaded
+  return move journal
+}
+
+export const booksJournal = """commodity GBP 2
+commodity USD 2
+account assets:bank:current
+account assets:bank:savings
+account assets:cash
+account expenses:food
+account expenses:travel
+account income:salary
+account equity:opening
+
+2026-01-01 Opening
+  assets:bank:current  500.00 GBP
+  equity:opening
+
+2026-01-05 Salary
+  assets:bank:current  2,000.00 GBP
+  income:salary
+
+2026-01-06 Save
+  assets:bank:savings  300.00 GBP
+  assets:bank:current
+
+2026-02-01 Lunch
+  expenses:food  12.50 GBP
+  assets:cash
+
+2026-02-03 Trip
+  expenses:travel  40.00 USD
+  assets:cash
+"""
+
+// The balance of one account in one commodity, in minor units, as the tests read it.
+export pure try func minorOf(balances: Balances, account: StringView, code: StringView) Int {
+  let c = code as String as CommodityCode or fail
+  return balances.of(account).amountOf(c)
+}

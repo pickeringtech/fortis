@@ -8,6 +8,7 @@
 
 mod aspect;
 mod expr;
+pub use expr::{may_own_opaque, never_bottom, optional_depth, success_layers};
 mod fb;
 mod pat;
 mod stmt;
@@ -105,6 +106,7 @@ pub struct Builder<'t, 'a> {
     pub module: String,
     /// the module's name in the IR: `module`, or `module@version` when its package is linked at two versions
     pub ir_module: String,
+    source_modules: std::collections::HashMap<usize, std::sync::Arc<str>>,
     pub lib: &'t LibIndex,
     pub prog: Program,
     /// the function builders being filled: the last is current; a lambda pushes one
@@ -133,7 +135,19 @@ impl<'t, 'a> Builder<'t, 'a> {
     pub fn new(ty: &'t mut Typer<'a>, module: &str, lib: &'t LibIndex) -> Builder<'t, 'a> {
         let types = ty.node_types.take().unwrap_or_default();
         let ir_module = lib.qualify.module(module, &ty.dc.package);
-        Builder { ty, types, module: module.to_string(), ir_module, lib, prog: Program::default(), fbs: vec![], consts: HashSet::new(), errors: vec![], consuming: false, mixin_scope: None, defaulting: vec![] }
+        let source_modules = ty.dc.sess.libs.libs.iter().flat_map(|l| l.modules.iter()).map(|(key,m)| {
+            (m.parsed.toks.as_ptr() as usize, std::sync::Arc::from(lib.qualify.module(key, &m.package)))
+        }).collect();
+        Builder { source_modules, ty, types, module: module.to_string(), ir_module, lib, prog: Program::default(), fbs: vec![], consts: HashSet::new(), errors: vec![], consuming: false, mixin_scope: None, defaulting: vec![] }
+    }
+
+    pub fn source_point(&self, n: N<'_>) -> SourcePoint {
+        let t = n.first_token().unwrap();
+        SourcePoint {
+            module: self.source_modules.get(&(n.toks.as_ptr() as usize)).cloned()
+                .unwrap_or_else(|| std::sync::Arc::from(self.lib.qualify.module(&self.ty.dc.module_name, &self.ty.dc.package))),
+            line: t.line as u32, column: t.col as u32,
+        }
     }
 
     /// The type the checker gave a node in its final pass.
@@ -191,7 +205,7 @@ impl<'t, 'a> Builder<'t, 'a> {
     /// `fn(...) T` whose result is a shadowed standard enum, with that result disambiguated.
     pub fn rename_fn_ret(&self, t: &Type, ir_name: &str) -> Type {
         match t {
-            Type::Fn { capture_origins, param_modes, params, ret, kind, modifiers, origin, dynamic, identity } => Type::Fn {
+            Type::Fn { deferred, failures, capture_origins, param_modes, params, ret, kind, modifiers, origin, dynamic, identity } => Type::Fn { deferred: deferred.clone(), failures: failures.clone(),
                 capture_origins: capture_origins.clone(),
                 param_modes: param_modes.clone(),
                 params: params.clone(),
@@ -664,14 +678,14 @@ impl<'t, 'a> Builder<'t, 'a> {
         let label = format!("test {tname}");
         let mut fb = Fb::new(&label, &self.ir_module, void(), true);
         fb.push_scope();
-        if kind == "property" {
-            if let Some(pl) = node.find("paramList") {
+        {
+            if let Some(pl) = node.child_node("paramList") {
                 for p in pl.child_nodes("param") {
                     let pts = p.direct_tokens();
                     if let (Some(pn), Some(pt)) = (pts.first(), p.find("paramType")) {
                         let t = self.ty.dc.type_of(pt.find("type"));
                         let l = fb.add_local(&pn.text, t, false, LocalKind::Param);
-                        fb.params.push(Param { local: l, name: pn.text.clone(), mode: Mode::Owned, default: None });
+                        fb.params.push(Param { local: l, name: pn.text.clone(), mode: if kind == "test" { Mode::Read } else { Mode::Owned }, default: None });
                         fb.bind(&pn.text, l);
                     }
                 }
@@ -680,6 +694,11 @@ impl<'t, 'a> Builder<'t, 'a> {
         let words: Vec<&Token> = node.direct_tokens();
         let row = words.iter().position(|t| t.text == "as").map(|i| words[i + 1].text.clone());
         let generators: Vec<(String, fortis_types::types::Type)> = fb.params.iter().map(|p| (p.name.clone(), fb.locals[p.local as usize].ty.clone())).collect();
+        let capabilities = if kind == "test" { generators.iter().map(|(n, t)| {
+            fortis_types::testing::test_capability(&self.ty.dc, t).map(|k| (n.clone(), k))
+                .ok_or_else(|| BuildError { line: line_of(node), message: format!("unsupported test capability {}", t.show()) })
+        }).collect::<Result<Vec<_>, _>>()? } else { vec![] };
+        let generators = if kind == "property" { generators } else { vec![] };
         if let Some(r) = &row {
             let l = fb.add_local(r, unknown("test row"), false, LocalKind::Param);
             fb.params.push(Param { local: l, name: r.clone(), mode: Mode::Owned, default: None });
@@ -717,7 +736,10 @@ impl<'t, 'a> Builder<'t, 'a> {
         let name = fb.name.clone();
         self.prog.functions.push(fb.finish(line_of(node), Some(body), vec!["try".into()], effects, None, None));
         let title = tname.trim_matches('"').to_string();
-        self.prog.tests.push(TestDef { name: tname, title, kind: kind.into(), function: name, cases, generators: if kind == "property" { generators } else { vec![] } });
+        let domain = fortis_diag::Json::obj([("kind", fortis_diag::Json::str("record")), ("fields", fortis_diag::Json::Arr(generators.iter().map(|(n, t)| {
+            fortis_types::testing::checked_domain(&self.ty.dc, t).map(|d| fortis_diag::Json::Arr(vec![fortis_diag::Json::str(n), d]))
+        }).collect::<Result<Vec<_>, _>>().map_err(|message| BuildError { line: line_of(node), message })?))]);
+        self.prog.tests.push(TestDef { name: tname, title, kind: kind.into(), function: name, cases, domain, capabilities, generators });
         Ok(())
     }
 
@@ -787,6 +809,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         let observe = self.observe_schema(&aspects);
         let line = sig.node.map(line_of).unwrap_or(0);
         let mut f = fb.finish(line, Some(built), sig.modifiers.clone(), effects, observe, None);
+        if !label.contains('#') { f.source = sig.node.map(|n|self.source_point(n)).into_iter().collect(); }
         f.bounds = self.bounds_of(sig, self_t.as_ref());
         self.prog.functions.push(f);
         Ok(())
@@ -845,7 +868,9 @@ impl<'t, 'a> Builder<'t, 'a> {
         None
     }
 
-    /// A function body: a block, or `=> expr` (a return of the expression).
+    /// A function body: a block, or `=> expr`, which is `{ return expr }`: the returned value moves to the caller,
+    /// and the expression's statement temporaries are destroyed when the function returns, before the caller goes
+    /// on, as the `return` statement's are (5.7, 7.9; D-940).
     pub fn func_body(&mut self, body: N<'a>) -> BResult<Block> {
         if let Some(b) = body.child_node("block") {
             return self.block(b);
@@ -853,9 +878,18 @@ impl<'t, 'a> Builder<'t, 'a> {
         let e = body.child_node("expr").ok_or_else(|| BuildError { line: line_of(body), message: "a function body without a block or expression".into() })?;
         let line = line_of(e);
         let ret = self.fbs.last().unwrap().ret.clone();
-        let v = self.expr(e)?;
+        self.fb().stmt_temps.push(vec![]);
+        let v = self.expr_moved(e);
+        let temps = self.fb().stmt_temps.pop().unwrap_or_default();
+        let mut v = v?;
+        // `=> x` of a local moves it, as `return x` does (X-345)
+        if self.ty.implicit_moves.contains(&e.id()) {
+            if let ExprKind::Place(p, Use::Read) = v.kind {
+                v.kind = ExprKind::Place(p, Use::Move);
+            }
+        }
         let v = self.coerce(v, &ret);
-        Ok(Block { stmts: vec![Stmt { line, temps: vec![], kind: StmtKind::Return(Some(v)) }], locals: vec![], line, defers: vec![] })
+        Ok(Block { stmts: vec![Stmt { source: vec![], line, temps, kind: StmtKind::Return(Some(v)) }], locals: vec![], line, defers: vec![] })
     }
 }
 

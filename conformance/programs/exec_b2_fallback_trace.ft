@@ -1,0 +1,46 @@
+// accept
+// requires: runtime
+// execute: popped a|moved d|made t
+// covers: LANG-07-07
+// execute-trace: loans-end|drop Token|loans-end|drop Token|drop Token
+
+import fortis.host { Console }
+
+class Token {
+  label: String
+  cleanup(editable self) {
+    log.info("drop ${self.label}")
+  }
+}
+
+func make(label: StringView) Token {
+  return Token(label: label as String)
+}
+
+func popped(console: Console) {
+  let mut xs: List[Token] = List.default()
+  xs.push(make("a"))
+  let p = xs.pop()
+  console.print("popped ${p?.label ?? "none"}")
+}
+
+func absent() Token? {
+  return null
+}
+
+func moved(console: Console) {
+  let d = make("d")
+  let v = absent() ?? move d
+  console.print("moved ${v.label}")
+}
+
+func made(console: Console, xs: List[Token]) {
+  console.print("made ${(xs.get(0) ?? make("t")).label}")
+}
+
+func main(console: Console) {
+  popped(console)
+  moved(console)
+  let none: List[Token] = List.default()
+  made(console, none)
+}

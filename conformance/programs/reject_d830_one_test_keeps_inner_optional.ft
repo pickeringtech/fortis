@@ -1,0 +1,5 @@
+// reject: E-TYP-040
+// covers: LANG-06-08
+func f(x: (Int?)?) Int { if x != null { return x }
+  return 0 }
+func main() {}

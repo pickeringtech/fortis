@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: e3.dep
+version: 1.0.0
+exports: [helpers]
+dependencies:
+  fortis: "1.0"

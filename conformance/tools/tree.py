@@ -169,6 +169,19 @@ def declarations(module_tree) -> List[dict]:
             nm = next((t for t in ts if t.kind in ("UPPER", "LOWER")), None)
         uses = [c for c in children(decl) if is_node(c) and c[0] == "aspectUse"]
         out.append({"kind": kind, "name": nm.text if nm else None, "exported": exported, "node": inner, "token": nm, "aspects": uses})
+        # Attachment has two fixed depths. Do not rescan every function body when
+        # the checker asks for the module's declarations (including core modules).
+        blocks = []
+        for member in children(inner) if kind in ("class", "enum") else []:
+            if name(member) == "enumMember": member = child(member, "classMember")
+            if name(member) == "classMember": blocks.extend(c for c in children(member) if name(c) == "examplesBlock")
+        blocks.extend(c for c in children(decl) if name(c) == "examplesBlock")
+        for examples in blocks:
+            for test in children(examples):
+                if name(test) in ("testDecl", "propertyDecl"):
+                    title = direct_tokens(test)[1]
+                    out.append({"kind": DECL_KINDS[name(test)], "name": title.text, "exported": False,
+                                "node": test, "token": title, "aspects": []})
     return out
 
 

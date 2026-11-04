@@ -1,0 +1,62 @@
+// accept
+// requires: runtime
+// execute: 7|7|7|7|7|7|7|7
+// covers: LANG-06-08, LANG-06-11
+
+import fortis.host { Console }
+func classify(x: (Int?)?) Int {
+  return match x { present(y) => match y { present(n) => n
+    null => 7 }
+    null => 9 }
+}
+func wrap(x: Int?) (Int?)? { return x }
+trivial class Box { value: (Int?)? }
+func main(console: Console) {
+  // assignment
+  {
+    let inner: Int? = null
+    let mut x: (Int?)? = null
+    x = inner
+    console.print("${classify(x)}")
+  }
+  // binding
+  {
+    let inner: Int? = null
+    let x: (Int?)? = inner
+    console.print("${classify(x)}")
+  }
+  // argument
+  {
+    let inner: Int? = null
+    console.print("${classify(inner)}")
+  }
+  // return_value
+  {
+    let inner: Int? = null
+    console.print("${classify(wrap(alias inner))}")
+  }
+  // field
+  {
+    let inner: Int? = null
+    let box = Box(value: inner)
+    console.print("${classify(box.value)}")
+  }
+  // list_element
+  {
+    let inner: Int? = null
+    let xs: List[(Int?)?] = List.of(inner)
+    for x in xs { console.print("${classify(x)}") }
+  }
+  // grouped_injection
+  {
+    let inner: Int? = null
+    let x: (Int?)? = (inner)
+    console.print("${classify(x)}")
+  }
+  // branch_injection
+  {
+    let inner: Int? = null
+    let x: (Int?)? = if true { give inner } else { give inner }
+    console.print("${classify(x)}")
+  }
+}

@@ -1,0 +1,3 @@
+// accept
+import fortis.host { File }
+pure noalloc func inspect(f: File) {}

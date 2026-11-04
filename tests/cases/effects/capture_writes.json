@@ -1,0 +1,115 @@
+[
+  {
+    "name": "persistent_move",
+    "input": {
+      "source": "func make() { let mut x = 0\n let f = pure noalloc fn mut[move x]() { x = 1 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "persistent_field",
+    "input": {
+      "source": "class Cell { export n: Int }\nfunc make() { let mut x = Cell(n: 0)\n let f = pure noalloc fn mut[move x]() { x.n = 1 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "persistent_call",
+    "input": {
+      "source": "class Cell { export n: Int }\npure noalloc func set(x: editable Cell) { x.n = 1 }\nfunc make() { let mut x = Cell(n: 0)\n let f = pure noalloc fn mut[move x]() { set(editable x) } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "persistent_method",
+    "input": {
+      "source": "class Cell { export n: Int\n export pure noalloc func set(editable self) { self.n = 1 } }\nfunc make() { let mut x = Cell(n: 0)\n let f = pure noalloc fn mut[move x]() { editable x.set() } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "persistent_self",
+    "input": {
+      "source": "class Cell { export n: Int\n func make(editable self) { let f = pure noalloc fn mut[editable self]() { self.n = 1 } } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "inferred_impure",
+    "input": {
+      "source": "func make() { let mut x = 0\n let f: pure fn mut() Void = fn mut[move x]() { x = 1 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "once_owned",
+    "input": {
+      "source": "func make() { let mut x = 0\n let f = pure noalloc fn once[move x]() { x = 1 }\n move f() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "once_loan",
+    "input": {
+      "source": "func make() { let mut x = 0\n let f = pure noalloc fn once[editable x]() { x = 1 }\n move f() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "read_copy",
+    "input": {
+      "source": "func make() { let x = 2\n let f = pure noalloc fn[copy x]() Int => x }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "read_move",
+    "input": {
+      "source": "func make() { let x = 2\n let f = pure noalloc fn mut[move x]() Int => x }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fresh_inside",
+    "input": {
+      "source": "func make() { let f = pure noalloc fn mut() { let mut x = 0\n x = 1 } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

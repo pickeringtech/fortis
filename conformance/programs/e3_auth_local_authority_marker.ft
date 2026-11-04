@@ -1,0 +1,7 @@
+// accept
+// covers: LANG-11-07
+// X-803, X-804: nominal authority and explicit provenance.
+interface Authority {}
+trivial class Permit implements Authority {}
+func make() { let p = Permit()
+  discard copy p }

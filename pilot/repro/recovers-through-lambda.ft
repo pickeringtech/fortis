@@ -1,7 +1,11 @@
-// Repro (FRICTION entry 53): a lambda that discharges a failure (`or recover`) is accepted without `recovers`,
-// and so is every function that passes it on, so the `recovers` effect disappears.
-//   bin/fortis check pilot/repro/recovers-through-lambda.ft       -> no findings
-//   compiler/target/release/fortisc check pilot/repro/recovers-through-lambda.ft   -> no findings
+// Repro (FRICTION entry 53; D-51.7): a lambda that discharged a failure (`or recover`) was accepted without
+// `recovers`, and so was every function that passed it on, so the `recovers` effect disappeared.
+// Fixed in v0.2 (reopened by the rc.1 review): both checkers now refuse this module.
+//   bin/fortis check pilot/repro/recovers-through-lambda.ft       -> E-EFF-001 at line 30, the lambda
+//   compiler/target/release/fortisc check pilot/repro/recovers-through-lambda.ft   -> the same, with a correction
+//     writing `recovers fn`; written, the lambda is E-TYP-040 at `apply`, whose `pure fn(Int) Int` is not `recovers`
+// The shared cases are tests/cases/effects/lambda_recovers.json. The test below no longer runs: it records what
+// the module did before the fix.
 // The same discard written directly (`direct`, commented out) is E-EFF-001 "discharges a failure without
 // reporting it but is not declared `recovers`".
 // Docs: agent/08-functions.md, "Facts": "`try`, `async`, `recovers` must be written when the summary has them

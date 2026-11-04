@@ -1,0 +1,6 @@
+// reject: E-TYP-090
+// covers: LANG-11-07
+// X-803, X-804: nominal authority and explicit provenance.
+import fortis.host { Console }
+type Permit = Console
+class Holder derive Codec { export p: Permit }

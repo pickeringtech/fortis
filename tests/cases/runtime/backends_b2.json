@@ -1,0 +1,90 @@
+[
+  {
+    "name": "nested_true_true",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Bad { code: \"b2.bad\"\n}\ntry func inner(ok: Bool) Int { if ok { return 3 }\n fail Bad() }\ntry func nested(ok: Bool) Outcome[Int] { if ok { return inner(true) }\n fail Bad() }\nrecovers func main(console: Console) {\n let value = nested(true) catch e { report e\n return }\n let n = move value or recover 7\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "nested_false_true",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Bad { code: \"b2.bad\"\n}\ntry func inner(ok: Bool) Int { if ok { return 3 }\n fail Bad() }\ntry func nested(ok: Bool) Outcome[Int] { if ok { return inner(true) }\n fail Bad() }\nrecovers func main(console: Console) {\n let value = nested(false) catch e { report e\n return }\n let n = move value or recover 7\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": []
+  },
+  {
+    "name": "nested_true_false",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Bad { code: \"b2.bad\"\n}\ntry func inner(ok: Bool) Int { if ok { return 3 }\n fail Bad() }\ntry func nested(ok: Bool) Outcome[Int] { if ok { return inner(false) }\n fail Bad() }\nrecovers func main(console: Console) {\n let value = nested(true) catch e { report e\n return }\n let n = move value or recover 7\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "nested_false_false",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Bad { code: \"b2.bad\"\n}\ntry func inner(ok: Bool) Int { if ok { return 3 }\n fail Bad() }\ntry func nested(ok: Bool) Outcome[Int] { if ok { return inner(false) }\n fail Bad() }\nrecovers func main(console: Console) {\n let value = nested(false) catch e { report e\n return }\n let n = move value or recover 7\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": []
+  },
+  {
+    "name": "expression",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Bad { code: \"b2.bad\"\n}\ntry func inner(ok: Bool) Int { if ok { return 3 }\n fail Bad() }\ntry func nested() Outcome[Int] => inner(false)\ntry recovers func main(console: Console) { let value = nested() or fail\n let n = move value or recover 7\n console.print(\"${n}\") }"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "explicit",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Bad { code: \"b2.bad\"\n}\ntry func inner(ok: Bool) Int { if ok { return 3 }\n fail Bad() }\nfunc nested() Outcome[Outcome[Int]] => Outcome.success(inner(false))\ntry recovers func main(console: Console) { let value = nested() or fail\n let n = move value or recover 7\n console.print(\"${n}\") }"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "lambda",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Bad { code: \"b2.bad\"\n}\ntry func inner(ok: Bool) Int { if ok { return 3 }\n fail Bad() }\nfunc nested() Outcome[Outcome[Int]] { let f = try fn() Outcome[Int] => inner(false)\n return f() }\ntry recovers func main(console: Console) { let value = nested() or fail\n let n = move value or recover 7\n console.print(\"${n}\") }"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "generic",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Bad { code: \"b2.bad\"\n}\ntry func inner(ok: Bool) Int { if ok { return 3 }\n fail Bad() }\ntry func wrap[T](x: owned T) T where T: linear => move x\nfunc nested() Outcome[Outcome[Int]] => wrap(inner(false))\ntry recovers func main(console: Console) { let value = nested() or fail\n let n = move value or recover 7\n console.print(\"${n}\") }"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "match_layers",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Bad { code: \"b2.bad\"\n}\ntry func inner(ok: Bool) Int { if ok { return 3 }\n fail Bad() }\ntry func nested() Outcome[Int] => inner(false)\nrecovers func main(console: Console) { let n = match nested() { success(o) => move o or recover 7\n failure(e) => { report e\n give -1 } }\n console.print(\"${n}\") }"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "nested_read_temporary",
+    "input": {
+      "source": "// accept\n// requires: runtime\n// execute: 0|9|9\n// reports: runtime-failure:b2.big|runtime-failure:b2.big\n// covers: LANG-10-03, LANG-07-04\nimport fortis.host { Console }\nerror Big {\n  code: \"b2.big\"\n}\ntry func check(n: Int) {\n  if n > 5 { fail Big() }\n}\nfunc inLoop(items: List[Int]) Int {\n  for n in items {\n    check(n) catch e {\n      report e\n      return n\n    }\n  }\n  return 0\n}\nfunc nested(items: List[Int]) Int {\n  for a in items {\n    for b in items {\n      check(b) catch e {\n        report e\n        return b\n      }\n    }\n  }\n  return 0\n}\nfunc main(console: Console) {\n  console.print(\"${inLoop(List.of(1, 2))}\")\n  console.print(\"${inLoop(List.of(1, 9))}\")\n  console.print(\"${nested(List.of(1, 9))}\")\n}\n"
+    },
+    "expect": [
+      "0",
+      "9",
+      "9"
+    ]
+  }
+]

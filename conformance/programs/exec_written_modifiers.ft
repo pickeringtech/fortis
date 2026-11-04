@@ -13,7 +13,7 @@ export error Negative {
   code: "demo.negative"
 }
 
-export Lean try func halve(n: Int) Int {
+export Lean pure try func halve(n: Int) Int {
   if n < 0 {
     fail Negative()
   }

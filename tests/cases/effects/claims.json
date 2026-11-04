@@ -26,5 +26,10 @@
   {"name":"lr_11_2_recovers_nondet","input":{"modifier":"recovers","effect":"nondet"},"expect":[]},
   {"name":"lr_11_2_recovers_suspend","input":{"modifier":"recovers","effect":"suspend"},"expect":["E-EFF-001"]},
   {"name":"lr_11_2_recovers_block","input":{"modifier":"recovers","effect":"block"},"expect":[]},
-  {"name":"lr_11_2_recovers_recovers","input":{"modifier":"recovers","effect":"recovers"},"expect":[]}
+  {"name":"lr_11_2_recovers_recovers","input":{"modifier":"recovers","effect":"recovers"},"expect":[]},
+  {"name":"lr_11_2_pure_fail","input":{"modifier":"pure","effect":"fail"},"expect":["E-EFF-001"]},
+  {"name":"lr_11_2_noalloc_fail","input":{"modifier":"noalloc","effect":"fail"},"expect":["E-EFF-001"]},
+  {"name":"lr_11_2_async_fail","input":{"modifier":"async","effect":"fail"},"expect":["E-EFF-001"]},
+  {"name":"lr_11_2_recovers_fail","input":{"modifier":"recovers","effect":"fail"},"expect":["E-EFF-001"]},
+  {"name":"lr_11_2_try_fail","input":{"modifier":"try","effect":"fail"},"expect":[]}
 ]

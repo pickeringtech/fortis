@@ -38,7 +38,7 @@ func main(out: Console) {
   console.print("${some?.label ?? "none"}")
   let gone: Token? = null
   show(console, gone ?? make(console, "fb"))
-  let t: String? = "x" as String
+  let t: String? = "x"
   console.print("${t ?? "none"}")
   let ct = copy t
   console.print("c ${ct ?? "none"}")

@@ -1,0 +1,407 @@
+[
+  {
+    "name": "counted_alike",
+    "input": {
+      "file": "conformance/testing/budget.ft",
+      "steps": "count"
+    },
+    "expect": {
+      "statuses": {
+        "while": "pass",
+        "recursion": "pass",
+        "ranges and lists": "pass",
+        "methods and closures": "pass",
+        "cleanup": "pass"
+      },
+      "taken": 34
+    }
+  },
+  {
+    "name": "allowance_exact",
+    "input": {
+      "file": "conformance/testing/budget.ft",
+      "steps": "34"
+    },
+    "expect": {
+      "statuses": {
+        "while": "pass",
+        "recursion": "pass",
+        "ranges and lists": "pass",
+        "methods and closures": "pass",
+        "cleanup": "pass"
+      },
+      "taken": 34
+    }
+  },
+  {
+    "name": "allowance_one_short",
+    "input": {
+      "file": "conformance/testing/budget.ft",
+      "steps": "33"
+    },
+    "expect": {
+      "statuses": {
+        "while": "pass",
+        "recursion": "pass",
+        "ranges and lists": "pass",
+        "methods and closures": "pass",
+        "cleanup": "error"
+      },
+      "taken": 33
+    }
+  },
+  {
+    "name": "while_exact",
+    "input": {
+      "file": "conformance/testing/budget.ft",
+      "steps": "12"
+    },
+    "expect": {
+      "statuses": {
+        "while": "pass",
+        "recursion": "error",
+        "ranges and lists": "error",
+        "methods and closures": "error",
+        "cleanup": "error"
+      },
+      "taken": 12
+    }
+  },
+  {
+    "name": "while_one_short",
+    "input": {
+      "file": "conformance/testing/budget.ft",
+      "steps": "11"
+    },
+    "expect": {
+      "statuses": {
+        "while": "error",
+        "recursion": "error",
+        "ranges and lists": "error",
+        "methods and closures": "error",
+        "cleanup": "error"
+      },
+      "taken": 11
+    }
+  },
+  {
+    "name": "loops_and_calls_exact",
+    "input": {
+      "file": "conformance/testing/budget.ft",
+      "steps": "25"
+    },
+    "expect": {
+      "statuses": {
+        "while": "pass",
+        "recursion": "pass",
+        "ranges and lists": "pass",
+        "methods and closures": "error",
+        "cleanup": "error"
+      },
+      "taken": 25
+    }
+  },
+  {
+    "name": "closures_exact",
+    "input": {
+      "file": "conformance/testing/budget.ft",
+      "steps": "30"
+    },
+    "expect": {
+      "statuses": {
+        "while": "pass",
+        "recursion": "pass",
+        "ranges and lists": "pass",
+        "methods and closures": "pass",
+        "cleanup": "error"
+      },
+      "taken": 30
+    }
+  },
+  {
+    "name": "closures_one_short",
+    "input": {
+      "file": "conformance/testing/budget.ft",
+      "steps": "29"
+    },
+    "expect": {
+      "statuses": {
+        "while": "pass",
+        "recursion": "pass",
+        "ranges and lists": "pass",
+        "methods and closures": "error",
+        "cleanup": "error"
+      },
+      "taken": 29
+    }
+  },
+  {
+    "name": "ended_case_cleanups_take_no_step",
+    "input": {
+      "file": "conformance/testing/budget_ending.ft",
+      "steps": "20"
+    },
+    "expect": {
+      "statuses": {
+        "before": "pass",
+        "a failed expectation with a guard": "fail",
+        "a failed plain expectation with a guard": "fail",
+        "a failed expectation in a loop": "fail",
+        "a hang with a guard": "error",
+        "after": "pass"
+      },
+      "taken": 20
+    }
+  },
+  {
+    "name": "ended_case_one_short",
+    "input": {
+      "file": "conformance/testing/budget_ending.ft",
+      "steps": "19"
+    },
+    "expect": {
+      "statuses": {
+        "before": "pass",
+        "a failed expectation with a guard": "fail",
+        "a failed plain expectation with a guard": "fail",
+        "a failed expectation in a loop": "error",
+        "a hang with a guard": "error",
+        "after": "pass"
+      },
+      "taken": 19
+    }
+  },
+  {
+    "name": "ended_case_hang_with_a_guard",
+    "input": {
+      "file": "conformance/testing/budget_ending.ft",
+      "steps": "100"
+    },
+    "expect": {
+      "statuses": {
+        "before": "pass",
+        "a failed expectation with a guard": "fail",
+        "a failed plain expectation with a guard": "fail",
+        "a failed expectation in a loop": "fail",
+        "a hang with a guard": "error",
+        "after": "pass"
+      },
+      "taken": 100
+    }
+  },
+  {
+    "name": "implicit_equals_counted_alike",
+    "input": {
+      "file": "conformance/testing/budget_keys.ft",
+      "steps": "count"
+    },
+    "expect": {
+      "statuses": {
+        "set and map": "pass",
+        "an operator": "pass",
+        "a written call": "pass"
+      },
+      "taken": 21
+    }
+  },
+  {
+    "name": "unbudgeted_regions_bounded",
+    "input": {
+      "file": "conformance/testing/budget_regions.ft",
+      "steps": "10"
+    },
+    "expect": {
+      "statuses": {
+        "before": "pass",
+        "a failed case whose cleanup never ends": "fail",
+        "an implicit equals that never ends": "error",
+        "after": "pass"
+      },
+      "taken": 10
+    }
+  },
+  {
+    "name": "unbudgeted_regions_one_short",
+    "input": {
+      "file": "conformance/testing/budget_regions.ft",
+      "steps": "9"
+    },
+    "expect": {
+      "statuses": {
+        "before": "pass",
+        "a failed case whose cleanup never ends": "fail",
+        "an implicit equals that never ends": "error",
+        "after": "error"
+      },
+      "taken": 9
+    }
+  },
+  {
+    "name": "unwinding_cleanups_abandoned",
+    "input": {
+      "file": "conformance/testing/budget_unwinding.ft",
+      "steps": "50",
+      "args": [
+        "--coverage"
+      ]
+    },
+    "expect": {
+      "statuses": {
+        "before": "pass",
+        "a failed expectation in a closure, then a cleanup calls forever": "fail",
+        "a failed case, the allowance runs out under a return": "fail",
+        "ran out, then a cleanup calls forever": "error",
+        "after": "pass"
+      },
+      "taken": 50,
+      "coverage": [
+        13,
+        14
+      ]
+    }
+  },
+  {
+    "name": "unwinding_cleanups_abandoned_at_once",
+    "input": {
+      "file": "conformance/testing/budget_unwinding.ft",
+      "steps": "2"
+    },
+    "expect": {
+      "statuses": {
+        "before": "pass",
+        "a failed expectation in a closure, then a cleanup calls forever": "fail",
+        "a failed case, the allowance runs out under a return": "fail",
+        "ran out, then a cleanup calls forever": "error",
+        "after": "pass"
+      },
+      "taken": 2
+    }
+  },
+  {
+    "name": "mutant_allowance_keeps_the_implicit_ceiling",
+    "input": {
+      "file": "conformance/testing/mutants/implicit.ft",
+      "steps": "count",
+      "allowance": "10002"
+    },
+    "expect": {
+      "statuses": {
+        "keys and double": "pass"
+      },
+      "taken": 1
+    }
+  },
+  {
+    "name": "numeric_steps_bound_the_implicit_ceiling",
+    "input": {
+      "file": "conformance/testing/mutants/implicit.ft",
+      "steps": "10002"
+    },
+    "expect": {
+      "statuses": {
+        "keys and double": "error"
+      },
+      "taken": 0
+    }
+  },
+  {
+    "name": "first_failure_stands",
+    "input": {
+      "file": "conformance/testing/budget_cleanup_failures.ft",
+      "steps": "40"
+    },
+    "expect": {
+      "statuses": {
+        "before": "pass",
+        "two closures fail in a passing case": "fail",
+        "a later cleanup after a failing closure": "fail",
+        "a failed expectation, then the cleanup's closure fails": "fail",
+        "a failed expectation in a closure, then the cleanup's closure fails": "fail",
+        "a failed case, its cleanup abandoned": "fail",
+        "a report after": "pass",
+        "ran out, then the cleanup's closure fails": "error",
+        "after": "pass"
+      },
+      "actual": {
+        "two closures fail in a passing case": "3",
+        "a later cleanup after a failing closure": "15",
+        "a failed expectation, then the cleanup's closure fails": "11",
+        "a failed expectation in a closure, then the cleanup's closure fails": "2",
+        "a failed case, its cleanup abandoned": "13"
+      },
+      "reported_by": [
+        "cleanup",
+        "report"
+      ],
+      "taken": 40
+    }
+  },
+  {
+    "name": "first_failure_stands_small_ceilings",
+    "input": {
+      "file": "conformance/testing/budget_cleanup_failures.ft",
+      "steps": "7"
+    },
+    "expect": {
+      "statuses": {
+        "before": "pass",
+        "two closures fail in a passing case": "fail",
+        "a later cleanup after a failing closure": "fail",
+        "a failed expectation, then the cleanup's closure fails": "fail",
+        "a failed expectation in a closure, then the cleanup's closure fails": "fail",
+        "a failed case, its cleanup abandoned": "fail",
+        "a report after": "pass",
+        "ran out, then the cleanup's closure fails": "error",
+        "after": "pass"
+      },
+      "actual": {
+        "two closures fail in a passing case": "3",
+        "a later cleanup after a failing closure": "15",
+        "a failed expectation, then the cleanup's closure fails": "11",
+        "a failed expectation in a closure, then the cleanup's closure fails": "2",
+        "a failed case, its cleanup abandoned": "13"
+      },
+      "reported_by": [
+        "cleanup",
+        "report"
+      ],
+      "taken": 7
+    }
+  },
+  {
+    "name": "every_value_is_destroyed_after_a_failing_cleanup",
+    "input": {
+      "file": "conformance/testing/budget_cleanup_containers.ft",
+      "steps": "300"
+    },
+    "expect": {
+      "statuses": {
+        "a tuple": "fail",
+        "a record": "fail",
+        "a map": "fail",
+        "an optional beside a value": "fail",
+        "a capture": "fail",
+        "a defer": "fail",
+        "a defer, then a value": "fail"
+      },
+      "actual": {
+        "a tuple": "1",
+        "a record": "3",
+        "a map": "5",
+        "an optional beside a value": "9",
+        "a capture": "11",
+        "a defer": "13",
+        "a defer, then a value": "13"
+      },
+      "reported_by": [
+        "cleanup",
+        "cleanup",
+        "cleanup",
+        "cleanup",
+        "cleanup",
+        "cleanup"
+      ],
+      "taken": 12
+    }
+  }
+]

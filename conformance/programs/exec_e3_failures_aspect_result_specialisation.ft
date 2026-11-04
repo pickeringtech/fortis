@@ -1,0 +1,21 @@
+// execute: 7 true
+// requires: runtime
+// covers: LANG-10-01, LANG-11-09
+import fortis.host { Console }
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+aspect rescue[R](fallback: pure noalloc fn() R) { on failure(f: Failure) R { report f
+  return fallback() } }
+pure noalloc func number() Int => 7
+pure noalloc func flag() Bool => true
+@rescue(number)
+try func first() Int fails B { fail A() }
+@rescue(flag)
+try func second() Bool fails B { fail A() }
+recovers func main(console: Console) {
+  let n = first() or recover 0
+  let b = second() or recover false
+  console.print("${n} ${b}")
+}

@@ -1,0 +1,120 @@
+[
+  {
+    "name": "loan_statement",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Token {\n label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"drop ${self.label}\") }\n}\nfunc make(console: Shared[Console], label: StringView) Token {\n return Token(label: String.from(label), console: console.retain())\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let mut xs = List.of(make(console, \"x\"))\n let o = xs.get(0)\n match move o { present(v) => { console.print(v.label) }\n null => {} }\n xs.push(make(console, \"y\"))\n console.print(\"end\")\n}",
+      "trace": []
+    },
+    "expect": [
+      "x",
+      "end",
+      "drop x",
+      "drop y"
+    ]
+  },
+  {
+    "name": "loan_expression",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Token {\n label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"drop ${self.label}\") }\n}\nfunc make(console: Shared[Console], label: StringView) Token {\n return Token(label: String.from(label), console: console.retain())\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let mut xs = List.of(make(console, \"x\"))\n let o = xs.get(0)\n let count = match move o { present(v) => { console.print(v.label)\n give 1 }\n null => 0 }\n xs.push(make(console, \"y\"))\n console.print(\"end ${count}\")\n}",
+      "trace": []
+    },
+    "expect": [
+      "x",
+      "end 1",
+      "drop x",
+      "drop y"
+    ]
+  },
+  {
+    "name": "owned_statement",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Token {\n label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"drop ${self.label}\") }\n}\nfunc make(console: Shared[Console], label: StringView) Token {\n return Token(label: String.from(label), console: console.retain())\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let o = present(make(console, \"x\"))\n match move o { present(v) => { console.print(v.label) }\n null => {} }\n console.print(\"end\")\n}",
+      "trace": [
+        "drop Token"
+      ]
+    },
+    "expect": [
+      "x",
+      "drop x",
+      "end"
+    ]
+  },
+  {
+    "name": "owned_expression",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Token {\n label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"drop ${self.label}\") }\n}\nfunc make(console: Shared[Console], label: StringView) Token {\n return Token(label: String.from(label), console: console.retain())\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let o = present(make(console, \"x\"))\n let count = match move o { present(v) => { console.print(v.label)\n give 1 }\n null => 0 }\n console.print(\"end ${count}\")\n}",
+      "trace": [
+        "drop Token"
+      ]
+    },
+    "expect": [
+      "x",
+      "drop x",
+      "end 1"
+    ]
+  },
+  {
+    "name": "mixed_tuple",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Token {\n label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"drop ${self.label}\") }\n}\nfunc make(console: Shared[Console], label: StringView) Token {\n return Token(label: String.from(label), console: console.retain())\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let mut xs = List.of(make(console, \"x\"))\n let pair = (xs.get(0), make(console, \"held\"))\n match move pair { (item, held) => { console.print(\"${item?.label ?? \"none\"} ${held.label}\") } }\n xs.push(make(console, \"y\"))\n console.print(\"end\")\n}",
+      "trace": [
+        "drop Token"
+      ]
+    },
+    "expect": [
+      "x held",
+      "drop held",
+      "end",
+      "drop x",
+      "drop y"
+    ]
+  },
+  {
+    "name": "null_optional",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Token {\n label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"drop ${self.label}\") }\n}\nfunc make(console: Shared[Console], label: StringView) Token {\n return Token(label: String.from(label), console: console.retain())\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let mut xs: List[Token] = List.default()\n let o = xs.get(0)\n match move o { present(v) => { console.print(v.label) }\n null => { console.print(\"none\") } }\n xs.push(make(console, \"y\"))\n console.print(\"end\")\n}",
+      "trace": []
+    },
+    "expect": [
+      "none",
+      "end",
+      "drop y"
+    ]
+  },
+  {
+    "name": "owned_given",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Token {\n label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"drop ${self.label}\") }\n}\nfunc make(console: Shared[Console], label: StringView) Token {\n return Token(label: String.from(label), console: console.retain())\n}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let o = present(make(console, \"x\"))\n let result = match move o { present(v) => { console.print(v.label)\n give move v }\n null => make(console, \"none\") }\n console.print(\"after\")\n}",
+      "trace": [
+        "loans-end",
+        "drop Token"
+      ]
+    },
+    "expect": [
+      "x",
+      "after",
+      "drop x"
+    ]
+  },
+  {
+    "name": "nested_fallback",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Token {\n label: String\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"drop ${self.label}\") }\n}\nfunc make(console: Shared[Console], label: StringView) Token {\n return Token(label: String.from(label), console: console.retain())\n}\nclass Slot { token: Token }\nfunc slot(console: Shared[Console], label: StringView) Slot { return Slot(token: make(console, label)) }\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let empty: List[Slot] = List.default()\n let one = slot(console, \"one\")\n let three = slot(console, \"three\")\n let outer = ((empty.get(0) ?? move one, slot(console, \"two\")), empty.get(0) ?? move three, slot(console, \"four\"))\n let n = match move outer { ((a, b), c, x) => { console.print(\"${a.token.label} ${b.token.label} ${c.token.label} ${x.token.label}\")\n give 1 } }\n console.print(\"end ${n}\")\n}",
+      "trace": [],
+      "drop_order": [
+        "drop(x)",
+        "rt::drop_loan_payload(c, None)",
+        "drop(b)",
+        "rt::drop_loan_payload(a, None)"
+      ]
+    },
+    "expect": [
+      "one two three four",
+      "drop four",
+      "drop three",
+      "drop two",
+      "drop one",
+      "end 1"
+    ]
+  }
+]

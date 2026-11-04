@@ -6,7 +6,7 @@ import fortis.host { Console }
 try recovers func main(console: Console) {
   let r1 = Int.shiftLeft(1, 62) or fail
   console.print("${r1}")
-  let bad = Int.shiftLeft(1, 64) catch e {
+  let bad = 1 << 64 catch e {
     console.print(e.code)
     recover 0
   }

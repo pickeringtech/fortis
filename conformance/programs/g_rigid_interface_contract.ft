@@ -1,0 +1,5 @@
+// reject: E-TYP-080
+// covers: LANG-06-12, LANG-09-03
+contract Later { async }
+interface Worker { Later func work(self) Int }
+class Work implements Worker { export func work(self) Int => 3 }

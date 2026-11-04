@@ -9,19 +9,19 @@ export class Holder {
   export item: Item
 }
 func change(i: editable Item) {
-  i.name = "changed" as String
+  i.name = "changed"
 }
 func keep(i: owned Item) {
 }
 func run() Int {
-  let mut a = Item(name: "a" as String)
+  let mut a = Item(name: "a")
   let b = copy a
   {
     let seen = alias a
     discard seen.name
   }
   let h = Holder(item: copy a)
-  let mut c = Item(name: "c" as String)
+  let mut c = Item(name: "c")
   c = copy b
   let f = fn[alias c]() Int => c.name.scalarCount()
   discard f()

@@ -1,0 +1,8 @@
+// reject: E-EFF-001
+// covers: LANG-08-04, LANG-11-03
+// X-811: callable environment destruction is separate from invocation.
+class Resource { cleanup(editable self) { discard String.from("x") } }
+noalloc func consume(f: owned pure noalloc fn() Void) {}
+func use() { let item = Resource()
+  let f = pure noalloc fn[move item]() {}
+  consume(move f) }

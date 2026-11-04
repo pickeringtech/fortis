@@ -1,0 +1,39 @@
+// execute: 4 passed, 0 failed
+// tests: run
+// requires: runtime
+// covers: LANG-14-07
+// Snapshot assertions (14, X-858 to X-861): a List[String] compares its lines, a String itself, a Displayable value
+// its display text; the files are in snapshots/ beside this file, named exec_snapshot_report.NAME.txt.
+import fortis.host { Console }
+
+class Point derive Displayable {
+  x: Int
+  y: Int
+}
+
+func greet(name: String) String => "hello ${name}"
+
+func printSummary(names: List[String], console: Console) {
+  for name in names {
+    console.print(greet(name))
+  }
+}
+
+test "summary report" (console: Console) {
+  let names: List[String] = List.of("Ann", "Bo")
+  printSummary(names, console)
+  expect console.printed() matches snapshot "summary"
+}
+
+test "one greeting" {
+  expect greet("Cy") matches snapshot "greeting"
+}
+
+test "a point" {
+  expect Point(x: 1, y: 2) matches snapshot "point"
+}
+
+test "inside a lambda" {
+  let check = fn(text: String) { expect text matches snapshot "lambda" }
+  check("from a lambda")
+}

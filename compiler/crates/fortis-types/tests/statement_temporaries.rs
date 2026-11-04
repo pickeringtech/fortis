@@ -1,0 +1,161 @@
+//! R28, X-862: every value a statement makes and does not hand to an owner is a statement temporary, destroyed at the
+//! statement's end and at every exit that leaves it: its drop is charged (11.3) and a linear one unconsumed there is
+//! lost (E-OBL-001, E-OBL-005; 10.1). The table walks every expression form with a fresh cleanup value and a fresh
+//! linear value in operand position (D-954, D-955, D-956, D-957).
+use fortis_testkit::Json;
+
+fn check(input: &Json, expect: &Json) {
+    let source = input.get("source").unwrap().as_str().unwrap();
+    let parsed = fortis_syntax::parse_module(source).unwrap();
+    let (records, summaries) = fortis_types::check::check_parsed_with(&parsed, "effects.ft", |t| t.summaries.clone());
+    let mut actual: Vec<_> = records.iter().map(|r| r.code.as_str()).collect();
+    actual.sort();
+    actual.dedup();
+    let mut wanted: Vec<_> = expect.get("codes").unwrap().as_arr().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    wanted.sort();
+    assert_eq!(actual, wanted, "{records:?}");
+    // a temporary's loss is reported once (X-862): where a row says how many records, it is exactly that many
+    if let Some(n) = expect.get("count").and_then(|n| n.as_i64()) {
+        assert_eq!(records.len() as i64, n, "{records:?}");
+    }
+    if let Some(Json::Obj(rows)) = expect.get("summaries") {
+        for (label, effects) in rows {
+            let actual: Vec<_> = summaries[label].effect_set().into_iter().collect();
+            let wanted: Vec<_> = effects.as_arr().unwrap().iter().map(|e| e.as_str().unwrap()).collect();
+            assert_eq!(actual, wanted, "{label}");
+        }
+    }
+}
+
+fortis_testkit::case_tests!("effects/statement_temporaries.json", check;
+    cleanup_equality_operand,
+    cleanup_inequality_operand,
+    cleanup_unary_operand,
+    cleanup_ordering_operand,
+    cleanup_coalesce_result,
+    cleanup_as_source,
+    cleanup_interpolation_hole,
+    cleanup_generic_interpolation,
+    cleanup_range_bound,
+    cleanup_tuple_item_read,
+    cleanup_record_item_read,
+    cleanup_call_argument,
+    cleanup_method_receiver,
+    cleanup_field_projection,
+    cleanup_index_base,
+    cleanup_lambda_capture,
+    cleanup_if_expression,
+    cleanup_match_expression,
+    cleanup_defer_block,
+    cleanup_match_guard,
+    cleanup_condition,
+    cleanup_discard,
+    cleanup_dynamic_binding,
+    cleanup_dynamic_receiver,
+    cleanup_editable_element,
+    cleanup_editable_field,
+    cleanup_returned_control,
+    cleanup_owned_argument_control,
+    cleanup_present_control,
+    cleanup_constructor_control,
+    cleanup_give_control,
+    cleanup_coalesce_control,
+    linear_interpolation_hole,
+    linear_as_source,
+    linear_equality_operand,
+    linear_call_argument,
+    linear_if_expression,
+    linear_match_guard,
+    linear_unwind_beside,
+    linear_owned_control,
+    linear_binding_control,
+    observation_capture_read_argument,
+    observation_record_read_argument,
+    observation_capture_equality_operand,
+    observation_capture_inequality_operand,
+    observation_capture_pure_control,
+    linear_record_field_call_receiver,
+    linear_record_literal_field_call_receiver,
+    record_field_call_plain_control,
+    record_field_call_bound_control,
+    linear_match_otherwise,
+    linear_match_wildcard,
+    linear_match_statement_otherwise,
+    linear_match_tuple_otherwise,
+    linear_match_move_otherwise,
+    linear_match_payload_wildcard,
+    linear_let_tuple_wildcard,
+    linear_let_tuple_wildcard_call,
+    linear_let_record_wildcard,
+    linear_match_tuple_wildcard,
+    linear_let_tuple_wildcard_move,
+    linear_match_present_wildcard,
+    linear_match_outcome_catch_all_control,
+    linear_class_pattern_without_move_control,
+    linear_let_wildcard_control,
+    wildcard_nonlinear_control,
+    wildcard_failure_control,
+    wildcard_borrowed_and_field_control,
+    linear_shared_create,
+    linear_mutex_create,
+    linear_shared_discard,
+    linear_weak_annotation,
+    sharing_nonlinear_control,
+    linear_cold_future_owned_argument,
+    cold_future_discard_control,
+    linear_guard_reported_once,
+    d979_failure_wildcard_needs_recovers,
+    d979_bare_otherwise_failure_needs_recovers,
+    d979_failure_wildcard_recovers_control,
+    d979_borrowed_failure_otherwise_control,
+    d986_bare_variant_linear_payload,
+    d986_partial_variant_linear_payload,
+    d986_partial_record_let,
+    d986_partial_record_match,
+    d986_left_out_failure_needs_recovers,
+    d986_left_out_nonlinear_control,
+    d986_borrowed_bare_variant_control,
+    d987_wrapper_future_discard,
+    d987_generic_future_discard,
+    d987_lambda_future_discard,
+    d987_wrapper_nonlinear_future_discard,
+    d987_direct_async_future_discard_control,
+    d970_dynamic_return_blocking_cleanup,
+    d970_dynamic_argument_blocking_cleanup,
+    d970_dynamic_field_drop_blocking,
+    d970_dynamic_generic_blocking_cleanup,
+    d970_dynamic_nonblocking_control,
+    d970_optional_injection_blocking,
+    d970_tuple_element_blocking,
+    d970_record_field_blocking,
+    d970_optional_not_implemented,
+    d970_tuple_not_implemented,
+    d970_collection_argument_invariant,
+    d970_nested_boxing_allocates,
+    d970_nested_nonblocking_control,
+    d970_generic_optional_blocking,
+    x880_linear_return_dynamic,
+    x880_linear_optional_dynamic,
+    x880_linear_tuple_dynamic,
+    x880_linear_record_dynamic,
+    x881_closure_blocking_capture,
+    x881_owned_callable_parameter_boxed,
+    x882_box_tuple_not_implemented,
+    x882_fn_optional_result_not_implemented,
+    x882_fn_tuple_result_not_implemented,
+    x882_generic_enum_tuple,
+    x882_list_optional_linear,
+    x882_list_optional_not_implemented,
+    x882_list_tuple_blocking_via_param,
+    x882_list_tuple_linear,
+    x882_list_tuple_not_implemented,
+    x882_shared_tuple,
+    x883_lend_blocking_class_to_dynamic_param,
+    x883_lend_closure_to_dynamic_fn_param,
+    x883_lend_linear_failing_to_dynamic_param,
+    x883_lend_linear_to_dynamic_param,
+    x881_dynamic_fn_dropped_in_async_control,
+    x881_dynamic_fn_field_to_dynamic_control,
+    d970_callable_result_invariant,
+    d970_callable_result_control,
+);

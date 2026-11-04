@@ -115,7 +115,7 @@ func main(console: Console) {
   console.print(label(name))
   console.print(label(null))
   console.print("first ${passOn(list)}")
-  let tag = Tag(name: "x" as String)
+  let tag = Tag(name: "x")
   let copied = tagCopy(tag)
   let shown = match copied {
     present(t) => t.name.scalarCount()

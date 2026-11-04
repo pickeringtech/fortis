@@ -1,0 +1,5 @@
+// accept
+// covers: LANG-11-03
+error Broken { code: "audit.broken"
+}
+noalloc try func probe() { fail Broken() }

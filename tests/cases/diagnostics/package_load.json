@@ -1,0 +1,159 @@
+[
+  {
+    "name": "unknown_policy",
+    "input": {
+      "manifest": "name: acme.bad\nversion: 1.0.0\npolicy: strict\n"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "class": "Names and modules",
+      "message": "{manifest}: `policy` is not a key of fortis.project/v1; configuration cannot add or remove checks, contracts or predicates (PROG-FND-04)",
+      "rule": "LANG-04-03",
+      "file": "{manifest}",
+      "line": 1,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "missing_name",
+    "input": {
+      "manifest": "version: 1.0.0\n"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "class": "Names and modules",
+      "message": "{manifest}: manifest lacks name",
+      "rule": "LANG-04-03",
+      "file": "{manifest}",
+      "line": 1,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "missing_version",
+    "input": {
+      "manifest": "name: acme.bad\n"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "class": "Names and modules",
+      "message": "{manifest}: manifest lacks version",
+      "rule": "LANG-04-03",
+      "file": "{manifest}",
+      "line": 1,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "missing_manifest",
+    "input": {
+      "manifest": null
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "class": "Names and modules",
+      "message": "{manifest}: cannot read manifest",
+      "rule": "LANG-04-03",
+      "file": "{manifest}",
+      "line": 1,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "invalid_utf8",
+    "input": {
+      "manifest": {
+        "bytes": [
+          255
+        ]
+      }
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "class": "Names and modules",
+      "message": "{manifest}: manifest is not UTF-8",
+      "rule": "LANG-04-03",
+      "file": "{manifest}",
+      "line": 1,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "manifest_bytes",
+    "input": {
+      "manifest": {
+        "repeat": "#",
+        "count": 1048577
+      }
+    },
+    "expect": {
+      "code": "E-LIM-003",
+      "class": "Resource limit",
+      "message": "{manifest}: a manifest of 1048577 bytes and 1 lines exceeds the budget of 1048576 bytes and 10000 lines",
+      "rule": "PROG-SEC-01",
+      "file": "{manifest}",
+      "line": 1,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "budget": "1048576 bytes and 10000 lines",
+        "operation": "{manifest}: a manifest of 1048577 bytes and 1 lines"
+      }
+    }
+  },
+  {
+    "name": "manifest_lines",
+    "input": {
+      "manifest": {
+        "repeat": "#\n",
+        "count": 10001
+      }
+    },
+    "expect": {
+      "code": "E-LIM-003",
+      "class": "Resource limit",
+      "message": "{manifest}: a manifest of 20002 bytes and 10001 lines exceeds the budget of 1048576 bytes and 10000 lines",
+      "rule": "PROG-SEC-01",
+      "file": "{manifest}",
+      "line": 1,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "budget": "1048576 bytes and 10000 lines",
+        "operation": "{manifest}: a manifest of 20002 bytes and 10001 lines"
+      }
+    }
+  }
+]

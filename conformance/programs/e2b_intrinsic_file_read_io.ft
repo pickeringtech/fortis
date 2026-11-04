@@ -1,0 +1,4 @@
+// reject: E-EFF-001
+import fortis.host { File }
+contract NoIo { forbids io }
+NoIo try func read(f: editable File) { discard editable f.readAll() or fail }

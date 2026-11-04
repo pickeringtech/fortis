@@ -1,0 +1,82 @@
+{
+  "description": "The mutation operators of `fortis test --mutants` and `fortisc test --mutants` (R29, X-852). Both runners read this table. A mutant changes one token or removes one statement in program code: under one of `roots`, never under one of `excluded`, never inside a string's interpolation, and never in a module under the package's tests/ folder. Mutants are listed by file, line, column and then by this table's order.",
+  "excluded": [
+    "testDecl",
+    "propertyDecl",
+    "examplesBlock",
+    "errorDecl",
+    "type",
+    "typeRef",
+    "refinement",
+    "failureClause",
+    "observationDecl",
+    "constDecl"
+  ],
+  "roots": [
+    "funcBody",
+    "fieldDecl",
+    "cleanupDecl",
+    "aspectPart",
+    "param"
+  ],
+  "operators": [
+    {
+      "name": "relational-boundary",
+      "rule": "relationalExpr",
+      "tokens": {"<": "<=", "<=": "<", ">": ">=", ">=": ">"},
+      "hint": "boundary"
+    },
+    {
+      "name": "equality",
+      "rule": "equalityExpr",
+      "tokens": {"==": "!=", "!=": "=="}
+    },
+    {
+      "name": "arithmetic",
+      "rule": "additiveExpr",
+      "tokens": {"+": "-", "-": "+"}
+    },
+    {
+      "name": "boolean",
+      "rule": "andExpr",
+      "tokens": {"&&": "||"}
+    },
+    {
+      "name": "boolean",
+      "rule": "orExpr",
+      "tokens": {"||": "&&"}
+    },
+    {
+      "name": "negation",
+      "rule": "unaryExpr",
+      "tokens": {"!": ""}
+    },
+    {
+      "name": "integer-constant",
+      "rule": "literal",
+      "parent": "primaryExpr",
+      "kind": "INT"
+    },
+    {
+      "name": "boolean-constant",
+      "rule": "literal",
+      "parent": "primaryExpr",
+      "tokens": {"true": "false", "false": "true"}
+    },
+    {
+      "name": "statement-removal",
+      "rule": "statement",
+      "shape": "a call whose result is discarded (`f(x)`, `await f(x)`, `discard f(x)`), or `report e`"
+    }
+  ],
+  "operator_order": [
+    "relational-boundary",
+    "equality",
+    "arithmetic",
+    "boolean",
+    "negation",
+    "integer-constant",
+    "boolean-constant",
+    "statement-removal"
+  ]
+}

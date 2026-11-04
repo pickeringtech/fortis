@@ -9,5 +9,5 @@ pub fn libraries() -> Libraries {
         let parsed = Arc::new(parse_module(src.as_str().unwrap()).unwrap());
         (name.clone(), Arc::new(LibraryModule::new(name, "fortis", parsed, None)))
     }).collect();
-    Libraries { libs: vec![Library { modules }] }
+    Libraries { libs: vec![Library { modules, test_modules: Default::default(), test_files: Default::default() }] }
 }

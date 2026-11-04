@@ -1,0 +1,6 @@
+// accept
+// X-802, D-590: structural values do not satisfy interface bounds.
+class Key derive Equatable, Hashable { a: Int
+  b: Int }
+func accepts[T](v: T) Int where T implements Hashable => 1
+func use() { discard accepts(Key(a: 1, b: 2)) }

@@ -382,7 +382,8 @@ contradict); they are counted once, as tool defects.
 - **Happened:** after entry 39 the only design I found is the sink: `refuseWith(line, refusal, move f, editable
   sink)` pushes `annotate(move f, "journal line N")`; `main` calls `reportAll(move sink)` (`consumeEach` with
   `report f`) before it looks at the outcome, so no failure is live on any failing path (E-OBL-005). Tests use
-  `parsedForTest`/`loadedForTest`, which settle the sink first. The annotation appears in JSON
+  `parsedForTest`/`loadedForTest` (first exported from `src/`; since v0.2 they live in the test-only
+  `tests/fixtures.ft`), which settle the sink first. The annotation appears in JSON
   (`"annotations": ["journal line 50"]`) but not in the text rendering (`failure ledger.date.range in of (year:
   2026, month: 13, day: 2): "…"`).
 - **Change:** a worked example of this pattern (it is the general shape of every parser and validator), and the

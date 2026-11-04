@@ -21,7 +21,7 @@ class Drink {
 try func parse(text: StringView) Int => text as Int or fail
 
 recovers func main(console: Console) {
-  let drinks = List.of(Drink(name: "tea", size: Size.Small), Drink(name: "cola", size: Size.Large))
+  let drinks = List.of(Drink(name: "tea", size: Small), Drink(name: "cola", size: Large))
   let first = drinks.first()
   console.print(first.map(fn(d) => d.label()) ?? "none")
   let nobody: List[Drink] = List.default()

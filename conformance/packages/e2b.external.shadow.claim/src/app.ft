@@ -1,0 +1,8 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+import e2b.external.shadow.claim.remote { work }
+contract Clean { pure
+  noalloc }
+noalloc func caller() { work() }
+
+func main() {}

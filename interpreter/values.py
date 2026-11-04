@@ -36,7 +36,43 @@ class Failure:
     origin: str = ""
     cause: Optional["Failure"] = None
     message: str = ""
+    identity: str = ""
     annotations: List[str] = field(default_factory=list)     # notes added by `annotate` (10.6)
+
+
+@dataclass
+class OptionalPresent:
+    """Protect an inner absence; ordinary present payloads retain their direct representation."""
+    value: Any
+
+    def display(self):
+        return display(self.value)
+
+
+def optional_present(value):
+    return OptionalPresent(value) if value is None or isinstance(value, OptionalPresent) else value
+
+
+def optional_value(value):
+    return value.value if isinstance(value, OptionalPresent) else value
+
+
+@dataclass
+class OutcomeSuccess:
+    """A success layer whose payload would otherwise look like an outer failure (X-793).
+
+    Ordinary success payloads retain their direct representation. Only a Failure or
+    another protected success needs a tag; consuming a success removes one tag.
+    """
+    value: Any
+
+
+def outcome_success(value):
+    return OutcomeSuccess(value) if isinstance(value, (Failure, OutcomeSuccess)) else value
+
+
+def outcome_value(value):
+    return value.value if isinstance(value, OutcomeSuccess) else value
 
 
 @dataclass
@@ -58,7 +94,8 @@ class Instance:
             return self.fields["text"]
         if "display" in self.cls.methods:
             return "<display>"
-        return f"{self.cls.name}(" + ", ".join(f"{k}: {display(v)}" for k, v in self.fields.items()) + ")"
+        # the type's source name: a class named like a library type is `Money@main` inside, `Money` shown (D-980)
+        return f"{self.cls.name.split('@')[0]}(" + ", ".join(f"{k}: {display(v)}" for k, v in self.fields.items()) + ")"
 
 
 class LentTuple(tuple):
@@ -215,6 +252,7 @@ class ErrorInfo:
     code: str
     payload: List[str]
     message: Optional[str]
+    identity: str = ""
 
     def __deepcopy__(self, memo):
         return self          # declaration metadata: a copied value keeps its class (equality compares it by identity)

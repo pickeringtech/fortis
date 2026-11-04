@@ -1,0 +1,13 @@
+// reject: E-OBL-001, E-TYP-040
+// B5 verified D-761 on both checkers and all three backends.
+import fortis.host { Console }
+contract Later { async }
+Later func work(c: Console) Int {
+  c.print("body")
+  return 3
+}
+func main(c: Console) {
+  let n = work(c)
+  c.print("before")
+  c.print("${n}")
+}

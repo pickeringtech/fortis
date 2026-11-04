@@ -1,0 +1,19 @@
+// accept
+// requires: runtime
+// execute: still alive: production
+// covers: LANG-07-08
+
+import fortis.host { Console }
+
+class Settings {
+  export name: String
+}
+
+func main(console: Console) {
+  let s = Shared.create(Settings(name: "production"))
+  let weak = s.downgrade()
+  let again = weak.upgrade()
+  if again != null {
+    console.print("still alive: ${again.name}")
+  }
+}

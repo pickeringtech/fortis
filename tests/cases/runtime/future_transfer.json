@@ -1,0 +1,36 @@
+[
+  {
+    "name": "construct_then_poll",
+    "input": {
+      "source": "import fortis.host { Console }\nasync func work(out: owned Shared[Console]) Int { out.print(\"polled\")\ndiscard String.from(\"buffer\")\nreturn 7 }\nnoalloc func make(out: owned Shared[Console]) Future[Int] => work(move out)\nfunc identity[T](value: owned T) T where T: linear => move value\nasync func main(console: Console) {\nlet out = Shared.create(move console)\nout.print(\"before\")\nlet pending = identity(make(out.retain()))\nout.print(\"created\")\nlet value = await move pending\nout.print(\"${value}\")\ndiscard work(out.retain())\nout.print(\"discarded\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "created",
+      "polled",
+      "7",
+      "discarded"
+    ]
+  },
+  {
+    "name": "cold_owned_cleanup",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\ncleanup(editable self) { self.console.print(\"cleanup\") } }\nasync func work(console: Shared[Console], value: owned Resource) { console.print(\"polled\") }\nfunc main(out: Console) { let console = Shared.create(move out)\ndiscard work(console, Resource(console: console.retain()))\nconsole.print(\"after\") }\n"
+    },
+    "expect": [
+      "cleanup",
+      "after"
+    ]
+  },
+  {
+    "name": "dynamic_future",
+    "input": {
+      "source": "import fortis.host { Console }\ninterface Work { async func run(self) Int }\nclass Worker implements Work { out: Shared[Console]\nexport async func run(self) Int { self.out.print(\"polled\")\nreturn 7 } }\nasync func main(console: Console) {\nlet out = Shared.create(move console)\nlet worker: dynamic Work = Worker(out: out.retain())\nlet pending = worker.run()\nout.print(\"created\")\nlet value = await move pending\nout.print(\"${value}\")\n}\n"
+    },
+    "expect": [
+      "created",
+      "polled",
+      "7"
+    ]
+  }
+]

@@ -1,0 +1,51 @@
+// accept
+// requires: runtime
+// execute: drop owned|n 1|later lent|nest 1|inner inner|end|drop inner|drop lent
+// execute-trace: drop Token|loans-end|drop Token|drop Token
+// D-890: an owned optional class parameter, at one or two optional layers, is destroyed when the function
+// returns and builds natively; a nested optional local announces its present payload (7.9).
+// covers: LANG-06-08, LANG-11-01
+import fortis.host { Console }
+
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("drop ${self.label}") }
+}
+
+pure func readBoth[T](x: T, y: T) Int => 1
+
+func show(s: Token?, t: owned Token?) Int => readBoth(s, t)
+
+func nested(s: (Token?)?, t: owned (Token?)?) Int => readBoth(s, t)
+
+func labelOf(x: Token?) String {
+  return match x {
+    present(t) => copy t.label
+    null => "gone"
+  }
+}
+
+func innerLabel(x: (Token?)?) String {
+  return match x {
+    present(inner) => labelOf(inner)
+    null => "gone"
+  }
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let a = present(Token(label: "lent", console: console.retain()))
+  let b = present(Token(label: "owned", console: console.retain()))
+  let n = show(alias a, move b)
+  let later = labelOf(alias a)
+  console.print("n ${n}")
+  console.print("later ${later}")
+  let c = present(present(Token(label: "inner", console: console.retain())))
+  let d: (Token?)? = present(null)
+  let nest = nested(alias c, move d)
+  let still = innerLabel(alias c)
+  console.print("nest ${nest}")
+  console.print("inner ${still}")
+  console.print("end")
+}

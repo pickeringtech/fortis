@@ -1,0 +1,90 @@
+[
+  {
+    "name": "named_async",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nLater func work(c: Console) Int { c.print(\"body\")\n return 3 }\nasync func main(console: Console) {\n let pending = work(console)\n console.print(\"before\")\n let n = await pending\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "body",
+      "3"
+    ]
+  },
+  {
+    "name": "named_explicit_async",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nLater async func work(c: Console) Int { c.print(\"body\")\n return 3 }\nasync func main(console: Console) {\n let pending = work(console)\n console.print(\"before\")\n let n = await pending\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "body",
+      "3"
+    ]
+  },
+  {
+    "name": "named_async_try",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nLater Fallible func work(c: Console) Int { c.print(\"body\")\n return 3 }\nasync try func main(console: Console) {\n let pending = work(console)\n console.print(\"before\")\n let n = await pending or fail\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "body",
+      "3"
+    ]
+  },
+  {
+    "name": "named_explicit_async_try",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nLater Fallible async try func work(c: Console) Int { c.print(\"body\")\n return 3 }\nasync try func main(console: Console) {\n let pending = work(console)\n console.print(\"before\")\n let n = await pending or fail\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "body",
+      "3"
+    ]
+  },
+  {
+    "name": "named_try",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nFallible func work(c: Console) Int { c.print(\"body\")\n return 3 }\ntry func main(console: Console) {\n let pending = work(console)\n console.print(\"before\")\n let n = pending or fail\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "body",
+      "before",
+      "3"
+    ]
+  },
+  {
+    "name": "named_explicit_try",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nFallible try func work(c: Console) Int { c.print(\"body\")\n return 3 }\ntry func main(console: Console) {\n let pending = work(console)\n console.print(\"before\")\n let n = pending or fail\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "body",
+      "before",
+      "3"
+    ]
+  },
+  {
+    "name": "named_value",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nLater func work(c: Console) Int { c.print(\"body\")\n return 3 }\nasync func main(console: Console) {\n let f = work\n let pending = f(console)\n console.print(\"before\")\n let n = await pending\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "body",
+      "3"
+    ]
+  },
+  {
+    "name": "associated_async",
+    "input": {
+      "source": "import fortis.host { Console }\ncontract Later { async }\ncontract Fallible { try }\nclass Worker { export Later func work(c: Console) Int { c.print(\"body\")\n return 3 } }\nasync func main(console: Console) {\n let pending = Worker.work(console)\n console.print(\"before\")\n let n = await pending\n console.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "body",
+      "3"
+    ]
+  }
+]

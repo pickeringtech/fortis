@@ -7,6 +7,7 @@ Failures reported by the coffee program go to standard error, separately from th
 | Release | Program | What it shows |
 |---|---|---|
 | v0.1.0 | [Coffee shop](v0.1.0-coffee.ft) | Refinements, newtypes, conversions, interfaces, mixins, contracts, generics, linear values, text, collections, inferred captures and tests. |
+| v0.2.0 | [Orders](v0.2.0-orders.ft) | A checked failure set and closed handler, properties over the program's own order type, attached examples, expected failures, contextual text and variants, collection summaries, optional failure and direct refined parsing. |
 
 Read the [step-by-step walkthrough](../../docs/guide/worked-example.md), or run from the repository root:
 

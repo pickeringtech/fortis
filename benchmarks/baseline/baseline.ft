@@ -1,7 +1,6 @@
 // The fixed cost of a run: process start, the runtime's setup, one line of output.
-import fortis.host { Host }
+import fortis.host { Console }
 
-export func main(args: List[String]) Void {
-  let caps = Host.capabilities()
-  caps.console.print("0")
+func main(console: Console) {
+  console.print("0")
 }

@@ -177,7 +177,7 @@ pub fn walk_stmt<'a>(s: &'a Stmt, f: &mut dyn FnMut(Node<'a>)) {
         StmtKind::Capture { value, .. } => walk_expr(value, f),
         StmtKind::Record { fields, .. } => fields.iter().for_each(|(_, e)| walk_expr(e, f)),
         StmtKind::Report { value, .. } => walk_expr(value, f),
-        StmtKind::Expect { cond, evidence } => {
+        StmtKind::Expect { cond, evidence, .. } => {
             walk_expr(cond, f);
             if let Some((a, _, b)) = evidence {
                 walk_expr(a, f);
@@ -325,7 +325,7 @@ pub fn run(ctx: &mut Ctx) {
     let prog = ctx.prog;
     // an `implement` block whose target the assembled program lacks: its methods could never be reached (9.5, X-180)
     for imp in &prog.impls {
-        let anchor = Function { name: format!("type {}", imp.target), label: String::new(), module: String::new(), body_module: None, line: 0, params: vec![], ret: fortis_types::types::void(), modifiers: vec![], locals: vec![], body: None, effects: Effects::default(), observe: None, closure: None, bounds: vec![] };
+        let anchor = Function { name: format!("type {}", imp.target), label: String::new(), module: String::new(), body_module: None, source: vec![], line: 0, params: vec![], ret: fortis_types::types::void(), modifiers: vec![], locals: vec![], body: None, effects: Effects::default(), observe: None, closure: None, bounds: vec![] };
         ctx.v("implement-target", &anchor, 0, format!("`implement {} for {}`: the program has no type `{}` to fold the block into", imp.iface, imp.target, imp.target));
     }
     types(ctx);
@@ -341,7 +341,7 @@ pub fn run(ctx: &mut Ctx) {
 fn types(ctx: &mut Ctx) {
     let prog = ctx.prog;
     for t in &prog.types {
-        let anchor = Function { name: format!("type {}::{}", t.module, t.name), label: String::new(), module: t.module.clone(), body_module: None, line: 0, params: vec![], ret: fortis_types::types::void(), modifiers: vec![], locals: vec![], body: None, effects: Effects::default(), observe: None, closure: None, bounds: vec![] };
+        let anchor = Function { name: format!("type {}::{}", t.module, t.name), label: String::new(), module: t.module.clone(), body_module: None, source: vec![], line: 0, params: vec![], ret: fortis_types::types::void(), modifiers: vec![], locals: vec![], body: None, effects: Effects::default(), observe: None, closure: None, bounds: vec![] };
         if t.trivial {
             if let TypeKind::Class { fields } = &t.kind {
                 for fd in fields {
@@ -635,7 +635,7 @@ fn stmt(ctx: &mut Ctx, w: &mut Walk, s: &Stmt) {
                 w.decl.insert(*b, w.path.clone());
             }
         }
-        StmtKind::Expect { cond, evidence } => {
+        StmtKind::Expect { cond, evidence, .. } => {
             expr(ctx, w, cond);
             if let Some((a, _, b)) = evidence {
                 expr(ctx, w, a);
@@ -818,7 +818,13 @@ fn expr(ctx: &mut Ctx, w: &mut Walk, e: &Expr) {
                 ctx.v("C1.optional", f, e.line, format!("absence handling of an outcome ({}): failure is not absence", a.ty.show()));
             }
         }
-        ExprKind::Present(a) if is_outcome(&a.ty) => ctx.v("C1.optional", f, e.line, "an outcome made present: failure is not absence"),
+        ExprKind::Present(a) if is_outcome(&a.ty) => {
+            // An optional may contain an outcome, whose failure remains linear and
+            // must still be handled. Reject an injection that erases that layer (X-800).
+            if !matches!(strip(&e.ty), Type::Optional(inner) if is_outcome(inner)) {
+                ctx.v("C1.optional", f, e.line, "an outcome made present: failure is not absence");
+            }
+        }
         _ => {}
     }
     // descend, with the context of value blocks and catch handlers
@@ -950,6 +956,18 @@ fn exclusive_loan(ctx: &mut Ctx, f: &Function, b: &Block, i: usize) {
     }
 }
 
+/// A future carries its poll facts through storage and returns. A direct call
+/// also provides evidence when validating independently constructed IR.
+fn future_has(ctx: &Ctx, value: &Expr, effect: &str) -> bool {
+    if let fortis_types::types::Type::Named(n) = fortis_types::types::strip(&value.ty) {
+        if let Some(info) = &n.deferred { return info.poll.has(effect); }
+    }
+    match &value.kind {
+        ExprKind::Call { callee: Callee::Func(name), .. } => ctx.funcs.get(name.as_str()).is_some_and(|g| g.effects.has(effect)),
+        _ => false,
+    }
+}
+
 /// C1.effects and C1.capability: effects the IR shows (I/O through host intrinsics or callees, nondeterminism,
 /// failure) are in the declared summary; a pure function has no I/O, mutation or nondeterminism; I/O needs an
 /// authority parameter.
@@ -988,6 +1006,7 @@ fn effects(ctx: &mut Ctx, f: &Function, body: &Block) {
     walk_block(body, &mut |n| match n {
         Node::Expr(e) => match &e.kind {
             ExprKind::Call { callee: Callee::Intrinsic(name), args } => {
+                if fortis_types::future_effects::is_future(&e.ty) { return; }
                 let fam = name.split('.').next().unwrap_or("");
                 if HOST_IO.contains(&name.as_str()) || matches!(fam, "FileSystem" | "File") {
                     found.insert("io");
@@ -1008,9 +1027,17 @@ fn effects(ctx: &mut Ctx, f: &Function, body: &Block) {
             }
             ExprKind::Call { callee: Callee::Func(name), .. } => {
                 if let Some(g) = funcs.get(name.as_str()) {
-                    if g.effects.has("io") {
+                    if !g.has("async") && g.effects.has("io") {
                         found.insert("io");
                         lines.entry("io").or_insert(e.line);
+                    }
+                }
+            }
+            ExprKind::Await(value) => {
+                for effect in ["io", "nondet", "mutate", "block", "recovers"] {
+                    if future_has(ctx, value, effect) {
+                        found.insert(effect);
+                        lines.entry(effect).or_insert(e.line);
                     }
                 }
             }
@@ -1265,8 +1292,11 @@ fn use_after_move(ctx: &mut Ctx, f: &Function, body: &Block) {
                     }
                 }
             }
-            ExprKind::Catch { value, handler, .. } => {
+            ExprKind::Catch { value, bind, handler } => {
                 ex(value, moved, f, problems);
+                // Each failed evaluation initialises this handler's failure binding,
+                // including on a later loop iteration (D-54.10).
+                moved.remove(bind);
                 bl(handler, moved, f, problems);
             }
             ExprKind::Block(b) => {
@@ -1485,9 +1515,14 @@ fn noalloc(ctx: &mut Ctx, f: &Function, body: &Block) {
                 }
                 ExprKind::Call { callee: Callee::Func(name), .. } => {
                     if let Some(g) = c.funcs.get(name.as_str()) {
-                        if g.effects.has("alloc") {
+                        if !g.has("async") && g.effects.has("alloc") {
                             found.push(("C3.call", e.line, format!("calls `{name}`, whose summary has `alloc`")));
                         }
+                    }
+                }
+                ExprKind::Await(value) => {
+                    if future_has(c, value, "alloc") {
+                        found.push(("C3.call", e.line, "polls a future whose summary has `alloc`".into()));
                     }
                 }
                 ExprKind::Interpolate(_) => found.push(("C3.growth", e.line, "an interpolated string grows a String".into())),

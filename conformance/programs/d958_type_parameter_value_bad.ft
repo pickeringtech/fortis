@@ -1,0 +1,25 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-06-01
+// D-958: a type parameter names a type, never a value: `=> Blue`, `discard T` and `"${T}"` are each E-TYP-040
+// (`type parameter T is used as a value`; LR 6.10). Before the fix both checkers accepted them; the interpreter
+// ran them and the VM and native code refused them.
+import fortis.host { Console }
+
+enum Colour derive Equatable, Displayable {
+    Red
+    Blue
+}
+
+func pass[Blue](x: Blue) Colour? => Blue  // reject: E-TYP-040
+
+func discarded[T](x: T) Int {
+    discard T  // reject: E-TYP-040
+    return 1
+}
+
+func shown[T, Blue](x: T, y: Blue) String => "${T}/${Blue}"  // reject: E-TYP-040
+
+func main(console: Console) {
+    console.print("${pass(1) == Colour.Blue} ${discarded(1)}")
+    console.print(shown(1, 2))
+}

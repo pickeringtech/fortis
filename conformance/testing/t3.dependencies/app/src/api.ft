@@ -1,0 +1,3 @@
+// accept
+import t3.dep.api { value }
+test "root package" { expect value() == 7 }

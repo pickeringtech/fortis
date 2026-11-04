@@ -81,7 +81,7 @@ pub(crate) fn cap_kind(type_name: &str) -> Option<&'static str> {
 }
 
 pub fn failure(code: &str, payload: Vec<(&str, Value)>) -> Value {
-    Value::Failure(shared(FailureVal {
+    Value::Failure(shared(FailureVal { identity: Rc::from(""),
         code: Rc::from(code),
         payload: payload.into_iter().map(|(k, v)| (Rc::from(k), v)).collect(),
         origin: Rc::from(""),
@@ -175,23 +175,9 @@ fn fs_resolve(c: &CapVal, path: &str) -> Result<String, Value> {
         Some(Value::Str(r)) => r.to_string(),
         _ => return Err(failure("fs.outside_root", vec![("path", Value::str(path))])),
     };
-    let p = std::path::Path::new(path);
-    let mut norm: Vec<String> = Vec::new();
-    for comp in path.split('/') {
-        match comp {
-            "" | "." => {}
-            ".." => {
-                if norm.pop().is_none() {
-                    return Err(failure("fs.outside_root", vec![("path", Value::str(path))]));
-                }
-            }
-            c => norm.push(c.to_string()),
-        }
-    }
-    if p.is_absolute() {
-        return Err(failure("fs.outside_root", vec![("path", Value::str(path))]));
-    }
-    Ok(format!("{root}/{}", norm.join("/")))
+    fortis_runtime::test_capabilities::confined(std::path::Path::new(&root), path)
+        .map(|p| p.to_string_lossy().into_owned())
+        .ok_or_else(|| failure("fs.outside_root", vec![("path", Value::str(path))]))
 }
 
 fn splitmix(state: u64) -> (u64, u64) {
@@ -203,6 +189,7 @@ fn splitmix(state: u64) -> (u64, u64) {
 }
 
 pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
+    if let Some(value) = crate::test_capabilities::call(name, &a) { return value; }
     let arg = |i: usize| -> Value { a.get(i).cloned().unwrap_or(Value::Void) };
     if let Some(target) = name.strip_prefix("enum_parse:") {
         let value = text(&arg(0))?;
@@ -258,6 +245,11 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             } else {
                 checked(x.checked_shl(b as u32).unwrap_or(i128::MAX), "shiftLeft")
             }
+        }
+        "Int.shiftRight" => {
+            let (x, b) = (int(&arg(0))?, int(&arg(1))?);
+            if !(0..64).contains(&b) { failure("numeric.shift_range", vec![("bits", Value::Int(b))]) }
+            else { Value::Int(x >> b) }
         }
         "Int.wrappingAdd" => Value::Int(wrap(int(&arg(0))? + int(&arg(1))?)),
         "Int.wrappingSub" => Value::Int(wrap(int(&arg(0))? - int(&arg(1))?)),
@@ -390,6 +382,8 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
         "String.startsWith" | "StringView.startsWith" => Value::Bool(text(&arg(0))?.starts_with(&*text(&arg(1))?)),
         "String.endsWith" | "StringView.endsWith" => Value::Bool(text(&arg(0))?.ends_with(&*text(&arg(1))?)),
         "String.split" | "StringView.split" => Value::list(fortis_runtime::text::split(&text(&arg(0))?, &text(&arg(1))?).iter().map(|p| Value::str(p)).collect()),
+        "String.splitOnce" | "StringView.splitOnce" => fortis_runtime::text::split_once(&text(&arg(0))?, &text(&arg(1))?)
+            .map(|(a, b)| Value::Tuple(Rc::new(vec![Value::str(&a), Value::str(&b)].into()))).unwrap_or(Value::Null),
         "String.lines" | "StringView.lines" => Value::list(fortis_runtime::text::lines(&text(&arg(0))?).iter().map(|p| Value::str(p)).collect()),
         "String.replace" | "StringView.replace" => Value::str(&fortis_runtime::text::replace(&text(&arg(0))?, &text(&arg(1))?, &text(&arg(2))?)),
         "String.asciiUpper" | "StringView.asciiUpper" => Value::str(&fortis_runtime::text::ascii_upper(&text(&arg(0))?)),
@@ -455,7 +449,7 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             let i = int(&arg(1))?;
             let b = xs.borrow();
             if i >= 0 && (i as usize) < b.len() {
-                b[i as usize].clone()
+                b[i as usize].clone().present()
             } else {
                 Value::Null
             }
@@ -464,7 +458,7 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             items(&arg(0))?.borrow_mut().push(arg(1));
             Value::Void
         }
-        "List.pop" => items(&arg(0))?.borrow_mut().pop().unwrap_or(Value::Null),
+        "List.pop" => items(&arg(0))?.borrow_mut().pop().map(Value::present).unwrap_or(Value::Null),
         "List.at" => {
             let xs = items(&arg(0))?;
             let i = int(&arg(1))?;
@@ -523,7 +517,7 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                     Value::Null
                 } else {
                     c.1 += 1;
-                    c.0[c.1 - 1].clone()
+                    c.0[c.1 - 1].clone().present()
                 }
             }
             _ => return dynamic("next of a non-cursor"),
@@ -551,14 +545,14 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                     let mut found = Value::Null;
                     for (k, v) in entries {
                         if vm.equal(&k, &key)? {
-                            found = v;
+                            found = v.present();
                             break;
                         }
                     }
                     found
                 } else {
                     let k = freeze(&key).map_err(|e| Exit::Halt(Halt::Dynamic(e)))?;
-                    m.borrow().get(&k).map(|(_, v)| v.clone()).unwrap_or(Value::Null)
+                    m.borrow().get(&k).map(|(_, v)| v.clone().present()).unwrap_or(Value::Null)
                 }
             }
             _ => return dynamic("Map.get"),
@@ -647,7 +641,7 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                         if is_set {
                             Value::Bool(true)
                         } else {
-                            v
+                            v.present()
                         }
                     }
                 }
@@ -705,18 +699,19 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
         },
         // ---- outcomes (10)
         "Must.create" | "Must.discharge" => Value::Void,
-        "Outcome.success" | "Outcome.failure" => arg(0),
+        "Outcome.success" => arg(0).success(),
+        "Outcome.failure" => arg(0),
         "Outcome.collect" => {
             let xs = items(&arg(0))?.borrow().clone();
             match xs.iter().find(|x| x.is_failure()) {
                 Some(f) => f.clone(),
-                None => Value::list(xs),
+                None => Value::list(xs.into_iter().map(Value::outcome_value).collect()),
             }
         }
         "Failures.aggregate" => {
             let fs: Vec<Shared<FailureVal>> = items(&arg(0))?.borrow().iter().filter_map(|x| if let Value::Failure(f) = x { Some(f.clone()) } else { None }).collect();
             let origin = vm.stack.last().cloned().unwrap_or_else(|| "main".into());
-            let agg = shared(FailureVal { code: Rc::from("failure.aggregate"), payload: vec![(Rc::from("count"), Value::Int(fs.len() as i128))], origin: Rc::from(origin), message: Rc::from(""), cause: None, annotations: vec![] });
+            let agg = shared(FailureVal { identity: Rc::from(""), code: Rc::from("failure.aggregate"), payload: vec![(Rc::from("count"), Value::Int(fs.len() as i128))], origin: Rc::from(origin), message: Rc::from(""), cause: None, annotations: vec![] });
             let mut prev = agg.clone();
             for f in fs {
                 prev.borrow_mut().cause = Some(f.clone());
@@ -1095,6 +1090,19 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             // Equatable/Comparable's, run by the kernel (X-516; D-84, D-85). The checker proved the receiver's type
             // implements the interface; a program type is an object or enum, a core type names it in the table.
             if let Some((tname, m)) = other.rsplit_once('.') {
+                // `display` of a core Displayable type (a container of Displayable items and a newtype over a
+                // Displayable representation included), or a derived one's: the text interpolation shows, written
+                // into the builder. The checker proved the receiver's type implements Displayable (6.10; D-930).
+                if m == "display" && a.len() == 2 {
+                    let text = vm.show(&arg(0).deref())?;
+                    return match arg(1).deref() {
+                        Value::Builder(b) => {
+                            b.borrow_mut().push_str(&text);
+                            Ok(Value::Void)
+                        }
+                        _ => dynamic("display into a non-builder"),
+                    };
+                }
                 if (m == "equals" || m == "compare") && a.len() == 2 {
                     let recv = arg(0);
                     let core_ok = (m == "equals" && fortis_types::decls::builtin_implements(tname, "Equatable"))

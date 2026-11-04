@@ -1,0 +1,17 @@
+// execute: before|body|3
+// requires: runtime
+// covers: LANG-08-02, LANG-11-06
+import fortis.host { Console }
+contract Later { async }
+contract Fallible { try }
+func work(c: Console) Int {
+  c.print("body")
+  return 3
+}
+async try func main(console: Console) {
+  let f = Later Fallible  fn(c: Console) Int => work(c)
+  let pending = f(console)
+  console.print("before")
+  let n = await pending or fail
+  console.print("${n}")
+}

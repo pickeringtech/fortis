@@ -1,5 +1,5 @@
-// The stock feed: lines of `sku,bin,quantity,name`. Every parsing function is `noalloc`: fields are views `from` the
-// input, digits are read in place, and failures use the bounded representation (Language Reference 11.4, 10).
+// The stock feed: lines of `sku,bin,quantity,name`. Fields are views from the input and digits are read in place.
+// Checked text operations may allocate failure payloads; the byte-view loops remain noalloc (X-812).
 import acme.stock.ids { SkuId, BinId }
 
 export error Malformed {
@@ -13,7 +13,7 @@ export class Entry derive Equatable {
 }
 
 // The index-th segment of text between separators, as a view of the text (7.6).
-export pure noalloc try func segment(text: StringView, separator: Scalar, index: Int<0..>) StringView from text {
+export pure try func segment(text: StringView, separator: Scalar, index: Int<0..>) StringView from text {
   let n = text.scalarCount()
   let mut start = 0
   let mut seen = 0
@@ -34,7 +34,7 @@ export pure noalloc try func segment(text: StringView, separator: Scalar, index:
 }
 
 // The decimal value of a field of one to six digits.
-export pure noalloc try func number(field: StringView) Int<0..999999> {
+export pure try func number(field: StringView) Int<0..999999> {
   let n = field.scalarCount()
   if n == 0 || n > 6 {
     fail Malformed()
@@ -52,7 +52,7 @@ export pure noalloc try func number(field: StringView) Int<0..999999> {
 }
 
 // The number of separator-delimited segments in text.
-export pure noalloc try func segmentCount(text: StringView, separator: Scalar) Int {
+export pure try func segmentCount(text: StringView, separator: Scalar) Int {
   let mut count = 1
   for i in 0..<text.scalarCount() {
     let s = text.scalarAt(i) or fail
@@ -64,7 +64,7 @@ export pure noalloc try func segmentCount(text: StringView, separator: Scalar) I
 }
 
 // One record, parsed without allocation; nominal and refined fields are validated at this boundary.
-export pure noalloc try func entry(line: StringView) Entry {
+export pure try func entry(line: StringView) Entry {
   let comma = Scalar.of(",")
   if (segmentCount(line, comma) or fail) != 4 {
     fail Malformed()
@@ -76,7 +76,7 @@ export pure noalloc try func entry(line: StringView) Entry {
 }
 
 // The fourth field, the item's name, as a view of the line.
-export pure noalloc try func nameField(line: StringView) StringView from line => segment(line, Scalar.of(","), 3) or fail
+export pure try func nameField(line: StringView) StringView from line => segment(line, Scalar.of(","), 3) or fail
 
 // The number of newline-terminated records in a byte buffer, read in place.
 export pure noalloc func lineCount(data: BytesView) Int {

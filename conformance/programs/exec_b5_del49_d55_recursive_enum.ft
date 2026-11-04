@@ -1,0 +1,24 @@
+// accept
+// requires: runtime
+// execute: negate(negate(2))
+// B5 verified D-55.2 on both checkers and all three backends: the reproduction's recursive enum builds, and its
+// value is read back through a recursive match so that the run prints something to compare.
+import fortis.host { Host }
+
+enum Expr {
+  Number(value: Int)
+  Negate(operand: Expr)
+}
+
+pure func show(e: Expr) String {
+  return match e {
+    Number(value: v) => "${v}"
+    Negate(operand: o) => "negate(${show(o)})"
+  }
+}
+
+export func main(args: List[String]) Void {
+  let caps = Host.capabilities()
+  let e = Expr.Negate(operand: Expr.Negate(operand: Expr.Number(value: 2)))
+  caps.console.print(show(e))
+}

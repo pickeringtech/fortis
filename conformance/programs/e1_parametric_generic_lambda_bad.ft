@@ -1,0 +1,7 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-11-03
+// X-757, D-771: instantiate dependent operations and their claims.
+class Resource { cleanup(editable self) { log.info("drop") } }
+func outer[U](v: owned U) { let f: pure fn(owned U) Void = pure fn(value) {}
+  f(move v) }
+func use() { outer(Resource()) }

@@ -1,0 +1,2 @@
+import trace.lib.work { work }
+func main() { work() }

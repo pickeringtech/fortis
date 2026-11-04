@@ -1,0 +1,4 @@
+// accept
+import t6.lint.default.helper { value }
+func main() {}
+test "ok" { expect true }

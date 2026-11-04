@@ -1,0 +1,4 @@
+name: t3.test.modules
+version: 1.0.0
+exports: [api]
+entry: api

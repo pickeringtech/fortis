@@ -1,0 +1,5 @@
+// accept
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+func write() { log.info("ok") }
+NoConsole func allowed() { write() }

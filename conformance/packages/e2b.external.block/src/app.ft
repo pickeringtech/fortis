@@ -1,0 +1,6 @@
+// reject: E-EFF-020
+// covers: LANG-11-03
+import e2b.external.block.remote { work }
+async func apply() { work() }
+
+func main() {}

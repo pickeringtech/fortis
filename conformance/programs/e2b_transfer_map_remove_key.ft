@@ -1,0 +1,4 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+class Resource derive Hashable, Equatable { cleanup(editable self) { discard String.from("cleanup") } }
+noalloc func remove(xs: editable Map[Resource, Int], key: Resource) { discard editable xs.remove(key) }

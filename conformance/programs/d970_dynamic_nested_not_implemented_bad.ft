@@ -1,0 +1,46 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-09-07
+// D-970 (9.5): a value converts to `dynamic I` only from a type that implements `I`, at every position the conversion
+// reaches: inside an optional, a tuple element, a record field. A collection's type argument is not such a position:
+// `List[C]` is not `List[dynamic I]`, since its elements become `dynamic` one at a time, where each is made. Before K4
+// both checkers accepted these (and a callable returning `C` where one returning `dynamic I` is expected); the
+// interpreter failed with "no method `get`", the VM refused the IR and native code
+// did not compile.
+import fortis.host { Console }
+
+interface Getter {
+    pure func get(self) Int
+}
+
+class Plain {
+    k: Int
+}
+
+implement Getter for Plain {
+    export pure func get(self) Int => self.k
+}
+
+class NotImpl {
+    k: Int
+}
+
+func mkO(x: Int) dynamic Getter? {
+    let d: dynamic Getter? = NotImpl(k: x)                // reject: E-TYP-040 — inside an optional
+    return move d
+}
+
+func mkT(x: Int) (dynamic Getter, Int) => (NotImpl(k: x), 1)                     // reject: E-TYP-040 — a tuple element
+
+func mkR(x: Int) { g: dynamic Getter, n: Int } => { g: NotImpl(k: x), n: 1 }     // reject: E-TYP-040 — a record field
+
+func conv(xs: owned List[Plain]) List[dynamic Getter] => move xs                 // reject: E-TYP-040 — a type argument
+
+func call(f: fn() dynamic Getter) Int {
+    let g = f()
+    return g.get()
+}
+
+func main(out: Console) {
+    let v = call(fn() Plain => Plain(k: 4))               // reject: E-TYP-040 — a callable's result
+    out.print("made ${v}")
+}

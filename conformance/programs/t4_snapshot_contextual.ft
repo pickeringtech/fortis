@@ -1,0 +1,9 @@
+// accept
+// covers: LANG-14-07
+// `matches` and `snapshot` are contextual: they stay ordinary names everywhere else (14, X-858).
+func snapshot(matches: Int<0..100>) Int => matches + 1
+
+test "the words as names" {
+  let matches = snapshot(1)
+  expect matches == 2
+}

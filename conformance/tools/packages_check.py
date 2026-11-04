@@ -185,22 +185,24 @@ def main(argv):
         try:
             ps = resolve.PackageSet(d, PK, rec)
             records = ps.run()
-            name_only = bool(records)
+            name_only = any(r.get("severity", "error") == "error" for r in records)
         except project.ManifestError as e:
-            records = [{"code": "E-NAM-001", "message": str(e), "line": 1}]
-        if ps is not None and not records:
+            records = [resolve.manifest_record(e, os.path.join(d, "project.yaml"))]
+        if ps is not None and not any(r.get("severity", "error") == "error" for r in records):
             try:
-                records = check.check_package_set(ps)     # names, declarations and visibility per module (DEL-07, DEL-10)
+                records += check.check_package_set(ps)     # names, declarations and visibility per module (DEL-07, DEL-10)
             except Exception as e:  # noqa: BLE001
                 records = [{"code": "E-INT-000", "message": f"checker failure: {e!r}", "line": 1}]
             name_only = False
-        codes = sorted({r["code"] for r in records})
+        codes = sorted({r["code"] for r in records if r.get("severity", "error") == "error"})
         # an execute fixture is statically an accept here; its run is judged by the backends (release_results.py); a
         # reject fixture names its code, or `codes` when it expects several
         want = sorted(expect.get("codes") or [expect.get("code")]) if expect["verdict"] == "reject" else []
         expected = "accept" if expect["verdict"] in ("accept", "execute") else "reject:" + ",".join(want)
-        observed = "accept" if not records else "reject:" + ",".join(codes)
+        observed = "accept" if not codes else "reject:" + ",".join(codes)
         ok = (expected == observed) if expect["verdict"] in ("accept", "execute") else all(c in codes for c in want)
+        if "warnings" in expect:
+            ok = ok and sorted(r["code"] for r in records if r.get("severity") == "warning") == expect["warnings"]
         if ok and "records" in expect and pinned(records) != pinned(expect["records"]):
             ok = False
             print(f"     PKG-{name}: records differ from the pinned ones: {pinned(records)}")

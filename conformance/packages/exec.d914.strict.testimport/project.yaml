@@ -1,0 +1,9 @@
+schema: fortis.project/v1
+name: exec.d914.strict.testimport
+version: 1.0.0
+entry: app
+exports: [app]
+dependencies:
+  fortis: "1.0"
+lint:
+  level: strict

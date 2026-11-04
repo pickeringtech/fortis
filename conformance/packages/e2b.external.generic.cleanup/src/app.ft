@@ -1,0 +1,7 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+import e2b.external.generic.cleanup.remote { consume }
+class Resource { cleanup(editable self) { discard String.from("cleanup") } }
+func caller() { consume(Resource()) }
+
+func main() {}

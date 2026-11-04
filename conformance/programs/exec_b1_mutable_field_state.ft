@@ -1,0 +1,11 @@
+// execute: 3 7
+// requires: runtime
+// covers: LANG-08-04
+import fortis.host { Console }
+class Holder { export work: fn mut(Int) Int }
+func main(console: Console) {
+  let mut count = 0
+  let mut h = Holder(work: fn mut[move count](n: Int) Int { count = Int.saturatingAdd(count, n)
+    return count })
+  console.print("${(h.work)(3)} ${(h.work)(4)}")
+}

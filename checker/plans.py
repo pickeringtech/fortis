@@ -2,8 +2,8 @@
 checking, whose records name the policy site. The reference toolchain runs it before `run` and `test`, as the
 production toolchain does before `build`, `vm`, `native` and `test` (compiler/crates/fortis-types/src/plans.rs).
 
-A `noalloc` function carrying `@observe(Schema)` emits that schema's record at every exit; a schema field whose type
-is not trivial makes the record allocate, which conflicts with the claim: `E-EFF-030` at the `@observe` site."""
+A `noalloc` function carrying `@observe(Schema)` emits that schema's record at every exit. The current native
+frame uses heap storage even for an empty schema, which conflicts with the claim: `E-EFF-030` at the `@observe` site."""
 from __future__ import annotations
 
 import os
@@ -13,11 +13,10 @@ from typing import List, Optional
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "conformance", "tools"))
 import diagnostics  # noqa: E402
-from tree import direct_tokens, find, tokens  # noqa: E402
+from tree import children, name, direct_tokens, find, tokens  # noqa: E402
 
 from .decls import DeclChecker  # noqa: E402
 from .typer import Typer  # noqa: E402
-from .typer import strip  # noqa: E402
 
 
 def check(lib, mtree, file: str) -> List[dict]:
@@ -37,35 +36,53 @@ def check_module(lib, mtree, file: str, module: str = "main", package: str = "",
 def check_decls(dc, file: str) -> List[dict]:
     ty = Typer(dc)
     out = []
+    for label, sig, at, schema in observations(dc):
+        if "noalloc" not in ty.expanded_mods(sig):
+            continue
+        # The current native plan serialises every completion frame with
+        # Vec/String storage, including empty and all-trivial schemas.
+        out.append(diagnostics.make(
+            "E-EFF-030",
+            f"`{label}` is declared `noalloc`, but its observation frame ({schema}) uses allocating storage in the native plan: "
+            "the plan conflicts with the claim at this policy site; remove the observation policy, or drop `noalloc`",
+            "LANG-11-03", file, at.line, at.col,
+            {"required_contract": "noalloc", "violating_effect": "alloc", "witness_path": f"@observe({schema}) -> native observation frame"}))
+    return out
+
+
+def observations(dc) -> List[tuple]:
+    """(label, signature, `@` token, schema) of every core `@observe(Schema)` application in the module, whatever the
+    function claims: the plan check rejects the `noalloc` ones, and the effect report never proposes `noalloc` for
+    any of them (R30, D-964)."""
+    out = []
     # `@observe` is the prelude's aspect only where this module's table resolves the name to it: an aspect the module
     # declares or imports under that name attaches no core observation, and the IR builder records none for it
     # (fortis-mir `core_aspect`), so it has no plan to conflict with (11.8; D-314)
     od = dc.table.get("observe")
     if od is not None and od.module != "fortis.prelude":
         return out
-    for name, d in dc.table.decls.items():
-        if d.kind != "func" or d.module != dc.module_name or d.sig is None:
+    for _, d in dc.table.decls.items():
+        if d.module != dc.module_name:
             continue
-        if "noalloc" not in ty.expanded_mods(d.sig):
-            continue
-        for a in d.aspects:
-            ts = direct_tokens(a)
-            if len(ts) < 2 or ts[1].text != "observe":
+        applications = []
+        if d.kind == "func" and d.sig is not None:
+            applications.append((d.name, d.sig, d.aspects))
+        for member in children(d.node):
+            if name(member) not in ("classMember", "enumMember", "mixinMember"):
                 continue
-            al = find(a, "argList")
-            schema = next((t.text for t in tokens(al) if t.text[:1].isupper()), None) if al is not None else None
-            sd = dc.table.get(schema) if schema else None
-            if sd is None:
-                continue
-            # the schema's field types were written in the module that declares it: an imported observation's
-            # names (an alias of Int) are in that module's table, not in the caller's
-            table = dc.table if sd.module == dc.module_name else next((sub for (_, path), sub in dc.session.loaded.items() if path == sd.module), dc.table)
-            allocating = [f"{f}: {strip(ft).show()}" for f, (ft, _) in sd.obs_fields.items() if not dc.is_trivial_in(strip(ft), table)]
-            if allocating:
-                out.append(diagnostics.make(
-                    "E-EFF-030",
-                    f"`{d.name}` is declared `noalloc`, but the observation it carries ({schema}) records an allocating field ({allocating[0]}): "
-                    "the plan conflicts with the claim at this policy site; record a trivial field, or drop `noalloc`",
-                    "LANG-11-03", file, ts[0].line, ts[0].col,
-                    {"required_contract": "noalloc", "violating_effect": "alloc", "witness_path": f"@observe({schema}) -> {allocating[0]}"}))
+            head = find(member, "methodHead")
+            sig = next((sig for sig in d.methods.values() if sig.node is head), None)
+            if sig is not None:
+                applications.append((d.name + "." + sig.name, sig, [a for a in children(member) if name(a) == "aspectUse"]))
+        for label, sig, aspects in applications:
+            for a in aspects:
+                ts = direct_tokens(a)
+                if len(ts) < 2 or ts[1].text != "observe":
+                    continue
+                al = find(a, "argList")
+                schema = next((t.text for t in tokens(al) if t.text[:1].isupper()), None) if al is not None else None
+                sd = dc.table.get(schema) if schema else None
+                if sd is None or sd.kind != "observation":
+                    continue
+                out.append((label, sig, ts[0], schema))
     return out

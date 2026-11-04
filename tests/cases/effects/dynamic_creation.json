@@ -1,0 +1,212 @@
+[
+  {
+    "name": "local",
+    "input": {
+      "source": "noalloc func make() { let f: dynamic fn(Int) Int = fn(x: Int) Int => x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "function make": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "direct_return",
+    "input": {
+      "source": "noalloc func make() dynamic fn(Int) Int => fn(x: Int) Int => x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "function make": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "named",
+    "input": {
+      "source": "pure noalloc func identity(x: Int) Int => x\nnoalloc func make() { let f: dynamic pure noalloc fn(Int) Int = identity }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "function make": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "argument",
+    "input": {
+      "source": "pure noalloc func take(f: owned dynamic pure noalloc fn(Int) Int) {}\nnoalloc func make() { take(pure noalloc fn(x: Int) Int => x) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "function make": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "optional",
+    "input": {
+      "source": "noalloc func make() { let f: (dynamic fn(Int) Int)? = fn(x: Int) Int => x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "function make": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "tuple",
+    "input": {
+      "source": "noalloc func make() { let f: (dynamic fn(Int) Int, Int) = (fn(x: Int) Int => x, 3) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "function make": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "record",
+    "input": {
+      "source": "noalloc func make() { let f: {run: dynamic fn(Int) Int} = {run: fn(x: Int) Int => x} }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "function make": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "field",
+    "input": {
+      "source": "class Box { export run: dynamic fn(Int) Int }\nnoalloc func make() { let f = Box(run: fn(x: Int) Int => x) }\n",
+      "why": "boxing the closure allocates; destroying the `dynamic fn` field is a foreign cleanup without `block` (X-881)"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "function make": [
+          "alloc",
+          "io",
+          "mutate",
+          "nondet"
+        ]
+      }
+    }
+  },
+  {
+    "name": "assignment",
+    "input": {
+      "source": "noalloc func make(f: owned dynamic fn(Int) Int) { let mut g = move f\n g = fn(x: Int) Int => x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "function make": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "allowed",
+    "input": {
+      "source": "func make() dynamic fn(Int) Int => fn(x: Int) Int => x\n"
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "function make": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "move_box",
+    "input": {
+      "source": "noalloc func make(f: owned dynamic fn(Int) Int) dynamic fn(Int) Int => move f\n"
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "function make": []
+      }
+    }
+  },
+  {
+    "name": "plain",
+    "input": {
+      "source": "noalloc func make() fn(Int) Int => fn(x: Int) Int => x\n"
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "function make": []
+      }
+    }
+  },
+  {
+    "name": "absent",
+    "input": {
+      "source": "noalloc func make() (dynamic fn(Int) Int)? => null\n"
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "function make": []
+      }
+    }
+  },
+  {
+    "name": "callback_signature_only",
+    "input": {
+      "source": "noalloc func make(f: owned fn() dynamic fn(Int) Int) fn() dynamic fn(Int) Int => move f\n"
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "function make": []
+      }
+    }
+  }
+]

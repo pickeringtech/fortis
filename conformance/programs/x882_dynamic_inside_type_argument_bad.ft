@@ -1,0 +1,41 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-09-07
+// X-882 (9.5; D-1003, D-970): nothing becomes `dynamic` inside a type argument or a callable's result, at any depth.
+// A class value paired with a `dynamic I` there is a mismatch, never a silent conversion: before K5 both checkers
+// accepted each of these (and v0.1.0 did), the interpreter failed with "no method `get`", the VM refused the IR and
+// native code did not compile.
+import fortis.host { Console }
+
+interface Getter {
+    pure func get(self) Int
+}
+
+class Plain {
+    k: Int
+}
+
+implement Getter for Plain {
+    export pure func get(self) Int => self.k
+}
+
+class NotImpl {
+    k: Int
+}
+
+func tuples(xs: owned List[(NotImpl, Int)]) List[(dynamic Getter, Int)] => move xs     // reject: E-TYP-040 — a tuple inside a type argument
+
+func optionals(xs: owned List[NotImpl?]) List[dynamic Getter?] => move xs              // reject: E-TYP-040 — an optional inside a type argument
+
+func plainTuples(xs: owned List[(Plain, Int)]) List[(dynamic Getter, Int)] => move xs  // reject: E-TYP-040 — even a class that implements it
+
+func shared(s: Shared[(Plain, Int)]) Shared[(dynamic Getter, Int)] => s.retain()       // reject: E-TYP-040 — inside `Shared`
+
+func call(f: fn() dynamic Getter?) Int {
+    let g = f()
+    return g?.get() ?? 0
+}
+
+func main(out: Console) {
+    let v = call(fn() NotImpl? => NotImpl(k: 4))         // reject: E-TYP-040 — an optional inside a callable's result
+    out.print("made ${v}")
+}

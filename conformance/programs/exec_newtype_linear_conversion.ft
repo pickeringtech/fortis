@@ -18,6 +18,6 @@ try recovers func main(console: Console) {
   let wrapped = move first as Pending
   consume(console, move wrapped)
   let second = List[Outcome[Int]].of(Outcome[Int].success(8))
-  let old = Pending.validate(move second) or fail
+  let old = move second as Pending
   consume(console, move old)
 }

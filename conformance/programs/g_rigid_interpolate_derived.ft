@@ -1,0 +1,4 @@
+// reject: E-TYP-040
+// covers: LANG-06-12, LANG-09-03
+class Box[T] derive Displayable { value: T }
+func show[T](x: Box[T]) String => "${x}"

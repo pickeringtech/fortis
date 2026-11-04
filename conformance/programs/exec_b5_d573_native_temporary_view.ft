@@ -1,0 +1,11 @@
+// accept
+// requires: runtime
+// execute: [tea]
+// B5 verified D-573 on both checkers and all three backends.
+import fortis.host { Console }
+
+recovers func main(console: Console) {
+  let fields = "tea, 3".split(",")
+  let name = (fields.get(0) ?? "").trim()
+  console.print("[${name}]")
+}

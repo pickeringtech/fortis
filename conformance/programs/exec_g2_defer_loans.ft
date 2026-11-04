@@ -1,0 +1,24 @@
+// accept
+// execute: body item|pop item|drop item|end
+// requires: runtime
+// covers: LANG-07-05, LANG-07-07, LANG-12-01
+// X-754, D-365: the optional's loan ends before the deferred pop, and cleanup happens once.
+import fortis.host { Console }
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("drop ${self.label}") }
+}
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let mut xs = List.of(Token(label: "item", console: console.retain()))
+  {
+    let t = xs.get(0)
+    defer {
+      let v = xs.pop()
+      console.print("pop ${v?.label ?? "none"}")
+    }
+    console.print("body ${t?.label ?? "none"}")
+  }
+  console.print("end")
+}

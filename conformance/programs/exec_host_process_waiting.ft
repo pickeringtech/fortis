@@ -11,7 +11,11 @@ async func tick(console: Console) {
 async func run(process: owned Process, console: Console) Int {
   scope tasks {
     let w = tasks.launchBlocking(fn once[move process]() Int {
-      return process.run("true", List.default()) or recover 1
+      let status = process.run("true", List.default()) catch e {
+        report e
+        recover 1
+      }
+      return status
     })
     let t = tasks.launch(tick(console))
     await t

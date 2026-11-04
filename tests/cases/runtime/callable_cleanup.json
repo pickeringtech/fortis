@@ -1,0 +1,92 @@
+[
+  {
+    "name": "unclaimed_consumer",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n consume(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": [
+      "cleanup",
+      "after"
+    ]
+  },
+  {
+    "name": "class_field_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { f: pure noalloc fn() Void }\nfunc consume(h: owned Holder) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let h = Holder(f: move f)\n consume(move h)\n console.print(\"after\")\n}\n"
+    },
+    "expect": [
+      "cleanup",
+      "after"
+    ]
+  },
+  {
+    "name": "once_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn once() Void) { move f() }\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn once[move item]() {}\n consume(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": [
+      "cleanup",
+      "after"
+    ]
+  },
+  {
+    "name": "record_capture_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let holder = { item: move item }\n let f = pure noalloc fn[move holder]() {}\n consume(move f)\n console.print(\"after\")\n}\n"
+    },
+    "expect": [
+      "cleanup",
+      "after"
+    ]
+  },
+  {
+    "name": "list_callables_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(fs: owned List[pure noalloc fn() Void]) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let fs = List.of(move f)\n consume(move fs)\n console.print(\"after\")\n}\n"
+    },
+    "expect": [
+      "cleanup",
+      "after"
+    ]
+  },
+  {
+    "name": "optional_callable_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned (pure noalloc fn() Void)?) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let maybe: (pure noalloc fn() Void)? = move f\n consume(move maybe)\n console.print(\"after\")\n}\n"
+    },
+    "expect": [
+      "cleanup",
+      "after"
+    ]
+  },
+  {
+    "name": "nested_environment_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let g = pure noalloc fn[move f]() {}\n consume(move g)\n console.print(\"after\")\n}\n"
+    },
+    "expect": [
+      "cleanup",
+      "after"
+    ]
+  },
+  {
+    "name": "temporary_environment_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn() Void) {}\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n consume(pure noalloc fn[move item]() {})\n console.print(\"after\")\n}\n"
+    },
+    "expect": [
+      "cleanup",
+      "after"
+    ]
+  },
+  {
+    "name": "returned_environment_unclaimed",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc consume(f: owned pure noalloc fn() Void) {}\nfunc wrap(f: owned pure noalloc fn() Void) pure noalloc fn() Void { return move f }\nfunc main(out: Console) {\n let console = Shared.create(move out)\n let item = Resource(console: console.retain())\n let f = pure noalloc fn[move item]() {}\n let g = wrap(move f)\n consume(move g)\n console.print(\"after\")\n}\n"
+    },
+    "expect": [
+      "cleanup",
+      "after"
+    ]
+  }
+]

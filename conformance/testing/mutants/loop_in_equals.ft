@@ -1,0 +1,23 @@
+// A mutant that never ends inside an implicit `equals` (LR 14, X-879): the unchanged run reports its largest region
+// the budget does not count (R, the few steps of `walk(4)`), and each mutant's regions have a ceiling of 2R + 10,000,
+// so `i != n` -> `i == n`, `2` -> `3` and the like run out of it at once and are killed by the count, never by the
+// clock, on both mutation runners. fortisc's tests/mutants.rs compares the two runners' records.
+func walk(n: Int) Int {
+    let mut i = 0
+    while i != n {
+        i = Int.wrappingAdd(i, 2)
+    }
+    return i
+}
+
+class Key implements Equatable {
+    n: Int
+    export pure func equals(self, other: Key) Bool {
+        return walk(4) == 4 && self.n == other.n
+    }
+}
+
+test "keys" {
+    expect Key(n: 1) == Key(n: 1)
+    expect Key(n: 1) != Key(n: 2)
+}

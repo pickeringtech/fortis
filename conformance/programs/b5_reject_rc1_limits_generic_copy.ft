@@ -1,0 +1,5 @@
+// reject: E-OWN-002
+// B5 verified D-548 on both checkers and all three backends.
+class Bin[T] { values: List[T] }
+func main() { let b = Bin(values: List.of("x" as String))
+  let c = copy b }

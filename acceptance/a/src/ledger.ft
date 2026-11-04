@@ -112,9 +112,9 @@ export func pairTotal(a: Item, b: Item) Int<0..20000> => combined(a.quantity, b.
 
 func sample() Ledger {
   let mut ledger = Ledger.empty()
-  ledger.add(Item(sku: SkuId(1), name: "widget" as String, quantity: 40))
-  ledger.add(Item(sku: SkuId(2), name: "gear" as String, quantity: 0))
-  ledger.add(Item(sku: SkuId(3), name: "bolt" as String, quantity: 10000))
+  ledger.add(Item(sku: SkuId(1), name: "widget", quantity: 40))
+  ledger.add(Item(sku: SkuId(2), name: "gear", quantity: 0))
+  ledger.add(Item(sku: SkuId(3), name: "bolt", quantity: 10000))
   return ledger
 }
 
@@ -176,7 +176,7 @@ test "every outcome of a batch is consumed" {
   expect results.count() == 2
   let mut good = 0
   let mut bad = 0
-  move results.consumeEach(fn mut[editable good, editable bad](r: owned Outcome[Int<0..10000>]) Void {
+  for r in move results {
     let left: Int<0..10000>? = move r catch e {
       bad = Int.saturatingAdd(bad, 1)
       expect e.code == "stock.insufficient"
@@ -185,6 +185,6 @@ test "every outcome of a batch is consumed" {
     if left != null {
       good = Int.saturatingAdd(good, 1)
     }
-  })
+  }
   expect good == 1 && bad == 1
 }

@@ -1,0 +1,20 @@
+// execute: created|42|body|after|done
+// requires: runtime
+// covers: LANG-11-03, LANG-11-09
+import fortis.host { Console }
+contract Later { async }
+aspect start(cb: fn() Int) {
+  needs out: Console
+  before { out.print("${cb()}") }
+  after(result: Void) { out.print("after") }
+}
+pure noalloc func work() Int => 42
+@start(work)
+Later async func wrapped(console: Console) { console.print("body") }
+async func main(console: Console) {
+  let pending = wrapped(console)
+  console.print("created")
+  await pending
+  discard wrapped(console)
+  console.print("done")
+}

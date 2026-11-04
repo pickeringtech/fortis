@@ -1,4 +1,4 @@
-// reject: E-TYP-090, E-TYP-040, E-TYP-080 (at the marked lines)
+// reject: E-TYP-090, E-TYP-040, E-TYP-080, E-OBL-003 (at the marked lines)
 // covers: LANG-06-10
 // D-171: a callee's `where` bounds hold at every call, for the type arguments the call fixes (6.10). Neither checker
 // checked them at a call: a generic function bounded by an interface, and a standard method bounded by `Copyable`
@@ -77,7 +77,7 @@ func helperValue(p: Plain) Int {
   return f(p)
 }
 
-func bypass(g: MutexGuard[Future[Int]]) Future[Int] {
+func bypass(g: MutexGuard[Future[Int]]) Future[Int] {  // reject: E-OBL-003 — a guard of a future (X-868)
   let f = g.get                                      // reject: E-TYP-040 — a method is called, never a value
   return f()
 }

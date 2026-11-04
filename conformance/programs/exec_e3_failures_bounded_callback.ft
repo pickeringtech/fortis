@@ -1,0 +1,15 @@
+// execute: 7
+// requires: runtime
+// covers: LANG-10-01, LANG-09-05
+// X-805, X-806: failure identity and closed-set execution.
+import fortis.host { Console }
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+try func one() Int { fail A() }
+try func invoke(f: try fn() Int fails A) Int fails A => f() or fail
+recovers func main(console: Console) {
+  let n = invoke(one) catch f { recover match move f { is A => 7 } }
+  console.print("${n}")
+}

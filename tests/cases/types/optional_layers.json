@@ -1,0 +1,95 @@
+[
+  {
+    "name": "one_test_keeps_inner_optional",
+    "input": {
+      "source": "func f(x: (Int?)?) Int { if x != null { return x }\nreturn 0 }\nfunc main() {}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "two_tests_reach_payload",
+    "input": {
+      "source": "func f(x: (Int?)?) Int { if x != null { if x != null { return x } }\nreturn 0 }\nfunc main() {}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "guard_keeps_inner_optional",
+    "input": {
+      "source": "func f(x: (Int?)?) Int { if x == null { return 0 }\nreturn x\nreturn 0 }\nfunc main() {}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "and_keeps_inner",
+    "input": {
+      "source": "func f(x: (Int?)?) Int { if x != null && x == null { return 7 }\nreturn 9 }\nfunc main() {}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_needs_second_test",
+    "input": {
+      "source": "trivial class Item { n: Int\nfunc read(self) Int => self.n }\nfunc f(x: (Item?)?) Int { if x != null { return x.n }\nreturn 0 }\nfunc main() {}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "marked_needs_second_test",
+    "input": {
+      "source": "trivial class Item { n: Int\nfunc read(self) Int => self.n }\nfunc f(x: (Item?)?) Int { if x != null { return alias x.read() }\nreturn 0 }\nfunc main() {}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "present_payload_must_match",
+    "input": {
+      "source": "func main() { let x: (Bool?)? = present(3) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "present_null_cannot_supply_int",
+    "input": {
+      "source": "func main() { let x: Int? = present(null) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "present_payload_context",
+    "input": {
+      "source": "func main() { let x: ((Int?)?)? = present(null) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

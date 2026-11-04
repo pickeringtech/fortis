@@ -1,0 +1,18 @@
+// execute: green red 2
+// requires: runtime
+// covers: LANG-06-01, LANG-09-06
+// X-781, D-251: a collision is qualified in expressions but bare in patterns; generic arguments use expected identity.
+import fortis.host { Console }
+class Green {}
+enum Light { Green
+  Red }
+func word(value: Light) String => match value {
+  Green => "green"
+  Red => "red"
+}
+func main(console: Console) {
+  let first = Light.Green
+  let second: Light = Red
+  let items: List[Light] = List.of(Red, Red)
+  console.print("${word(first)} ${word(second)} ${items.count()}")
+}

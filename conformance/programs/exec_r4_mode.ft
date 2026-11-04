@@ -5,5 +5,5 @@ import fortis.host { Console }
 func size(s: owned String) Int => s.scalarCount()
 func main(console: Console) {
   let f: fn(owned String) Int = size
-  console.print("${f("abc" as String)}")
+  console.print("${f("abc")}")
 }

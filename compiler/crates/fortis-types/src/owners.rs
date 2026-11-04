@@ -88,6 +88,9 @@ pub struct Owners {
     pub obligations: Ordered<(Token, i64)>,
     pub half: Vec<(String, Token)>,
     pub captured: Ordered<String>,
+    /// Owned bindings whose cleanup is charged only at the exits where they may still be owned (R5, X-822): binding
+    /// -> (registration key, block depth). A binding is here when it is owned on some path.
+    pub cleanups: Ordered<(String, i64)>,
 }
 
 impl Owners {
@@ -100,6 +103,7 @@ impl Owners {
             obligations: self.obligations.clone(),
             half: vec![],
             captured: self.captured.clone(),
+            cleanups: self.cleanups.clone(),
         }
     }
 
@@ -144,7 +148,12 @@ impl Owners {
             let all = self.captured.get(&f).map(|s| s == "all").unwrap_or(false) && other.captured.get(&f).map(|s| s == "all").unwrap_or(false);
             captured.insert(&f, if all { "all".into() } else { "some".into() });
         }
-        Owners { moved: self.moved.union(&other.moved).cloned().collect(), loans, holders, reservations: vec![], obligations, half, captured }
+        // still owned when owned on either incoming path (X-822)
+        let mut cleanups = other.cleanups.clone();
+        for (k, v) in &self.cleanups.items {
+            cleanups.insert(k, v.clone());
+        }
+        Owners { moved: self.moved.union(&other.moved).cloned().collect(), loans, holders, reservations: vec![], obligations, half, captured, cleanups }
     }
 
     pub fn owner_path(&self, path: &str) -> String {
@@ -208,6 +217,7 @@ impl Owners {
 
     pub fn move_(&mut self, path: &str) {
         self.moved.insert(path.to_string());
+        self.cleanups.remove(path); // a whole binding moved out no longer owns its cleanup (X-822)
         for p in self.obligations.keys() {
             if p == path || p.starts_with(&format!("{path}.")) {
                 self.close_obligation(&p, 0, "move");

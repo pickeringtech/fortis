@@ -1,0 +1,13 @@
+// execute: 3 4 3
+// requires: runtime
+// covers: LANG-08-04
+import fortis.host { Console }
+async func plain(x: Int) Int => x
+async try func apply(op: async try fn(Int) Int) Int => await op(3) or fail
+func get() async try fn(Int) Int => move plain
+async try func main(console: Console) { let f: async try fn(Int) Int = plain
+  let n = await f(3) or fail
+  let g = get()
+  let m = await g(4) or fail
+  let k = await apply(plain) or fail
+  console.print("${n} ${m} ${k}") }

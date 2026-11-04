@@ -86,6 +86,7 @@ impl<T: IntoDyn> IntoDyn for Option<T> {
 #[derive(Clone)]
 pub struct Failure {
     pub code: &'static str,
+    pub identity: &'static str,
     pub payload: Vec<(&'static str, Dyn)>,
     pub origin: &'static str,
     pub message: String,
@@ -95,8 +96,10 @@ pub struct Failure {
 
 impl Failure {
     pub fn new(code: &'static str, origin: &'static str) -> Failure {
-        Failure { code, payload: vec![], origin, message: String::new(), cause: None, annotations: vec![] }
+        Failure { code, identity: "", payload: vec![], origin, message: String::new(), cause: None, annotations: vec![] }
     }
+    pub fn identity(mut self, identity: &'static str) -> Self { self.identity = identity; self }
+    pub fn matches(&self, code: &str, identity: &str) -> bool { self.code == code && self.identity == identity }
     pub fn with(mut self, field: &'static str, v: Dyn) -> Failure {
         self.payload.push((field, v));
         self
@@ -201,4 +204,17 @@ pub fn aggregate(fs: Vec<Failure>, origin: &'static str) -> Failure {
     let mut agg = Failure::new("failure.aggregate", origin).with("count", Dyn::Int(n as i128));
     agg.cause = chain;
     agg
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+    #[test]
+    fn error_identity_is_distinct_from_the_public_code() {
+        let a = Failure::new("shared.code", "test").identity("one.Error");
+        let b = Failure::new("shared.code", "test").identity("two.Error");
+        assert!(a.matches("shared.code", "one.Error"));
+        assert!(!a.matches("shared.code", b.identity));
+        assert!(a.clone().matches("shared.code", "one.Error"));
+    }
 }

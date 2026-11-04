@@ -1,0 +1,24 @@
+// accept
+// requires: runtime
+// execute: done
+// B5 verified D-157.2 on both checkers and all three backends.
+import fortis.host { Console }
+func optionalElements() List[(dynamic fn(Int) Int)?] {
+  let xs: List[(dynamic fn(Int) Int)?] = List.of(null, fn(x: Int) Int => x, fn(x: Int) Int => Int.saturatingAdd(x, 1))
+  return move xs
+}
+
+func nestedList() (List[dynamic fn(Int) Int]?)? {
+  let xs: (List[dynamic fn(Int) Int]?)? = List.of(fn(x: Int) Int => x, fn(x: Int) Int => Int.saturatingAdd(x, 1))
+  return move xs
+}
+
+func nestedRecord() ({ fs: List[dynamic fn(Int) Int] }?)? {
+  let r: ({ fs: List[dynamic fn(Int) Int] }?)? = { fs: List.of(fn(x: Int) Int => x, fn(x: Int) Int => Int.saturatingAdd(x, 1)) }
+  return move r
+}
+
+func main(console: Console) { discard optionalElements()
+  discard nestedList()
+  discard nestedRecord()
+  console.print("done") }

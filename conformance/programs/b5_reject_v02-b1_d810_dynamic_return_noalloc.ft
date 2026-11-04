@@ -1,0 +1,10 @@
+// reject: E-EFF-001
+// B5 verified D-810 on both checkers and all three backends.
+import fortis.host { Console }
+noalloc func make() dynamic fn(Int) Int { let base = 2
+  return fn[base](x: Int) Int => Int.saturatingAdd(x, base) }
+func main(console: Console) {
+  let mut f = make()
+  let n = f(1)
+  console.print("${n}")
+}

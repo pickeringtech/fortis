@@ -1,0 +1,8 @@
+// execute: 7
+// requires: runtime
+// covers: LANG-11-03
+import fortis.host { Console }
+import exec.e2.mixin.effects.helpers { Worker }
+class Item with Worker {}
+func main(out: Console) { let item = Item()
+  out.print("${item.run()}") }

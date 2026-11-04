@@ -1,0 +1,110 @@
+[
+  {
+    "name": "forward",
+    "input": {
+      "source": "import helpers { Worker }\nclass Item with Worker {}\n",
+      "modules": {
+        "helpers": "func first() { second() }\nfunc second() { third() }\nfunc third() { fourth() }\nfunc fourth() { discard String.from(\"x\") }\nexport mixin Worker { export noalloc func run(self) { first() } }\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "method Item.run": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "reverse",
+    "input": {
+      "source": "import helpers { Worker }\nclass Item with Worker {}\n",
+      "modules": {
+        "helpers": "func fourth() { discard String.from(\"x\") }\nfunc third() { fourth() }\nfunc second() { third() }\nfunc first() { second() }\nexport mixin Worker { export noalloc func run(self) { first() } }\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "method Item.run": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "unclaimed",
+    "input": {
+      "source": "import helpers { Worker }\nclass Item with Worker {}\n",
+      "modules": {
+        "helpers": "func first() { second() }\nfunc second() { third() }\nfunc third() { fourth() }\nfunc fourth() { discard String.from(\"x\") }\nexport mixin Worker { export func run(self) { first() } }\n"
+      }
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "method Item.run": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "pure_helpers",
+    "input": {
+      "source": "import helpers { Worker }\nclass Item with Worker {}\n",
+      "modules": {
+        "helpers": "func first() { second() }\nfunc second() { third() }\nfunc third() { fourth() }\nfunc fourth() {}\nexport mixin Worker { export noalloc func run(self) { first() } }\n"
+      }
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "method Item.run": []
+      }
+    }
+  },
+  {
+    "name": "same_spelled_helper",
+    "input": {
+      "source": "import helpers { Worker }\nclass Item with Worker {}\nfunc first() {}\n",
+      "modules": {
+        "helpers": "func first() { second() }\nfunc second() { third() }\nfunc third() { fourth() }\nfunc fourth() { discard String.from(\"x\") }\nexport mixin Worker { export noalloc func run(self) { first() } }\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "method Item.run": [
+          "alloc"
+        ]
+      }
+    }
+  },
+  {
+    "name": "recursive_home_application",
+    "input": {
+      "source": "import helpers { Worker }\nclass Item with Worker {}\n",
+      "modules": {
+        "helpers": "func first() { let local = Local()\nlocal.run()\nsecond() }\nfunc second() { third() }\nfunc third() { fourth() }\nfunc fourth() { discard String.from(\"x\") }\nexport mixin Worker { export noalloc func run(self) { first() } }\nclass Local with Worker {}\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "summaries": {
+        "method Item.run": [
+          "alloc"
+        ]
+      }
+    }
+  }
+]

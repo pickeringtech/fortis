@@ -27,9 +27,9 @@ func fromField(holder: owned Holder) String {
 }
 
 func main(console: Console) {
-  console.print(fromMove("moved" as String))
-  console.print(fromPlace("plain" as String))
-  console.print(fromAlias("aliased" as String))
-  console.print(fromCopy("copied" as String))
+  console.print(fromMove("moved"))
+  console.print(fromPlace("plain"))
+  console.print(fromAlias("aliased"))
+  console.print(fromCopy("copied"))
   console.print(fromField(Holder(text: "field")))
 }

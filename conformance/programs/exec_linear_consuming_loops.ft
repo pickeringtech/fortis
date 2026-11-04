@@ -9,7 +9,7 @@ class Bin[T] where T: linear {
     return move contents
   }
 }
-func drain[T](xs: owned List[T], use: fn(owned T) Void) where T: linear {
+recovers func drain[T](xs: owned List[T], use: recovers fn(owned T) Void) where T: linear {
   for item in move xs { use(move item) }
 }
 recovers func main(console: Console) {
@@ -26,12 +26,15 @@ recovers func main(console: Console) {
   }
   let ys = List[Outcome[Int]].of(Outcome.success(4), Outcome.success(5))
   move ys.consumeEach(fn(item) {
-    let n = item or recover 0
+    let n = item catch e {
+      report e
+      recover 0
+    }
     console.print("${n}")
     return
   })
   let zs = List[Outcome[Int]].of(Outcome.success(6), Outcome.success(7))
-  drain(move zs, fn(item) {
+  drain(move zs, recovers fn(item) {
     let n = item or recover 0
     console.print("${n}")
   })

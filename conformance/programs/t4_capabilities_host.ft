@@ -1,0 +1,4 @@
+// reject: E-EFF-010
+// covers: LANG-14-06, LANG-14-04, LANG-11-07
+import fortis.host { Clock, Host }
+test "host remains forbidden" (clock: Clock) { let caps = Host.capabilities() }

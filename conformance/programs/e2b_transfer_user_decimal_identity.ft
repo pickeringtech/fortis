@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-11-03
+class Decimal derive Equatable { value: Int }
+noalloc func equal(a: Decimal, b: Decimal) Bool => a == b

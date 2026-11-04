@@ -1,0 +1,1 @@
+export pure noalloc func sample() Int => 2

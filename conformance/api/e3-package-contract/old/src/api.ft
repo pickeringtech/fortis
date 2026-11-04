@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-11-05
+import e3.warnings.rules { Tight }
+export Tight func value() Int => 1

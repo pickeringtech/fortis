@@ -59,5 +59,7 @@ fortis_testkit::case_tests!("formatting/rewrites.json",check;
     lr9_8_adjacent_same,
     lr9_8_adjacent_different,
     lr9_7_bare_result,
-    lr9_7_bare_binding
+    lr9_7_bare_binding,
+    d895_match_move_call_stays,
+    d896_variant_comment_kept
 );

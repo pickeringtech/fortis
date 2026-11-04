@@ -1,0 +1,72 @@
+// accept
+// requires: runtime
+// execute: direct true false|order true true|values false true|sizes false|empty true false|sets true false|fields true false|nested true
+// D-946: `==` on a `Map` compares its entries: two maps are equal when they hold as many entries and each key of one
+// finds an equal value in the other, whatever order they were inserted in; two sets are equal when each item of one
+// is in the other. It holds directly and inside a class that derives Equatable, on every backend (6.7, 6.10, X-851).
+// covers: LANG-06-01
+import fortis.host { Console }
+
+class Leaf derive Equatable {
+    k: Int
+}
+
+class Holder derive Equatable {
+    m: Map[Int, Leaf]
+    s: Set[String]
+}
+
+func main(out: Console) {
+    let mut a: Map[String, Int] = Map.default()
+    a.set("x", 1)
+    a.set("y", 2)
+    let mut b: Map[String, Int] = Map.default()
+    b.set("x", 1)
+    b.set("y", 2)
+    let mut c: Map[String, Int] = Map.default()
+    c.set("x", 1)
+    c.set("y", 3)
+    out.print("direct ${a == b} ${a == c}")
+    let mut d: Map[String, Int] = Map.default()
+    d.set("y", 2)
+    d.set("x", 1)
+    let mut s1: Set[Int] = Set.default()
+    discard s1.add(1)
+    discard s1.add(2)
+    let mut s2: Set[Int] = Set.default()
+    discard s2.add(2)
+    discard s2.add(1)
+    out.print("order ${a == d} ${s1 == s2}")
+    out.print("values ${a == c} ${a != c}")
+    let mut e: Map[String, Int] = Map.default()
+    e.set("x", 1)
+    out.print("sizes ${a == e}")
+    let m1: Map[Int, Int] = Map.default()
+    let m2: Map[Int, Int] = Map.default()
+    out.print("empty ${m1 == m2} ${m1 != m2}")
+    let mut s3: Set[Int] = Set.default()
+    discard s3.add(1)
+    discard s3.add(3)
+    out.print("sets ${s1 == s2} ${s1 == s3}")
+    let mut l1: Map[Int, Leaf] = Map.default()
+    l1.set(1, Leaf(k: 1))
+    let mut l2: Map[Int, Leaf] = Map.default()
+    l2.set(1, Leaf(k: 1))
+    let mut l3: Map[Int, Leaf] = Map.default()
+    l3.set(1, Leaf(k: 2))
+    let mut t1: Set[String] = Set.default()
+    discard t1.add("a")
+    let mut t2: Set[String] = Set.default()
+    discard t2.add("a")
+    let mut t3: Set[String] = Set.default()
+    discard t3.add("a")
+    let h1 = Holder(m: move l1, s: move t1)
+    let h2 = Holder(m: move l2, s: move t2)
+    let h3 = Holder(m: move l3, s: move t3)
+    out.print("fields ${h1 == h2} ${h1 == h3}")
+    let mut n1: Map[Int, Map[String, Int]] = Map.default()
+    n1.set(1, move a)
+    let mut n2: Map[Int, Map[String, Int]] = Map.default()
+    n2.set(1, move d)
+    out.print("nested ${n1 == n2}")
+}

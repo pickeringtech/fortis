@@ -1,0 +1,6 @@
+// accept
+// covers: LANG-11-03
+class Key implements Equatable { export pure func equals(self, other: Key) Bool { discard "eq" as String
+  return true } }
+pure noalloc func unused[T](value: T) Bool where T implements Equatable => true
+noalloc func caller(key: Key) { discard unused(key) }

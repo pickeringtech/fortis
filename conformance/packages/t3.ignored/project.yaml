@@ -1,0 +1,3 @@
+name: t3.ignored
+version: 1.0.0
+exports: [api]

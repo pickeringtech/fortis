@@ -75,7 +75,9 @@ impl<'t, 'a> Builder<'t, 'a> {
                         Ok(Pattern::Otherwise(l))
                     }
                     (_, "is") => {
-                        let tn = kids.iter().filter_map(|k| k.tok()).find(|t| t.kind == Kind::Upper).unwrap().text.clone();
+                        let ts = p.direct_tokens();
+                        let ei = if ts.len() > 3 && ts[1].kind == Kind::Lower && ts[2].text == "." { 3 } else { 1 };
+                        let tn = ts[1..=ei].iter().map(|t| t.text.as_str()).collect::<String>();
                         let it = self.ty.dc.table.get(&tn).map(|d| named_of_decl(&d, vec![])).unwrap_or_else(|| named(&tn));
                         let fields = self.pattern_fields(p, &it, moving)?;
                         let words: Vec<String> = kids.iter().filter_map(|k| k.tok()).map(|t| t.text.clone()).collect();

@@ -1,0 +1,28 @@
+// accept
+// covers: LANG-11-01, LANG-11-05
+// A claim the body proves but a use cannot take is left out (X-857): `let mut f = inc` takes inc's type, so a
+// `pure` inc would refuse the later `f = move viaCallback`. The other functions still get theirs. It prints 8 and
+// 4 on the interpreter and the VM; it is judged by both checkers only, since native code cannot yet build a
+// function binding given another function (D-965).
+import fortis.host { Console }
+
+func inc(x: Int) Int => Int.wrappingAdd(x, 1)
+
+func call(g: fn(Int) Int, x: Int) Int => g(x)
+
+func viaCallback(x: Int) Int => Int.wrappingMul(call(inc, x), 2)
+
+pure noalloc func pick(flag: Bool) fn(Int) Int {
+  let mut f = inc
+  if flag {
+    f = move viaCallback
+  }
+  return f
+}
+
+func main(console: Console) {
+  let g = pick(true)
+  let h = pick(false)
+  console.print("${g(3)}")
+  console.print("${h(3)}")
+}

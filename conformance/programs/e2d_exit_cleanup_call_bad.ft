@@ -1,0 +1,20 @@
+// reject: E-EFF-001
+// covers: LANG-11-03, LANG-12-03
+// R5, X-822: any call may reach checkpoint() and unwind (12.4), destroying the parameter it still owns; so may the
+// cancellation point itself.
+import fortis.host { Console }
+class Resource {
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup") }
+}
+pure func helper() Int => 1
+pure func viaCall(r: owned Resource) Resource {
+  let n = helper()
+  return move r
+}
+pure func viaCheckpoint(r: owned Resource) Resource {
+  checkpoint()
+  return move r
+}
+func main() {
+}

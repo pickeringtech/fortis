@@ -1,0 +1,5 @@
+export func count() Int {
+  let mut n = 0
+  n = 1
+  return n
+}

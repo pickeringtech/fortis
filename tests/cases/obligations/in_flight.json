@@ -1,0 +1,217 @@
+[
+ {
+  "name": "lr_12_4_in_flight_or_fail",
+  "input": {
+   "operands": [
+    [
+     "Outcome",
+     "Int"
+    ],
+    "Int",
+    [
+     "Outcome",
+     "Int"
+    ]
+   ],
+   "exit": "or fail",
+   "depth": -1,
+   "unwind": true
+  },
+  "expect": [
+   [
+    "1:1",
+    "E-OBL-005"
+   ],
+   [
+    "3:1",
+    "E-OBL-005"
+   ]
+  ]
+ },
+ {
+  "name": "lr_12_4_in_flight_fail",
+  "input": {
+   "operands": [
+    [
+     "Outcome",
+     "Int"
+    ],
+    "Int",
+    [
+     "Outcome",
+     "Int"
+    ]
+   ],
+   "exit": "fail",
+   "depth": -1,
+   "unwind": true
+  },
+  "expect": [
+   [
+    "1:1",
+    "E-OBL-005"
+   ],
+   [
+    "3:1",
+    "E-OBL-005"
+   ]
+  ]
+ },
+ {
+  "name": "lr_12_4_in_flight_await",
+  "input": {
+   "operands": [
+    [
+     "Outcome",
+     "Int"
+    ],
+    "Int",
+    [
+     "Outcome",
+     "Int"
+    ]
+   ],
+   "exit": "await",
+   "depth": -1,
+   "unwind": true
+  },
+  "expect": [
+   [
+    "1:1",
+    "E-OBL-005"
+   ],
+   [
+    "3:1",
+    "E-OBL-005"
+   ]
+  ]
+ },
+ {
+  "name": "lr_10_1_in_flight_return",
+  "input": {
+   "operands": [
+    [
+     "Outcome",
+     "Int"
+    ],
+    "Int",
+    [
+     "Outcome",
+     "Int"
+    ]
+   ],
+   "exit": "return",
+   "depth": -1,
+   "unwind": false
+  },
+  "expect": [
+   [
+    "1:1",
+    "E-OBL-001"
+   ],
+   [
+    "3:1",
+    "E-OBL-001"
+   ]
+  ]
+ },
+ {
+  "name": "lr_10_1_in_flight_break_outer",
+  "input": {
+   "operands": [
+    [
+     "Outcome",
+     "Int"
+    ],
+    "Int",
+    [
+     "Outcome",
+     "Int"
+    ]
+   ],
+   "exit": "break",
+   "depth": 0,
+   "unwind": false
+  },
+  "expect": [
+   [
+    "1:1",
+    "E-OBL-001"
+   ],
+   [
+    "3:1",
+    "E-OBL-001"
+   ]
+  ]
+ },
+ {
+  "name": "lr_10_1_in_flight_break_middle",
+  "input": {
+   "operands": [
+    [
+     "Outcome",
+     "Int"
+    ],
+    "Int",
+    [
+     "Outcome",
+     "Int"
+    ]
+   ],
+   "exit": "break",
+   "depth": 1,
+   "unwind": false
+  },
+  "expect": [
+   [
+    "3:1",
+    "E-OBL-001"
+   ]
+  ]
+ },
+ {
+  "name": "lr_10_1_in_flight_continue_inner",
+  "input": {
+   "operands": [
+    [
+     "Outcome",
+     "Int"
+    ],
+    "Int",
+    [
+     "Outcome",
+     "Int"
+    ]
+   ],
+   "exit": "continue",
+   "depth": 2,
+   "unwind": false
+  },
+  "expect": [
+   [
+    "3:1",
+    "E-OBL-001"
+   ]
+  ]
+ },
+ {
+  "name": "lr_10_1_in_flight_continue_innermost",
+  "input": {
+   "operands": [
+    [
+     "Outcome",
+     "Int"
+    ],
+    "Int",
+    [
+     "Outcome",
+     "Int"
+    ]
+   ],
+   "exit": "continue",
+   "depth": 3,
+   "unwind": false
+  },
+  "expect": []
+ }
+]

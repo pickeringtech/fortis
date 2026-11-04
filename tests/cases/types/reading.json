@@ -1,0 +1,937 @@
+[
+  {
+    "name": "parse_int_string",
+    "input": {
+      "source": "try func read(text: String) Int<1..9> => text as Int<1..9> or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_int_stringview",
+    "input": {
+      "source": "try func read(text: StringView) Int<1..9> => text as Int<1..9> or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_signed_string",
+    "input": {
+      "source": "try func read(text: String) Int8<-2..2> => text as Int8<-2..2> or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_signed_stringview",
+    "input": {
+      "source": "try func read(text: StringView) Int8<-2..2> => text as Int8<-2..2> or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_unsigned_string",
+    "input": {
+      "source": "try func read(text: String) UInt8<1..9> => text as UInt8<1..9> or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_unsigned_stringview",
+    "input": {
+      "source": "try func read(text: StringView) UInt8<1..9> => text as UInt8<1..9> or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_lower_string",
+    "input": {
+      "source": "try func read(text: String) Int<1..> => text as Int<1..> or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_lower_stringview",
+    "input": {
+      "source": "try func read(text: StringView) Int<1..> => text as Int<1..> or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_upper_string",
+    "input": {
+      "source": "try func read(text: String) Int<..9> => text as Int<..9> or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_upper_stringview",
+    "input": {
+      "source": "try func read(text: StringView) Int<..9> => text as Int<..9> or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_const",
+    "input": {
+      "source": "const maxQuantity = 9\ntry func read(text: StringView) Int<1..maxQuantity> => text as Int<1..maxQuantity> or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_runtime_bound",
+    "input": {
+      "source": "try func read(text: StringView, limit: Int) Int => text as Int<1..limit> or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-020"
+      ]
+    }
+  },
+  {
+    "name": "parse_invalid_range",
+    "input": {
+      "source": "try func read(text: StringView) Int => text as Int<9..1> or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-020"
+      ]
+    }
+  },
+  {
+    "name": "parse_float_stays_rejected",
+    "input": {
+      "source": "try func read(text: StringView) Float => text as Float or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-180"
+      ]
+    }
+  },
+  {
+    "name": "parse_non_try",
+    "input": {
+      "source": "func read(text: StringView) Int => text as Int<1..9> or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ]
+    }
+  },
+  {
+    "name": "parse_unhandled",
+    "input": {
+      "source": "func read(text: StringView) { text as Int<1..9> }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "parse_noalloc",
+    "input": {
+      "source": "pure noalloc try func read(text: StringView) Int<1..9> => text as Int<1..9> or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_argument",
+    "input": {
+      "source": "func take(s: String) {}\nfunc f() { take(\"Ann\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "literal_noalloc_argument",
+    "input": {
+      "source": "func take(s: String) {}\nnoalloc func f() { take(\"Ann\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_owned_argument",
+    "input": {
+      "source": "func take(s: owned String) {}\nfunc f() { take(\"Ann\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "literal_noalloc_owned_argument",
+    "input": {
+      "source": "func take(s: owned String) {}\nnoalloc func f() { take(\"Ann\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_return",
+    "input": {
+      "source": "func f() String => \"Ann\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "literal_noalloc_return",
+    "input": {
+      "source": "noalloc func f() String => \"Ann\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_field",
+    "input": {
+      "source": "class Person { name: String }\nfunc f() { let p = Person(name: \"Ann\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "literal_noalloc_field",
+    "input": {
+      "source": "class Person { name: String }\nnoalloc func f() { let p = Person(name: \"Ann\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_optional",
+    "input": {
+      "source": "func f() String? => \"Ann\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "literal_noalloc_optional",
+    "input": {
+      "source": "noalloc func f() String? => \"Ann\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_generic",
+    "input": {
+      "source": "func f() { let xs: List[String] = List.of(\"Ann\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "literal_noalloc_generic",
+    "input": {
+      "source": "noalloc func f() { let xs: List[String] = List.of(\"Ann\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_generic_explicit",
+    "input": {
+      "source": "func f() { let xs = List[String].of(\"Ann\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "literal_noalloc_generic_explicit",
+    "input": {
+      "source": "noalloc func f() { let xs = List[String].of(\"Ann\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_coalesce",
+    "input": {
+      "source": "func f(s: owned String?) String => move s ?? \"nobody\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "literal_noalloc_coalesce",
+    "input": {
+      "source": "noalloc func f(s: owned String?) String => move s ?? \"nobody\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_lambda_result",
+    "input": {
+      "source": "func take(f: fn() String) {}\nfunc f() { take(fn() => \"Ann\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "literal_record",
+    "input": {
+      "source": "func f() { let p: {name: String} = {name: \"Ann\"} }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "literal_noalloc_record",
+    "input": {
+      "source": "noalloc func f() { let p: {name: String} = {name: \"Ann\"} }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_generic_return",
+    "input": {
+      "source": "func id[T](v: owned T) T => move v\nfunc f() String => id(\"Ann\")\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "literal_noalloc_generic_return",
+    "input": {
+      "source": "func id[T](v: owned T) T => move v\nnoalloc func f() String => id(\"Ann\")\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_view",
+    "input": {
+      "source": "func f(v: StringView) String => v\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "literal_wrong_type",
+    "input": {
+      "source": "func f() Int => \"Ann\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "variant_right",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nfunc f(s: Size) Bool => s == Large\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_left",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nfunc f(s: Size) Bool => Large == s\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_left_ne",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nfunc f(s: Size) Bool => Small != s\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_both_qualified",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nfunc f(s: Size) Bool => Size.Small != Size.Large\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_optional",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nfunc f(s: Size?) Bool => Large == s\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_ambiguous",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nclass Large {}\nfunc f(s: Size) Bool => s == Large\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "variant_no_context",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nfunc f() { let s = Large }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "variant_wrong_enum",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nenum Other derive Equatable { Large }\nfunc f(s: Size) Bool => s == Other.Large\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "variant_generic_argument",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nfunc f() { let xs: List[Size] = List.of(Large) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_no_typed_operand",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nfunc f() Bool => Large == Small\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "variant_call_other",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nfunc size() Size => Large\nfunc f() Bool => Small == size()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_two_enum_names",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nenum Other derive Equatable { Small\n Large }\nfunc f(s: Size) Bool => Large == s\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_payload_left",
+    "input": {
+      "source": "enum Result derive Equatable { Found(n: Int)\n Missing }\nfunc f(r: Result) Bool => Found(n: 2) == r\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_present",
+    "input": {
+      "source": "error Bad { code: \"order.bad\"\n message: \"bad\"\n}\ntry func f(x: Int?) Int => x or fail Bad()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_absent",
+    "input": {
+      "source": "error Bad { code: \"order.bad\"\n message: \"bad\"\n}\ntry func f() Int { let x: Int? = null\n return x or fail Bad() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_tuple",
+    "input": {
+      "source": "error Bad { code: \"order.bad\"\n message: \"bad\"\n}\ntry func f(x: (Int, Int)?) Int { let (a, b) = x or fail Bad()\n return a }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_not_optional",
+    "input": {
+      "source": "error Bad { code: \"order.bad\"\n message: \"bad\"\n}\ntry func f(x: Int) Int => x or fail Bad()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "optional_not_failure",
+    "input": {
+      "source": "try func f(x: Int?) Int => x or fail 2\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "optional_not_try",
+    "input": {
+      "source": "error Bad { code: \"order.bad\"\n message: \"bad\"\n}\nfunc f(x: Int?) Int => x or fail Bad()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ]
+    }
+  },
+  {
+    "name": "optional_bare_owned",
+    "input": {
+      "source": "error Bad { code: \"order.bad\"\n message: \"bad\"\n}\ntry func f(x: owned String?) String => x or fail Bad()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ]
+    }
+  },
+  {
+    "name": "optional_move_owned",
+    "input": {
+      "source": "error Bad { code: \"order.bad\"\n message: \"bad\"\n}\ntry func f(x: owned String?) String => move x or fail Bad()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_borrowed_return",
+    "input": {
+      "source": "error Bad { code: \"order.bad\"\n message: \"bad\"\n}\ntry func f(x: String?) String => x or fail Bad()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ]
+    }
+  },
+  {
+    "name": "optional_failure_lost",
+    "input": {
+      "source": "error Bad { code: \"order.bad\"\n message: \"bad\"\n}\ntry func f(x: Int?) Int { let e = Bad()\n return x or fail move e }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "optional_split_pair",
+    "input": {
+      "source": "func f(text: StringView) (String, String)? => text.splitOnce(\",\")\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_split_owned",
+    "input": {
+      "source": "func f(text: String) (String, String)? => text.splitOnce(\",\")\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_split_noalloc",
+    "input": {
+      "source": "noalloc func f(text: StringView) { let pair = text.splitOnce(\",\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "optional_split_wrong_delimiter",
+    "input": {
+      "source": "func f(text: StringView) { let pair = text.splitOnce(2) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "error_is_failure",
+    "input": {
+      "source": "error Bad { code: \"order.bad\"\n message: \"bad\"\n}\nfunc f() Failure => Bad()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "error_is_linear",
+    "input": {
+      "source": "error Bad { code: \"order.bad\"\n message: \"bad\"\n}\nfunc f() { let problem = Bad() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "collection_list_sumof",
+    "input": {
+      "source": "try func f(xs: List[Int]) Int => xs.sumOf(fn(x) => x) or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "collection_list_countby",
+    "input": {
+      "source": "func f(xs: List[Int]) Int => xs.countBy(fn(x) => x > 0)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "collection_list_minby",
+    "input": {
+      "source": "func f(xs: List[Int]) Int? => xs.minBy(fn(x) => x)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "collection_list_maxby",
+    "input": {
+      "source": "func f(xs: List[Int]) Int? => xs.maxBy(fn(x) => x)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "collection_list_toset",
+    "input": {
+      "source": "func f(xs: List[Int]) Set[Int] => xs.toSet()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "collection_listview_sumof",
+    "input": {
+      "source": "try func f(xs: ListView[Int]) Int => xs.sumOf(fn(x) => x) or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "collection_listview_countby",
+    "input": {
+      "source": "func f(xs: ListView[Int]) Int => xs.countBy(fn(x) => x > 0)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "collection_listview_minby",
+    "input": {
+      "source": "func f(xs: ListView[Int]) Int? => xs.minBy(fn(x) => x)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "collection_listview_maxby",
+    "input": {
+      "source": "func f(xs: ListView[Int]) Int? => xs.maxBy(fn(x) => x)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "collection_listview_toset",
+    "input": {
+      "source": "func f(xs: ListView[Int]) Set[Int] => xs.toSet()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "collection_wrong_sum",
+    "input": {
+      "source": "try func f(xs: List[Int]) Int => xs.sumOf(fn(x) => true) or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "collection_wrong_predicate",
+    "input": {
+      "source": "func f(xs: List[Int]) Int => xs.countBy(fn(x) => x)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "collection_unhandled_sum",
+    "input": {
+      "source": "func f(xs: List[Int]) { xs.sumOf(fn(x) => x) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "collection_bad_key",
+    "input": {
+      "source": "class Key { n: Int }\nfunc f(xs: List[Key]) { let set = xs.toSet() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "collection_noalloc_set",
+    "input": {
+      "source": "noalloc func f(xs: List[Int]) { let set = xs.toSet() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "collection_loan_key",
+    "input": {
+      "source": "class Item { text: String }\nfunc f(xs: List[Item]) { let low = xs.minBy(fn(x) => x.text.trim()) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-053"
+      ]
+    }
+  },
+  {
+    "name": "shift_right",
+    "input": {
+      "source": "try func f(a: Int, bits: Int) Int => a >> bits or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shift_right_named",
+    "input": {
+      "source": "try func f(a: Int, bits: Int) Int => Int.shiftRight(a, bits) or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shift_right_unhandled",
+    "input": {
+      "source": "func f(a: Int, bits: Int) Int => a >> bits\n"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "destructure_fresh_class",
+    "input": {
+      "source": "class Pair { a: String\n b: Int }\nfunc f() Int { let Pair(a: label, b: number) = Pair(a: \"x\", b: 2)\n discard label\n return number }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "destructure_fresh_record",
+    "input": {
+      "source": "func f() Int { let {a: one, b: two} = {a: 1, b: 2}\n return Int.wrappingAdd(one, two) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "destructure_borrowed",
+    "input": {
+      "source": "func f(pair: (String, String)) { let (first, last) = pair\n discard first\n discard last }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_lambda_noalloc",
+    "input": {
+      "source": "func f() { let text = noalloc fn() String => \"hello\"\n discard text }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "variant_grouped_left",
+    "input": {
+      "source": "enum Size derive Equatable { Small\n Large }\nfunc f(s: Size) Bool => ((Large)) == s\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_refined_implied_test",
+    "input": {
+      "source": "test \"refined success\" {\n let n = \"2\" as Int<1..9>\n expect n == 2\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parse_refined_expect_fail",
+    "input": {
+      "source": "test \"refined failures\" {\n expect \"bad\" as Int<1..9> fails\n expect \"0\" as Int<1..9> fails\n expect \"9223372036854775808\" as Int<1..9> fails\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

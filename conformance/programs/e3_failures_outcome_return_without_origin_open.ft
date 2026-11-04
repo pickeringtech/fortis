@@ -1,0 +1,9 @@
+// reject: E-EFF-060
+// covers: LANG-10-01, LANG-11-01
+// X-805, X-806: escaping failure identities.
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+func make() Outcome[Int] => Outcome.failure(A())
+try func one() Int fails A => make() or fail

@@ -1,0 +1,6 @@
+import fortis.host { Console }
+import e2b.authority.foreign.loan.exclusion.remote { Resource }
+contract NoConsole { excludes capability Console }
+NoConsole func borrow(r: Resource) {}
+
+func main() {}

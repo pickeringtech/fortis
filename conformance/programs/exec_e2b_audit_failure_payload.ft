@@ -1,0 +1,11 @@
+// execute: caught|7
+// requires: runtime
+// covers: LANG-11-03
+import fortis.host { Console }
+error Broken { code: "audit.broken"
+  payload { n: Int }
+}
+try func failWithPayload() Int { fail Broken(n: 1) }
+recovers func main(console: Console) { let result = failWithPayload() catch problem { console.print("caught")
+  recover 7 }
+  console.print("${result}") }

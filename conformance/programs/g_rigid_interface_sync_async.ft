@@ -1,0 +1,4 @@
+// reject: E-TYP-080
+// covers: LANG-06-12, LANG-09-03
+interface Worker {  func work(self) Int }
+class Work implements Worker { export async func work(self) Int => 3 }

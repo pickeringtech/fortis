@@ -8,7 +8,7 @@ import fortis.host { Console }
 export class Tally {
   export order: List[String]
   export func add(editable self, word: StringView) {
-    self.order.push(String.from(word))
+    self.order.push(word as String)
   }
 }
 export trivial class Point {

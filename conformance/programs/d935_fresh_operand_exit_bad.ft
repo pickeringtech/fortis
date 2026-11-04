@@ -1,0 +1,59 @@
+// reject: E-EFF-001 (at the marked lines)
+// covers: LANG-11-01, LANG-05-02
+// D-935: a `return` out of an operand leaves the statement, so it destroys every operand already evaluated and not
+// yet handed on, as an unwind does (D-881); a `break` or `continue` destroys those inside its loop. Each pure function
+// below drops a Resource whose cleanup prints.
+import fortis.host { Console }
+
+export error Bad {
+  code: "demo.bad"
+}
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Pair {
+  r: Resource
+  n: Int
+}
+
+pure try func risky(flag: Bool) Int {
+  if flag {
+    fail Bad()
+  }
+  return 1
+}
+
+pure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())
+
+pure recovers func early(src: Resource, flag: Bool) Pair {
+  return Pair(r: mk(src, "inflight"), n: risky(flag) catch e {               // reject: E-EFF-001 — the return drops mk(src, "inflight")
+    return Pair(r: mk(src, "early"), n: 0)
+  })
+}
+
+pure func stop(src: Resource, keep: editable List[Pair]) Int {
+  let mut k = 0
+  while k < 1 {
+    k = 1
+    keep.push(Pair(r: mk(src, "loop"), n: match k {                          // reject: E-EFF-001 — the break drops mk(src, "loop")
+      1 => {
+        break
+      }
+      otherwise => 2
+    }))
+  }
+  return k
+}
+
+recovers func main(out: Console) {
+  let console = Shared.create(move out)
+  let src = Resource(label: "src", console: console.retain())
+  let p = early(src, true)
+  let mut keep: List[Pair] = List.default()
+  let n = stop(src, editable keep)
+  console.print("after ${p.n} ${n}")
+}

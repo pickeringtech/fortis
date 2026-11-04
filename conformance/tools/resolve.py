@@ -34,6 +34,35 @@ NOT_NAME_CHECKED = "this module was not name-checked: another module of the pack
 ENTRY_TYPES = ("List", "String", "Void")
 
 
+def rel(file):
+    """Repository-relative records inside the checkout, absolute records outside it, as fortisc."""
+    absolute = os.path.abspath(file)
+    relative = os.path.relpath(absolute, ROOT)
+    return absolute if relative == ".." or relative.startswith(".." + os.sep) else relative
+
+
+def manifest_record(error, file):
+    """A load refusal names the refused manifest, including a dependency's (D-285)."""
+    message = str(error)
+    code = next((c for c in ('E-LIM-003', 'E-NAM-011') if message.startswith(c + ': ')), 'E-NAM-001')
+    if code != 'E-NAM-001':
+        message = message.split(': ', 1)[1]
+    source, sep, detail = message.partition(': ')
+    if sep and source.endswith('project.yaml'):
+        file = source
+    else:
+        detail = message
+    file = os.path.realpath(file)
+    relative = os.path.relpath(file, ROOT)
+    if relative != '..' and not relative.startswith('..' + os.sep):
+        file = relative
+    message = f'{file}: {detail}'
+    if code == 'E-LIM-003':
+        fields = {'budget': message.split('the budget of ', 1)[-1], 'operation': message.split(' exceeds', 1)[0]}
+        return diagnostics.make(code, message, 'PROG-SEC-01', file, 1, 1, fields)
+    return diagnostics.make(code, message, 'LANG-04-03', file, 1, 1, {'name': '', 'candidates': []})
+
+
 class PackageSet:
     def __init__(self, root_dir: str, search: str, rec):
         self.rec = rec
@@ -62,7 +91,7 @@ class PackageSet:
             p.parse_all(rec)
 
     def record(self, code, msg, rule, file, line, col, fields):
-        self.records.append(diagnostics.make(code, msg, rule, os.path.relpath(file, ROOT), line, col, fields))
+        self.records.append(diagnostics.make(code, msg, rule, rel(file), line, col, fields))
 
     # ---- the import split ------------------------------------------------
     def visible_packages(self, pkg: project.Package) -> Dict[str, project.Package]:
@@ -122,6 +151,12 @@ class PackageSet:
                     self.record("E-NAM-001", f"package {pkg_name} has no root module; name a module", "LANG-04-03", mod.file, tok.line, tok.col, {"name": pkg_name, "candidates": sorted(target_pkg.modules)})
                     continue
                 target = target_pkg.modules.get(modname)
+                if target_pkg.is_test_path(modname):
+                    if target_pkg is not pkg:
+                        self.record("E-NAM-001", f"test-only module {modname} of {pkg_name} is private to its package", "LANG-04-03", mod.file, tok.line, tok.col, {"name": modname, "candidates": []})
+                        continue
+                    if not pkg.include_tests:
+                        continue  # no dependency in this build; use sites are still name-checked
                 if target is None:
                     self.record("E-NAM-001", f"package {pkg_name} has no module {modname}", "LANG-04-03", mod.file, tok.line, tok.col, {"name": modname, "candidates": sorted(target_pkg.modules)})
                     continue
@@ -192,15 +227,22 @@ class PackageSet:
         if self.records:
             # an ambiguous dependency set is rejected as a whole (4.3); a module that does not parse is reported by its
             # syntax error, unless its elaboration failed, as fortis-di reports it (D-90)
-            return elaboration.report(self.records, [m for p in self.packages.values() for m in p.modules.values()])
+            return elaboration.report(self.records + self.ignored_records(), [m for p in self.packages.values() for m in p.modules.values()])
         for p in self.packages.values():
             for m in p.modules.values():
                 if m.tree is not None:
                     self.check_module(m)
         self.check_entry()
         if self.records:   # with the Dependency injection kit's findings, as fortis-di reports them (D-90)
-            return elaboration.report(self.records, [m for p in self.packages.values() for m in p.modules.values()])
+            return elaboration.report(self.records + self.ignored_records(), [m for p in self.packages.values() for m in p.modules.values()])
+        self.records.extend(self.ignored_records())
         return self.records
+
+    def ignored_records(self):
+        return [diagnostics.make("E-NAM-008", "ignored source file outside src/ and tests/", "LANG-04-02",
+                    rel(file), 1, 1, {"name": os.path.relpath(file, p.dir).replace(os.sep, "/"),
+                    "candidates": ["src/", "tests/"]}, severity="warning")
+                for p in self.packages.values() for file in p.ignored]
 
 
 def entry_type_shadow(mod, names=ENTRY_TYPES) -> Optional[str]:

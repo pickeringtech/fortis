@@ -1,0 +1,2 @@
+// reject: E-EFF-001
+noalloc func write() { log.info("line") }

@@ -6,5 +6,5 @@ export class Customer {
 export class Settings derive Default {
   export retries: Int = 3
   export name: String
-  export owner: Customer? 
+  export owner: Customer?
 }

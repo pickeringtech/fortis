@@ -1,0 +1,9 @@
+// accept
+// execute: after
+// requires: runtime
+// covers: LANG-11-03, LANG-11-06
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+NoConsole func consume(cb: owned pure fn() Void) {}
+func main(console: Console) { consume(pure fn() {})
+  console.print("after") }

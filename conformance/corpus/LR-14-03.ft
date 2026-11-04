@@ -1,0 +1,6 @@
+// illustrative
+test "summary report" (console: Console) {
+  printSummary(…, console)
+  expect console.printed() matches snapshot "summary"
+}
+// a package's tests/snapshots/report.summary.txt holds the expected text; `fortis test --update-snapshots` writes it

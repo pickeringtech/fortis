@@ -7,6 +7,7 @@ fn libraries() -> Libraries {
     Libraries {
         libs: vec![Library {
             modules: BTreeMap::new(),
+            test_modules: Default::default(), test_files: Default::default(),
         }],
     }
 }
@@ -46,12 +47,12 @@ fn typ(j: &Json) -> Type {
         "tuple" => Type::Tuple(a[1..].iter().map(typ).collect()),
         "record" => Type::Record(vec![("value".into(), typ(&a[1]))]),
         "parameter" => Type::TypeParam(a[1].as_str().unwrap().into()),
-        "captures" => Type::Fn {
+        "captures" => Type::Fn { deferred: Default::default(), failures: None,
             params: vec![], ret: Box::new(void()), kind: "fn".into(), modifiers: vec![],
             origin: String::new(), dynamic: true, identity: String::new(), param_modes: vec![],
             capture_origins: a[1..].iter().map(|x| { let x = x.as_arr().unwrap(); (x[0].as_str().unwrap().into(), x[1].as_str().unwrap().into()) }).collect(),
         },
-        "closure" => Type::Fn {
+        "closure" => Type::Fn { deferred: Default::default(), failures: None,
             capture_origins: Vec::new(),
             params: vec![],
             ret: Box::new(void()),
@@ -603,3 +604,41 @@ fortis_testkit::case_tests!("ownership/provenance.json", check_provenance;
     d645_branches_list,
     d645_coalesce_list
 );
+
+mod aggregate_targets {
+    use super::*;
+    fn check(input: &Json, expect: &Json) {
+        let libs = libraries();
+        let sess = crate::decls::Session::new(&libs);
+        let mut t = typer(&sess);
+        let want = input.get("want").filter(|j| **j != Json::Null).map(typ);
+        t.loan_into_owned(&typ(input.get("have").unwrap()), want.as_ref(), &Token::new(fortis_syntax::lexer::Kind::Lower, "value", 1, 1), "value");
+        assert_eq!(&codes(&t), expect);
+    }
+    fortis_testkit::case_tests!("ownership/aggregate_targets.json", check;
+        tuple, record, nested, optional_injection, owned_tuple, owned_record, owned_sibling, owned_whole, trivial, owned_position, owned_in_lent_slot
+    );
+}
+
+#[test]
+fn wrappers_preserve_constituent_ownership() {
+    forall(|r| (0..r.between(1, 8)).map(|_| r.between(0, 2)).collect::<Vec<_>>(), 128, Some(754), |wrappers| {
+        let mut have = Type::Loan { inner: Box::new(string()), mode: "alias".into(), origin: "xs".into() };
+        let mut owned = string();
+        for shape in wrappers {
+            let wrap = |t| match shape {
+                0 => optional(t),
+                1 => Type::Tuple(vec![int(), t]),
+                _ => Type::Record(vec![("value".into(), t)]),
+            };
+            have = wrap(have); owned = wrap(owned);
+        }
+        let libs = libraries();
+        let sess = crate::decls::Session::new(&libs);
+        for (want, refused) in [(&have, false), (&owned, true)] {
+            let mut t = typer(&sess);
+            t.loan_into_owned(&have, Some(want), &Token::new(fortis_syntax::lexer::Kind::Lower, "value", 1, 1), "value");
+            assert_eq!(t.dc.records.iter().any(|r| r.code == "E-OWN-001"), refused);
+        }
+    });
+}

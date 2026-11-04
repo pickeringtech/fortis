@@ -1,0 +1,8 @@
+// execute: 0 passed, 1 failed
+// tests: run
+// requires: runtime
+// covers: LANG-14-05
+// Keep both expectations on one line: reduction must preserve the column too.
+property "same line" forall (n: Int<1..100>) {
+  if n < 10 { expect false } else { expect false }
+}

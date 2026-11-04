@@ -1,0 +1,3 @@
+import fortis.host { Console }
+export class Resource { console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup") } }

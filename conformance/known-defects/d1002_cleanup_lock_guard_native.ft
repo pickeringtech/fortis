@@ -1,0 +1,19 @@
+// D-1002: a class whose `cleanup` binds the guard of `lockBlocking() catch …` does not build natively (rustc E0716,
+// a temporary dropped while borrowed); the interpreter and the VM print x. v0.1.0 refuses it natively too.
+import fortis.host { Console }
+
+class Locker {
+    m: Shared[Mutex[Int]]
+    cleanup(editable self) {
+        let g = self.m.lockBlocking() catch e {
+            report e
+            return
+        }
+    }
+}
+
+func main(out: Console) {
+    let m = Shared.create(Mutex.create(1))
+    let l = Locker(m: m.retain())
+    out.print("x")
+}

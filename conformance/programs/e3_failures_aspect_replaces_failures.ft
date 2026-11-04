@@ -1,0 +1,12 @@
+// accept
+// covers: LANG-10-01, LANG-11-09
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+error C { code: "unit.c"
+}
+aspect change[R]() { on failure(f: Failure) R { report f
+  fail B() } }
+@change()
+try func work() Int fails B { fail A() }

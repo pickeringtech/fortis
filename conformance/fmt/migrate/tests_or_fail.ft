@@ -23,7 +23,7 @@ test "halves" {
   expect r == 0
   let four = half(8) or fail
   expect (four + 1 or fail) == 5
-  let twice = fn(n: Int) Int => half(n) or recover 0
+  let twice = recovers fn(n: Int) Int => half(n) or recover 0
   expect twice(6) == 3
 }
 

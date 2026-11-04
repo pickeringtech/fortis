@@ -41,7 +41,7 @@ export pure try func isBlank(text: StringView) Bool {
 }
 
 // The text without leading and trailing blanks, as a view of the same text.
-export pure try func trim(text: StringView) StringView from text {
+pure try func trim(text: StringView) StringView from text {
   let n = text.scalarCount()
   let mut start = 0
   while start < n {
@@ -74,7 +74,7 @@ export pure try func startsWith(text: StringView, prefix: StringView) Bool {
 }
 
 // True when the text ends with the suffix.
-export pure try func endsWith(text: StringView, suffix: StringView) Bool {
+pure try func endsWith(text: StringView, suffix: StringView) Bool {
   let n = suffix.scalarCount()
   let total = text.scalarCount()
   if n > total {
@@ -183,7 +183,7 @@ export pure try func splitOn(text: StringView, separator: Scalar) List[String] {
 }
 
 // The text up to (not including) the first occurrence of the separator, or the whole text.
-export pure try func textBefore(text: StringView, separator: Scalar) StringView from text {
+pure try func textBefore(text: StringView, separator: Scalar) StringView from text {
   let at = indexOf(text, separator) or fail
   if at == null {
     return text.slice(0, text.scalarCount()) or fail
@@ -192,7 +192,7 @@ export pure try func textBefore(text: StringView, separator: Scalar) StringView 
 }
 
 // The text after the first occurrence of the separator, or the empty text.
-export pure try func textAfter(text: StringView, separator: Scalar) StringView from text {
+pure try func textAfter(text: StringView, separator: Scalar) StringView from text {
   let n = text.scalarCount()
   let at = indexOf(text, separator) or fail
   if at == null {
@@ -222,7 +222,7 @@ export pure try func parseNatural(text: StringView) Int<0..> {
 }
 
 // A decimal integer with an optional leading `+` or `-`.
-export pure try func parseInteger(text: StringView) Int {
+pure try func parseInteger(text: StringView) Int {
   let n = text.scalarCount()
   if n == 0 {
     fail EmptyNumber()

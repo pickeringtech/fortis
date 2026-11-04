@@ -1,0 +1,48 @@
+# R22: measured lines are published, never used as an acceptance threshold.
+name: Line coverage reports
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Install the Python line recorder
+        continue-on-error: true
+        run: timeout 2m python3 -m pip install coverage==7.17.0
+      - name: Install version-matched LLVM tools
+        continue-on-error: true
+        run: timeout 3m rustup component add llvm-tools-preview
+      - name: Record line coverage
+        env:
+          # LLVM coverage maps supply source lines; omit DWARF so the complete
+          # instrumented test workspace fits the hosted runner's disk.
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: timeout 25m python3 conformance/tools/coverage_report.py --seconds 1440
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: line-coverage
+          path: |
+            build/coverage/report.json
+            build/coverage/index.html
+            build/coverage/command-*.log
+            build/coverage/python.json
+            build/coverage/rust.json
+            build/coverage/python-html
+            build/coverage/rust-html
+            build/coverage/source
+          retention-days: 30

@@ -158,6 +158,14 @@ fn conversion(g: &mut FnGen, row: &str, args: &[Arg]) -> String {
         "to_string" if fortis_types::types::is_int_type(source) && source.starts_with('U') => format!("rt::Show::show(&({} as u64))", value(g)),
         "to_string" if fortis_types::types::is_int_type(source) => format!("rt::Show::show(&({} as i64))", value(g)),
         "to_string" | "view_to_string" => format!("rt::Show::show(&{})", any(g)),
+        "parse_refined" => {
+            let mut parts = target.split(':');
+            let base = parts.next().unwrap_or("");
+            let bound = |s: Option<&str>| s.and_then(|s| s.parse::<i128>().ok()).map(|n| format!("Some({n})")).unwrap_or_else(|| "None".into());
+            let lo = bound(parts.next());
+            let hi = bound(parts.next());
+            format!("rt::convert::parse_refined::<{}>(rt::show::s(&{}), {}, {lo}, {hi}, {origin})", rust_int(base), any(g), bounds(base))
+        },
         "parse_int" => format!("rt::convert::parse_int::<{}>(rt::show::s(&{}), {}, {origin})", rust_int(target), any(g), bounds(target)),
         "parse_decimal" => format!("rt::convert::parse_decimal(rt::show::s(&{}), {origin})", any(g)),
         "parse_bool" => format!("rt::convert::parse_bool(rt::show::s(&{}), {origin})", any(g)),
@@ -226,6 +234,7 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         // ---- host
         "Host.capabilities" => "rt::host::capabilities()".to_string(),
         "Console.print" => format!("{}.print(&{})", any(g, 0), any(g, 1)),
+        "Console.printed" => format!("{}.printed()", any(g, 0)),
         // a log statement (13, LANG-13-04): the diagnostic plane, named by the function that wrote it
         "log.info" | "log.warn" | "log.error" => format!("rt::records::log({:?}, &{}, {:?})", &name[4..], any(g, 0), crate::gen::source_name(g.f)),
         "Clock.now" => format!("{}.now()", any(g, 0)),
@@ -251,6 +260,7 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         // ---- Int (6.4)
         "Int.add" | "Int.sub" | "Int.mul" | "Int.div" | "Int.rem" => format!("rt::numeric::int_{}({}, {})", &name[4..], arg(0), arg(1)),
         "Int.shiftLeft" => format!("rt::numeric::int_shift_left({}, {})", arg(0), arg(1)),
+        "Int.shiftRight" => format!("rt::numeric::int_shift_right({}, {})", arg(0), arg(1)),
         "Int.wrappingAdd" => format!("{}.wrapping_add({})", arg(0), arg(1)),
         "Int.wrappingSub" => format!("{}.wrapping_sub({})", arg(0), arg(1)),
         "Int.wrappingMul" => format!("{}.wrapping_mul({})", arg(0), arg(1)),
@@ -295,6 +305,7 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "String.startsWith" | "StringView.startsWith" => format!("rt::text::starts_with({}, {})", arg(0), arg(1)),
         "String.endsWith" | "StringView.endsWith" => format!("rt::text::ends_with({}, {})", arg(0), arg(1)),
         "String.split" | "StringView.split" => format!("rt::text::split({}, {})", arg(0), arg(1)),
+        "String.splitOnce" | "StringView.splitOnce" => format!("rt::text::split_once({}, {})", arg(0), arg(1)),
         "String.lines" | "StringView.lines" => format!("rt::text::lines({})", arg(0)),
         "String.replace" | "StringView.replace" => format!("rt::text::replace({}, {}, {})", arg(0), arg(1), arg(2)),
         "String.asciiUpper" | "StringView.asciiUpper" => format!("rt::text::ascii_upper({})", arg(0)),
@@ -370,12 +381,8 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "Array.asView" => arg(0),
         "List.get" | "ListView.get" | "Array.get" => {
             // `(alias T from self)?`: a loan of the item, or the item itself when it is trivial
-            let mut lookup = format!("rt::collections::list_get_ref({}, {})", arg(0), arg(1));
-            // Optional T stays one optional at the language boundary (D-721), lending its payload.
-            if args.first().and_then(|a| crate::types::args_of(&a.value.ty).first().cloned())
-                .map_or(false, |t| matches!(fortis_types::types::strip(&t), Type::Optional(_))) {
-                lookup.push_str(".and_then(|__v| __v.as_ref())");
-            }
+            // A stored optional is still the item: absence of the lookup is a separate layer (X-800).
+            let lookup = format!("rt::collections::list_get_ref({}, {})", arg(0), arg(1));
             if trivial(ty, g.prog) || matches!(ty, Type::Optional(i) if crate::types::trivial(i, g.prog)) {
                 format!("{lookup}.copied()")
             } else {
@@ -488,6 +495,9 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         // (the `PartialEq` the derivation or the hand-written `equals` gives) and `<`/`>` producing the `Ordering`
         // (the `PartialOrd` the derivation or the hand-written `compare` gives) (X-516; D-84, D-85). Text compares as
         // the ordering operators do, through `rt::show::s`, so a `String` and a literal meet (X-516).
+        // `display` of a core Displayable type, or a derived one's: the text interpolation shows (`rt::Show`), written
+        // into the builder (6.10; D-930)
+        _ if name.ends_with(".display") && args.len() == 2 => format!("({}).append(&{})", any(g, 1), any(g, 0)),
         _ if name.ends_with(".equals") => {
             if crate::types::is_string(&args[0].value.ty, g.prog) || args.get(1).map_or(false, |x| crate::types::is_string(&x.value.ty, g.prog)) {
                 format!("(rt::show::s(&{}) == rt::show::s(&{}))", any(g, 0), any(g, 1))
@@ -517,7 +527,7 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         }
     };
     // a runtime operation that can fail behind an infallible signature: a defect if the proof was wrong
-    let fallible = matches!(name, "Duration.days" | "Duration.hours" | "Duration.minutes" | "Duration.seconds" | "Duration.milliseconds" | "Duration.add" | "Duration.sub" | "Duration.multiply" | "Timestamp.add") || name.starts_with("Decimal.") && name != "Decimal.scale" || matches!(name, "Int.add" | "Int.sub" | "Int.mul" | "Int.div" | "Int.rem" | "Int.shiftLeft" | "List.at" | "List.set" | "String.slice" | "StringView.slice" | "String.scalarAt" | "StringView.scalarAt" | "Clock.elapsedSince");
+    let fallible = matches!(name, "Duration.days" | "Duration.hours" | "Duration.minutes" | "Duration.seconds" | "Duration.milliseconds" | "Duration.add" | "Duration.sub" | "Duration.multiply" | "Timestamp.add") || name.starts_with("Decimal.") && name != "Decimal.scale" || matches!(name, "Int.add" | "Int.sub" | "Int.mul" | "Int.div" | "Int.rem" | "Int.shiftLeft" | "Int.shiftRight" | "List.at" | "List.set" | "String.slice" | "StringView.slice" | "String.scalarAt" | "StringView.scalarAt" | "Clock.elapsedSince");
     if fallible && name_of_pub(ty) != Some("Outcome") {
         return format!("rt::value({s})");
     }

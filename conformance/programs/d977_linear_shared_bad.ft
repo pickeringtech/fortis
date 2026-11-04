@@ -1,0 +1,56 @@
+// reject: E-OBL-003 (at the marked lines)
+// covers: LANG-10-02
+// D-977, X-868: `Shared[T]`, `Weak[T]` and `Mutex[T]` never hand their value back to be consumed (a shared value has
+// several owners; a mutex always holds one), so a linear `T` would be lost when the last handle goes: instantiating
+// one with a linear type is E-OBL-003, as a user generic type whose parameter is not `T: linear` is (LR 6.12, 12.7).
+// Before the fix both checkers accepted these and every backend lost the failure.
+import fortis.host { Console }
+import fortis.text { Builder }
+
+export error A {
+    code: "rv.a"
+}
+
+pure try func riskyA(x: Int) Int {
+    if x > 0 {
+        fail A()
+    }
+    return x
+}
+
+class Label {
+    text: String
+}
+
+class OP implements Displayable, Equatable {
+    o: Outcome[Int]
+    n: Int
+    export pure func display(self, into: editable Builder) {
+        into.append("op")
+    }
+    export pure func equals(self, other: OP) Bool => self.n == other.n
+    export convert to Label {
+        return Label(text: "op")
+    }
+}
+
+func viaShared(x: Int) Int {
+    let s = Shared.create(OP(o: riskyA(x), n: 5))  // reject: E-OBL-003
+    return 3
+}
+
+func viaMutex(x: Int) Int {
+    let m = Mutex.create(OP(o: riskyA(x), n: 5))  // reject: E-OBL-003
+    return 3
+}
+
+func viaDiscard(x: Int) Int {
+    discard Shared.create(riskyA(x))  // reject: E-OBL-003
+    return 3
+}
+
+func peek(w: Weak[OP]) Int => 1  // reject: E-OBL-003
+
+func main(out: Console) {
+    out.print("v")
+}

@@ -1,0 +1,55 @@
+// accept
+// requires: runtime
+// execute: 7 -1|took held 5|cleanup last|cleanup held|cleanup first|-- taken 5
+// execute-trace: loans-end|drop Resource|drop Resource|drop Resource
+// D-981: destructuring an optional the checker narrowed to present (`if pair == null { return -1 }`, then
+// `let (a, b) = move pair`) builds natively; a binding that owns a cleanup is destroyed in its turn (7.9).
+// covers: LANG-07-07
+import fortis.host { Console }
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+func pairOf(flag: Bool) (Int<0..100>, Int<0..100>)? {
+  if flag {
+    return (3, 4)
+  }
+  return null
+}
+
+func sum(flag: Bool) Int {
+  let pair = pairOf(flag)
+  if pair == null {
+    return -1
+  }
+  let (a, b) = move pair
+  return a + b
+}
+
+func held(c: Shared[Console], flag: Bool) (Resource, Int<0..9>)? {
+  if flag {
+    return (Resource(label: "held", console: c.retain()), 5)
+  }
+  return null
+}
+
+func taken(c: Shared[Console]) Int {
+  let first = Resource(label: "first", console: c.retain())
+  let item = held(c, true)
+  if item == null {
+    return -1
+  }
+  let (r, n) = move item
+  let last = Resource(label: "last", console: c.retain())
+  c.print("took ${r.label} ${n}")
+  return n
+}
+
+recovers func main(out: Console) {
+  let console = Shared.create(move out)
+  console.print("${sum(true)} ${sum(false)}")
+  console.print("-- taken ${taken(console.retain())}")
+}

@@ -1,0 +1,203 @@
+[
+  {
+    "name": "unused_alias",
+    "input": {
+      "source": "import acme.items as it\nfunc f() {}",
+      "strict": false
+    },
+    "expect": [
+      {
+        "code": "E-NAM-007",
+        "severity": "warning",
+        "name": "it",
+        "module": "acme.items"
+      }
+    ]
+  },
+  {
+    "name": "used_alias",
+    "input": {
+      "source": "import acme.items as it\nfunc f() { it.public() }",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "used_type",
+    "input": {
+      "source": "import acme.items { Item }\nfunc f(x: Item) {}",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "used_qualified_type",
+    "input": {
+      "source": "import acme.items as it\nfunc f(x: it.Item) {}",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "partial_members",
+    "input": {
+      "source": "import acme.items { Item, public }\nfunc f(x: Item) {}",
+      "strict": false
+    },
+    "expect": [
+      {
+        "code": "E-NAM-007",
+        "severity": "warning",
+        "name": "public",
+        "module": "acme.items"
+      }
+    ]
+  },
+  {
+    "name": "used_interpolation",
+    "input": {
+      "source": "import acme.items { count }\nfunc f() { let x = \"${count}\" }",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "literal_not_use",
+    "input": {
+      "source": "import acme.items { count }\n// count\nfunc f() { let x = \"count\" }",
+      "strict": false
+    },
+    "expect": [
+      {
+        "code": "E-NAM-007",
+        "severity": "warning",
+        "name": "count",
+        "module": "acme.items"
+      }
+    ]
+  },
+  {
+    "name": "member_not_use",
+    "input": {
+      "source": "import acme.items { count }\nclass Box { count: Int\nfunc f(self) Int => self.count }",
+      "strict": false
+    },
+    "expect": [
+      {
+        "code": "E-NAM-007",
+        "severity": "warning",
+        "name": "count",
+        "module": "acme.items"
+      }
+    ]
+  },
+  {
+    "name": "parameter_identity",
+    "input": {
+      "source": "import acme.items { count }\nfunc f(count: Int) Int => count",
+      "strict": false
+    },
+    "expect": [
+      {
+        "code": "E-NAM-007",
+        "severity": "warning",
+        "name": "count",
+        "module": "acme.items"
+      }
+    ]
+  },
+  {
+    "name": "strict_unused",
+    "input": {
+      "source": "import acme.items\nfunc f() {}",
+      "strict": true
+    },
+    "expect": [
+      {
+        "code": "E-NAM-007",
+        "severity": "error",
+        "name": "items",
+        "module": "acme.items"
+      }
+    ]
+  },
+  {
+    "name": "prelude_implicit",
+    "input": {
+      "source": "func f(x: Int) Int => x",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "used_constructor",
+    "input": {
+      "source": "import acme.items { Item }\nfunc f() { let x = Item() }",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "used_contract",
+    "input": {
+      "source": "import acme.items { Promise }\nPromise func f() {}",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "used_failure_bound",
+    "input": {
+      "source": "import acme.items { Broken }\ntry func f() fails Broken {}",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "used_aspect",
+    "input": {
+      "source": "import acme.items { note }\n@note\nfunc f() {}",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "used_member_aspect",
+    "input": {
+      "source": "import acme.items { note }\nclass Box { @note\nfunc f(self) {} }",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "used_aspect_argument",
+    "input": {
+      "source": "import acme.items { count }\naspect note(value: Int) {}\n@note(count)\nfunc f() {}",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "used_contract_capability",
+    "input": {
+      "source": "import acme.items { Socket, Pipe }\ncontract Quiet {\n  excludes capability Socket\n  requires capability Pipe\n}\n",
+      "strict": false
+    },
+    "expect": []
+  },
+  {
+    "name": "contract_capability_other_unused",
+    "input": {
+      "source": "import acme.items { Socket, Pipe }\ncontract Quiet {\n  excludes capability Socket\n}\n",
+      "strict": false
+    },
+    "expect": [
+      {
+        "code": "E-NAM-007",
+        "severity": "warning",
+        "name": "Pipe",
+        "module": "acme.items"
+      }
+    ]
+  }
+]

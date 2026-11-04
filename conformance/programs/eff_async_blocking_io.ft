@@ -26,12 +26,12 @@ async try func created(fs: FileSystem, p: Path) File {
 
 async try func drained(fs: FileSystem, f: owned File) Bytes {
   let mut file = move f
-  return editable file.readAll() or fail     // reject: E-EFF-020 — File.readAll blocks
+  return editable file.readAll() or fail   // reject: E-EFF-020 — File.readAll blocks, as does closing `file`
 }
 
 async try func appended(fs: FileSystem, f: owned File, data: BytesView) {
   let mut file = move f
-  editable file.writeAll(data) or fail       // reject: E-EFF-020 — File.writeAll blocks
+  editable file.writeAll(data) or fail    // reject: E-EFF-020 — File.writeAll blocks, as does closing `file`
 }
 
 async try func address(net: Network) String {
@@ -40,6 +40,11 @@ async try func address(net: Network) String {
 
 async try func rows(sql: RawSql) Int {
   return sql.execute("select 1") or fail     // reject: E-EFF-020 — RawSql.execute blocks
+}
+
+// X-822: the parameter is moved into `file` before anything runs, so the blocking close is charged for `file`, which
+// is still owned when the call may block or unwind; an owned File that is only dropped is charged at the head.
+async func closed(f: owned File) {                // reject: E-EFF-020 (owned File cleanup blocks)
 }
 
 func main() {

@@ -42,7 +42,7 @@ func lend(a: alias dynamic Mapping) Int => 1     // reject: E-TYP-172
 
 func plain(a: dynamic Plain) Int => a.size()
 
-export func main(args: List[String]) Void {
+export func main(args: List[String]) {
   let caps = Host.capabilities()
   let d: dynamic Doubling = Tag(n: 2)            // reject: E-TYP-172
   let f = fn(x: dynamic Same) Bool => true      // reject: E-TYP-172

@@ -1,0 +1,18 @@
+// reject: E-TYP-040
+// covers: LANG-11-01
+// D-932: a `try` function field called as `h.work(1)` has an outcome, as `(h.work)(1)` has; returning that outcome
+// where an Int is declared is a type error, not a failure printed as a number.
+import fortis.host { Console }
+
+export error A {
+  code: "rv.a"
+}
+
+func use(h: { work: try fn(Int) Int }) Int {
+  let n = h.work(1)
+  return n
+}
+
+func main(out: Console) {
+  out.print("v ${use({ work: try fn(x: Int) Int { fail A() } })}")
+}

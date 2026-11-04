@@ -34,6 +34,9 @@ class LinkedModule:
         self.scope: Dict[str, str] = {}       # name or alias.name -> program key
         self.aliases: Dict[str, str] = {}     # import alias -> module key
         self.array_sizes: Dict[tuple, int] = {}
+        self.property_domains: dict = {}
+        self.test_capabilities: dict = {}
+        self.optional_actions: dict = {}
 
 
 class Link:
@@ -71,7 +74,7 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
     out = Link()
     by_package: Dict[int, Dict[str, LinkedModule]] = {}
     from checker import check
-    from interpreter.type_facts import array_sizes
+    from interpreter.type_facts import array_sizes, property_domains, optional_actions, test_capabilities
     libs, session = check.package_libs(ps)
     entry: Optional[LinkedModule] = None
     declared: Dict[str, List[str]] = {}
@@ -82,9 +85,16 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
             if elaboration.uses_di(src):     # run as checked: elaborated (D-90; fortis-di `source`)
                 src = elaboration.elaborate(os.path.relpath(m.file, elaboration.ROOT))[0]
             from checker import check
-            t = check.elaborate_captures(rec.parse(lexer.lex(src), "module"), m.file)
+            t = rec.parse(lexer.lex(src), "module")
+            if not p.include_tests:
+                from project import program_tree
+                program_tree(t)
+            t = check.elaborate_captures(t, m.file)
             lm = LinkedModule(key, m.file, t, p)
             lm.array_sizes = array_sizes(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps))
+            lm.optional_actions = optional_actions(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps))
+            lm.property_domains = property_domains(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps))
+            lm.test_capabilities = test_capabilities(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps))
             out.modules[key] = lm
             by_package.setdefault(id(p), {})[mpath] = lm
             if p is ps.root and mpath == entry_module:
@@ -153,7 +163,7 @@ def rename_types(lm: LinkedModule, rec):
                         k = renamed(lm, sts, n)
                         if k is not None:
                             sts[n].text = k
-                trees[src] = node
+                trees[hole, src] = node
             t.interp_trees = trees
 
 

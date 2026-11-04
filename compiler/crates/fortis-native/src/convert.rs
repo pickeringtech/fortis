@@ -71,6 +71,13 @@ pub fn parse_int<T: TryFrom<i128>>(text: &str, lo: i128, hi: i128, origin: &'sta
     }
 }
 
+/// X-784: parse to the base first, preserving that failure, then validate the refinement.
+pub fn parse_refined<T: TryFrom<i128>>(text: &str, base_lo: i128, base_hi: i128, lo: Option<i128>, hi: Option<i128>, origin: &'static str) -> Outcome<T> {
+    let n = parse_int::<i128>(text, base_lo, base_hi, origin)?;
+    crate::numeric::validate(n, lo, hi, origin)?;
+    narrow(n, base_lo, base_hi, origin)
+}
+
 pub fn parse_decimal(text: &str, origin: &'static str) -> Outcome<Decimal> {
     canonical_decimal(text).ok_or_else(|| Failure::new("conversion.parse", origin).with("text", Dyn::Str(text.to_string())))
 }

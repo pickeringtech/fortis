@@ -1,0 +1,187 @@
+[
+ {
+  "name": "type_parameter_shadows_compared_variant",
+  "input": {
+   "source": "enum Colour derive Equatable {\n  Red\n  Blue\n}\n\nfunc same[Blue](c: Colour, x: Blue) Bool => c == Blue\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "the type parameter `Blue` is in scope and Colour, the expected type, declares `Blue` as a variant; write `Colour.Blue`"
+  }
+ },
+ {
+  "name": "type_parameter_shadows_returned_variant",
+  "input": {
+   "source": "enum Colour derive Equatable {\n  Red\n  Blue\n}\n\nfunc pick[Blue](x: Blue) Colour {\n  return Blue\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "the type parameter `Blue` is in scope"
+  }
+ },
+ {
+  "name": "type_parameter_shadows_argument_variant",
+  "input": {
+   "source": "enum Colour derive Equatable {\n  Red\n  Blue\n}\n\nfunc paint(c: Colour) Int => 1\n\nfunc use[Red](x: Red) Int => paint(Red)\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "the type parameter `Red` is in scope"
+  }
+ },
+ {
+  "name": "type_parameter_shadow_qualified_accepted",
+  "input": {
+   "source": "enum Colour derive Equatable {\n  Red\n  Blue\n}\n\nfunc same[Blue](c: Colour, x: Blue) Bool => c == Colour.Blue\n\nfunc pick[Blue](x: Blue) Colour {\n  return Colour.Blue\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "other_type_parameter_bare_variant_accepted",
+  "input": {
+   "source": "enum Colour derive Equatable {\n  Red\n  Blue\n}\n\nfunc same[T](c: Colour, x: T) Bool => c == Blue\n\nfunc pick[T](x: T) Colour {\n  return Blue\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "class_type_parameter_shadows_variant",
+  "input": {
+   "source": "enum Colour derive Equatable {\n  Red\n  Blue\n}\n\nclass Box[Blue] {\n  c: Colour\n  item: Blue\n\n  func isBlue(self) Bool => self.c == Blue\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "the type parameter `Blue` is in scope"
+  }
+ },
+ {
+  "name": "open_failures_pure_names_match",
+  "input": {
+   "source": "error BadLine {\n  code: \"orders.bad_line\"\n  payload { reason: String }\n}\n\npure try func parseQty(text: StringView) Int fails BadLine {\n  return text.trim() as Int<1..40> or fail\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-060"
+   ],
+   "message": "a `pure` function cannot `report e`, consume it with `match move e { otherwise => fail ... }`"
+  }
+ },
+ {
+  "name": "open_failures_pure_repair_checks",
+  "input": {
+   "source": "error BadLine {\n  code: \"orders.bad_line\"\n  payload { reason: String }\n}\n\npure try recovers func parseQty(text: StringView) Int fails BadLine {\n  return text.trim() as Int<1..40> catch e {\n    match move e {\n      otherwise => fail BadLine(reason: \"quantity\")\n    }\n  }\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "open_failures_names_report",
+  "input": {
+   "source": "error BadLine {\n  code: \"orders.bad_line\"\n  payload { reason: String }\n}\n\ntry func parseQty(text: StringView) Int fails BadLine {\n  return text.trim() as Int<1..40> or fail\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-060"
+   ],
+   "message": "omit `fails`, or `catch e`, `report e`, then `fail` with a declared error"
+  }
+ },
+ {
+  "name": "open_failures_report_repair_checks",
+  "input": {
+   "source": "error BadLine {\n  code: \"orders.bad_line\"\n  payload { reason: String }\n}\n\ntry func parseQty(text: StringView) Int fails BadLine {\n  return text.trim() as Int<1..40> catch e {\n    report e\n    fail BadLine(reason: \"quantity\")\n  }\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "caught_failure_pure_names_match",
+  "input": {
+   "source": "error BadLine {\n  code: \"orders.bad_line\"\n  payload { reason: String }\n}\n\npure try func parseQty(text: StringView) Int fails BadLine {\n  return text.trim() as Int<1..40> catch e {\n    fail BadLine(reason: \"quantity\")\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-005"
+   ],
+   "message": "a `pure` function cannot `report e`, so consume it with `match move e { otherwise => ... }` and write the `fail` in that arm"
+  }
+ },
+ {
+  "name": "caught_failure_pure_report_refused",
+  "input": {
+   "source": "error BadLine {\n  code: \"orders.bad_line\"\n  payload { reason: String }\n}\n\npure try func parseQty(text: StringView) Int fails BadLine {\n  return text.trim() as Int<1..40> catch e {\n    report e\n    fail BadLine(reason: \"quantity\")\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "caught_failure_names_report",
+  "input": {
+   "source": "error BadLine {\n  code: \"orders.bad_line\"\n  payload { reason: String }\n}\n\ntry func parseQty(text: StringView) Int fails BadLine {\n  return text.trim() as Int<1..40> catch e {\n    fail BadLine(reason: \"quantity\")\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-005"
+   ],
+   "message": "write `report e` before the `fail`, or chain it with `fail annotate(move e, \"...\")`"
+  }
+ },
+ {
+  "name": "discarded_catch_failure_names_recover",
+  "input": {
+   "source": "error Missing {\n  code: \"demo.missing\"\n}\n\npure try func find(n: Int) Int {\n  if n < 0 {\n    fail Missing()\n  }\n  return n\n}\n\nrecovers func a(n: Int) Int {\n  let v = find(n) catch e {\n    discard e\n    recover 0\n  }\n  return v\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ],
+   "message": "`report e`, `fail e`, `fail annotate(move e, \"...\")`, or `recover` in its `catch`"
+  }
+ },
+ {
+  "name": "discarded_arm_failure_names_no_recover",
+  "input": {
+   "source": "error Missing {\n  code: \"demo.missing\"\n}\n\npure try func find(n: Int) Int {\n  if n < 0 {\n    fail Missing()\n  }\n  return n\n}\n\ntry func b(n: Int) Int {\n  let r = match find(n) {\n    success(v) => v\n    failure(f) => {\n      discard f\n      give 0\n    }\n  }\n  return r\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ],
+   "message": "consume the failure instead, `report f`, `fail f` or `fail annotate(move f, \"...\")`"
+  }
+ },
+ {
+  "name": "arm_failure_report_repair_checks",
+  "input": {
+   "source": "error Missing {\n  code: \"demo.missing\"\n}\n\npure try func find(n: Int) Int {\n  if n < 0 {\n    fail Missing()\n  }\n  return n\n}\n\nrecovers func b(n: Int) Int {\n  let r = match find(n) {\n    success(v) => v\n    failure(f) => {\n      report f\n      give 0\n    }\n  }\n  return r\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "arm_failure_fail_repair_checks",
+  "input": {
+   "source": "error Missing {\n  code: \"demo.missing\"\n}\n\npure try func find(n: Int) Int {\n  if n < 0 {\n    fail Missing()\n  }\n  return n\n}\n\ntry func b(n: Int) Int {\n  let r = match find(n) {\n    success(v) => v\n    failure(f) => {\n      fail f\n    }\n  }\n  return r\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

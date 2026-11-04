@@ -91,6 +91,7 @@ pub struct Facts {
     pub string_map_gets: BTreeSet<(usize, usize)>,
     /// `String` names the prelude's `String` in the module, not a declaration or an import of its own
     pub prelude_string: bool,
+    pub trivial_outcomes: BTreeSet<(usize, usize)>,
 }
 
 impl Facts {
@@ -121,7 +122,18 @@ impl Facts {
                 }
             }
         }
-        Facts { implied_fails: ty.implied_fails.clone(), implied_regions: ty.implied_regions.clone(), string_map_gets, prelude_string: standard("String") }
+        let mut trivial_outcomes = BTreeSet::new();
+        if let Some(types) = &ty.node_types {
+            for n in root.walk() {
+                if let Some(Type::Named(outcome)) = types.get(&n.id()).map(strip) {
+                    if outcome.package.is_empty() && outcome.name == "Outcome" && outcome.args.len() == 1
+                        && ["Int", "Bool", "Void"].iter().any(|name| core(&outcome.args[0], name)) {
+                        if let Some(tok) = n.first_token() { trivial_outcomes.insert((tok.line, tok.col)); }
+                    }
+                }
+            }
+        }
+        Facts { trivial_outcomes, implied_fails: ty.implied_fails.clone(), implied_regions: ty.implied_regions.clone(), string_map_gets, prelude_string: standard("String") }
     }
 }
 
@@ -174,7 +186,8 @@ pub fn migrate(src: &str, entry: bool, check: &dyn Fn(&str) -> Option<Facts>) ->
     let main_found = if entry { entry_main(root, &parsed.toks).unwrap_or_default() } else { vec![] };
     let removals = tests(root);
     let lookups = map_gets(root);
-    if main_found.is_empty() && removals.is_empty() && lookups.is_empty() {
+    let failure_candidates = failure_assertions(root, src);
+    if main_found.is_empty() && removals.is_empty() && lookups.is_empty() && failure_candidates.is_empty() {
         return src.to_string();
     }
     // every rewrite needs a module that checks: in a rejected module it could change what is reported, or turn the
@@ -235,6 +248,15 @@ pub fn migrate(src: &str, entry: bool, check: &dyn Fn(&str) -> Option<Facts>) ->
                 }
             }
         }
+    }
+    // These blocks have three statements and no intervening scope: the assignment and assertion resolve to
+    // the exact flag binding. Its name and the unused result never occur in the operation being retained.
+    // Only a checked, trivial success is discarded, and no report or other handler effect is removed.
+    for (at, edit) in failure_candidates {
+        if !before.trivial_outcomes.contains(&at) { continue; }
+        let mut trial = kept.clone();
+        trial.push(edit);
+        if check(&apply(src, &trial)).is_some() { kept = trial; }
     }
     if kept.is_empty() {
         src.to_string()
@@ -676,7 +698,12 @@ fn or_fail_edit(oe: N) -> Option<(Edit, N, Implied)> {
     let left = k[0].node()?;
     let implied = match call_name_token(left) {
         Some(t) => Implied::Call((t.line, t.col)),
-        None => Implied::Region(*fortis_types::typer::expr::region_operators(C::N(left)).iter().next()?),
+        None => {
+            if let Some(conversion) = single_to(left, "asExpr").filter(|n| n.nkids() > 1) {
+                let tok = conversion.direct_tokens().into_iter().rev().find(|t| t.text == "as")?;
+                Implied::Call((tok.line, tok.col))
+            } else { Implied::Region(*fortis_types::typer::expr::region_operators(C::N(left)).iter().next()?) }
+        },
     };
     let last = left.tokens().into_iter().last()?;
     let fail = k[2].tok()?;
@@ -740,4 +767,74 @@ mod tests {
         // a deleted line moves the lines after it up
         assert_eq!(moved((5, 2), &[e((1, 1), (2, 1), "")]), (4, 2));
     }
+}
+
+/// A failure flag plus a discarded dummy is an outcome assertion only when the flag's binding identity,
+/// all its uses and the handler's complete control flow are visible in this one block (X-773).
+fn failure_assertions(root: N, src: &str) -> Vec<((usize, usize), Edit)> {
+    fn literal(n: N, text: &str) -> bool { let ts = n.tokens(); ts.len() == 1 && ts[0].text == text }
+    fn candidate(block: N, src: &str) -> Option<((usize, usize), Edit)> {
+        let stmts = block.child_nodes("statement");
+        if stmts.len() != 3 { return None; }
+        let flag = stmts[0].child_node("letStmt")?;
+        let ts = flag.direct_tokens();
+        if ts.len() != 4 || ts[0].text != "let" || ts[1].text != "mut" || ts[3].text != "=" { return None; }
+        let binding = ts[2];
+        if !literal(flag.child_node("expr")?, "false") { return None; }
+        let dummy = stmts[1].child_node("letStmt")?;
+        let dummy_name = dummy.direct_tokens().into_iter().find(|t| t.kind == Kind::Lower)?;
+        if dummy_name.text == binding.text { return None; }
+        let handler = single_to(dummy.child_node("expr")?, "outcomeExpr")?;
+        let k = handler.kids();
+        if k.len() != 4 || !k[1].text_is("catch") { return None; }
+        let error = k[2].tok()?;
+        if error.text == binding.text { return None; }
+        let left = k[0].node()?;
+        // No capture, mutation, shadowed use or interpolation can refer to either removed binding.
+        if left.tokens().iter().any(|t| t.text == binding.text || t.text == dummy_name.text || t.text.contains("${")) { return None; }
+        let body = k[3].node()?.child_nodes("statement");
+        if body.len() != 2 { return None; }
+        let assign = body[0].child_node("assignStmt")?;
+        if !literal(assign.child_node("place")?, &binding.text) || !literal(assign.child_node("expr")?, "true") { return None; }
+        if body[1].direct_tokens().first()?.text != "recover" { return None; }
+        let fallback = body[1].child_node("expr")?;
+        let toks = fallback.tokens();
+        if toks.len() != 1 || !(toks[0].kind == Kind::Int || ["true", "false", "Void"].contains(&toks[0].text.as_str())) { return None; }
+        let expectation = stmts[2].child_node("expectStmt")?;
+        if expectation.direct_tokens().len() != 1 || !literal(expectation.child_node("expr")?, &binding.text) { return None; }
+        let first = stmts[0].first_token()?;
+        let last = stmts[2].tokens().last().copied()?;
+        // Preserve the operation verbatim, including parentheses and order. Keep comments by declining a rewrite
+        // whose removed span contains one; comments within strings conservatively keep the old form too.
+        let span = |a: (usize, usize), b: (usize, usize)| {
+            src.lines().enumerate().filter(|(i,_)| *i + 1 >= a.0 && *i + 1 <= b.0).map(|(i,l)| {
+                let start = if i + 1 == a.0 { a.1 - 1 } else { 0 };
+                let end = if i + 1 == b.0 { b.1 - 1 } else { l.chars().count() };
+                l.chars().skip(start).take(end.saturating_sub(start)).collect::<String>()
+            }).collect::<Vec<_>>().join("\n")
+        };
+        if span((first.line,first.col), tok_end(last)).contains("//") { return None; }
+        let a = left.first_token()?;
+        let b = left.tokens().last().copied()?;
+        let operand = span((a.line,a.col), tok_end(b));
+        Some(((a.line,a.col), Edit { start: (first.line,first.col), end: tok_end(last), text: format!("expect {operand} fails") }))
+    }
+    declarations(root).into_iter().filter(|d| d.kind == "test" || d.kind == "property")
+        .filter_map(|d| d.node.child_nodes("block").last().copied().and_then(|b| candidate(b, src))).collect()
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+    use fortis_testkit::Json;
+    fn check(input: &Json, expect: &Json) {
+        let src = input.get("source").unwrap().as_str().unwrap();
+        let want = expect.get("source").unwrap().as_str().unwrap();
+        let actual = migrate(src, false, &facts_alone("unit.ft"));
+        assert_eq!(crate::format(&actual).unwrap(), crate::format(want).unwrap());
+        assert_eq!(migrate(&actual, false, &facts_alone("unit.ft")), actual);
+    }
+    fortis_testkit::case_tests!("formatter/failure_expectations.json", check;
+        flag, flag_grouping, report, shadow, dummy_only, side_effect, captured_flag, conversion
+    );
 }

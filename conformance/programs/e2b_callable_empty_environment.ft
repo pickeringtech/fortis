@@ -1,0 +1,6 @@
+// accept
+// covers: LANG-08-04, LANG-11-03
+// X-811: callable environment destruction is separate from invocation.
+pure noalloc func consume(f: owned pure noalloc fn() Void) {}
+pure noalloc func use() { let f = pure noalloc fn() {}
+  consume(move f) }

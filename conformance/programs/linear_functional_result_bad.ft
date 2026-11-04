@@ -4,7 +4,14 @@
 recovers func tryMap(xs: List[Int]) {
   let result = xs.tryMap(fn(n) => Outcome.success(Outcome.success(n)))
   match move result {
-    success(items) => { move items.consumeEach(fn(item) { discard item or recover 0 }) }
+    success(items) => {
+      move items.consumeEach(fn(item) {
+        discard item catch e {
+          report e
+          recover 0
+        }
+      })
+    }
     failure(f) => { report f }
   }
 }
@@ -15,7 +22,14 @@ recovers func nestedMap() {
 recovers func nestedCollect(xs: owned List[Outcome[Outcome[Int]]]) {
   let result = Outcome.collect(move xs)
   match move result {
-    success(items) => { move items.consumeEach(fn(item) { discard item or recover 0 }) }
+    success(items) => {
+      move items.consumeEach(fn(item) {
+        discard item catch e {
+          report e
+          recover 0
+        }
+      })
+    }
     failure(f) => { report f }
   }
 }
@@ -29,7 +43,14 @@ try func wrapped[U](xs: List[Int], f: pure fn(Int) Outcome[U]) List[U] => xs.try
 recovers func wrapping(xs: List[Int]) {
   let result = wrapped(xs, fn(n) => Outcome.success(Outcome.success(n)))
   match move result {
-    success(items) => { move items.consumeEach(fn(item) { discard item or recover 0 }) }
+    success(items) => {
+      move items.consumeEach(fn(item) {
+        discard item catch e {
+          report e
+          recover 0
+        }
+      })
+    }
     failure(f) => { report f }
   }
 }
@@ -38,7 +59,14 @@ pure func hidden[U](xs: List[Int], f: pure fn(Int) Outcome[U]) Outcome[List[U]] 
 recovers func hiding(xs: List[Int]) {
   let result = hidden(xs, fn(n) => Outcome.success(Outcome.success(n)))
   match move result {
-    success(items) => { move items.consumeEach(fn(item) { discard item or recover 0 }) }
+    success(items) => {
+      move items.consumeEach(fn(item) {
+        discard item catch e {
+          report e
+          recover 0
+        }
+      })
+    }
     failure(f) => { report f }
   }
 }

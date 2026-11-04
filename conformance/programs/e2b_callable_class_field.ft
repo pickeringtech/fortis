@@ -1,0 +1,16 @@
+// reject: E-EFF-001
+// covers: LANG-08-04, LANG-11-03
+// X-811: callable environment destruction is separate from invocation.
+import fortis.host { Console }
+class Resource { console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup") } }
+class Holder { f: pure noalloc fn() Void }
+pure noalloc func consume(h: owned Holder) {}
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let item = Resource(console: console.retain())
+  let f = pure noalloc fn[move item]() {}
+  let h = Holder(f: move f)
+  consume(move h)
+  console.print("after")
+}

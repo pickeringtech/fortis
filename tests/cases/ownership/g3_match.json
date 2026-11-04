@@ -1,0 +1,124 @@
+[
+  {
+    "name": "consumed_optional",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc use() { let mut xs = List.of(Cell(value: 1))\n let o = xs.get(0)\n match move o { present(v) => { let seen = v.value }\n null => {} }\n xs.push(Cell(value: 2)) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "live_arm",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc use() { let mut xs = List.of(Cell(value: 1))\n let o = xs.get(0)\n match move o { present(v) => { xs.push(Cell(value: 2))\n let seen = v.value }\n null => {} } }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-010"
+      ]
+    }
+  },
+  {
+    "name": "outer_loan",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc use() { let mut xs = List.of(Cell(value: 1))\n let mut saved: (alias Cell from xs)? = null\n { let o = xs.get(0)\n match move o { present(v) => { saved = present(v) }\n null => {} } }\n xs.push(Cell(value: 2))\n let seen_saved = alias saved }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-010"
+      ]
+    }
+  },
+  {
+    "name": "match_result",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc use() { let mut xs = List.of(Cell(value: 1))\n let o = xs.get(0)\n let saved = match move o { present(v) => present(v)\n null => null }\n xs.push(Cell(value: 2))\n let seen_saved = alias saved }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-010"
+      ]
+    }
+  },
+  {
+    "name": "other_holder",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc use() { let mut xs = List.of(Cell(value: 1))\n let o = xs.get(0)\n let other = xs.get(0)\n match move o { present(v) => { let seen = v.value }\n null => {} }\n xs.push(Cell(value: 2))\n let seen_other = alias other }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-010"
+      ]
+    }
+  },
+  {
+    "name": "borrowed_match",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc use() { let mut xs = List.of(Cell(value: 1))\n let o = xs.get(0)\n match o { present(v) => { let seen = v.value }\n null => {} }\n xs.push(Cell(value: 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-010"
+      ]
+    }
+  },
+  {
+    "name": "use_after_consumption",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc use() { let mut xs = List.of(Cell(value: 1))\n let o = xs.get(0)\n match move o { present(v) => { let seen = v.value }\n null => {} }\n let seen_o = alias o }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-020"
+      ]
+    }
+  },
+  {
+    "name": "consumed_tuple",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc use() { let mut xs = List.of(Cell(value: 1))\n let pair = (xs.get(0), 1)\n match move pair { (v, n) => { let seen_v = alias v\n let seen_n = n } }\n xs.push(Cell(value: 2)) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "guard_keeps_loan",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc use() { let mut xs = List.of(Cell(value: 1))\n let o = xs.get(0)\n match move o { present(v) when v.value == 0 => { let seen = v.value }\n present(v) => { xs.push(Cell(value: 2))\n let seen = v.value }\n null => {} } }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-010"
+      ]
+    }
+  },
+  {
+    "name": "owned_optional",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc use() { let mut o = present(Cell(value: 1))\n match move o { present(v) => { let seen = v.value }\n null => {} }\n o = present(Cell(value: 2)) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "outcome_failure_independent",
+    "input": {
+      "source": "recovers func use() { let s = String.from(\"hello\")\n let f = fn[alias s]() Int => s.byteCount()\n let g = fn[alias s]() Int => s.byteCount()\n let result = Outcome.success(move g)\n match move result { success(work) => { let n = work() }\n failure(problem) => { report problem } }\n let n = f() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "owned_sibling_independent",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc take(value: owned Cell) {}\nfunc use() { let xs = List.of(Cell(value: 1))\n let other = xs.get(0)\n let pair = (xs.get(0), Cell(value: 2))\n match move pair { (item, held) => { take(move held) } } }"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

@@ -1,0 +1,9 @@
+// reject: E-NAM-001
+// B5 verified D-51.4 on both checkers and all three backends.
+import fortis.money { Money, Currency }
+import fortis.money { Money }
+import fortis.text
+
+export func main(args: List[String]) Void {
+  let m = Money.zero(Currency.GBP)
+}

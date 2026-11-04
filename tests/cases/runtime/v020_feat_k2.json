@@ -1,0 +1,288 @@
+[
+ {
+  "name": "consuming_for_exit_order",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error Bad {\n    code: \"demo.bad\"\n}\n\nclass Resource {\n    label: String\n    console: Shared[Console]\n    cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") }\n}\n\ntry func risky() Int {\n    fail Bad()\n}\n\nfunc mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())\nfunc mkList(c: Shared[Console], p: String) List[Resource] => List.of(mk(c, \"${p}1\"), mk(c, \"${p}2\"), mk(c, \"${p}3\"))\nfunc consume(r: owned Resource) Int => 1\n\nfunc moveReturn(c: Shared[Console]) Int {\n    let local = mk(c, \"local\")\n    let xs = mkList(c, \"m\")\n    for r in move xs {\n        if r.label == \"m2\" {\n            return 2\n        }\n    }\n    return 0\n}\n\ntry func freshFail(c: Shared[Console]) Int {\n    let local = mk(c, \"local\")\n    for r in mkList(c, \"f\") {\n        if r.label == \"f2\" {\n            discard risky() or fail\n        }\n    }\n    return 0\n}\n\nfunc movedBinding(c: Shared[Console]) Int {\n    let local = mk(c, \"local\")\n    for r in mkList(c, \"mv\") {\n        if r.label == \"mv1\" {\n            discard consume(move r)\n            continue\n        }\n        if r.label == \"mv2\" {\n            return 2\n        }\n    }\n    return 0\n}\n\nfunc underscore(c: Shared[Console]) Int {\n    let local = mk(c, \"local\")\n    for _ in mkList(c, \"u\") {\n        c.print(\"u body\")\n        return 1\n    }\n    return 0\n}\n\nfunc outerBreak(c: Shared[Console]) Int {\n    let local = mk(c, \"local\")\n    for i in 0..<3 {\n        let inner = mk(c, \"inner${i}\")\n        for r in mkList(c, \"ob${i}\") {\n            if r.label == \"ob02\" {\n                break\n            }\n            if r.label == \"ob12\" {\n                return 7\n            }\n        }\n    }\n    return 0\n}\n\nfunc generic[T](xs: owned List[T], c: Shared[Console]) Int {\n    let local = mk(c, \"glocal\")\n    for x in move xs {\n        return 1\n    }\n    return 0\n}\n\ntry func failNested(c: Shared[Console]) Int {\n    let local = mk(c, \"flocal\")\n    for r in mkList(c, \"fo\") {\n        for q in mkList(c, \"fi\") {\n            if q.label == \"fi2\" {\n                discard risky() or fail\n            }\n        }\n    }\n    return 0\n}\n\nrecovers func main(out: Console) {\n    let console = Shared.create(move out)\n    console.print(\"-- moveReturn ${moveReturn(console.retain())}\")\n    let n = freshFail(console.retain()) or recover 0\n    console.print(\"-- freshFail ${n}\")\n    console.print(\"-- moved ${movedBinding(console.retain())}\")\n    console.print(\"-- underscore ${underscore(console.retain())}\")\n    console.print(\"-- outerBreak ${outerBreak(console.retain())}\")\n    console.print(\"-- generic ${generic(mkList(console, \"g\"), console.retain())}\")\n    let k = failNested(console.retain()) or recover 9\n    console.print(\"-- failNested ${k}\")\n}\n"
+  },
+  "expect": {
+   "out": [
+    "cleanup m1",
+    "cleanup m2",
+    "cleanup m3",
+    "cleanup local",
+    "-- moveReturn 2",
+    "cleanup f1",
+    "cleanup f2",
+    "cleanup f3",
+    "cleanup local",
+    "-- freshFail 0",
+    "cleanup mv1",
+    "cleanup mv2",
+    "cleanup mv3",
+    "cleanup local",
+    "-- moved 2",
+    "u body",
+    "cleanup u1",
+    "cleanup u2",
+    "cleanup u3",
+    "cleanup local",
+    "-- underscore 1",
+    "cleanup ob01",
+    "cleanup ob02",
+    "cleanup ob03",
+    "cleanup inner0",
+    "cleanup ob11",
+    "cleanup ob12",
+    "cleanup ob13",
+    "cleanup inner1",
+    "cleanup local",
+    "-- outerBreak 7",
+    "cleanup g1",
+    "cleanup g2",
+    "cleanup g3",
+    "cleanup glocal",
+    "-- generic 1",
+    "cleanup fi1",
+    "cleanup fi2",
+    "cleanup fi3",
+    "cleanup fo1",
+    "cleanup fo2",
+    "cleanup fo3",
+    "cleanup flocal",
+    "-- failNested 9"
+   ],
+   "trace": [
+    "loans-end",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "loans-end",
+    "drop Resource"
+   ]
+  }
+ },
+ {
+  "name": "generic_holder_local_order",
+  "input": {
+   "source": "import fortis.host { Console }\n\nclass Resource {\n    label: String\n    console: Shared[Console]\n    cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") }\n}\n\nclass Holder[T] {\n    v: T\n    n: Int\n}\n\nclass Box {\n    f: fn(Int) Int\n}\n\nfunc mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())\n\nfunc makeCap(r: owned Resource) fn(Int) Int => fn[move r](n: Int) Int => n\n\nfunc holder(c: Shared[Console]) {\n    let a = mk(c, \"a\")\n    let h = Holder(v: mk(c, \"h\"), n: 1)\n    let b = mk(c, \"b\")\n    c.print(\"-- holder ${h.n}\")\n}\n\nfunc inGeneric[T](x: owned T, c: Shared[Console]) {\n    let a = mk(c, \"a\")\n    let h = Holder(v: move x, n: 1)\n    let b = mk(c, \"b\")\n    c.print(\"-- in generic ${h.n}\")\n}\n\nfunc optional(c: Shared[Console]) {\n    let a = mk(c, \"a\")\n    let h: Holder[Resource]? = Holder(v: mk(c, \"oh\"), n: 1)\n    let b = mk(c, \"b\")\n    c.print(\"-- optional\")\n}\n\nfunc nested(c: Shared[Console]) {\n    let a = mk(c, \"a\")\n    let h = Holder(v: Holder(v: mk(c, \"nh\"), n: 2), n: 1)\n    let xs = List.of(Holder(v: mk(c, \"lh\"), n: 3))\n    let b = mk(c, \"b\")\n    c.print(\"-- nested ${h.v.n} ${xs.count()}\")\n}\n\nfunc closures(c: Shared[Console]) {\n    let a = mk(c, \"a\")\n    let box = Box(f: makeCap(mk(c, \"boxed\")))\n    let mut fs: List[fn(Int) Int] = List.of()\n    fs.push(makeCap(mk(c, \"listed\")))\n    let b = mk(c, \"b\")\n    c.print(\"-- closures ${fs.count()}\")\n}\n\nfunc main(out: Console) {\n    let console = Shared.create(move out)\n    holder(console.retain())\n    inGeneric(mk(console, \"gh\"), console.retain())\n    optional(console.retain())\n    nested(console.retain())\n    closures(console.retain())\n}\n"
+  },
+  "expect": {
+   "out": [
+    "-- holder 1",
+    "cleanup b",
+    "cleanup h",
+    "cleanup a",
+    "-- in generic 1",
+    "cleanup b",
+    "cleanup gh",
+    "cleanup a",
+    "-- optional",
+    "cleanup b",
+    "cleanup oh",
+    "cleanup a",
+    "-- nested 2 1",
+    "cleanup b",
+    "cleanup lh",
+    "cleanup nh",
+    "cleanup a",
+    "-- closures 1",
+    "cleanup b",
+    "cleanup listed",
+    "cleanup boxed",
+    "cleanup a"
+   ],
+   "trace": [
+    "loans-end",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "drop Resource"
+   ]
+  }
+ },
+ {
+  "name": "closure_temporary_capture",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error Bad {\n    code: \"demo.bad\"\n}\n\nclass Resource {\n    label: String\n    console: Shared[Console]\n    cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") }\n}\n\nclass Box {\n    f: fn(Int) Int\n}\n\ntry func risky() Int {\n    fail Bad()\n}\n\nfunc mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())\n\nfunc makeCap(r: owned Resource) fn(Int) Int => fn[move r](n: Int) Int => n\n\nfunc outer(r: owned Resource) fn(Int) Int => makeCap(move r)\n\nfunc apply(f: fn(Int) Int, n: Int) Int => f(n)\n\nfunc applyOwned(f: owned fn(Int) Int, n: Int) Int => f(n)\n\nfunc calledAtOnce(c: Shared[Console]) Int {\n    let local = mk(c, \"local\")\n    let k = makeCap(mk(c, \"called\"))(3)\n    c.print(\"value ${k}\")\n    return k\n}\n\nfunc discarded(c: Shared[Console]) Int {\n    let local = mk(c, \"local\")\n    discard makeCap(mk(c, \"discarded\"))\n    c.print(\"discarded\")\n    return 1\n}\n\ntry func failing(c: Shared[Console]) Int {\n    let local = mk(c, \"local\")\n    let k = makeCap(mk(c, \"failing\"))(risky() or fail)\n    return k\n}\n\nfunc literals(c: Shared[Console]) {\n    let local = mk(c, \"local\")\n    let r = mk(c, \"lent\")\n    c.print(\"lent ${apply(fn[move r](n: Int) Int => n, 3)}\")\n    let q = mk(c, \"literal\")\n    c.print(\"literal ${(fn[move q](n: Int) Int => n)(4)}\")\n}\n\nfunc owners(c: Shared[Console]) {\n    let f = makeCap(mk(c, \"bound\"))\n    c.print(\"bound ${f(1)}\")\n    let b = Box(f: makeCap(mk(c, \"field\")))\n    let bf = alias b.f\n    c.print(\"field ${bf(2)}\")\n    let mut fs: List[fn(Int) Int] = List.of()\n    fs.push(makeCap(mk(c, \"pushed\")))\n    c.print(\"pushed ${fs.count()}\")\n    c.print(\"returned ${outer(mk(c, \"returned\"))(5)}\")\n    c.print(\"read ${apply(makeCap(mk(c, \"read\")), 2)}\")\n    c.print(\"owned ${applyOwned(makeCap(mk(c, \"owned\")), 4)}\")\n    let j = makeCap(mk(c, \"captured\"))\n    let g = fn[move j](n: Int) Int => j(n)\n    c.print(\"captured ${g(6)}\")\n}\n\nrecovers func main(out: Console) {\n    let console = Shared.create(move out)\n    console.print(\"-- calledAtOnce ${calledAtOnce(console.retain())}\")\n    console.print(\"-- discarded ${discarded(console.retain())}\")\n    let n = failing(console.retain()) or recover 0\n    console.print(\"-- failing ${n}\")\n    literals(console.retain())\n    console.print(\"-- literals\")\n    owners(console.retain())\n    console.print(\"-- owners\")\n}\n"
+  },
+  "expect": {
+   "out": [
+    "cleanup called",
+    "value 3",
+    "cleanup local",
+    "-- calledAtOnce 3",
+    "cleanup discarded",
+    "discarded",
+    "cleanup local",
+    "-- discarded 1",
+    "cleanup failing",
+    "cleanup local",
+    "-- failing 0",
+    "lent 3",
+    "cleanup lent",
+    "literal 4",
+    "cleanup literal",
+    "cleanup local",
+    "-- literals",
+    "bound 1",
+    "field 2",
+    "pushed 1",
+    "returned 5",
+    "cleanup returned",
+    "read 2",
+    "cleanup read",
+    "cleanup owned",
+    "owned 4",
+    "captured 6",
+    "cleanup captured",
+    "cleanup pushed",
+    "cleanup field",
+    "cleanup bound",
+    "-- owners"
+   ],
+   "trace": [
+    "loans-end",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "loans-end",
+    "drop Resource"
+   ]
+  }
+ },
+ {
+  "name": "operand_beside_loan",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error Bad {\n    code: \"demo.bad\"\n}\n\nclass Resource {\n    label: String\n    console: Shared[Console]\n    cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") }\n    func view(self) StringView from self => alias self.label\n}\n\nclass Pair {\n    r: Resource\n    n: Int\n}\n\ntry func risky(flag: Bool) Int {\n    if flag {\n        fail Bad()\n    }\n    return 1\n}\n\nfunc take3(r: owned Resource, s: StringView, n: Int) Int => n\nfunc mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())\n\ntry func loanOperand(c: Shared[Console]) Int {\n    let local = mk(c, \"local\")\n    let k = take3(mk(c, \"own\"), local.view(), risky(true) or fail)\n    return k\n}\n\ntry func orElse(c: Shared[Console], xs: List[Int]) Int {\n    let local = mk(c, \"local2\")\n    let p = Pair(r: mk(c, \"own2\"), n: xs.get(0) ?? (risky(true) or fail))\n    return p.n\n}\n\ntry func tempLoan(c: Shared[Console], flag: Bool) Int {\n    let local = mk(c, \"local3\")\n    let k = take3(mk(c, \"own3\"), mk(c, \"tmp3\").view(), risky(flag) or fail)\n    return k\n}\n\ntry func paramLoan(c: Shared[Console], p: Pair) Int {\n    let local = mk(c, \"local4\")\n    let k = take3(mk(c, \"own4\"), p.r.view(), risky(true) or fail)\n    return k\n}\n\ntry func optLoan(c: Shared[Console], xs: List[Resource]) Int {\n    let local = mk(c, \"local5\")\n    let k = take3(mk(c, \"own5\"), xs.get(0)?.view() ?? \"none\", risky(true) or fail)\n    return k\n}\n\nrecovers func main(out: Console) {\n    let console = Shared.create(move out)\n    let a = loanOperand(console.retain()) or recover 0\n    console.print(\"-- loanOperand ${a}\")\n    let empty: List[Int] = List.of()\n    let b = orElse(console.retain(), empty) or recover 0\n    console.print(\"-- orElse ${b}\")\n    let d = tempLoan(console.retain(), true) or recover 0\n    console.print(\"-- tempLoan ${d}\")\n    let e = tempLoan(console.retain(), false) or recover 0\n    console.print(\"-- tempLoan ok ${e}\")\n    let pr = Pair(r: mk(console, \"param\"), n: 1)\n    let f = paramLoan(console.retain(), pr) or recover 0\n    console.print(\"-- paramLoan ${f}\")\n    let rs = List.of(mk(console, \"item\"))\n    let g = optLoan(console.retain(), rs) or recover 0\n    console.print(\"-- optLoan ${g}\")\n}\n"
+  },
+  "expect": {
+   "out": [
+    "cleanup own",
+    "cleanup local",
+    "-- loanOperand 0",
+    "cleanup own2",
+    "cleanup local2",
+    "-- orElse 0",
+    "cleanup tmp3",
+    "cleanup own3",
+    "cleanup local3",
+    "-- tempLoan 0",
+    "cleanup own3",
+    "cleanup tmp3",
+    "cleanup local3",
+    "-- tempLoan ok 1",
+    "cleanup own4",
+    "cleanup local4",
+    "-- paramLoan 0",
+    "cleanup own5",
+    "cleanup local5",
+    "-- optLoan 0",
+    "cleanup item",
+    "cleanup param"
+   ],
+   "trace": [
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource"
+   ]
+  }
+ },
+ {
+  "name": "generic_and_dynamic_temporary",
+  "input": {
+   "source": "import fortis.host { Console }\nimport fortis.text { Builder }\n\nclass Resource implements Displayable, Equatable {\n    label: String\n    console: Shared[Console]\n    export pure func equals(self, other: Resource) Bool => self.label == other.label\n    export pure func display(self, into: editable Builder) {\n        into.append(self.label)\n    }\n    cleanup(editable self) { self.console.print(\"cleanup ${self.label}\") }\n}\n\nclass Wrap {\n    r: Resource\n}\n\ninterface Getter {\n    func get(self) Int\n}\n\nimplement Getter for Resource {\n    export func get(self) Int => 2\n}\n\nimplement Getter for Wrap {\n    export func get(self) Int => 3\n}\n\nfunc mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())\nfunc mkD(src: Resource, label: String) dynamic Getter => mk(src, label)\nfunc mkW(src: Resource, label: String) dynamic Getter => Wrap(r: mk(src, label))\n\nfunc discardCall[T](f: fn() T) Int {\n    discard f()\n    return 1\n}\n\nfunc ident[T](x: owned T) T => move x\n\nfunc discardIdent[T](x: owned T) Int {\n    discard ident(move x)\n    return 1\n}\n\nfunc interpolate[T](f: fn() T) String where T implements Displayable {\n    let s = \"g=${f()}\"\n    return s\n}\n\nfunc compare[T](f: fn() T, b: T) Bool where T implements Equatable {\n    let r = f() == b\n    return r\n}\n\nfunc dynamicTemp(src: Resource) Int => mkD(src, \"dynamic\").get()\n\nfunc dynamics(src: Resource, c: Shared[Console]) {\n    discard mkD(src, \"dyndisc\")\n    c.print(\"wrap ${mkW(src, \"wrap\").get()}\")\n    let local = mk(src, \"local\")\n    let d = mkD(src, \"bound\")\n    let w = mkW(src, \"wbound\")\n    c.print(\"bound ${d.get()} ${w.get()}\")\n}\n\nfunc main(out: Console) {\n    let console = Shared.create(move out)\n    let src = Resource(label: \"src\", console: console.retain())\n    console.print(\"-- discard ${discardCall(fn() => mk(src, \"discard\"))}\")\n    console.print(\"-- ident ${discardIdent(mk(src, \"ident\"))}\")\n    console.print(\"-- ${interpolate(fn() => mk(src, \"interp\"))}\")\n    console.print(\"-- compare ${compare(fn() => mk(src, \"compare\"), src)}\")\n    console.print(\"-- dynamic ${dynamicTemp(src)}\")\n    dynamics(src, console.retain())\n    console.print(\"-- dynamics\")\n}\n"
+  },
+  "expect": {
+   "out": [
+    "cleanup discard",
+    "-- discard 1",
+    "cleanup ident",
+    "-- ident 1",
+    "cleanup interp",
+    "-- g=interp",
+    "cleanup compare",
+    "-- compare false",
+    "cleanup dynamic",
+    "-- dynamic 2",
+    "cleanup dyndisc",
+    "wrap 3",
+    "cleanup wrap",
+    "bound 2 3",
+    "cleanup wbound",
+    "cleanup bound",
+    "cleanup local",
+    "-- dynamics",
+    "cleanup src"
+   ],
+   "trace": [
+    "drop Resource",
+    "drop Resource",
+    "drop Resource",
+    "drop Resource",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource",
+    "drop Resource",
+    "loans-end",
+    "drop Resource"
+   ]
+  }
+ },
+ {
+  "name": "record_fn_field_inferred_pure",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport error A {\n  code: \"rv.a\"\n}\n\ntry func settle(h: { work: try fn(Int) Int }, x: Int) Int {\n  let n = h.work(x) or fail\n  return n\n}\n\nrecovers func main(console: Console) {\n  let failing = { work: try fn(x: Int) Int { fail A() } }\n  let bad = settle(failing, 7) catch e {\n    console.print(e.code)\n    report e\n    recover -1\n  }\n  console.print(\"failed ${bad}\")\n  let fine = { work: try fn(x: Int) Int => x + 0 }\n  let good = settle(fine, 3) or recover 0\n  console.print(\"ok ${good}\")\n}\n"
+  },
+  "expect": {
+   "out": [
+    "rv.a",
+    "failed -1",
+    "ok 3"
+   ],
+   "trace": []
+  }
+ }
+]

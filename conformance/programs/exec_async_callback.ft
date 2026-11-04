@@ -2,13 +2,14 @@
 // requires: runtime
 // covers: LANG-08-03, LANG-12-03
 // An async callback (SP-02-async): a lambda of type `async fn(Int) Int` capturing a loan of the console is awaited
-// by the callee twice; a `fn mut` callback edits a captured counter between the awaits.
+// by the callee twice; an `async fn mut` callback edits a captured counter between the awaits (a synchronous `fn mut`
+// callback's type permits `block`, which an async function may not call, D-903).
 import fortis.host { Host, Console }
-async func twice(step: async fn(Int) Int, note: editable fn mut() Void) Int {
+async func twice(step: async fn(Int) Int, note: editable async fn mut() Void) Int {
   let a = await step(1)
-  note()
+  await note()
   let b = await step(2)
-  note()
+  await note()
   return Int.wrappingAdd(a, b)
 }
 async func main() {
@@ -17,7 +18,7 @@ async func main() {
   let mut count = 0
   let mut total = 0
   {
-    let mut note = fn mut[editable count]() Void {
+    let mut note = async fn mut[editable count]() Void {
       count = Int.wrappingAdd(count, 1)
     }
     total = await twice(async fn[alias console](n: Int) Int {

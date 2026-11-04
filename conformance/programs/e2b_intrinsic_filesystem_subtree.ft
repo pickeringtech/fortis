@@ -1,0 +1,3 @@
+// reject: E-EFF-020
+import fortis.host { FileSystem, Path }
+async func make(fs: FileSystem, path: Path) { discard fs.subtree(path) }

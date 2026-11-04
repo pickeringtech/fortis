@@ -20,7 +20,7 @@
   {
     "name": "nested_outcome_rejected",
     "input": {
-      "source": "import fortis.host { Console }\ntry func parse(s: String) Int => s as Int or fail\nfunc main(console: Console) {\n  let f = parse\n  match move f(\"3\") {\n    success(inner) => match move inner {\n      success(n) => console.print(\"deep ${n}\")\n      failure(_) => console.print(\"inner-fail\")\n    }\n    failure(_) => console.print(\"outer-fail\")\n  }\n}\n"
+      "source": "import fortis.host { Console }\ntry func parse(s: String) Int => s as Int or fail\nrecovers func main(console: Console) {\n  let f = parse\n  match move f(\"3\") {\n    success(inner) => match move inner {\n      success(n) => console.print(\"deep ${n}\")\n      failure(_) => console.print(\"inner-fail\")\n    }\n    failure(_) => console.print(\"outer-fail\")\n  }\n}\n"
     },
     "expect": {
       "codes": [
@@ -52,7 +52,7 @@
   {
     "name": "try_generic_result",
     "input": {
-      "source": "try func value[T]() T { fail \"absent\" }\ntry func main() { let f: try fn() Int = value\n let n = f() or fail\n discard n }"
+      "source": "error Absent { code: \"unit.absent\"\n}\ntry func value[T]() T { fail Absent() }\ntry func main() { let f: try fn() Int = value\n let n = f() or fail\n discard n }"
     },
     "expect": {
       "codes": []

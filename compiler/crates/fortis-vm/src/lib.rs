@@ -49,6 +49,8 @@ pub(crate) fn on_big_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
 }
 
 pub fn run_main(prog: &Program, file: &str, args: &[String], decl_files: &HashMap<String, String>) -> Observed {
+    let _drain = fortis_runtime::output::Drain;
+    let _ = fortis_runtime::telemetry::mode();
     on_big_stack(|| run_main_here(prog, file, args, decl_files))
 }
 
@@ -156,110 +158,23 @@ fn run_main_here(prog: &Program, file: &str, args: &[String], decl_files: &HashM
     finish(vm, parts.join("|"), code)
 }
 
-/// Run every test and property: one `test-result` record per case (14). The observed text is `N passed, M failed`.
+/// The conformance view of the same test runner used by `fortisc test` (LR 14).
 pub fn run_tests(prog: &Program, file: &str, decl_files: &HashMap<String, String>) -> Observed {
-    on_big_stack(|| run_tests_here(prog, file, decl_files))
+    run_tests_with_options(prog, file, &testing::Options { decl_files: decl_files.clone(), ..Default::default() })
 }
 
-fn run_tests_here(prog: &Program, file: &str, decl_files: &HashMap<String, String>) -> Observed {
-    use fortis_types::types::{strip, Type};
-    let mut vm = Vm::new(prog, file);
-    vm.decl_files = decl_files.clone();
-    let (mut passed, mut failed) = (0usize, 0usize);
-    for t in &prog.tests {
-        let fi = match vm.func_index(&t.function) {
-            Ok(i) => i,
-            Err(_) => continue,
-        };
-        let mut cases: Vec<(String, Vec<(String, Value)>)> = Vec::new();
-        if t.kind == "test" {
-            let row_param = prog.functions[fi].params.first().map(|p| p.name.clone());
-            if t.cases.is_empty() {
-                cases.push((String::new(), vec![]));
-            }
-            for (cname, rec) in &t.cases {
-                let mut fr = machine::Frame { locals: vec![], func: fi, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true };
-                let v = vm.eval(&mut fr, rec).unwrap_or(Value::Null);
-                cases.push((cname.clone(), row_param.clone().map(|p| vec![(p, v)]).unwrap_or_default()));
-            }
-        } else {
-            let seed: u128 = t.title.chars().map(|c| c as u128).sum::<u128>() * 7919;
-            let mut rng = pyrandom::PyRandom::new(seed);
-            fn generate(rng: &mut pyrandom::PyRandom, ty: &Type) -> Value {
-                let s = strip(ty);
-                let name = match s {
-                    Type::Named(n) => n.name.as_str(),
-                    Type::Refined { base, .. } => base.name.as_str(),
-                    _ => "",
-                };
-                match (name, s) {
-                    ("Bool", _) => Value::Bool(rng.random() < 0.5),
-                    ("String", _) => {
-                        let n = rng.randint(0, 8);
-                        let pool: Vec<char> = "abcxyz ".chars().collect();
-                        let text: String = (0..n).map(|_| pool[rng.below(pool.len() as u128) as usize]).collect();
-                        Value::str(&text)
-                    }
-                    ("List", Type::Named(n)) => {
-                        let inner = n.args.first().cloned().unwrap_or_else(fortis_types::types::int);
-                        let k = rng.randint(0, 8);
-                        Value::list((0..k).map(|_| generate(rng, &inner)).collect())
-                    }
-                    (_, Type::Refined { lo, hi, .. }) => Value::Int(rng.randint(lo.unwrap_or(-1000), hi.unwrap_or(1000))),
-                    _ => Value::Int(rng.randint(-1000, 1000)),
-                }
-            }
-            for i in 0..25 {
-                let args: Vec<(String, Value)> = t.generators.iter().map(|(n, ty)| (n.clone(), generate(&mut rng, ty))).collect();
-                cases.push((format!("case {}", i + 1), args));
-            }
-        }
-        for (cname, args) in cases {
-            vm.obs.push(None);
-            let r = vm.call(fi, args, &[]);
-            vm.obs.pop();
-            let (status, evidence) = match r {
-                Ok(v) if v.is_failure() => {
-                    let code = match &v {
-                        Value::Failure(f) => f.borrow().code.to_string(),
-                        _ => String::new(),
-                    };
-                    ("fail", format!("actual=failure {code} expected=success"))
-                }
-                Ok(_) | Err(Exit::Flow(Flow::Return(_))) => ("pass", String::new()),
-                Err(Exit::Halt(Halt::Dynamic(m))) if m.starts_with("expect:") => ("fail", crate::testing::expect_parts(&m).1.to_string()),
-                Err(Exit::Halt(Halt::Dynamic(m))) => ("error", m),
-                Err(Exit::Halt(Halt::Cancel)) => ("error", "cancelled".to_string()),
-                Err(Exit::Halt(Halt::Shutdown)) => ("error", "shutdown".to_string()),
-                Err(Exit::Halt(Halt::Defect(k))) => ("error", format!("defect {k}")),
-                Err(Exit::Flow(f)) => ("error", format!("{f:?}")),
-            };
-            vm.reports.push(vec![
-                ("kind".into(), "test-result".into()),
-                ("test".into(), t.title.clone()),
-                ("case".into(), cname),
-                ("status".into(), status.into()),
-                ("evidence".into(), evidence),
-            ]);
-            if status == "pass" {
-                passed += 1;
-            } else {
-                failed += 1;
-            }
-        }
-    }
-    for (title, reason) in &prog.unbuilt_tests {
-        vm.reports.push(vec![
-            ("kind".into(), "test-result".into()),
-            ("test".into(), title.clone()),
-            ("case".into(), String::new()),
-            ("status".into(), "unbuilt".into()),
-            ("evidence".into(), reason.clone()),
-        ]);
-    }
-    let unbuilt = if prog.unbuilt_tests.is_empty() { String::new() } else { format!(", {} unbuilt", prog.unbuilt_tests.len()) };
-    vm.flush_failures();
-    Observed { text: format!("{passed} passed, {failed} failed{unbuilt}"), out: vm.out, trace: vm.trace, reports: vm.reports, failure_lines: vm.failure_lines, exit_code: if failed > 0 { 1 } else { 0 }, threads: 0 }
+pub fn run_tests_with_options(prog: &Program, file: &str, opts: &testing::Options) -> Observed {
+    use fortis_diag::Json;
+    let _drain = fortis_runtime::output::Drain;
+    let result = testing::run(prog, file, opts);
+    let failure_lines = result.records.iter().filter(|r| r.get("kind").and_then(Json::as_str) == Some("runtime-failure")).map(Json::to_line).collect();
+    let reports = result.records.iter().filter_map(|r| {
+        if let Json::Obj(fields) = r {
+            Some(fields.iter().map(|(k,v)| (k.clone(), v.as_str().map(str::to_string).unwrap_or_else(|| v.to_line()))).collect())
+        } else { None }
+    }).collect();
+    Observed { text: format!("{} passed, {} failed", result.passed, result.failed), out: result.out,
+        trace: result.trace, reports, failure_lines, exit_code: if result.failed > 0 { 1 } else { 0 }, threads: 0 }
 }
 
 /// The type name an entry `main` parameter is supplied by (4.6): `List` (the arguments) or a capability type.
@@ -285,3 +200,7 @@ fn fortis_names_field(ty: &str) -> &'static str {
         _ => "rawSql",
     }
 }
+
+pub mod coverage;
+pub mod mutants;
+mod test_capabilities;

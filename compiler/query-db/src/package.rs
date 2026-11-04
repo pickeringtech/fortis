@@ -516,6 +516,7 @@ impl Pkg {
             mods.push(Mod { key, path: mpath.clone(), file: m.file.clone(), rel: rel(&m.file), fp: fp(text.as_bytes()), text: Rc::new(text), parsed: m.parsed.clone() });
         }
         let mut lib = Library::new();
+        lib.note_test_modules(p);
         for m in &mods {
             if let Some(parsed) = &m.parsed {
                 lib.modules.insert(m.key.clone(), Arc::new(LibraryModule::new(&m.file.display().to_string(), &identity, parsed.clone(), Some(0))));
@@ -880,6 +881,12 @@ impl Pkg {
         let recs = match self.get(&cx, &K::Package) {
             Ok(V::Records(r)) => r,
             _ => Rc::new(vec![]),
+        };
+        let warnings = self.ps.borrow().ignored_records();
+        let recs = if warnings.is_empty() { recs } else {
+            let mut records = warnings;
+            records.extend(recs.iter().cloned());
+            Rc::new(records)
         };
         drop(cx);
         self.collect();
@@ -1465,6 +1472,12 @@ impl Pkg {
                     }
                     out
                 };
+                // Cache configured lint judgements with the package query. The batch path uses the
+                // current in-memory parses and preserves the same typed binding identities as the CLI.
+                if !r.iter().any(|r| r.severity == "error") && self.ps.borrow().packages.iter().any(|(_, p)| p.lint.configured) {
+                    for f in 0..self.mods.len() as F { self.get(cx, &K::Source(f))?; }
+                    recs = fortis_types::check::check_package_set_linted(&self.ps.borrow(), &Default::default());
+                }
                 let files: Vec<PathBuf> = self.mods.iter().map(|m| m.file.clone()).collect();
                 fortis_di::report(&mut recs, &files);
                 Ok(V::Records(Rc::new(recs)))
@@ -1564,5 +1577,51 @@ impl Pkg {
             }
         }
         out
+    }
+}
+
+
+#[cfg(test)]
+mod test_module_boundaries {
+    use super::*;
+
+    #[test]
+    fn project_lints_match_batch_and_follow_editor_changes() {
+        let dir = std::env::temp_dir().join(format!("fortis-t6-editor-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::create_dir_all(dir.join("tests")).unwrap();
+        std::fs::write(dir.join("project.yaml"), "name: shop\nversion: 1.0.0\nlint:\n  level: strict\n  enable: [no-local-mutation]\n").unwrap();
+        std::fs::write(dir.join("src/helper.ft"), "export pure noalloc func value() Int => 1\n").unwrap();
+        std::fs::write(dir.join("tests/main.ft"), "import shop.helper { value }\ntest \"ok\" { let mut n = 1\n expect n == 1 }\n").unwrap();
+        let mut package = Pkg::open(&dir).unwrap();
+        let (records, _) = package.check();
+        let batch = fortis_types::check::check_package_dir_linted(&dir, &dir, &Default::default());
+        assert_eq!(records.iter().map(Record::to_json_line).collect::<Vec<_>>(), batch.iter().map(Record::to_json_line).collect::<Vec<_>>());
+        assert!(records.iter().any(|r| r.code == "E-NAM-007" && r.severity == "error"));
+        let file = package.mods.iter().position(|m| m.file.ends_with("tests/main.ft")).unwrap() as F;
+        package.set_source(file, "import shop.helper { value }\ntest \"ok\" { let mut n = value()\n expect n == 1 }\n").unwrap();
+        let (records, _) = package.check();
+        assert!(!records.iter().any(|r| r.code == "E-NAM-007"));
+        assert!(records.iter().any(|r| r.code == "E-EFF-080"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn incremental_package_check_retains_test_import_boundaries() {
+        let root = fortis_names::library::repo_root();
+        let dir = root.join("conformance/packages/bad.t3.program");
+        let package = Pkg::open(&dir).unwrap();
+        let (records, _) = package.check();
+        assert!(records.iter().any(|r| r.code == "E-TYP-120"), "{records:?}");
+    }
+
+    #[test]
+    fn ignored_source_warnings_match_batch_records() {
+        let root = fortis_names::library::repo_root();
+        let dir = root.join("conformance/packages/t3.ignored");
+        let package = Pkg::open(&dir).unwrap();
+        let (records, _) = package.check();
+        let batch = fortis_types::check::check_package_dir(&dir, dir.parent().unwrap());
+        assert_eq!(records.iter().map(Record::to_json_line).collect::<Vec<_>>(), batch.iter().map(Record::to_json_line).collect::<Vec<_>>());
     }
 }

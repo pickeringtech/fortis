@@ -9,7 +9,14 @@ pub mod float;
 mod grapheme_data;
 pub mod graphemes;
 pub mod telemetry;
+pub mod output;
 pub mod text;
 pub mod time;
 
 pub use decimal::{DecError, Decimal, Rounding};
+
+pub mod testing;
+
+pub mod snapshot;
+
+pub mod test_capabilities;

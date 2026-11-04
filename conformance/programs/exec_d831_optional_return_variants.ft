@@ -1,0 +1,34 @@
+// accept
+// requires: runtime
+// execute: 7 9 3|7 7|text
+// covers: LANG-06-08, LANG-07-06
+import fortis.host { Console }
+func first[T](xs: List[T]) T? from xs { return xs.get(0) }
+func again[T](xs: List[T]) T? from xs {
+  let result = first(alias xs)
+  return result
+}
+class Bag[T] {
+  items: List[T]
+  func first(self) T? from self { return self.items.get(0) }
+}
+class Result { value: (Int?)? }
+func classify(x: (Int?)?) Int {
+  return match x {
+    present(y) => y ?? 7
+    null => 9
+  }
+}
+func main(console: Console) {
+  let absent: List[Int?] = List.of(null)
+  let empty: List[Int?] = List.default()
+  let presentValues: List[Int?] = List.of(3)
+  console.print("${classify(again(alias absent))} ${classify(first(alias empty))} ${classify(first(alias presentValues))}")
+  let bag: Bag[Int?] = Bag(items: List.of(null))
+  let stored = Result(value: bag.first())
+  let deeper: List[(Int?)?] = List.of(present(null))
+  console.print("${classify(stored.value)} ${classify(first(alias deeper) ?? null)}")
+  let words = List.of("text" as String)
+  let word = again(alias words)
+  console.print("${word ?? "missing"}")
+}

@@ -7,7 +7,7 @@
 // 10-outcomes.md "Consuming an outcome"); LR 4.6 as quoted by the docs lists four forms without `recovers`.
 // A program whose entry calls anything that recovers a failure (here `halfOrZero`) therefore cannot be a
 // package, and `try recovers func main` (needed to both recover and exit with status 1) is refused in both.
-import fortis.host { Host }
+import fortis.host { Console }
 
 export error Odd {
   code: "repro.odd"
@@ -22,7 +22,6 @@ pure try func half(n: Int) Int {
 
 pure recovers func halfOrZero(n: Int) Int => half(n) or recover 0
 
-export recovers func main(args: List[String]) Void {
-  let caps = Host.capabilities()
-  caps.console.print("${halfOrZero(3)}")
+recovers func main(console: Console) {
+  console.print("${halfOrZero(3)}")
 }

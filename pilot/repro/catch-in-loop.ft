@@ -8,7 +8,7 @@ export error Big {
   code: "probe.big"
 }
 
-pure try func check(n: Int) Void {
+pure try func check(n: Int) {
   if n > 5 {
     fail Big()
   }
@@ -38,6 +38,6 @@ pure try recovers func outsideLoop(n: Int) Int {
 }
 
 test "loop" {
-  expect (inLoop(List.of(1, 9)) or fail) == -1
-  expect (outsideLoop(9) or fail) == -1
+  expect inLoop(List.of(1, 9)) == -1
+  expect outsideLoop(9) == -1
 }

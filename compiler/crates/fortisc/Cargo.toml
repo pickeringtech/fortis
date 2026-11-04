@@ -14,6 +14,7 @@ name = "fortisd"
 path = "src/fortisd.rs"
 
 [dependencies]
+fortis-runtime = { path = "../fortis-runtime" }
 fortis-syntax = { path = "../fortis-syntax" }
 fortis-diag = { path = "../fortis-diag" }
 fortis-names = { path = "../fortis-names" }

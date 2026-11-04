@@ -22,7 +22,10 @@ func early(xs: List[Int]) Int {
     return 0
   }
   move results.consumeEach(fn(r: owned Outcome[Int]) Void {
-    discard r or recover 0
+    discard r catch e {
+      report e
+      recover 0
+    }
   })
   return 1
 }

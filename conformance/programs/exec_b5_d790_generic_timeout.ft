@@ -1,0 +1,11 @@
+// accept
+// requires: runtime
+// execute: value -9
+// B5 verified D-790 on both checkers and all three backends.
+import fortis.host { Console }
+func identity[T](x: owned T) T { return move x }
+func main(console: Console) {
+  let text: String = "value -9"
+  let result = identity(move text)
+  console.print("${result}")
+}

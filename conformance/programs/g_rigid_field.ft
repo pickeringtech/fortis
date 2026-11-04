@@ -1,0 +1,4 @@
+// reject: E-TYP-040
+// covers: LANG-06-12, LANG-09-03
+class Box { value: Int }
+func cast[T](x: owned T) Box => Box(value: move x)

@@ -31,10 +31,21 @@ pub fn limit_record(code: &str, message: &str, file: &str) -> Record {
 
 /// The record for a manifest that cannot be loaded: its quota (`E-LIM-003`) or a names error.
 pub fn manifest_record(e: &crate::project::ManifestError, file: &str) -> Record {
-    if e.0.starts_with("E-LIM-003") {
-        return limit_record("E-LIM-003", &e.0, file);
-    }
-    Record::new("E-NAM-001", e.0.clone(), "LANG-04-03", file, 1, 1, nf("", vec![]))
+    let limit = e.0.starts_with("E-LIM-003: ");
+    let collision = e.0.starts_with("E-NAM-011: ");
+    let message = e.0.strip_prefix("E-LIM-003: ").or_else(|| e.0.strip_prefix("E-NAM-011: ")).unwrap_or(&e.0);
+    let (source, detail) = match message.split_once(": ") {
+        Some((source, detail)) if source.ends_with("project.yaml") => (source, detail),
+        _ => (file, message),
+    };
+    let source = Path::new(source);
+    let absolute = source.canonicalize().unwrap_or_else(|_| {
+        source.parent().and_then(|p| p.canonicalize().ok()).map(|p| p.join(source.file_name().unwrap_or_default())).unwrap_or_else(|| source.to_path_buf())
+    });
+    let file = rel(&absolute);
+    let message = format!("{file}: {detail}");
+    if limit { return limit_record("E-LIM-003", &format!("E-LIM-003: {message}"), &file); }
+    Record::new(if collision { "E-NAM-011" } else { "E-NAM-001" }, message, "LANG-04-03", &file, 1, 1, nf("", vec![]))
 }
 
 pub fn rel(p: &Path) -> String {
@@ -251,6 +262,13 @@ impl PackageSet {
                     self.record("E-NAM-001", format!("package {pkg_name} has no root module; name a module"), "LANG-04-03", &file, line, col, nf(&pkg_name, cands));
                     continue;
                 }
+                if tp.is_test_path(&modname) {
+                    if ti != pkg {
+                        self.record("E-NAM-001", format!("test-only module {modname} of {pkg_name} is private to its package"), "LANG-04-03", &file, line, col, nf(&modname, vec![]));
+                        continue;
+                    }
+                    if !tp.include_tests { continue; }
+                }
                 let target = tp.modules.get(&modname);
                 if target.is_none() {
                     let cands = tp.modules.keys().cloned().collect();
@@ -348,6 +366,15 @@ impl PackageSet {
         r.entry.as_ref().map(|e| format!("{}.{e}", r.name))
     }
 
+    pub fn ignored_records(&self) -> Vec<Record> {
+        self.packages.iter().flat_map(|(_, p)| p.ignored.iter().map(|file| {
+            let name = file.strip_prefix(&p.dir).unwrap_or(file).display().to_string();
+            let mut r = Record::new("E-NAM-008", "ignored source file outside src/ and tests/", "LANG-04-02", &rel(file), 1, 1, nf(&name, vec!["src/".into(), "tests/".into()]));
+            r.severity = "warning".into();
+            r
+        })).collect()
+    }
+
     pub fn run(&mut self) -> Vec<Record> {
         let mut errs = Vec::new();
         for (_, p) in &self.packages {
@@ -362,7 +389,9 @@ impl PackageSet {
         }
         self.check_prefix_ambiguity(0);
         if !self.records.is_empty() {
-            return self.records.clone();
+            let mut records = self.records.clone();
+            records.extend(self.ignored_records());
+            return records;
         }
         for i in 0..self.packages.len() {
             let keys: Vec<String> = self.packages[i].1.modules.iter().filter(|(_, m)| m.parsed.is_some()).map(|(k, _)| k.clone()).collect();
@@ -371,7 +400,9 @@ impl PackageSet {
             }
         }
         self.check_entry();
-        self.records.clone()
+        let mut records = self.records.clone();
+        records.extend(self.ignored_records());
+        records
     }
 
     /// `run` in parts, for a host that keeps the set and re-runs one module's part after an edit (the daemon,

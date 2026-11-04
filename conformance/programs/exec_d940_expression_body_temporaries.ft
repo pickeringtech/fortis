@@ -1,0 +1,56 @@
+// accept
+// requires: runtime
+// execute: cleanup pair|after 1|cleanup pair2|after2 1|cleanup sized|sized 1|passed passed|cleanup method|method 1|cleanup method2|method2 1|cleanup lambda|lambda 1|cleanup lambda-sized|lambda sized 1|cleanup maker|cleanup passed|cleanup src
+// execute-trace: drop Resource|drop Resource|loans-end|drop Resource|drop Resource
+// D-940: `=> e` is `{ return e }`: the values the expression makes and does not return are its statement's
+// temporaries, destroyed when the function, method or lambda returns, before the caller goes on, each with its
+// `drop` event, exactly as the block form destroys them, on every backend (7.9).
+// covers: LANG-11-01
+import fortis.host { Console }
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+    func size(self) Int => 1
+}
+
+class Pair {
+    r: Resource
+    n: Int
+}
+
+class Maker {
+    src: Resource
+    func pairN(self) Int => mkPair(self.src, "method").n
+    func pairN2(self) Int {
+        return mkPair(self.src, "method2").n
+    }
+}
+
+func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())
+func mkPair(src: Resource, label: String) Pair => Pair(r: mk(src, label), n: 1)
+
+func probe(src: Resource) Int => mkPair(src, "pair").n
+func probe2(src: Resource) Int {
+    return mkPair(src, "pair2").n
+}
+func sized(src: Resource) Int => mk(src, "sized").size()
+func passed(src: Resource) Resource => mk(src, "passed")
+
+func main(out: Console) {
+    let console = Shared.create(move out)
+    let src = Resource(label: "src", console: console.retain())
+    console.print("after ${probe(src)}")
+    console.print("after2 ${probe2(src)}")
+    console.print("sized ${sized(src)}")
+    let kept = passed(src)
+    console.print("passed ${kept.label}")
+    let m = Maker(src: mk(src, "maker"))
+    console.print("method ${m.pairN()}")
+    console.print("method2 ${m.pairN2()}")
+    let f = fn(s: Resource) Int => mkPair(s, "lambda").n
+    console.print("lambda ${f(src)}")
+    let g = fn(s: Resource) Int => mk(s, "lambda-sized").size()
+    console.print("lambda sized ${g(src)}")
+}

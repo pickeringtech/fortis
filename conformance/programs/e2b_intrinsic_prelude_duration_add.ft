@@ -1,0 +1,2 @@
+// reject: E-EFF-001
+noalloc try func add(a: Duration, b: Duration) Duration => Duration.add(a, b) or fail

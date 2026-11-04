@@ -219,12 +219,12 @@ What a program can read from a failure is its `code` (`e.code`, a `StringView`) 
 pattern, its payload (LR 10.3, LR 10.5). The message template is for display: LR 10.3 says it is rendered when
 the failure is displayed, but `Failure` does not implement `Displayable` in Language 1.0's library, so it cannot
 be interpolated, and the records the toolchain writes carry the code and payload without rendering the template
-yet (X-154, D-57). Build a message from the payload when a program needs one. One more difference from the LR
-today: the checkers accept `fail Name(…)`, but refuse a constructor call where a `Failure` value is expected
-(`Outcome.failure(Name(…))`, a binding annotated `Failure`), which LR 10.3 allows (D-52).
+yet (X-154, D-57). Build a message from the payload when a program needs one. A constructor call is accepted
+wherever a `Failure` value is expected, including `Outcome.failure(Name(…))` and a binding annotated `Failure`
+(D-52.1, X-806).
 
 A test or an adapter that needs to build an outcome by hand uses `Outcome.success(v)` and `Outcome.failure(move f)`
-(LR 10.1). Until D-52 is fixed, obtain the `Failure` from a failing call, as this example does:
+(LR 10.1). The failure can come from a constructor or a failing call, as in this example:
 
 ```fortis
 // accept
@@ -344,14 +344,128 @@ func main() {
 The path that falls off the end of the block also leaves `e` unconsumed, which is `E-OBL-001` on the same line
 (LR 10.1).
 
+### Translating a caught failure
+
+A handler that leaves by a new failure consumes the one it caught first: a `fail`, `or fail` or `await` while `e`
+is still live is `E-OBL-005`, because the caught failure would be lost (LR 10.4, LR 12.4). Report it and then fail
+with the kind the function declares, or keep it as the failure that leaves, with a note:
+
+```fortis
+// accept
+import fortis.host { Console }
+
+export error Missing {
+  code: "orders.missing"
+}
+
+export error BadLine {
+  code: "orders.bad_line"
+}
+
+pure try func find(n: Int) Int {
+  if n < 0 {
+    fail Missing()
+  }
+  return n
+}
+
+try func lineOf(n: Int) Int fails BadLine {
+  let v = find(n) catch e {
+    report e
+    fail BadLine()
+  }
+  return v
+}
+
+pure try func annotated(n: Int) Int {
+  let v = find(n) catch e {
+    fail annotate(move e, "finding a line")
+  }
+  return v
+}
+
+func main(console: Console) {
+  let a = lineOf(-1) catch e {
+    console.print(e.code)
+    report e
+    recover -1
+  }
+  let b = annotated(-1) catch e {
+    console.print(e.code)
+    report e
+    recover -2
+  }
+  console.print("${a} ${b}")
+}
+```
+
+```output
+orders.bad_line
+orders.missing
+-1 -2
+```
+
+`report` has the `io` effect, so a `pure` function cannot report: it passes the failure on (`fail e`, or
+`annotate` as above), or matches it, `match move e { is Missing => fail BadLine() }`, which discharges it and adds
+`recovers` (LR 10.5).
+
 ## Matching on failures
 
 `match move f` over a `Failure` uses `is ErrorName(…)` patterns, and because `Failure` is an open type it ends with
-`otherwise(name)`, which receives any other failure and must consume it (LR 10.5). The library's own failures
+`otherwise(name)`, which receives any other failure and must consume it (LR 10.5), unless the checker knows
+a closed set of escaping identities. An optional `fails A, B` on a signature checks that every escaping error
+belongs to that list. Without a list the set is inferred and shown by `fortis view --decls`. For a closed set,
+an unguarded `is` arm for each identity is exhaustive without a catch-all; `is store.Missing` names an imported
+kind. Open values, foreign boundaries and unconstrained callbacks still need a catch-all (X-805, X-806).
+
+The list is an upper bound: a function need not raise every listed error. This handler can name both errors
+and omit `otherwise`, because the checked signature closes the set (LR 8.1, LR 10.5, X-805):
+
+```fortis
+// accept
+error Missing {
+  code: "stock.missing"
+}
+error Empty {
+  code: "stock.empty"
+}
+
+try func reserve(found: Bool) Int fails Missing, Empty {
+  if !found { fail Missing() }
+  fail Empty()
+}
+
+recovers func answer(found: Bool) Int {
+  return reserve(found) catch problem {
+    recover match move problem {
+      is Missing => 1
+      is Empty => 2
+    }
+  }
+}
+
+test "each closed failure is handled" {
+  expect answer(false) == 1
+  expect answer(true) == 2
+  expect reserve(false) fails Missing
+}
+```
+
+An open `Failure` parameter needs a catch-all. Guards do not establish coverage, and every path still consumes
+the failure. Error identities survive imports and callbacks; matching uses the declaration, even if another
+package has an error with the same public code (LR 10.3, LR 10.5, X-774, X-805).
+
+The library's own failures
 (`numeric.overflow`, `collection.index`, `text.index`, …) have no declared error a program can name in an `is`
 pattern yet (D-58), so test their code instead: `if e.code == "numeric.overflow" { … }` inside a `catch e`
 block, or after `match f` (a read loan) and before the failure is consumed (LR 10.3, LR 10.5). Payload fields are bound by copy.
-An `is` arm without `as` discharges the failure when it matches, which adds `recovers`; an arm that binds the whole
+For the same reason a `fails` list cannot name them. A conversion such as `text.trim() as Int<1..9> or fail` lets
+an open set of library failures escape, so `fails BadLine` on that function is `E-EFF-060`, whose message marks
+the open part `...`. Omit the `fails` list, or `catch e` the conversion, consume `e` and then `fail` with a declared
+error: `report e` first, or, in a `pure` function, which cannot `report`, `match move e { otherwise => fail BadLine(...) }`
+in a function declared `recovers`, since the arm discharges `e` (LR 8.1, LR 10.1, LR 10.4; D-915, D-926, D-979).
+An `is` arm without `as` discharges the failure when it matches, which adds `recovers`, and so do `failure(_)`, a
+bare `otherwise` arm and a `Failure` payload a variant pattern leaves out (D-979); an arm that binds the whole
 failure with `as name` must consume `name` (LR 10.5).
 
 ```fortis

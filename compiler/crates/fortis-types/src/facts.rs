@@ -37,7 +37,7 @@ fn rank(w: &str) -> Option<usize> {
 
 /// Insertions that complete a modifier list to `want`: each missing word goes before the first written word that
 /// follows it in canonical order, or before `anchor` (`func` or `fn`).
-fn complete(written: &[&Token], anchor: &Token, want: &BTreeSet<String>, fact: &'static str, out: &mut Vec<Insertion>) {
+pub(crate) fn complete(written: &[&Token], anchor: &Token, want: &BTreeSet<String>, fact: &'static str, out: &mut Vec<Insertion>) {
     let have: BTreeSet<&str> = written.iter().map(|t| t.text.as_str()).collect();
     for w in ORDER {
         if !want.contains(*w) || have.contains(w) {

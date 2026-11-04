@@ -1,0 +1,537 @@
+[
+  {
+    "name": "rigid_return",
+    "input": {
+      "source": "func cast[T](x: owned T) Int => move x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "binding",
+    "input": {
+      "source": "func cast[T](x: owned T) { let n: Int = move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "argument",
+    "input": {
+      "source": "func take(x: owned Int) {}\nfunc cast[T](x: owned T) { take(move x) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "field",
+    "input": {
+      "source": "class Box { value: Int }\nfunc cast[T](x: owned T) Box => Box(value: move x)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "optional",
+    "input": {
+      "source": "func cast[T](x: owned T) Int? => move x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "tuple",
+    "input": {
+      "source": "func cast[T](x: owned T) (Int, Bool) => (move x, true)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "record",
+    "input": {
+      "source": "func cast[T](x: owned T) {value: Int} => {value: move x}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "list",
+    "input": {
+      "source": "func cast[T](x: owned List[T]) List[Int] => move x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "map_key",
+    "input": {
+      "source": "func cast[T](x: owned Map[T, Int]) Map[String, Int] where T implements Hashable => move x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "map_value",
+    "input": {
+      "source": "func cast[T](x: owned Map[String, T]) Map[String, Int] => move x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "two_parameters",
+    "input": {
+      "source": "func cast[T, U](x: owned T) U => move x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "concrete_to_parameter",
+    "input": {
+      "source": "func cast[T]() T => 3\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "generic_class",
+    "input": {
+      "source": "class Box[T] { export func cast(self, x: owned T) Int => move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "generic_method",
+    "input": {
+      "source": "class Box { export func cast[T](self, x: owned T) Int => move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "associated",
+    "input": {
+      "source": "class Box[T] { export func cast(x: owned T) Int => move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "bound",
+    "input": {
+      "source": "func cast[T](x: owned T) Int where T implements Comparable => move x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "function_parameter",
+    "input": {
+      "source": "func cast[T](f: owned fn(T) Int) fn(Int) Int => move f\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "function_result",
+    "input": {
+      "source": "func cast[T](f: owned fn() T) fn() Int => move f\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "async_launder",
+    "input": {
+      "source": "func cast[T](x: owned T) async fn() Int => move x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "identity",
+    "input": {
+      "source": "func identity[T](x: owned T) T => move x\nfunc main() { let n: Int = identity(3) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nested_identity",
+    "input": {
+      "source": "func identity[T](x: owned T) T => move x\nfunc again[U](x: owned U) U => identity(move x)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "interface_async_sync",
+    "input": {
+      "source": "interface Worker { async func work(self) Int }\nclass Work implements Worker { export  func work(self) Int => 3 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-080"
+      ]
+    }
+  },
+  {
+    "name": "interface_sync_async",
+    "input": {
+      "source": "interface Worker {  func work(self) Int }\nclass Work implements Worker { export async func work(self) Int => 3 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-080"
+      ]
+    }
+  },
+  {
+    "name": "interface_async_async",
+    "input": {
+      "source": "interface Worker { async func work(self) Int }\nclass Work implements Worker { export async func work(self) Int => 3 }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "interface_sync_sync",
+    "input": {
+      "source": "interface Worker {  func work(self) Int }\nclass Work implements Worker { export  func work(self) Int => 3 }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "interface_contract",
+    "input": {
+      "source": "contract Later { async }\ninterface Worker { Later func work(self) Int }\nclass Work implements Worker { export func work(self) Int => 3 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-080"
+      ]
+    }
+  },
+  {
+    "name": "mixin_required",
+    "input": {
+      "source": "mixin Helper { requires async func work(self) Int }\nclass Work with Helper { export func work(self) Int => 3 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-080"
+      ]
+    }
+  },
+  {
+    "name": "arithmetic",
+    "input": {
+      "source": "func cast[T](x: T) Int => x + 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "comparison",
+    "input": {
+      "source": "func cast[T](x: T) Bool where T implements Equatable => x == 3\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "interpolation",
+    "input": {
+      "source": "func cast[T](x: T) String => \"${x}\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "matched",
+    "input": {
+      "source": "func cast[T](x: T) Int => match x {\n 1 => 1\n _ => 0\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "conversion",
+    "input": {
+      "source": "func cast[T](x: T) Int => x as Int\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-180"
+      ]
+    }
+  },
+  {
+    "name": "generic_interface",
+    "input": {
+      "source": "interface Source[T] { func get(self, x: owned T) Int }\nclass Box[T] implements Source[T] { export func get(self, x: owned T) Int => move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "generic_mixin",
+    "input": {
+      "source": "mixin Convert { export func cast[T](self, x: owned T) Int => move x }\nclass Box with Convert {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "derived_generic",
+    "input": {
+      "source": "class Box[T] derive Equatable { value: T }\nfunc cast[T](x: owned Box[T]) Box[Int] => move x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "bound_dynamic",
+    "input": {
+      "source": "interface Labelled { func label(self) Int }\nfunc box[T](x: owned T) dynamic Labelled where T implements Labelled => move x\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "unbounded_dynamic",
+    "input": {
+      "source": "interface Labelled { func label(self) Int }\nfunc box[T](x: owned T) dynamic Labelled => move x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "inferred_conflict",
+    "input": {
+      "source": "func pick[T](x: owned T, y: owned T) T => move x\nfunc main() { let n = pick(3, true) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "expected_conflict",
+    "input": {
+      "source": "func identity[T](x: owned T) T => move x\nfunc main() { let n: Int = identity(true) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "nested_optional",
+    "input": {
+      "source": "func identity[T](x: owned T?) T? => move x\nfunc again[U](x: owned U?) U? => identity(move x)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "same_named_parameter",
+    "input": {
+      "source": "func identity[T](x: owned T) T => move x\nfunc again[T](x: owned T) T => identity(move x)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "function_identity",
+    "input": {
+      "source": "func cast[T](f: owned fn(T) T) fn(T) T => move f\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "mixin_contract",
+    "input": {
+      "source": "contract Later { async }\nmixin Helper { requires Later func work(self) Int }\nclass Work with Helper { export func work(self) Int => 3 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-080"
+      ]
+    }
+  },
+  {
+    "name": "bounded_interpolation",
+    "input": {
+      "source": "func show[T](x: T) String where T implements Displayable => \"${x}\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "bounded_comparison",
+    "input": {
+      "source": "func same[T](x: T, y: T) Bool where T implements Equatable => x == y\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "transitive_comparison",
+    "input": {
+      "source": "func same[T](x: T, y: T) Bool where T implements Comparable => x == y\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "unbounded_comparison",
+    "input": {
+      "source": "func same[T](x: T, y: T) Bool => x == y\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "interpolate_list",
+    "input": {
+      "source": "func show[T](x: List[T]) String => \"${x}\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "interpolate_list_bounded",
+    "input": {
+      "source": "func show[T](x: List[T]) String where T implements Displayable => \"${x}\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "interpolate_derived",
+    "input": {
+      "source": "class Box[T] derive Displayable { value: T }\nfunc show[T](x: Box[T]) String => \"${x}\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "interpolate_derived_bounded",
+    "input": {
+      "source": "class Box[T] derive Displayable { value: T }\nfunc show[T](x: Box[T]) String where T implements Displayable => \"${x}\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

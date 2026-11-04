@@ -1,0 +1,33 @@
+// accept
+// requires: runtime
+// execute: true:true:false:false|true:false|7:9
+// covers: LANG-06-08, LANG-06-11
+import fortis.host { Console }
+func classify(x: (Int?)?) Int {
+  return match x { present(y) => match y { present(n) => n
+    null => 7 }
+    null => 9 }
+}
+func same[T](a: T?, b: T) Bool where T implements Equatable { return a == b }
+func choose[T](x: owned T, ok: Bool) T? {
+  let result = if ok { give move x } else { give null }
+  return result
+}
+func main(console: Console) {
+  {
+    let inner: Int? = null
+    let x: (Int?)? = present(inner)
+    let absent: (Int?)? = null
+    console.print("${x == inner}:${inner == x}:${absent == inner}:${inner == absent}")
+  }
+  {
+    let inner: Int? = null
+    let x: (Int?)? = present(inner)
+    let absent: (Int?)? = null
+    console.print("${same(x, inner)}:${same(absent, inner)}")
+  }
+  {
+    let inner: Int? = null
+    console.print("${classify(choose(copy inner, true))}:${classify(choose(copy inner, false))}")
+  }
+}

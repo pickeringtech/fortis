@@ -1,0 +1,121 @@
+// accept
+// requires: runtime
+// execute: cleanup m1|cleanup m2|cleanup m3|cleanup local|-- moveReturn 2|cleanup f1|cleanup f2|cleanup f3|cleanup local|-- freshFail 0|cleanup mv1|cleanup mv2|cleanup mv3|cleanup local|-- moved 2|u body|cleanup u1|cleanup u2|cleanup u3|cleanup local|-- underscore 1|cleanup ob01|cleanup ob02|cleanup ob03|cleanup inner0|cleanup ob11|cleanup ob12|cleanup ob13|cleanup inner1|cleanup local|-- outerBreak 7|cleanup g1|cleanup g2|cleanup g3|cleanup glocal|-- generic 1|cleanup fi1|cleanup fi2|cleanup fi3|cleanup fo1|cleanup fo2|cleanup fo3|cleanup flocal|-- failNested 9
+// execute-trace: loans-end|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource
+// D-948: a `return` or a `fail` in the body of a `for` that owns its items (over `move xs`, or over a list a call
+// returns) leaves the loop's block before the function's: the current item goes first, then the items not yet
+// visited in list order, then the function's locals, on every backend (7.9; X-866). The same holds for a `_` binding, a
+// binding the body moved on another iteration, a `break` out of an outer loop, a generic item and nested loops.
+// covers: LANG-07-07
+import fortis.host { Console }
+
+export error Bad {
+    code: "demo.bad"
+}
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+try func risky() Int {
+    fail Bad()
+}
+
+func mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())
+func mkList(c: Shared[Console], p: String) List[Resource] => List.of(mk(c, "${p}1"), mk(c, "${p}2"), mk(c, "${p}3"))
+func consume(r: owned Resource) Int => 1
+
+func moveReturn(c: Shared[Console]) Int {
+    let local = mk(c, "local")
+    let xs = mkList(c, "m")
+    for r in move xs {
+        if r.label == "m2" {
+            return 2
+        }
+    }
+    return 0
+}
+
+try func freshFail(c: Shared[Console]) Int {
+    let local = mk(c, "local")
+    for r in mkList(c, "f") {
+        if r.label == "f2" {
+            discard risky() or fail
+        }
+    }
+    return 0
+}
+
+func movedBinding(c: Shared[Console]) Int {
+    let local = mk(c, "local")
+    for r in mkList(c, "mv") {
+        if r.label == "mv1" {
+            discard consume(move r)
+            continue
+        }
+        if r.label == "mv2" {
+            return 2
+        }
+    }
+    return 0
+}
+
+func underscore(c: Shared[Console]) Int {
+    let local = mk(c, "local")
+    for _ in mkList(c, "u") {
+        c.print("u body")
+        return 1
+    }
+    return 0
+}
+
+func outerBreak(c: Shared[Console]) Int {
+    let local = mk(c, "local")
+    for i in 0..<3 {
+        let inner = mk(c, "inner${i}")
+        for r in mkList(c, "ob${i}") {
+            if r.label == "ob02" {
+                break
+            }
+            if r.label == "ob12" {
+                return 7
+            }
+        }
+    }
+    return 0
+}
+
+func generic[T](xs: owned List[T], c: Shared[Console]) Int {
+    let local = mk(c, "glocal")
+    for x in move xs {
+        return 1
+    }
+    return 0
+}
+
+try func failNested(c: Shared[Console]) Int {
+    let local = mk(c, "flocal")
+    for r in mkList(c, "fo") {
+        for q in mkList(c, "fi") {
+            if q.label == "fi2" {
+                discard risky() or fail
+            }
+        }
+    }
+    return 0
+}
+
+recovers func main(out: Console) {
+    let console = Shared.create(move out)
+    console.print("-- moveReturn ${moveReturn(console.retain())}")
+    let n = freshFail(console.retain()) or recover 0
+    console.print("-- freshFail ${n}")
+    console.print("-- moved ${movedBinding(console.retain())}")
+    console.print("-- underscore ${underscore(console.retain())}")
+    console.print("-- outerBreak ${outerBreak(console.retain())}")
+    console.print("-- generic ${generic(mkList(console, "g"), console.retain())}")
+    let k = failNested(console.retain()) or recover 9
+    console.print("-- failNested ${k}")
+}

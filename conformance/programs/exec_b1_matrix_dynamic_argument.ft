@@ -1,0 +1,11 @@
+// execute: 3
+// requires: runtime
+// covers: LANG-08-04
+import fortis.host { Console }
+func apply(op: dynamic fn(Int) Int) Int => op(1)
+func main(console: Console) {
+  let base = 2
+  let mut f: dynamic fn(Int) Int = fn[base](x: Int) Int => Int.saturatingAdd(x, base)
+  let n = apply(f)
+  console.print("${n}")
+}

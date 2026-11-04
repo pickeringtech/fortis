@@ -1,0 +1,12 @@
+// accept
+// requires: runtime
+// execute: done
+// covers: LANG-08-02, LANG-08-04
+// B5 verified D-550 on both checkers and all three backends.
+import fortis.host { Console }
+func visit(items: ListView[Int], f: fn mut(Int) Void) {
+  for item in items { f(item) }
+}
+
+func main(console: Console) { visit(List.of(1, 2), fn mut(n: Int) {})
+  console.print("done") }

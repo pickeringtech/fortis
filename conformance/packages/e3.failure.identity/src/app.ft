@@ -1,0 +1,15 @@
+// execute: 11 22
+// requires: package
+// covers: LANG-04-04, LANG-10-01, LANG-09-05
+import fortis.host { Console }
+import e3.failure.identity.left as left
+import e3.failure.identity.right as right
+try func choose(first: Bool) Int fails left.Missing, right.Missing {
+  if first { return left.read() or fail }
+  return right.read() or fail
+}
+recovers func value(first: Bool) Int => choose(first) catch f {
+  recover match move f { is left.Missing => 11
+    is right.Missing => 22 }
+}
+recovers func main(console: Console) { console.print("${value(true)} ${value(false)}") }

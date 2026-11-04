@@ -1,0 +1,47 @@
+// execute: 3|hello|4|5|6|7|8|9|true|10
+// requires: runtime
+// covers: LANG-06-12, LANG-09-03, LANG-09-04
+import fortis.host { Console }
+func identity[T](x: owned T) T => move x
+func again[T](x: owned T) T => identity(move x)
+func optional[T](x: owned T) T? => move x
+func pair[T](x: owned T) (T, Int) => (move x, 0)
+func wrap[T](x: owned T) T => move x
+func list[T](x: owned List[T]) List[T] => move x
+func map[T](x: owned Map[String, T]) Map[String, T] => move x
+class Box[T] derive Equatable {
+  value: T
+  export func echo(self, x: owned T) T => move x
+}
+interface Echo[T] { func echo(self, x: owned T) T }
+class Echoer[T] implements Echo[T] { export func echo(self, x: owned T) T => move x }
+mixin EchoMixin { export func echo[T](self, x: owned T) T => move x }
+class Uses with EchoMixin {}
+func apply[T](f: fn(T) Int, x: T) Int => f(x)
+func number(x: Int) Int => x
+func main(console: Console) {
+  console.print("${again(3)}")
+  let text: String = "hello"
+  console.print("${again(move text)}")
+  let p = optional(4)
+  console.print("${p ?? 0}")
+  let paired = pair(5)
+  let (a, b) = move paired
+  console.print("${a}")
+  let wrapped = wrap({ value: 6 })
+  let { value: c } = move wrapped
+  console.print("${c}")
+  let xs = list(List.of(7))
+  console.print("${xs.get(0) ?? 0}")
+  let mut values: Map[String, Int] = Map.default()
+  values.set("a", 8)
+  let moved = map(move values)
+  console.print("${moved.get("a") ?? 0}")
+  let e = Echoer[Int]()
+  let u = Uses()
+  console.print("${u.echo(e.echo(9))}")
+  let box = Box[Int](value: 1)
+  let other = Box[Int](value: 1)
+  console.print("${box == other}")
+  console.print("${apply(number, box.echo(10))}")
+}

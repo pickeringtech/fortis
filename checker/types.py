@@ -1,7 +1,7 @@
 """Type representations and the subtyping relation (Language Reference 6.1–6.3, 6.8, 6.9, 6.11)."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Tuple
 
 INT_TYPES = {"Int": (-(2 ** 63), 2 ** 63 - 1), "Int64": (-(2 ** 63), 2 ** 63 - 1), "Int32": (-(2 ** 31), 2 ** 31 - 1),
@@ -13,6 +13,25 @@ COPYABLE_HEAP = {"String", "Bytes", "BigInt"}
 COPYABLE_CONTAINERS = {"List", "Array", "Map", "OrderedMap", "Set", "FixedList", "FixedMap"}
 NOT_COPYABLE = {"Shared", "Weak", "Mutex", "MutexGuard", "AtomicInt", "AtomicBool", "Future", "Task", "Outcome", "Failure", "Must", "StringView", "BytesView", "ListView"}
 LINEAR_BUILTINS = {"Outcome", "Failure", "Future", "Task", "Must"}
+
+
+@dataclass(frozen=True)
+class FailureSet:
+    """Escaping error identities; open means further identities are possible (X-805)."""
+    identities: frozenset[str] = frozenset()
+    open: bool = False
+
+    def join(self, other):
+        return FailureSet(self.identities | other.identities, self.open or other.open)
+
+    def subset(self, bound):
+        return bound.open or not self.open and self.identities <= bound.identities
+
+    def show(self):
+        return "{" + ", ".join(sorted(self.identities) + (["..."] if self.open else [])) + "}"
+
+
+OPEN_FAILURES = FailureSet(open=True)
 
 
 class Type:
@@ -28,6 +47,9 @@ class Named(Type):
     # Declaring module of a core type whose package identity is empty (`fortis.host`). Empty for prelude
     # types and for names not yet resolved. Not part of equality: identity stays `package` (LANG-04-04).
     origin: str = field(default="", compare=False, hash=False)
+    failures: Optional[FailureSet] = field(default=None, compare=False, hash=False)
+
+    deferred: object = field(default=None, compare=False, hash=False, repr=False)  # carried future facts, not nominal identity
 
     def interface_key(self):
         """A bound names its declaring module, even when the spelling shadows the prelude."""
@@ -81,12 +103,14 @@ class FnT(Type):
     identity: str = ""         # the lambda literal this closure type is, empty for a declared function type
     modes: Tuple[str, ...] = ()  # empty entries mean read; preserved through callable inference (8.4)
     capture_origins: Tuple[Tuple[str, str], ...] = ()  # value provenance, separate from the declared from region
+    failures: Optional[FailureSet] = None
+    deferred: object = field(default=None, compare=False, hash=False, repr=False)  # owned environment destruction, separate from invocation
     def mode(self, i): return self.modes[i] if i < len(self.modes) else ""
     def show(self):
         m = " ".join(self.modifiers) + " " if self.modifiers else ""
         k = self.kind if self.kind == "fn" else self.kind
         d = "dynamic " if self.dynamic else ""
-        return f"{d}{m}{k}({', '.join((self.mode(i) + ' ' if self.mode(i) else '') + p.show() for i, p in enumerate(self.params))}) {self.ret.show()}" + (f" from {self.origin}" if self.origin else "")
+        return f"{d}{m}{k}({', '.join((self.mode(i) + ' ' if self.mode(i) else '') + p.show() for i, p in enumerate(self.params))}) {self.ret.show()}" + (f" from {self.origin}" if self.origin else "") + (" fails " + ", ".join(sorted(self.failures.identities)) if self.failures is not None and self.failures.identities and not self.failures.open else "")
 
 
 @dataclass(frozen=True)
@@ -177,3 +201,38 @@ def diagnostic_types(*types: Type) -> Tuple[str, ...]:
         if sum(module(i) == label for i in identities) > 1: label = identity
         return replace(n, name=label + '.' + n.name)
     return tuple(map_type(t, qualify).show() for t in types)
+
+
+def failure_set(t: Type) -> FailureSet:
+    t = strip_loan(t)
+    if isinstance(t, (Named, FnT)) and t.failures is not None:
+        return t.failures
+    if isinstance(t, FnT) and "try" not in t.modifiers:
+        return FailureSet()
+    return OPEN_FAILURES
+
+
+def carry_failures(want: Type, have: Type, *, join=False, erase=False, inferred=False) -> Type:
+    """Keep value provenance through immutable storage, or join all alternatives.
+
+    Mutable data erases provenance: an editable alias may replace a failure later.
+    Callable bounds remain part of their checked type.
+    """
+    hs = strip_loan(have)
+    if isinstance(want, LoanT):
+        return replace(want, inner=carry_failures(want.inner, hs, join=join, erase=erase, inferred=inferred))
+    if isinstance(want, Named) and isinstance(hs, Named) and want.name == hs.name and want.package == hs.package:
+        fs = None if erase else (failure_set(want).join(failure_set(hs)) if join else hs.failures)
+        return replace(want, failures=fs, args=tuple(carry_failures(a, b, join=join, erase=erase, inferred=inferred) for a, b in zip(want.args, hs.args)))
+    if isinstance(want, OptionalT):
+        return replace(want, inner=carry_failures(want.inner, hs.inner if isinstance(hs, OptionalT) else hs, join=join, erase=erase, inferred=inferred))
+    if isinstance(want, TupleT) and isinstance(hs, TupleT):
+        return replace(want, items=tuple(carry_failures(a, b, join=join, erase=erase, inferred=inferred) for a, b in zip(want.items, hs.items)))
+    if isinstance(want, RecordT) and isinstance(hs, RecordT):
+        hm = dict(hs.fields)
+        return replace(want, fields=tuple((k, carry_failures(v, hm.get(k, v), join=join, erase=erase, inferred=inferred)) for k, v in want.fields))
+    if isinstance(want, FnT) and erase and inferred:
+        return replace(want, failures=None)
+    if isinstance(want, FnT) and isinstance(hs, FnT) and join:
+        return replace(want, failures=failure_set(want).join(failure_set(hs)))
+    return want

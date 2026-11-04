@@ -1,0 +1,67 @@
+// execute: Ann true true|before 7|after 7|gone 7|error|caught reading.missing|gone 3|2|gone 4|caught conversion.parse|gone 5|caught refinement.out_of_range|gone 6|caught conversion.out_of_range|8 2|caught numeric.shift_range|caught numeric.shift_range|gone 2
+// covers: LANG-06-14, LANG-07-07, LANG-10-01
+// X-780..786: actual before/after runs retain failure details, lazy construction, order and cleanup.
+import fortis.host { Console }
+error Missing {
+  code: "reading.missing"
+  message: "missing"
+}
+class Noisy {
+  id: Int
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("gone ${self.id}") }
+}
+enum Size derive Equatable { Small
+  Large }
+func name() String => "Ann"
+func errorValue(console: Shared[Console]) Failure {
+  console.print("error")
+  return Missing()
+}
+try func unwrap(value: owned Noisy?, console: Shared[Console]) Noisy {
+  return move value or fail errorValue(console)
+}
+try func parse(text: StringView, id: Int, console: Shared[Console]) Int {
+  let guard = Noisy(id, console: console.retain())
+  return text as Int<1..9> or fail
+}
+try func shift(n: Int, bits: Int) Int => n << bits or fail
+try func unshift(n: Int, bits: Int) Int => n >> bits or fail
+recovers func show(console: Shared[Console], result: owned Outcome[Int]) {
+  let value = move result catch problem {
+    console.print("caught ${problem.code}")
+    report problem
+    return
+  }
+  console.print("${value}")
+}
+try recovers func exercise(console: Shared[Console]) {
+  let size: Size = Large
+  console.print("${name()} ${size == Large} ${Small != size}")
+  {
+    let source: Noisy? = Noisy(id: 7, console: console.retain())
+    console.print("before 7")
+    let item = unwrap(move source, console) or fail
+    console.print("after ${item.id}")
+  }
+  let nothing: Noisy? = null
+  let absent = unwrap(move nothing, console) catch problem {
+    console.print("caught ${problem.code}")
+    report problem
+    recover Noisy(id: 2, console: console.retain())
+  }
+  discard absent
+  show(console, parse("2", 3, console))
+  show(console, parse("bad", 4, console))
+  show(console, parse("10", 5, console))
+  show(console, parse("9223372036854775808", 6, console))
+  let left = shift(4, 1) or fail
+  let right = unshift(4, 1) or fail
+  console.print("${left} ${right}")
+  show(console, shift(1, 64))
+  show(console, unshift(1, -1))
+}
+try recovers func main(out: Console) {
+  let console = Shared.create(move out)
+  exercise(console) or fail
+}

@@ -29,8 +29,8 @@ pure func discarded(d: owned Token) Int {                                 // rej
   return 2
 }
 
-pure func temporary(d: owned Token, e: owned Token) Int {                 // reject: E-EFF-001 — the moved temporary is destroyed with the statement
-  discard (move d, 1).1
+pure func temporary(d: owned Token, e: owned Token) Int {
+  discard (move d, 1).1                                                   // reject: E-EFF-001 — the moved temporary is destroyed with the statement
   return e.label.byteCount()
 }
 

@@ -1,0 +1,30 @@
+// accept
+// requires: runtime
+// execute: defect:contract_violation
+// B5 verified D-250 on both checkers and all three backends.
+// execute-trace: drop Noisy
+import fortis.host { Host }
+
+class Noisy {
+  export id: Int
+
+  cleanup(editable self) Void {
+    injectDefect("contract_violation")
+  }
+}
+
+class Wide {
+  export name: String
+  export extra: Noisy
+}
+
+class Narrow {
+  export name: String
+}
+
+export func main(args: List[String]) Void {
+  let caps = Host.capabilities()
+  let w = Wide(name: "a", extra: Noisy(id: 1))
+  let n = Narrow(...move w)
+  caps.console.print(n.name)
+}

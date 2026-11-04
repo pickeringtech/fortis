@@ -1,0 +1,22 @@
+// accept
+// execute: ok
+// requires: runtime
+// covers: LANG-14-01, LANG-14-02, LANG-14-03, LANG-14-04
+import fortis.host { Console }
+error Bad {
+  code: "test.bad"
+}
+try func bad() Int { fail Bad() }
+test "failure" { expect bad() fails }
+test "named failure" { expect bad() fails Bad }
+test "stored failure" { let result = bad()
+  expect result fails Bad }
+test "conversion failure" { expect "bad" as Int fails }
+test "implicit conversion" { let n = "42" as Int
+  expect n == 42 }
+test "table conversion" cases {
+  "invalid": { line: "bad" }
+} as row { expect row.line as Int fails }
+test "lambda expectation" { let check = fn() { expect bad() fails Bad }
+  check() }
+func main(console: Console) { console.print("ok") }

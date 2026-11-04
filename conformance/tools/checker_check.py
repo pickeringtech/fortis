@@ -76,10 +76,31 @@ def main(argv):
             for r in records[:8]:
                 print(f"       {r.get('line')}:{r.get('column', '?')} {r['code']} {r['message']}")
         results.append(result(fid, path, sr, src, commit, status, expected, observed, records))
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    json.dump({"results": results}, open(OUT, "w", encoding="utf-8"), indent=2)
+    write_report(results, OUT)
     print(f"\nchecker: {counts}")
     return 1 if failures else 0
+
+
+# What a stored diagnostic keeps when its fixture's result is not a failure: enough to see where each finding was;
+# `fortis check` on the fixture gives the full records again. A FAIL keeps every field, for diagnosis (D-871).
+KEPT_FIELDS = ("code", "severity", "line", "column")
+
+
+def stored(record):
+    """The result as the report stores it: a passing or informational result's diagnostics shortened to KEPT_FIELDS."""
+    if record["status"] == "FAIL":
+        return record
+    return {**record, "diagnostics": [{k: d[k] for k in KEPT_FIELDS if k in d} for d in record["diagnostics"]]}
+
+
+def write_report(results, out):
+    """Write the report as `{"results": [...]}` with one compact result per line (D-871). Indented JSON with every
+    diagnostic's message and fields grew past the 2 MB a tracked file may have (hygiene_check.py) once the corpus
+    passed 2,000 fixtures; this form is under half that size and still diffs one fixture per line."""
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    lines = [json.dumps(stored(r), separators=(",", ":")) for r in results]
+    with open(out, "w", encoding="utf-8") as f:
+        f.write('{"results": [\n' + ",\n".join(lines) + "\n]}\n")
 
 
 def result(fid, path, sr, src, commit, status, expected, observed, records):

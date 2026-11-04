@@ -1,0 +1,58 @@
+[
+  {
+    "name": "low",
+    "input": {
+      "text": "1"
+    },
+    "expect": "1"
+  },
+  {
+    "name": "high",
+    "input": {
+      "text": "9"
+    },
+    "expect": "9"
+  },
+  {
+    "name": "below",
+    "input": {
+      "text": "0"
+    },
+    "expect": "refinement.out_of_range"
+  },
+  {
+    "name": "above",
+    "input": {
+      "text": "10"
+    },
+    "expect": "refinement.out_of_range"
+  },
+  {
+    "name": "invalid",
+    "input": {
+      "text": "01"
+    },
+    "expect": "conversion.parse"
+  },
+  {
+    "name": "base_overflow",
+    "input": {
+      "text": "9223372036854775808"
+    },
+    "expect": "conversion.out_of_range"
+  },
+  {
+    "name": "huge",
+    "input": {
+      "text": "99999999999999999999999999999999999999999999999999999999999999999999999999999999"
+    },
+    "expect": "conversion.out_of_range"
+  },
+  {
+    "name": "negative",
+    "input": {
+      "text": "-1"
+    },
+    "expect": "refinement.out_of_range"
+  }
+]

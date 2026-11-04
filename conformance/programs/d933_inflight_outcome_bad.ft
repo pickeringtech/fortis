@@ -1,0 +1,45 @@
+// reject: E-OBL-005
+// covers: LANG-06-09
+// D-933: `riskyA(x)` is evaluated and not yet handed to `both` when `riskyB(x) or fail` may unwind the function; the
+// unwind would drop its Outcome, and with it the failure `rv.a`, unreported. A linear operand in flight at an unwind
+// is E-OBL-005, as a bound one is (12.4). Bind it and consume it, or evaluate the `or fail` first.
+import fortis.host { Console }
+
+export error A {
+  code: "rv.a"
+}
+
+export error B {
+  code: "rv.b"
+}
+
+pure try func riskyA(x: Int) Int {
+  if x > 0 {
+    fail A()
+  }
+  return x
+}
+
+pure try func riskyB(x: Int) Int {
+  if x > 0 {
+    fail B()
+  }
+  return x
+}
+
+try func both(a: owned Outcome[Int], n: Int) Int {
+  let v = move a or fail
+  return v
+}
+
+try func via(x: Int) Int {
+  return both(riskyA(x), riskyB(x) or fail) or fail
+}
+
+func main(out: Console) {
+  let v = via(1) catch e {
+    report e
+    recover -1
+  }
+  out.print("v ${v}")
+}

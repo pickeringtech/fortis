@@ -1,0 +1,362 @@
+[
+  {
+    "name": "clock",
+    "input": {
+      "source": "import fortis.host {Clock, Console, Random, FileSystem, Environment, Path}\ntest \"clock\" (clock: Clock) { expect clock.now() == Timestamp.epoch()\nawait clock.sleep(Duration.seconds(2))\nexpect (clock.elapsedSince(Timestamp.epoch()) or fail).nanoseconds() == 2000000000 }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "clock",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Clock"
+        ],
+        "seed": "42",
+        "clock": "0"
+      }
+    ]
+  },
+  {
+    "name": "deadline",
+    "input": {
+      "source": "import fortis.host {Clock, Console, Random, FileSystem, Environment, Path}\nfunc isLate(clock: Clock, deadline: Timestamp) Bool => Timestamp.after(clock.now(), deadline)\ntest \"deadline\" (clock: Clock) { expect !isLate(clock, clock.now()) }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "deadline",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Clock"
+        ],
+        "seed": "42",
+        "clock": "0"
+      }
+    ]
+  },
+  {
+    "name": "random",
+    "input": {
+      "source": "import fortis.host {Clock, Console, Random, FileSystem, Environment, Path}\ntest \"random\" (random: Random) { expect random.below(1000000) == 275413\nexpect random.below(1000000) == 892291 }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "random",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Random"
+        ],
+        "seed": "42"
+      }
+    ]
+  },
+  {
+    "name": "console",
+    "input": {
+      "source": "import fortis.host {Clock, Console, Random, FileSystem, Environment, Path}\ntest \"console\" (console: Console) { console.print(\"hello Ann\")\nlet first = console.printed()\nconsole.print(\"again\")\nexpect first == List.of(\"hello Ann\")\nexpect console.printed() == List.of(\"hello Ann\", \"again\") }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "console",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Console"
+        ],
+        "seed": "42"
+      }
+    ]
+  },
+  {
+    "name": "console_failure",
+    "input": {
+      "source": "import fortis.host {Clock, Console, Random, FileSystem, Environment, Path}\ntest \"console failure\" (console: Console) { console.print(\"before failure\")\nexpect false }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "console failure",
+        "case": "",
+        "status": "fail",
+        "evidence": {
+          "actual": "false",
+          "expected": "true",
+          "line": 3,
+          "column": 8
+        },
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Console"
+        ],
+        "seed": "42",
+        "printed": [
+          "before failure"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "environment",
+    "input": {
+      "source": "import fortis.host {Clock, Console, Random, FileSystem, Environment, Path}\ntest \"empty environment\" (env: Environment) { expect env.get(\"PATH\") == null }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "empty environment",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Environment"
+        ],
+        "seed": "42"
+      }
+    ]
+  },
+  {
+    "name": "table",
+    "input": {
+      "source": "import fortis.host {Clock, Console, Random, FileSystem, Environment, Path}\ntest \"row\" (clock: Clock) cases { \"one\": {n: 1}\n \"two\": {n: 2} } as row { expect clock.now() == Timestamp.epoch()\nawait clock.sleep(Duration.seconds(row.n)) }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "row",
+        "case": "one",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Clock"
+        ],
+        "seed": "42",
+        "clock": "0"
+      },
+      {
+        "kind": "test-result",
+        "test": "row",
+        "case": "two",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Clock"
+        ],
+        "seed": "42",
+        "clock": "0"
+      }
+    ]
+  },
+  {
+    "name": "examples",
+    "input": {
+      "source": "import fortis.host {Clock, Console, Random, FileSystem, Environment, Path}\nfunc answer() Int => 42\nexamples { test \"example\" (clock: Clock) { expect clock.now() == Timestamp.epoch()\nexpect answer() == 42 } }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "example",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Clock"
+        ],
+        "seed": "42",
+        "clock": "0"
+      }
+    ]
+  },
+  {
+    "name": "filesystem",
+    "input": {
+      "source": "import fortis.host { Clock, Console, Random, FileSystem, Environment, Path }\ntest \"files\" (fs: FileSystem) { let path = Path.parse(\"note.txt\")\nexpect fs.readText(path) fails\nfs.writeAll(path, \"hello\")\nexpect fs.readText(path) == \"hello\"\nexpect fs.readText(Path.parse(\"../outside\")) fails\nlet sub = fs.subtree(Path.parse(\"child\"))\nsub.writeAll(Path.parse(\"note.txt\"), \"child\")\nexpect sub.readText(Path.parse(\"note.txt\")) == \"child\" }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "files",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "FileSystem"
+        ],
+        "seed": "42"
+      }
+    ]
+  },
+  {
+    "name": "fresh_files",
+    "input": {
+      "source": "import fortis.host { Clock, Console, Random, FileSystem, Environment, Path }\ntest \"fresh\" (fs: FileSystem) cases { \"one\": {n: 1}\n\"two\": {n: 2} } as row { expect row.n > 0\nlet path = Path.parse(\"note.txt\")\nexpect fs.readText(path) fails\nfs.writeAll(path, \"written\") }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "fresh",
+        "case": "one",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "FileSystem"
+        ],
+        "seed": "42"
+      },
+      {
+        "kind": "test-result",
+        "test": "fresh",
+        "case": "two",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "FileSystem"
+        ],
+        "seed": "42"
+      }
+    ]
+  },
+  {
+    "name": "console_lambda",
+    "input": {
+      "source": "import fortis.host { Clock, Console, Random, FileSystem, Environment, Path }\ntest \"lambda\" (c: Console) { c.print(\"captured\")\nlet f = fn [alias c]() => c.printed()\nexpect f() == List.of(\"captured\") }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "lambda",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Console"
+        ],
+        "seed": "42"
+      }
+    ]
+  },
+  {
+    "name": "clock_derived",
+    "input": {
+      "source": "import fortis.host { Clock, Console, Random, FileSystem, Environment, Path }\ntest \"derived\" (clock: Clock) { let other = clock.frozen(Timestamp.epoch())\nawait other.sleep(Duration.seconds(1))\nexpect other.now() == Timestamp.epoch()\nexpect clock.now() == Timestamp.epoch() }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "derived",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Clock"
+        ],
+        "seed": "42",
+        "clock": "0"
+      }
+    ]
+  },
+  {
+    "name": "clock_negative",
+    "input": {
+      "source": "import fortis.host { Clock, Console, Random, FileSystem, Environment, Path }\ntest \"negative\" (clock: Clock) { let negative = Duration.sub(Duration.seconds(0), Duration.seconds(1))\nawait clock.sleep(negative)\nexpect clock.now() == Timestamp.epoch() }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "negative",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Clock"
+        ],
+        "seed": "42",
+        "clock": "0"
+      }
+    ]
+  },
+  {
+    "name": "clock_overflow",
+    "input": {
+      "source": "import fortis.host { Clock }\ntest \"overflow\" (clock: Clock) { await clock.sleep(Duration.seconds(5000000000))\nawait clock.sleep(Duration.seconds(5000000000)) }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "overflow",
+        "case": "",
+        "status": "error",
+        "evidence": {
+          "actual": "defect numeric.overflow",
+          "expected": "no defect",
+          "line": 0
+        },
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Clock"
+        ],
+        "seed": "42",
+        "clock": "0"
+      }
+    ]
+  },
+  {
+    "name": "elapsed_overflow",
+    "input": {
+      "source": "import fortis.host { Clock }\ntest \"elapsed overflow\" (clock: Clock) { let earlier = Timestamp.add(Timestamp.epoch(), Duration.multiply(Duration.seconds(5000000000), -1))\nawait clock.sleep(Duration.seconds(5000000000))\nexpect clock.elapsedSince(earlier) fails }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "elapsed overflow",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Clock"
+        ],
+        "seed": "42",
+        "clock": "0"
+      }
+    ]
+  }
+]

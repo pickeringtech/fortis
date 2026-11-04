@@ -46,7 +46,7 @@ func early(n: Int) {
     return
   }
 }
-func written() Void {
+func written() {
 }
 pure func bounds(n: Int) { low: Int, high: Int } {
   return { low: n, high: n }

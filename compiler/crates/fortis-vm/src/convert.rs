@@ -84,6 +84,19 @@ pub fn convert(row: &str, v: Value) -> R<Value> {
             Value::Float(f)
         }
         "to_string" | "view_to_string" => Value::Str(Rc::from(display(&v))),
+        "parse_refined" => {
+            let mut parts = target.split(':');
+            let base = parts.next().unwrap_or("");
+            let lo: Option<i128> = parts.next().and_then(|s| s.parse().ok());
+            let hi: Option<i128> = parts.next().and_then(|s| s.parse().ok());
+            let parsed = convert(&format!("parse_int:StringView:{base}"), v)?;
+            if let Value::Int(n) = parsed {
+                if lo.is_some_and(|lo| n < lo) || hi.is_some_and(|hi| n > hi) {
+                    failure("refinement.out_of_range", vec![("value", Value::Int(n)),
+                        ("low", lo.map(Value::Int).unwrap_or(Value::Null)), ("high", hi.map(Value::Int).unwrap_or(Value::Null))])
+                } else { Value::Int(n) }
+            } else { parsed }
+        }
         "parse_int" => {
             let s = text(&v)?;
             match integer_text(&s) {

@@ -1,0 +1,520 @@
+[
+  {
+    "name": "array_filled",
+    "input": {
+      "source": "noalloc func probe() Int { let a = Array[Int, 4].filled(1)\nreturn a.count() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "decimal_add",
+    "input": {
+      "source": "noalloc try func probe(a: Decimal, b: Decimal) Decimal => Decimal.add(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "decimal_sub",
+    "input": {
+      "source": "noalloc try func probe(a: Decimal, b: Decimal) Decimal => Decimal.sub(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "decimal_mul",
+    "input": {
+      "source": "noalloc try func probe(a: Decimal, b: Decimal) Decimal => Decimal.mul(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "decimal_div",
+    "input": {
+      "source": "noalloc try func probe(a: Decimal, b: Decimal) Decimal => Decimal.div(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "decimal_rem",
+    "input": {
+      "source": "noalloc try func probe(a: Decimal, b: Decimal) Decimal => Decimal.rem(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "decimal_round",
+    "input": {
+      "source": "noalloc func probe(a: Decimal) Decimal => Decimal.round(a, 1, RoundingMode.HalfEven)"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "decimal_from_float",
+    "input": {
+      "source": "noalloc try func probe(a: Float) Decimal => Decimal.fromFloat(a, 1, RoundingMode.HalfEven) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "decimal_literal",
+    "input": {
+      "source": "noalloc func probe() Decimal => 1.25d"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "decimal_compare",
+    "input": {
+      "source": "noalloc func probe(a: Decimal, b: Decimal) Bool => a < b"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "decimal_equals",
+    "input": {
+      "source": "noalloc func probe(a: Decimal, b: Decimal) Bool => a == b"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "decimal_scale",
+    "input": {
+      "source": "noalloc func probe(a: Decimal) Int => a.scale()"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "int_add",
+    "input": {
+      "source": "noalloc try func probe(a: Int, b: Int) Int => Int.add(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "int_sub",
+    "input": {
+      "source": "noalloc try func probe(a: Int, b: Int) Int => Int.sub(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "int_mul",
+    "input": {
+      "source": "noalloc try func probe(a: Int, b: Int) Int => Int.mul(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "int_div",
+    "input": {
+      "source": "noalloc try func probe(a: Int, b: Int) Int => Int.div(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "int_shiftleft",
+    "input": {
+      "source": "noalloc try func probe(a: Int, b: Int) Int => Int.shiftLeft(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "int_shiftright",
+    "input": {
+      "source": "noalloc try func probe(a: Int, b: Int) Int => Int.shiftRight(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "int_wrapping",
+    "input": {
+      "source": "noalloc func probe(a: Int, b: Int) Int => Int.wrappingAdd(a, b)"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "bounded_failure",
+    "input": {
+      "source": "error Broken { code: \"audit.broken\"\npayload { n: Int }\n}\nnoalloc try func probe() { fail Broken(n: 1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "empty_failure",
+    "input": {
+      "source": "error Broken { code: \"audit.broken\"\n}\nnoalloc try func probe() { fail Broken() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "atomicint_load",
+    "input": {
+      "source": "pure func probe(a: AtomicInt) { discard a.load() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "atomicbool_load",
+    "input": {
+      "source": "pure func probe(a: AtomicBool) { discard a.load() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "list_at",
+    "input": {
+      "source": "noalloc try func probe(xs: List[String], i: Int) String => xs.at(i) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "string_slice",
+    "input": {
+      "source": "noalloc try func probe(s: StringView, i: Int) StringView from s => s.slice(i, i) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "string_scalar_at",
+    "input": {
+      "source": "noalloc try func probe(s: StringView, i: Int) Scalar => s.scalarAt(i) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "parse_int",
+    "input": {
+      "source": "noalloc try func probe(s: StringView) Int => (s as Int) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "parse_bool",
+    "input": {
+      "source": "noalloc try func probe(s: StringView) Bool => (s as Bool) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "parse_decimal",
+    "input": {
+      "source": "noalloc try func probe(s: StringView) Decimal => (s as Decimal) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "parse_refined",
+    "input": {
+      "source": "noalloc try func probe(s: StringView) Int<1..9> => (s as Int<1..9>) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "refined_conversion",
+    "input": {
+      "source": "noalloc try func probe(n: Int) Int<1..9> => (n as Int<1..9>) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "legacy_validate",
+    "input": {
+      "source": "noalloc try func probe(n: Int) Int<1..9> => Int<1..9>.validate(n) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "checked_operator",
+    "input": {
+      "source": "noalloc try func probe(a: Int, b: Int) Int => a + b or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "prelude_duration_add",
+    "input": {
+      "source": "noalloc try func add(a: Duration, b: Duration) Duration => Duration.add(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "prelude_duration_seconds",
+    "input": {
+      "source": "noalloc func make(n: Int<0..>) Duration => Duration.seconds(n)"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "prelude_timestamp_add",
+    "input": {
+      "source": "noalloc try func add(a: Timestamp, b: Duration) Timestamp => Timestamp.add(a, b) or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "file_close",
+    "input": {
+      "source": "import fortis.host { File }\npure func close(f: editable File) { editable f.close() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "file_drop",
+    "input": {
+      "source": "import fortis.host { File }\npure func consume(f: owned File) {}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "file_read_io",
+    "input": {
+      "source": "import fortis.host { File }\ncontract NoIo { forbids io }\nNoIo try func read(f: editable File) { discard editable f.readAll() or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "file_write_io",
+    "input": {
+      "source": "import fortis.host { File }\ncontract NoIo { forbids io }\nNoIo try func write(f: editable File, bytes: BytesView) { editable f.writeAll(bytes) or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "file_borrow",
+    "input": {
+      "source": "import fortis.host { File }\npure noalloc func inspect(f: File) {}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_file_identity",
+    "input": {
+      "source": "class File {}\npure noalloc func inspect(f: owned File) {}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "console_first_write",
+    "input": {
+      "source": "import fortis.host { Console }\nnoalloc func write(c: Console) { c.print(\"line\") }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "diagnostic_log",
+    "input": {
+      "source": "noalloc func write() { log.info(\"line\") }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "diagnostic_report",
+    "input": {
+      "source": "noalloc func write(f: owned Failure) { report move f }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "filesystem_subtree",
+    "input": {
+      "source": "import fortis.host { FileSystem, Path }\nasync func make(fs: FileSystem, path: Path) { discard fs.subtree(path) }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "decimal_pattern",
+    "input": {
+      "source": "noalloc func work(d: Decimal) Int => match d { 1.25d => 1\n_ => 0 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "diagnostic_event",
+    "input": {
+      "source": "observation Event { n: Int required: none }\nnoalloc func work() { record Event(n: 1) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  }
+]

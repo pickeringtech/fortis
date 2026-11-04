@@ -1,0 +1,6 @@
+// reject: E-TYP-040
+// covers: LANG-06-12, LANG-09-03
+func cast[T](x: T) Int => match x {
+  1 => 1
+  _ => 0
+}

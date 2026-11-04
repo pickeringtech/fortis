@@ -1,0 +1,70 @@
+[
+  {
+    "name": "empty",
+    "input": {
+      "terms": []
+    },
+    "expect": "{}"
+  },
+  {
+    "name": "cleanup",
+    "input": {
+      "terms": [
+        [
+          "T",
+          "cleanup",
+          {}
+        ]
+      ]
+    },
+    "expect": "{} terms [T.cleanup]"
+  },
+  {
+    "name": "claims",
+    "input": {
+      "terms": [
+        [
+          "T",
+          "cleanup",
+          {
+            "io": "pure",
+            "alloc": "noalloc"
+          }
+        ]
+      ]
+    },
+    "expect": "{} terms [T.cleanup forbids {alloc: noalloc, io: pure}]"
+  },
+  {
+    "name": "order_and_join",
+    "input": {
+      "terms": [
+        [
+          "U",
+          "hash",
+          {
+            "alloc": "noalloc"
+          }
+        ],
+        [
+          "T",
+          "display",
+          {}
+        ],
+        [
+          "U",
+          "hash",
+          {
+            "io": "pure"
+          }
+        ],
+        [
+          "T",
+          "cleanup",
+          {}
+        ]
+      ]
+    },
+    "expect": "{} terms [T.cleanup, T.display, U.hash forbids {alloc: noalloc, io: pure}]"
+  }
+]

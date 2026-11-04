@@ -1181,6 +1181,8 @@ fn recipe_problem(g: &Generation, factory: &str, args: &[(String, Json)]) -> Opt
 /// Run a session script (a JSON array of operations) with paths relative to its directory, writing the event log to
 /// `sink` as JSON lines; the metrics are returned, one JSON line per snapshot.
 pub fn run_script<'c>(compile: Compile<'c>, script: &Path, sink: &'c mut (dyn std::io::Write + Send), frames: Option<&'c mut (dyn std::io::Write + Send)>) -> Result<Vec<String>, String> {
+    let _output_drain = fortis_runtime::output::Drain;
+    let _ = fortis_runtime::telemetry::mode();
     let text = std::fs::read_to_string(script).map_err(|e| format!("{}: {e}", script.display()))?;
     let ops = match Json::parse(&text)? {
         Json::Arr(xs) => xs,

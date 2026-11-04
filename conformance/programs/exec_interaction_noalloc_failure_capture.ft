@@ -2,8 +2,8 @@
 // requires: runtime
 // reports: observation-frame:schema=Check,outcome=success|observation-frame:schema=Check,outcome=failure
 // covers: LANG-11-03, LANG-13-02, LANG-10-01
-// Programme 16, interaction `noalloc` + failure + capture: a `noalloc try` function observed with trivial fields
-// captures on its success and failure paths and fails with a payload of trivial fields; nothing allocates.
+// Programme 16, failure + capture: the bounded body and payload do not allocate, but the current native
+// observation frame does (11.4, X-761). The matching noalloc policy rejection is e2_plan_observe_failure_capture.
 import fortis.host { Console }
 
 export error TooBig {
@@ -18,7 +18,7 @@ observation Check {
 }
 
 @observe(Check)
-noalloc try func checked(n: Int<0..1000>) Int {
+try func checked(n: Int<0..1000>) Int {
   capture input = n
   if n > 100 {
     capture limit = 100

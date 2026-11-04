@@ -1,0 +1,11 @@
+// accept
+// covers: LANG-10-01, LANG-11-09
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+error C { code: "unit.c"
+}
+aspect pass[R]() { on failure(f: Failure) R { fail move f } }
+@pass()
+try func work() Int fails A { fail A() }

@@ -1,0 +1,27 @@
+// accept
+// requires: runtime
+// execute: 1|1
+// B5 verified D-252 on both checkers and all three backends.
+import fortis.host { Host }
+
+enum Light derive Equatable {
+  Red
+  Amber
+
+  export pure func code(self) Int {
+    return match self {
+      Red => 1
+      Amber => 2
+    }
+  }
+}
+
+export func main(args: List[String]) Void {
+  let caps = Host.capabilities()
+  let mut lights: List[Light] = List.default()
+  editable lights.push(Light.Red)
+  for l in lights {
+    caps.console.print("${l.code()}")
+  }
+  caps.console.print("${lights.get(0)?.code() ?? 0}")
+}

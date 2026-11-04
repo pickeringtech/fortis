@@ -1,0 +1,650 @@
+[
+  {
+    "name": "plain_argument",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc apply(op: fn(Int) Int) Int => op(1)\nfunc main(console: Console) {\nlet base = 2\nlet mut f: fn(Int) Int = fn[base](x: Int) Int => Int.saturatingAdd(x, base)\nlet n = apply(f)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "plain_return",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc make() fn(Int) Int { let base = 2\nreturn fn[base](x: Int) Int => Int.saturatingAdd(x, base) }\nfunc main(console: Console) {\nlet mut f = make()\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "plain_local",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet base = 2\nlet mut f: fn(Int) Int = fn[base](x: Int) Int => Int.saturatingAdd(x, base)\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "plain_record",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet base = 2\nlet mut holder: { work: fn(Int) Int } = { work: fn[base](x: Int) Int => Int.saturatingAdd(x, base) }\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "plain_class",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export work: fn(Int) Int }\nfunc main(console: Console) {\nlet base = 2\nlet mut holder = Holder(work: fn[base](x: Int) Int => Int.saturatingAdd(x, base))\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "plain_tuple",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet base = 2\nlet holder: (fn(Int) Int, Int) = (fn[base](x: Int) Int => Int.saturatingAdd(x, base), 0)\nlet (first, tag) = move holder\nlet mut f = move first\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "plain_list",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet base = 2\nlet mut holder: List[fn(Int) Int] = List.of(fn[base](x: Int) Int => Int.saturatingAdd(x, base))\nlet n = match holder.pop() { present(first) => { let mut f = move first\n give f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "plain_optional",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet base = 2\nlet initial: fn(Int) Int = fn[base](x: Int) Int => Int.saturatingAdd(x, base)\nlet holder: (fn(Int) Int)? = present(move initial)\nlet n = match move holder { present(first) => { let mut f = move first\n give f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "plain_generic_holder",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder[F] { export work: F }\nfunc main(console: Console) {\nlet base = 2\nlet mut holder = Holder[fn(Int) Int](work: fn[base](x: Int) Int => Int.saturatingAdd(x, base))\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "try_argument",
+    "input": {
+      "source": "import fortis.host { Console }\ntry func apply(op: try fn(Int) Int) Int => op(1) or fail\ntry func main(console: Console) {\nlet mut f: try fn(Int) Int = try fn(x: Int) Int => Int.add(x, 2) or fail\nlet n = apply(f) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "try_return",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc make() try fn(Int) Int { return try fn(x: Int) Int => Int.add(x, 2) or fail }\ntry func main(console: Console) {\nlet mut f = make()\nlet n = f(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "try_local",
+    "input": {
+      "source": "import fortis.host { Console }\ntry func main(console: Console) {\nlet mut f: try fn(Int) Int = try fn(x: Int) Int => Int.add(x, 2) or fail\nlet n = f(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "try_record",
+    "input": {
+      "source": "import fortis.host { Console }\ntry func main(console: Console) {\nlet mut holder: { work: try fn(Int) Int } = { work: try fn(x: Int) Int => Int.add(x, 2) or fail }\nlet n = (holder.work)(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "try_class",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export work: try fn(Int) Int }\ntry func main(console: Console) {\nlet mut holder = Holder(work: try fn(x: Int) Int => Int.add(x, 2) or fail)\nlet n = (holder.work)(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "try_tuple",
+    "input": {
+      "source": "import fortis.host { Console }\ntry func main(console: Console) {\nlet holder: (try fn(Int) Int, Int) = (try fn(x: Int) Int => Int.add(x, 2) or fail, 0)\nlet (first, tag) = move holder\nlet mut f = move first\nlet n = f(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "try_list",
+    "input": {
+      "source": "import fortis.host { Console }\ntry func main(console: Console) {\nlet mut holder: List[try fn(Int) Int] = List.of(try fn(x: Int) Int => Int.add(x, 2) or fail)\nlet n = match holder.pop() { present(first) => { let mut f = move first\n give f(1) or fail }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "try_optional",
+    "input": {
+      "source": "import fortis.host { Console }\ntry func main(console: Console) {\nlet initial: try fn(Int) Int = try fn(x: Int) Int => Int.add(x, 2) or fail\nlet holder: (try fn(Int) Int)? = present(move initial)\nlet n = match move holder { present(first) => { let mut f = move first\n give f(1) or fail }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "try_generic_holder",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder[F] { export work: F }\ntry func main(console: Console) {\nlet mut holder = Holder[try fn(Int) Int](work: try fn(x: Int) Int => Int.add(x, 2) or fail)\nlet n = (holder.work)(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_argument",
+    "input": {
+      "source": "import fortis.host { Console }\nasync func apply(op: async fn(Int) Int) Int => await op(1)\nasync func main(console: Console) {\nlet mut f: async fn(Int) Int = async fn(x: Int) Int => Int.saturatingAdd(x, 2)\nlet n = await apply(f)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_return",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc make() async fn(Int) Int { return async fn(x: Int) Int => Int.saturatingAdd(x, 2) }\nasync func main(console: Console) {\nlet mut f = make()\nlet n = await f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_local",
+    "input": {
+      "source": "import fortis.host { Console }\nasync func main(console: Console) {\nlet mut f: async fn(Int) Int = async fn(x: Int) Int => Int.saturatingAdd(x, 2)\nlet n = await f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_record",
+    "input": {
+      "source": "import fortis.host { Console }\nasync func main(console: Console) {\nlet mut holder: { work: async fn(Int) Int } = { work: async fn(x: Int) Int => Int.saturatingAdd(x, 2) }\nlet n = await (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_class",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export work: async fn(Int) Int }\nasync func main(console: Console) {\nlet mut holder = Holder(work: async fn(x: Int) Int => Int.saturatingAdd(x, 2))\nlet n = await (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_tuple",
+    "input": {
+      "source": "import fortis.host { Console }\nasync func main(console: Console) {\nlet holder: (async fn(Int) Int, Int) = (async fn(x: Int) Int => Int.saturatingAdd(x, 2), 0)\nlet (first, tag) = move holder\nlet mut f = move first\nlet n = await f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_list",
+    "input": {
+      "source": "import fortis.host { Console }\nasync func main(console: Console) {\nlet mut holder: List[async fn(Int) Int] = List.of(async fn(x: Int) Int => Int.saturatingAdd(x, 2))\nlet n = match holder.pop() { present(first) => { let mut f = move first\n give await f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_optional",
+    "input": {
+      "source": "import fortis.host { Console }\nasync func main(console: Console) {\nlet initial: async fn(Int) Int = async fn(x: Int) Int => Int.saturatingAdd(x, 2)\nlet holder: (async fn(Int) Int)? = present(move initial)\nlet n = match move holder { present(first) => { let mut f = move first\n give await f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_generic_holder",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder[F] { export work: F }\nasync func main(console: Console) {\nlet mut holder = Holder[async fn(Int) Int](work: async fn(x: Int) Int => Int.saturatingAdd(x, 2))\nlet n = await (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_try_argument",
+    "input": {
+      "source": "import fortis.host { Console }\nasync try func apply(op: async try fn(Int) Int) Int => await op(1) or fail\nasync try func main(console: Console) {\nlet mut f: async try fn(Int) Int = async try fn(x: Int) Int => Int.add(x, 2) or fail\nlet n = await apply(f) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_try_return",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc make() async try fn(Int) Int { return async try fn(x: Int) Int => Int.add(x, 2) or fail }\nasync try func main(console: Console) {\nlet mut f = make()\nlet n = await f(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_try_local",
+    "input": {
+      "source": "import fortis.host { Console }\nasync try func main(console: Console) {\nlet mut f: async try fn(Int) Int = async try fn(x: Int) Int => Int.add(x, 2) or fail\nlet n = await f(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_try_record",
+    "input": {
+      "source": "import fortis.host { Console }\nasync try func main(console: Console) {\nlet mut holder: { work: async try fn(Int) Int } = { work: async try fn(x: Int) Int => Int.add(x, 2) or fail }\nlet n = await (holder.work)(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_try_class",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export work: async try fn(Int) Int }\nasync try func main(console: Console) {\nlet mut holder = Holder(work: async try fn(x: Int) Int => Int.add(x, 2) or fail)\nlet n = await (holder.work)(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_try_tuple",
+    "input": {
+      "source": "import fortis.host { Console }\nasync try func main(console: Console) {\nlet holder: (async try fn(Int) Int, Int) = (async try fn(x: Int) Int => Int.add(x, 2) or fail, 0)\nlet (first, tag) = move holder\nlet mut f = move first\nlet n = await f(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_try_list",
+    "input": {
+      "source": "import fortis.host { Console }\nasync try func main(console: Console) {\nlet mut holder: List[async try fn(Int) Int] = List.of(async try fn(x: Int) Int => Int.add(x, 2) or fail)\nlet n = match holder.pop() { present(first) => { let mut f = move first\n give await f(1) or fail }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_try_optional",
+    "input": {
+      "source": "import fortis.host { Console }\nasync try func main(console: Console) {\nlet initial: async try fn(Int) Int = async try fn(x: Int) Int => Int.add(x, 2) or fail\nlet holder: (async try fn(Int) Int)? = present(move initial)\nlet n = match move holder { present(first) => { let mut f = move first\n give await f(1) or fail }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "async_try_generic_holder",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder[F] { export work: F }\nasync try func main(console: Console) {\nlet mut holder = Holder[async try fn(Int) Int](work: async try fn(x: Int) Int => Int.add(x, 2) or fail)\nlet n = await (holder.work)(1) or fail\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "mut_argument",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc apply(op: editable fn mut(Int) Int) Int => op(1)\nfunc main(console: Console) {\nlet mut base = 2\nlet mut f: fn mut(Int) Int = fn mut[move base](x: Int) Int { base = Int.saturatingAdd(base, x)\n return base }\nlet n = apply(editable f)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "mut_return",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc make() fn mut(Int) Int { let mut base = 2\nreturn fn mut[move base](x: Int) Int { base = Int.saturatingAdd(base, x)\n return base } }\nfunc main(console: Console) {\nlet mut f = make()\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "mut_local",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet mut base = 2\nlet mut f: fn mut(Int) Int = fn mut[move base](x: Int) Int { base = Int.saturatingAdd(base, x)\n return base }\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "mut_record",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet mut base = 2\nlet mut holder: { work: fn mut(Int) Int } = { work: fn mut[move base](x: Int) Int { base = Int.saturatingAdd(base, x)\n return base } }\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "mut_class",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export work: fn mut(Int) Int }\nfunc main(console: Console) {\nlet mut base = 2\nlet mut holder = Holder(work: fn mut[move base](x: Int) Int { base = Int.saturatingAdd(base, x)\n return base })\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "mut_tuple",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet mut base = 2\nlet holder: (fn mut(Int) Int, Int) = (fn mut[move base](x: Int) Int { base = Int.saturatingAdd(base, x)\n return base }, 0)\nlet (first, tag) = move holder\nlet mut f = move first\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "mut_list",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet mut base = 2\nlet mut holder: List[fn mut(Int) Int] = List.of(fn mut[move base](x: Int) Int { base = Int.saturatingAdd(base, x)\n return base })\nlet n = match holder.pop() { present(first) => { let mut f = move first\n give f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "mut_optional",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet mut base = 2\nlet initial: fn mut(Int) Int = fn mut[move base](x: Int) Int { base = Int.saturatingAdd(base, x)\n return base }\nlet holder: (fn mut(Int) Int)? = present(move initial)\nlet n = match move holder { present(first) => { let mut f = move first\n give f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "mut_generic_holder",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder[F] { export work: F }\nfunc main(console: Console) {\nlet mut base = 2\nlet mut holder = Holder[fn mut(Int) Int](work: fn mut[move base](x: Int) Int { base = Int.saturatingAdd(base, x)\n return base })\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "once_argument",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc consume(s: owned String) Int => s.byteCount()\nfunc apply(op: owned fn once(Int) Int) Int => move op(1)\nfunc main(console: Console) {\nlet word = \"ab\" as String\nlet mut f: fn once(Int) Int = fn once[move word](x: Int) Int => Int.saturatingAdd(consume(move word), x)\nlet n = apply(move f)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "once_return",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc consume(s: owned String) Int => s.byteCount()\nfunc make() fn once(Int) Int { let word = \"ab\" as String\nreturn fn once[move word](x: Int) Int => Int.saturatingAdd(consume(move word), x) }\nfunc main(console: Console) {\nlet mut f = make()\nlet n = move f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "once_local",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc consume(s: owned String) Int => s.byteCount()\nfunc main(console: Console) {\nlet word = \"ab\" as String\nlet mut f: fn once(Int) Int = fn once[move word](x: Int) Int => Int.saturatingAdd(consume(move word), x)\nlet n = move f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "once_record",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc consume(s: owned String) Int => s.byteCount()\nfunc main(console: Console) {\nlet word = \"ab\" as String\nlet mut holder: { work: fn once(Int) Int } = { work: fn once[move word](x: Int) Int => Int.saturatingAdd(consume(move word), x) }\nlet { work: f } = move holder\nlet n = move f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "once_tuple",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc consume(s: owned String) Int => s.byteCount()\nfunc main(console: Console) {\nlet word = \"ab\" as String\nlet holder: (fn once(Int) Int, Int) = (fn once[move word](x: Int) Int => Int.saturatingAdd(consume(move word), x), 0)\nlet (first, tag) = move holder\nlet mut f = move first\nlet n = move f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "once_list",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc consume(s: owned String) Int => s.byteCount()\nfunc main(console: Console) {\nlet word = \"ab\" as String\nlet mut holder: List[fn once(Int) Int] = List.of(fn once[move word](x: Int) Int => Int.saturatingAdd(consume(move word), x))\nfor first in move holder { let f = move first\n console.print(\"${move f(1)}\") }\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "once_optional",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc consume(s: owned String) Int => s.byteCount()\nfunc main(console: Console) {\nlet word = \"ab\" as String\nlet initial: fn once(Int) Int = fn once[move word](x: Int) Int => Int.saturatingAdd(consume(move word), x)\nlet holder: (fn once(Int) Int)? = present(move initial)\nlet n = match move holder { present(first) => { let mut f = move first\n give move f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "dynamic_argument",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc apply(op: dynamic fn(Int) Int) Int => op(1)\nfunc main(console: Console) {\nlet base = 2\nlet mut f: dynamic fn(Int) Int = fn[base](x: Int) Int => Int.saturatingAdd(x, base)\nlet n = apply(f)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "dynamic_return",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc make() dynamic fn(Int) Int { let base = \"ab\" as String\nlet f: dynamic fn(Int) Int = fn[move base](x: Int) Int => Int.saturatingAdd(x, base.byteCount())\nreturn f }\nfunc main(console: Console) {\nlet mut f = make()\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "dynamic_local",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet base = 2\nlet mut f: dynamic fn(Int) Int = fn[base](x: Int) Int => Int.saturatingAdd(x, base)\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "dynamic_record",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet base = 2\nlet mut holder: { work: dynamic fn(Int) Int } = { work: fn[base](x: Int) Int => Int.saturatingAdd(x, base) }\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "dynamic_class",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export work: dynamic fn(Int) Int }\nfunc main(console: Console) {\nlet base = 2\nlet mut holder = Holder(work: fn[base](x: Int) Int => Int.saturatingAdd(x, base))\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "dynamic_tuple",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet base = 2\nlet holder: (dynamic fn(Int) Int, Int) = (fn[base](x: Int) Int => Int.saturatingAdd(x, base), 0)\nlet (first, tag) = move holder\nlet mut f = move first\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "dynamic_list",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet base = 2\nlet mut holder: List[dynamic fn(Int) Int] = List.of(fn[base](x: Int) Int => Int.saturatingAdd(x, base))\nlet n = match holder.pop() { present(first) => { let mut f = move first\n give f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "dynamic_optional",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet base = 2\nlet initial: dynamic fn(Int) Int = fn[base](x: Int) Int => Int.saturatingAdd(x, base)\nlet holder: (dynamic fn(Int) Int)? = present(move initial)\nlet n = match move holder { present(first) => { let mut f = move first\n give f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "dynamic_generic_holder",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder[F] { export work: F }\nfunc main(console: Console) {\nlet base = 2\nlet mut holder = Holder[dynamic fn(Int) Int](work: fn[base](x: Int) Int => Int.saturatingAdd(x, base))\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "generic_argument",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc identity[T](x: owned T) T => move x\nfunc apply(op: fn(owned Int) Int) Int => op(1)\nfunc main(console: Console) {\nlet mut f: fn(owned Int) Int = move identity\nlet n = apply(f)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "1"
+    ]
+  },
+  {
+    "name": "generic_return",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc identity[T](x: owned T) T => move x\nfunc make() fn(owned Int) Int { return move identity }\nfunc main(console: Console) {\nlet mut f = make()\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "1"
+    ]
+  },
+  {
+    "name": "generic_local",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc identity[T](x: owned T) T => move x\nfunc main(console: Console) {\nlet mut f: fn(owned Int) Int = move identity\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "1"
+    ]
+  },
+  {
+    "name": "generic_record",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc identity[T](x: owned T) T => move x\nfunc main(console: Console) {\nlet mut holder: { work: fn(owned Int) Int } = { work: move identity }\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "1"
+    ]
+  },
+  {
+    "name": "generic_class",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc identity[T](x: owned T) T => move x\nclass Holder { export work: fn(owned Int) Int }\nfunc main(console: Console) {\nlet mut holder = Holder(work: move identity)\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "1"
+    ]
+  },
+  {
+    "name": "generic_tuple",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc identity[T](x: owned T) T => move x\nfunc main(console: Console) {\nlet holder: (fn(owned Int) Int, Int) = (move identity, 0)\nlet (first, tag) = move holder\nlet mut f = move first\nlet n = f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "1"
+    ]
+  },
+  {
+    "name": "generic_list",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc identity[T](x: owned T) T => move x\nfunc main(console: Console) {\nlet mut holder: List[fn(owned Int) Int] = List.of(move identity)\nlet n = match holder.pop() { present(first) => { let mut f = move first\n give f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "1"
+    ]
+  },
+  {
+    "name": "generic_optional",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc identity[T](x: owned T) T => move x\nfunc main(console: Console) {\nlet initial: fn(owned Int) Int = move identity\nlet holder: (fn(owned Int) Int)? = present(move initial)\nlet n = match move holder { present(first) => { let mut f = move first\n give f(1) }\n null => 0 }\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "1"
+    ]
+  },
+  {
+    "name": "generic_generic_holder",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc identity[T](x: owned T) T => move x\nclass Holder[F] { export work: F }\nfunc main(console: Console) {\nlet mut holder = Holder[fn(owned Int) Int](work: move identity)\nlet n = (holder.work)(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "1"
+    ]
+  },
+  {
+    "name": "once_class",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export work: fn once(Int) Int }\nfunc consume(s: owned String) Int => s.byteCount()\nfunc main(console: Console) {\nlet word = \"ab\" as String\nlet holder = Holder(work: fn once[move word](x: Int) Int => Int.saturatingAdd(consume(move word), x))\nlet Holder(work: f) = move holder\nlet n = move f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "once_generic_holder",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder[F] where F: linear { export work: F }\nfunc consume(s: owned String) Int => s.byteCount()\nfunc main(console: Console) {\nlet word = \"ab\" as String\nlet holder = Holder[fn once(Int) Int](work: fn once[move word](x: Int) Int => Int.saturatingAdd(consume(move word), x))\nlet Holder(work: f) = move holder\nlet n = move f(1)\nconsole.print(\"${n}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  }
+]

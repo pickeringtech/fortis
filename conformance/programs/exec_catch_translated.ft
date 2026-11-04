@@ -1,0 +1,50 @@
+// execute: orders.bad_line|orders.missing|-1 -2
+// requires: runtime
+// covers: LANG-10-01, LANG-10-06
+// Translating a caught failure: report it, then fail with the declared kind; or chain it as the new failure's
+// cause with `annotate`, keeping its code (10.4, 10.6, D-904).
+import fortis.host { Console }
+
+export error Missing {
+  code: "orders.missing"
+}
+
+export error BadLine {
+  code: "orders.bad_line"
+}
+
+pure try func find(n: Int) Int {
+  if n < 0 {
+    fail Missing()
+  }
+  return n
+}
+
+try func translated(n: Int) Int fails BadLine {
+  let v = find(n) catch e {
+    report e
+    fail BadLine()
+  }
+  return v
+}
+
+pure try func chained(n: Int) Int {
+  let v = find(n) catch e {
+    fail annotate(move e, "finding a line")
+  }
+  return v
+}
+
+func main(console: Console) {
+  let a = translated(-1) catch e {
+    console.print(e.code)
+    report e
+    recover -1
+  }
+  let b = chained(-1) catch e {
+    console.print(e.code)
+    report e
+    recover -2
+  }
+  console.print("${a} ${b}")
+}

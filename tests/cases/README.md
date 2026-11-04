@@ -95,8 +95,8 @@ in both languages.
 
 `diagnostics/records.json` maps a record to its validity under the published diagnostic schema and
 Programme 7.1. It covers common fields, each diagnostic class's mandatory fields, the three proof
-statuses, severity and source positions. `diagnostics/malformed.json` carries six records the Python
-validator rejects and the Rust reader/validator accepts (D-640); only the Rust tests are ignored.
+statuses, severity and source positions. `diagnostics/malformed.json` covers malformed common fields, class identity and correction edits, plus valid
+kit and extension records. Both validators read the published schema and reject the same invalid rows (D-640).
 `diagnostics/wire.json` maps JSON values to the canonical wire spelling (PROG-DIA-05), including
 Unicode, control characters and signed 64-bit boundaries. Seeded properties exercise nested name
 scopes and Unicode round trips. These tests check records of all classes, not the other streams'
@@ -106,6 +106,12 @@ F1 extends both adapters with `record` (name/type pairs) and an optional refinem
 `types/structural.json` covers tuples, records, optional widening and nested container invariance;
 `types/checker_fixes.json` covers narrowing, branch hulls, bindings, calls and patterns;
 `names/member_namespace.json` checks all pairs of field, method and constant declarations, with distinct-name controls.
+`names/test_modules.json`'s `class_pattern_` cases check that a class pattern from another module, a tests/ module
+included, is E-NAM-004 when the class has a non-exported field (D-882), and is accepted in its own module or when
+every field is exported.
+`names/batch_lints.json` lists repository packages checked in one `fortisc check` run and, per target, the
+E-NAM-007 records it must give, a dependency's included, as when checked alone (D-898); the reference checks each
+target alone.
 
 Ownership tables (`ownership/`, LR 7):
 
@@ -209,12 +215,16 @@ Effect tables (`effects/`, LR 11.1 to 11.6):
 | `authorities.json` | A capability name with its core declaration or a local shadow | Authority verdict, checked for direct and Shared parameters and I/O admission |
 | `footprints.json` | Binding kind and direct or loan-mediated argument path | Caller effects and instantiated write footprint |
 | `capabilities.json` | Host capability creation context, entry status, direct call and parameters | Exact E-EFF-010 verdict for main, helpers, loops, callbacks, hooks, repeated calls and references |
+| `lambda_recovers.json` | A complete module whose lambda recovers a failure, with `recovers` written or not on the lambda, its caller or the callback parameter | Exact diagnostic-code set from both checkers (D-51.7); Rust also checks that each E-EFF-001 correction inserts `recovers ` before the lambda's `fn` or the function's `func` |
 
 Seeded properties cover summary union, evidence ordering, every one of the 256 effect subsets at synchronous and
 asynchronous call boundaries, same-contract contradiction handling, transitive contract forbids, and required versus
 excluded authority in parameters and callees. These adapters use in-memory signatures and declarations. Python's
 trusted effect metadata is cached on its first library operation rather than read when importing the analysis;
 unknown-module and data-only summaries need no effect-data files. Two Python tests pin lazy loading and caching.
+
+`types/type_parameter_methods.json` gives in-memory sources and the exact codes from both checkers for a method on a
+type parameter with and without a declaring bound (D-913), and for E-EFF-060's open-set explanation (D-915).
 
 `types/function_values.json` tests LR 8.1 and 9.7 through both checkers: each in-memory source has the exact set
 of expected diagnostic codes, with optional message text. It covers import forms, generic owners, methods,
@@ -231,3 +241,26 @@ adds native builds and exact failure-record agreement, including the original na
 `types/async_assignment.json` checks LR 8.4 async status and the unchanged try rules directly in both
 assignability functions, including optional, tuple, record, generic and function-result nesting.
 `types/rc4_r7.json` checks the D-749 conversion sites and the corrective diagnostic text through both checkers.
+
+`testing/` specifies the versioned user property protocol (LR 14, X-765 to X-767), separately from the unit
+property helpers. `domains.json` checks the same accepted and rejected domains in both checkers. `protocol.json`
+checks deterministic values, valid wire shapes and reductions in Python and the runtime shared by VM and native.
+`runners.json` drives the three actual adapters, including saved replay in clean directories, through the testing
+gate. Seeded properties cover type preservation, fresh inputs, mutation and total generation bounds.
+`step_budget.json` runs one program on the three runners with a whole-run allowance of steps (`input.file`,
+`input.steps`, the value of `FORTIS_TEST_STEPS`) and expects each test's `statuses` and the steps `taken`, with
+identical records on every runner (LR 14, X-870).
+
+`parser/examples_failures.json` takes a complete `source` and start rule and expects a Boolean parse verdict.
+`testing/examples_failures.json` takes `source` and expects the sorted unique diagnostic `codes` from both
+checkers. `testing/assertion_runtime.json` takes `source` and expects `passed` and `failed` counts, with optional
+`actual` and `expected` evidence strings and optional exact `line` and `column` positions. `formatter/failure_expectations.json` takes the old `source` and expects
+the rewritten `source`, preserving binding identity, grouping and evaluation order (LR 14, X-770 to X-774).
+
+`ownership/aggregate_targets.json` compares loan-bearing source and expected types directly through the ownership judgement. `ownership/g2_rules.json` checks aggregate regions, deferred loans, bare Void inference and owned-argument hint text in both checkers (X-754). Seeded properties check that optional and aggregate wrappers never turn a loan into an owned constituent.
+
+`names/unused_imports.json` maps source and strict lint selection to unused import records, following
+resolved binding identity in both name resolvers (LR 4.3, X-809).
+
+`diagnostics/package_load.json` supplies refused manifests and their complete records to both loaders
+(D-285, LR 4.1). `parser/keyword_records.json` pins complete syntax records before lowering (D-54.6, LR 3.4).

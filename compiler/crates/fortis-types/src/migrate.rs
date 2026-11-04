@@ -4,11 +4,12 @@
 //!   parameter in that position is `wanted` and every argument before it is positional (LR 5.8);
 //! - **R12**, an or-pattern: adjacent single-line arms with no guard, no bindings and the same body are merged into one
 //!   arm `A | B => body` (LR 9.8);
-//! - **R14**, a checked operator: `Int.add(a, b) or fail` (and `sub`, `mul`, `div`, `rem`, under any outcome operator)
+//! - **R14**, a checked operator: `Int.add(a, b) or fail` (and `sub`, `mul`, `div`, `rem`, `shiftLeft` and `shiftRight`, under any outcome operator)
 //!   is written `a + b or fail` where the operator would be unproved, so it is the same checked operation (LR 6.4);
 //! - **R15**, a bare variant: `Severity.Error` is written `Error` where the expected type is `Severity` and no
 //!   declaration is named `Error` (LR 9.7).
 //!
+//! X-780..784 add contextual text, optional failure and refined parsing rewrites in `typer::reading`.
 //! The checker finds R9, R14 and R15 while typing (`Typer::migrations`); R12 is found here, from the tree and the
 //! source. Only a module the checker accepts is rewritten, and the rewritten module must be accepted again
 //! (`fortis_fmt` checks it); an edit overlapping one already taken waits for the next round.
@@ -36,6 +37,17 @@ pub struct Edit {
     pub rule: &'static str,
 }
 
+/// Whether a `//` comment lies in the source from `from` up to `to` (line, column; columns count characters).
+fn comment_within(lines: &[&str], from: (usize, usize), to: (usize, usize)) -> bool {
+    (from.0..=to.0).any(|n| {
+        let line = lines.get(n - 1).copied().unwrap_or("");
+        let start = if n == from.0 { from.1 - 1 } else { 0 };
+        let end = if n == to.0 { to.1 - 1 } else { usize::MAX };
+        let span: String = line.chars().skip(start).take(end.saturating_sub(start)).collect();
+        span.contains("//")
+    })
+}
+
 /// The rewrites of an accepted module, with its records; none when the module has records.
 pub fn rewrites(parsed: &Parsed, file: &str, src: &str) -> (Vec<Record>, Vec<Edit>) {
     rewrites_in(parsed, src, crate::check::Unit::Alone(file))
@@ -53,15 +65,72 @@ pub fn rewrites_in(parsed: &Parsed, src: &str, unit: crate::check::Unit) -> (Vec
                 merge_arms(n, &lines, &mut out);
             }
         }
+        reading_steps(root, ty, &lines, &mut out);
         out
     });
     let mut edits = edits.unwrap_or_default();
     if !records.is_empty() {
         edits.clear();
     }
+    // These structural rewrites leave commented forms alone: no comment may be discarded.
+    edits.retain(|e| !matches!(e.rule, "R15-text" | "R18" | "R19") || !lines[e.from.0 - 1..e.to.0].iter().any(|line| line.contains("//")));
+    // R15 deletes the qualifier up to the variant: a comment inside that span would go with it (D-896).
+    edits.retain(|e| e.rule != "R15" || !comment_within(&lines, e.from, e.to));
     edits.sort();
     edits.dedup();
     (records, edits)
+}
+
+/// Two adjacent scalar bindings may collapse when the parsed Int is used exactly once, as the whole
+/// next statement's handled validation. No call, branch, move or cleanup can cross the parse (X-784).
+fn reading_steps(root: N, ty: &crate::typer::Typer, lines: &[&str], out: &mut Vec<Edit>) {
+    fn bare(mut n: N<'_>) -> N<'_> {
+        loop {
+            let ks = n.kids();
+            if ks.len() == 1 { if let Some(k) = ks[0].node() { n = k; continue; } }
+            return n;
+        }
+    }
+    fn handled(n: N<'_>) -> Option<N<'_>> {
+        let n = bare(n);
+        let ks = n.kids();
+        if n.name() != "outcomeExpr" || ks.len() != 3 || !ks[1].text_is("or") || !ks[2].text_is("fail") { return None; }
+        Some(bare(ks[0].node()?))
+    }
+    for block in root.find_all("block") {
+        let statements = block.child_nodes("statement");
+        for pair in statements.windows(2) {
+            let first = bare(pair[0]);
+            let next = bare(pair[1]);
+            if first.name() != "letStmt" || first.words().contains(&"mut") { continue; }
+            let Some(binding) = first.direct_tokens().into_iter().find(|t| t.kind == fortis_syntax::lexer::Kind::Lower) else { continue };
+            let Some(parse) = first.child_node("expr").and_then(handled) else { continue };
+            if !ty.text_integer_parses.contains(&parse.id()) { continue; }
+            // A statement `return expr` has its expression as a direct child; a let has its own expr too.
+            let Some(validation) = next.child_node("expr").and_then(handled) else { continue };
+            if !ty.refined_integer_validations.contains(&validation.id()) { continue; }
+            let Some(operand) = validation.kids()[0].node() else { continue };
+            let ots = operand.tokens();
+            if ots.len() != 1 || ots[0].text != binding.text { continue; }
+            let ft = first.tokens();
+            let nt = next.tokens();
+            if ft[0].line != ft.last().unwrap().line || nt[0].line != nt.last().unwrap().line { continue; }
+            // Include nested scopes and interpolation tokens conservatively: an interpolation mentioning the
+            // binding is still a use, even though the lexer represents the whole string as one token.
+            if block.tokens().iter().filter(|t| t.line >= nt[0].line).any(|t| {
+                (t.line, t.col) != (ots[0].line, ots[0].col)
+                    && (t.text == binding.text || (matches!(t.kind, fortis_syntax::lexer::Kind::Str | fortis_syntax::lexer::Kind::Raw) && t.text.contains(&binding.text)))
+            }) { continue; }
+            let Some(text) = parse.kids()[0].node() else { continue };
+            let before = source_of(next, lines);
+            let offset = ots[0].col - nt[0].col;
+            let chars: Vec<_> = before.chars().collect();
+            let prefix: String = chars[..offset].iter().collect();
+            let suffix: String = chars[offset + binding.text.chars().count()..].iter().collect();
+            let replacement = format!("{prefix}({}){suffix}", source_of(text, lines));
+            out.push(Edit { from: (ft[0].line, ft[0].col), to: (nt.last().unwrap().line, crate::decls::tok_end(nt.last().unwrap())), text: replacement, rule: "R19" });
+        }
+    }
 }
 
 /// Runs of adjacent arms that may be one or-pattern arm (R12): each alone on its line, consecutive lines, no guard,

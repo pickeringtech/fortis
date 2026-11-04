@@ -6,7 +6,7 @@
   "handle": {
     "representation": "a Copy struct naming its root: the development root (FORTIS_DEV_ROOT, or a fresh temporary directory made on first use and removed when the run ends), a directory that lives for the program, or nothing (a confinement that refuses everything)",
     "ownership": "a copy is the same confinement; `subtree` returns a narrower one and never widens",
-    "created_by": "Host.capabilities(), called once by main (11.6); every other handle of this type is derived from that one"
+    "created_by": "Runtime entry parameters or one Host.capabilities() call in main (11.6); deterministic test parameters are the other creation point (14, X-817)."
   },
   "operations": {
     "readText": {
@@ -116,7 +116,8 @@
       },
       "effects": [
         "alloc",
-        "io"
+        "io",
+        "block"
       ],
       "failures": [],
       "allocation": "the narrower root's text, living for the program; the directory is created",
@@ -130,7 +131,8 @@
       "effects": [
         "alloc",
         "block",
-        "fail"
+        "fail",
+        "io"
       ],
       "failures": [
         "fs.closed",
@@ -147,7 +149,8 @@
       },
       "effects": [
         "block",
-        "fail"
+        "fail",
+        "io"
       ],
       "failures": [
         "fs.closed",
@@ -161,7 +164,10 @@
         "receiver": "the File, an editable loan",
         "result": "none"
       },
-      "effects": [],
+      "effects": [
+        "io",
+        "block"
+      ],
       "failures": [],
       "allocation": "none; closing twice has no effect and dropping an open File closes it",
       "cancellation": "not a cancellation point: the operation completes; a cancellation of the task is observed at its next await (12.4)"

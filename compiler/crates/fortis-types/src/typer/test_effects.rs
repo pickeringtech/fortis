@@ -7,6 +7,7 @@ fn libs() -> Libraries {
     Libraries {
         libs: vec![Library {
             modules: BTreeMap::new(),
+            test_modules: Default::default(), test_files: Default::default(),
         }],
     }
 }
@@ -62,7 +63,7 @@ fn check_callable(j: &Json, want: &Json) {
         let mut signature = sig(vec![]);
         signature.params = vec![(
             "callback".into(),
-            Type::Fn {
+            Type::Fn { deferred: Default::default(), failures: None,
                 params: vec![],
                 ret: Box::new(void()),
                 kind: "fn".into(),
@@ -218,6 +219,7 @@ fn check_footprint(j: &Json, want: &Json) {
     let mut t = typer(&sess);
     let env = env_new(None);
     env_set(&env, "value", int(), false, s(j, "kind"));
+    if let Some(kind) = j.get("closure_kind").and_then(Json::as_str) { t.lambda_kind.push(kind.into()); }
     let mut place = "value";
     if j.get("alias") == Some(&Json::Bool(true)) {
         t.own.add_loan("value", "editable", Some("child"), 1, 1);
@@ -459,7 +461,12 @@ mod claims {
     lr_11_2_recovers_nondet,
     lr_11_2_recovers_suspend,
     lr_11_2_recovers_block,
-    lr_11_2_recovers_recovers
+    lr_11_2_recovers_recovers,
+    lr_11_2_pure_fail,
+    lr_11_2_noalloc_fail,
+    lr_11_2_async_fail,
+    lr_11_2_recovers_fail,
+    lr_11_2_try_fail
     );
 }
 mod contracts {
@@ -559,6 +566,10 @@ mod footprints {
     lr_11_3_write_capture_editable_loan_path,
     lr_11_3_write_capture_move_direct,
     lr_11_3_write_capture_move_loan_path,
+    once_capture_move_direct,
+    once_capture_move_loan,
+    once_capture_copy_direct,
+    once_capture_copy_loan,
     lr_11_3_write_param_direct,
     lr_11_3_write_param_loan_path
     );
@@ -707,4 +718,21 @@ mod capabilities {
     lr_11_6_host_twice,
     lr_11_6_host_parameter
     );
+}
+
+fn check_summary_text(input: &Json, expect: &Json) {
+    let mut summary = Summary::default();
+    for row in input.get("terms").unwrap().as_arr().unwrap() {
+        let row = row.as_arr().unwrap();
+        let Json::Obj(claims) = &row[2] else { panic!("claims") };
+        let claims = claims.iter().map(|(e, c)| (e.clone(), c.as_str().unwrap().into())).collect();
+        summary.term(row[0].as_str().unwrap(), row[1].as_str().unwrap(), &claims);
+    }
+    let expected = expect.as_str().unwrap();
+    assert_eq!(summary.show(), expected);
+    assert_eq!(crate::effects::summaries_text(&BTreeMap::from([("function f".into(), summary)])), format!("function f: {expected} authorities [] needs_auth False fails {{}}\n"));
+}
+mod summary_text {
+    use super::*;
+    fortis_testkit::case_tests!("effects/summary_text.json", check_summary_text; empty, cleanup, claims, order_and_join);
 }

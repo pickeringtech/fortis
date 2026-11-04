@@ -1,0 +1,94 @@
+[
+  {
+    "name": "keyword_first",
+    "input": "func f(from: Int) {}",
+    "expect": [
+      {
+        "code": "E-SYN-002",
+        "class": "Syntax",
+        "message": "keyword 'from' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 1,
+        "column": 8,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "from"
+        }
+      }
+    ]
+  },
+  {
+    "name": "keyword_second",
+    "input": "func f(value: Int, return: Int) {}",
+    "expect": [
+      {
+        "code": "E-SYN-002",
+        "class": "Syntax",
+        "message": "keyword 'return' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 1,
+        "column": 20,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "return"
+        }
+      }
+    ]
+  },
+  {
+    "name": "keyword_multiline",
+    "input": "func f(\n    from: Int\n) {}",
+    "expect": [
+      {
+        "code": "E-SYN-002",
+        "class": "Syntax",
+        "message": "keyword 'from' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 2,
+        "column": 5,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "from"
+        }
+      }
+    ]
+  },
+  {
+    "name": "keyword_method",
+    "input": "class Box { func f(self, from: Int) {} }",
+    "expect": [
+      {
+        "code": "E-SYN-002",
+        "class": "Syntax",
+        "message": "keyword 'from' used as an identifier",
+        "rule": "LANG-03-04",
+        "file": "unit.ft",
+        "line": 1,
+        "column": 26,
+        "severity": "error",
+        "status": "violated",
+        "fields": {
+          "expected_tokens": [
+            "lowerIdent"
+          ],
+          "found_token": "from"
+        }
+      }
+    ]
+  }
+]

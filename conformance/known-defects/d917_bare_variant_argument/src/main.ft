@@ -1,0 +1,15 @@
+// D-917: `paint(Blue)` resolves to `Colour.Blue` though this module does not import `Colour`, because the
+// unrelated `Mood` declares a variant `Blue`: both checkers accept it and every backend prints `blue`. Without
+// `Mood`, the same call is E-NAM-001 (`Blue` is not declared), as LR 9.7 says outside a comparison: the enum must
+// be in scope, declared by the module or imported (D-905, X-840).
+import fortis.host { Console }
+import demo.d917.model { paint }
+
+enum Mood {
+  Blue
+  Happy
+}
+
+func main(console: Console) {
+  console.print(paint(Blue))
+}

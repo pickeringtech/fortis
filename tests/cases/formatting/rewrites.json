@@ -139,7 +139,7 @@
     "name": "lr6_13_string_literal",
     "input": "func f(s: StringView) String => String.from(\"hi\")\n",
     "expect": {
-      "text": "func f(s: StringView) String => \"hi\" as String\n",
+      "text": "func f(s: StringView) String => \"hi\"\n",
       "note": false
     }
   },
@@ -340,6 +340,22 @@
     "input": "enum Shade {\n  Dark\n  Light\n}\nfunc f() Shade {\n  let x: Shade = Shade.Light\n  return x\n}\n",
     "expect": {
       "text": "enum Shade {\n  Dark\n  Light\n}\nfunc f() Shade {\n  let x: Shade = Light\n  return x\n}\n",
+      "note": false
+    }
+  },
+  {
+    "name": "d895_match_move_call_stays",
+    "input": "import fortis.host { Console }\nerror Missing {\n  code: \"demo.missing\"\n}\nclass Box {\n  export n: Int\n}\nfunc make(console: Console) Box? {\n  console.print(\"make\")\n  return Box(n: 4)\n}\ntry func main(console: Console) {\n  let b = match move make(console) {\n    present(x) => move x\n    null => fail Missing()\n  }\n  console.print(\"n ${b.n}\")\n}\n",
+    "expect": {
+      "text": "import fortis.host { Console }\nerror Missing {\n  code: \"demo.missing\"\n}\nclass Box {\n  export n: Int\n}\nfunc make(console: Console) Box? {\n  console.print(\"make\")\n  return Box(n: 4)\n}\ntry func main(console: Console) {\n  let b = match move make(console) {\n    present(x) => move x\n    null => fail Missing()\n  }\n  console.print(\"n ${b.n}\")\n}\n",
+      "note": false
+    }
+  },
+  {
+    "name": "d896_variant_comment_kept",
+    "input": "import fortis.host { Console }\nenum Size {\n  Large\n  Small\n}\nfunc label(s: Size) String {\n  return match s {\n    Large => \"L\"\n    Small => \"S\"\n  }\n}\nfunc main(console: Console) {\n  let s: Size = Size.\n    // keep this comment\n    Large\n  console.print(label(s))\n}\n",
+    "expect": {
+      "text": "import fortis.host { Console }\nenum Size {\n  Large\n  Small\n}\nfunc label(s: Size) String {\n  return match s {\n    Large => \"L\"\n    Small => \"S\"\n  }\n}\nfunc main(console: Console) {\n  let s: Size = Size.\n  // keep this comment\n    Large\n  console.print(label(s))\n}\n",
       "note": false
     }
   }

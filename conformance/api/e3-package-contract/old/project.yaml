@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: e3.warnings
+version: 1.0.0
+exports: [api, rules]
+dependencies:
+  fortis: "1.0"

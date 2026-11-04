@@ -170,6 +170,45 @@ impl<'a, T: Clone> Clone for MaybeOwned<'a, T> {
     }
 }
 
+/// A pattern payload whose Fortis type is a loan may hold an owned fallback in an aggregate (7.9).
+/// Ending it destroys and traces only that owned value, in the caller's payload order (X-802; D-769).
+pub trait LoanPayload {
+    fn drop_payload(self, name: Option<&str>);
+}
+
+pub fn drop_loan_payload(value: impl LoanPayload, name: Option<&str>) {
+    value.drop_payload(name);
+}
+
+fn drop_owned_payload<T>(value: T, name: Option<&str>) {
+    if let Some(name) = name {
+        crate::trace::record(|| format!("drop {name}"));
+    }
+    drop(value);
+}
+
+impl<T: ?Sized> LoanPayload for &T {
+    fn drop_payload(self, _: Option<&str>) {}
+}
+impl<T: ?Sized> LoanPayload for &mut T {
+    fn drop_payload(self, _: Option<&str>) {}
+}
+impl<T> LoanPayload for MaybeOwned<'_, T> {
+    fn drop_payload(self, name: Option<&str>) {
+        if let Self::Owned(value) = self { drop_owned_payload(value, name); }
+    }
+}
+impl<T: LoanPayload> LoanPayload for Option<T> {
+    fn drop_payload(self, name: Option<&str>) {
+        if let Some(value) = self { value.drop_payload(name); }
+    }
+}
+impl<B: ToOwned + ?Sized> LoanPayload for std::borrow::Cow<'_, B> {
+    fn drop_payload(self, name: Option<&str>) {
+        if let Self::Owned(value) = self { drop_owned_payload(value, name); }
+    }
+}
+
 /// The present value of an optional, borrowed or owned, as a `MaybeOwned`: a borrowed `p ?? fallback` reads an
 /// optional that is a loan (`xs.get(i)`) or a value (`m.get(k)`, which copies), and the fallback is evaluated only
 /// in the `None` arm (5.7; D-246).

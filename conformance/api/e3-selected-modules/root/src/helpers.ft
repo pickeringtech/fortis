@@ -1,0 +1,8 @@
+// accept
+// covers: LANG-11-02
+import e3.dep.helpers { count }
+export func value() Int {
+  let mut n = count() // expect: E-EFF-080
+  n = 1
+  return n
+}

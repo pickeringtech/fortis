@@ -1,0 +1,10 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+async func work() Int { discard String.from("work")
+  return 7 }
+func choose(which: Bool) Future[Int]? => if which { give work() } else { give null }
+noalloc async func use() Int {
+  let pending = choose(true)
+  return match move pending { present(value) => await move value
+    null => 0 }
+}

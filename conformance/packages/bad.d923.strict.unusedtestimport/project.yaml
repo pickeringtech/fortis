@@ -1,0 +1,9 @@
+schema: fortis.project/v1
+name: bad.d923.strict.unusedtestimport
+version: 1.0.0
+entry: app
+exports: [app]
+dependencies:
+  fortis: "1.0"
+lint:
+  level: strict

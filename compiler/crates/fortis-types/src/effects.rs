@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fortis_syntax::Token;
+use crate::types::FailureSet;
 
 pub const EFFECTS: &[&str] = &["alloc", "io", "mutate", "nondet", "suspend", "block", "fail", "recovers"];
 pub const PURE_FORBIDS: &[&str] = &["io", "mutate", "nondet", "suspend", "block"];
@@ -79,6 +80,55 @@ pub fn effect_data() -> &'static BTreeMap<OpKey, Vec<String>> {
     })
 }
 
+/// Current target patterns which are not inline (X-812), shared with the reference checker.
+pub fn lowering_allocates(pattern: &str) -> bool {
+    use fortis_diag::Json;
+    static DATA: std::sync::OnceLock<BTreeSet<String>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        let path = fortis_names::library::repo_root().join("reference/library/lowering-effects.json");
+        let data = Json::parse(&std::fs::read_to_string(path).expect("lowering effects")).expect("lowering effect JSON");
+        assert_eq!(data.get("schema").and_then(Json::as_str), Some("fortis.lowering-effects/v1"));
+        data.get("allocating").and_then(Json::as_arr).expect("allocating patterns").iter()
+            .map(|row| row.as_str().expect("allocation pattern").to_string()).collect()
+    }).contains(pattern)
+}
+
+/// Dependent operations derived from Fortis library bodies; source freshness is checked by both unit suites.
+type ParametricRows = BTreeMap<OpKey, Vec<(String, String, BTreeMap<String, String>)>>;
+
+pub fn parametric_data() -> &'static ParametricRows { &parametric_metadata().1 }
+pub fn parametric_modules() -> &'static BTreeSet<String> { &parametric_metadata().0 }
+
+fn parametric_metadata() -> &'static (BTreeSet<String>, ParametricRows) {
+    use fortis_diag::Json;
+    static DATA: std::sync::OnceLock<(BTreeSet<String>, ParametricRows)> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        let path = fortis_names::library::repo_root().join("reference/library/parametric-effects.json");
+        let data = Json::parse(&std::fs::read_to_string(path).expect("parametric effects")).expect("parametric effect JSON");
+        assert_eq!(data.get("schema").and_then(Json::as_str), Some("fortis.parametric-effects/v1"));
+        let mut out: ParametricRows = BTreeMap::new();
+        let intrinsic_path = fortis_names::library::repo_root().join("reference/library/intrinsic-terms.json");
+        let intrinsic = Json::parse(&std::fs::read_to_string(intrinsic_path).expect("intrinsic terms")).expect("intrinsic term JSON");
+        assert_eq!(intrinsic.get("schema").and_then(Json::as_str), Some("fortis.intrinsic-terms/v1"));
+        for row in data.get("operations").and_then(Json::as_arr).expect("operations").iter()
+            .chain(intrinsic.get("operations").and_then(Json::as_arr).expect("intrinsic operations")) {
+            let r = row.as_arr().expect("operation");
+            assert_eq!(r.len(), 6);
+            let text = |i: usize| r[i].as_str().filter(|s| !s.is_empty()).expect("dependent operation name").to_string();
+            let owner = match &r[1] { Json::Null => None, _ => Some(text(1)) };
+            let Json::Obj(claims) = &r[5] else { panic!("claims") };
+            let claims = claims.iter().map(|(effect, claim)| {
+                assert!(EFFECTS.contains(&effect.as_str()));
+                (effect.clone(), claim.as_str().expect("claim").to_string())
+            }).collect();
+            out.entry((text(0), owner, text(2))).or_default().push((text(3), text(4), claims));
+        }
+        let Json::Obj(sources) = data.get("sources").expect("sources") else { panic!("sources") };
+        let modules = sources.keys().map(|p| p.trim_start_matches("library/").trim_end_matches(".ft").replace('/', ".")).collect();
+        (modules, out)
+    })
+}
+
 /// The standard package a module belongs to: the longest package name that is the module or prefixes it.
 pub fn owning_package<'p>(module: &str, packages: &'p [String]) -> Option<&'p String> {
     packages.iter().filter(|p| module == p.as_str() || module.starts_with(&format!("{p}."))).max_by_key(|p| p.len())
@@ -146,6 +196,12 @@ pub fn load_effect_data(dir: &std::path::Path, packages: &[String]) -> Result<BT
     Ok(rows)
 }
 
+#[derive(Clone, Debug)]
+pub struct Deferred {
+    pub poll: Summary,
+    pub destroy: Summary,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Summary {
     /// effect -> "proved" | "trusted", in the order effects were first added
@@ -153,16 +209,23 @@ pub struct Summary {
     pub footprint: BTreeSet<String>,
     pub sites: BTreeMap<String, Token>,
     pub authorities: BTreeSet<String>,
+    /// Opaque permissions: every authority except these; None is an exact summary.
+    pub authority_exclusions: Option<BTreeSet<String>>,
+    pub auth_paths: BTreeSet<String>,
     pub needs_auth: bool,
+    pub terms: BTreeMap<(String, String), BTreeMap<String, String>>,
     /// effects that are not certain (PROG-DIA-02, X-132): `possible` when only a callback's type permits the
     /// effect, `unknown` when it comes through a foreign `trusted` function that does not claim its absence; an
     /// effect absent here is certain (proved, or declared by a trusted summary)
     pub uncertain: BTreeMap<String, String>,
+    pub failures: FailureSet,
+    pub returned: Option<crate::types::Type>,
 }
 
 impl Summary {
     /// Add an effect that is not certain; a certain occurrence of the same effect, before or after, wins.
     pub fn add_uncertain(&mut self, effect: &str, label: &str, kind: &str, tok: Option<&Token>) {
+        if effect == "fail" { self.failures.open = true; }
         let certain = self.has(effect) && !self.uncertain.contains_key(effect);
         self.add_keeping(effect, label, tok);
         if !certain {
@@ -185,8 +248,14 @@ impl Summary {
         self.effects.iter().any(|(k, _)| k == e)
     }
     pub fn add(&mut self, effect: &str, label: &str, tok: Option<&Token>) {
+        if effect == "fail" { self.failures.open = true; }
         self.uncertain.remove(effect);
         self.add_keeping(effect, label, tok);
+    }
+    pub fn fails_with(&mut self, fs: &FailureSet, tok: Option<&Token>, label: &str) {
+        self.uncertain.remove("fail");
+        self.add_keeping("fail", label, tok);
+        self.failures = self.failures.join(fs);
     }
     fn add_keeping(&mut self, effect: &str, label: &str, tok: Option<&Token>) {
         match self.effects.iter_mut().find(|(k, _)| k == effect) {
@@ -202,6 +271,7 @@ impl Summary {
         }
     }
     pub fn imports(&mut self, other: &Summary, tok: Option<&Token>, skip: &[&str]) {
+        let saved_failures = self.failures.clone();
         for (e, lab) in &other.effects {
             if !skip.contains(&e.as_str()) {
                 match other.uncertain.get(e) {
@@ -210,10 +280,21 @@ impl Summary {
                 }
             }
         }
+        self.failures = if skip.contains(&"fail") { saved_failures } else { saved_failures.join(&other.failures) };
         self.authorities.extend(other.authorities.iter().cloned());
+        if let Some(excluded) = &other.authority_exclusions {
+            self.authority_exclusions = Some(match &self.authority_exclusions {
+                None => excluded.clone(), Some(own) => own.intersection(excluded).cloned().collect(),
+            });
+        }
+        self.auth_paths.extend(other.auth_paths.iter().cloned());
         self.needs_auth = self.needs_auth || other.needs_auth;
     }
+    pub fn may_use_authority(&self, key: &str) -> bool {
+        self.authorities.contains(key) || self.authority_exclusions.as_ref().is_some_and(|excluded| !excluded.contains(key))
+    }
     pub fn remove(&mut self, e: &str) {
+        if e == "fail" { self.failures = FailureSet::default(); }
         self.effects.retain(|(k, _)| k != e);
         self.sites.remove(e);
         self.uncertain.remove(e);
@@ -224,6 +305,28 @@ impl Summary {
 }
 
 impl Summary {
+    /// Equality in the finite summary lattice, excluding source witnesses and insertion order.
+    pub fn term(&mut self, parameter: &str, operation: &str, claims: &BTreeMap<String, String>) {
+        let constraints = self.terms.entry((parameter.into(), operation.into())).or_default();
+        for (effect, claim) in claims {
+            let old = constraints.entry(effect.clone()).or_insert_with(|| claim.clone());
+            if claim < old { *old = claim.clone(); }
+        }
+    }
+
+    pub fn constrain(&mut self, claims: &BTreeMap<String, String>) {
+        for (parameter, operation) in self.terms.keys().cloned().collect::<Vec<_>>() {
+            self.term(&parameter, &operation, claims);
+        }
+    }
+
+    pub fn same_facts(&self, other: &Self) -> bool {
+        self.failures == other.failures && self.effects.iter().cloned().collect::<BTreeMap<_, _>>() == other.effects.iter().cloned().collect::<BTreeMap<_, _>>()
+            && self.footprint == other.footprint && self.authorities == other.authorities
+            && self.authority_exclusions == other.authority_exclusions && self.auth_paths == other.auth_paths && self.needs_auth == other.needs_auth && self.uncertain == other.uncertain && self.terms == other.terms
+            && crate::future_effects::same_returned(self.returned.as_ref(), other.returned.as_ref())
+    }
+
     /// The reference's `Summary.show()`: effects sorted, `(trusted)` marked, then the write footprint.
     pub fn show(&self) -> String {
         let mut es: Vec<&(String, String)> = self.effects.iter().collect();
@@ -234,6 +337,22 @@ impl Summary {
             let fp: Vec<String> = self.footprint.iter().map(|f| format!("'{f}'")).collect();
             s.push_str(&format!(" footprint [{}]", fp.join(", ")));
         }
+        if !self.terms.is_empty() {
+            let terms: Vec<_> = self.terms.iter().map(|((parameter, operation), claims)| {
+                let mut term = format!("{parameter}.{operation}");
+                if !claims.is_empty() {
+                    let constraints: Vec<_> = claims.iter().map(|(e, c)| format!("{e}: {c}")).collect();
+                    term.push_str(&format!(" forbids {{{}}}", constraints.join(", ")));
+                }
+                term
+            }).collect();
+            s.push_str(&format!(" terms [{}]", terms.join(", ")));
+        }
+        if let Some(excluded) = &self.authority_exclusions {
+            let names: Vec<_> = excluded.iter().map(|a| format!("'{a}'")).collect();
+            s.push_str(&format!(" authority_permissions any except [{}]", names.join(", ")));
+        }
+        s.push_str(&crate::future_effects::returned_text(self.returned.as_ref()));
         s
     }
 }
@@ -243,7 +362,7 @@ pub fn summaries_text(summaries: &std::collections::BTreeMap<String, Summary>) -
     let mut out = String::new();
     for (label, s) in summaries {
         let auth: Vec<String> = s.authorities.iter().map(|a| format!("'{a}'")).collect();
-        out.push_str(&format!("{label}: {} authorities [{}] needs_auth {}\n", s.show(), auth.join(", "), if s.needs_auth { "True" } else { "False" }));
+        out.push_str(&format!("{label}: {} authorities [{}] needs_auth {} fails {}\n", s.show(), auth.join(", "), if s.needs_auth { "True" } else { "False" }, s.failures.show()));
     }
     out
 }
@@ -252,6 +371,12 @@ pub fn summaries_text(summaries: &std::collections::BTreeMap<String, Summary>) -
 /// `module`, with the Authority types its parameters take.
 pub fn library_summary(module: Option<&str>, owner: Option<&str>, name: &str, modifiers: &[String], implements_authority: bool, receiver: Option<&str>, authority_params: &BTreeSet<String>) -> Summary {
     let mut s = Summary::default();
+    if let Some(module) = module {
+        if let Some(terms) = parametric_data().get(&(module.into(), owner.map(str::to_string), name.into())) {
+            for (parameter, operation, claims) in terms { s.term(parameter, operation, claims); }
+        }
+    }
+
     let has = |m: &str| modifiers.iter().any(|x| x == m);
     if has("try") {
         s.add("fail", "trusted", None);
@@ -277,6 +402,11 @@ pub fn library_summary(module: Option<&str>, owner: Option<&str>, name: &str, mo
         s.add("io", "trusted", None);
         s.needs_auth = true;
         s.authorities.extend(authority_params.iter().cloned());
+        if implements_authority && receiver.is_some() { if let Some(owner) = owner { s.authorities.insert(owner.into()); } }
+    }
+    if module == Some("fortis.host") && owner == Some("File") {
+        s.needs_auth = false; // the opened handle retains its source authority (X-812)
+        s.authorities.insert("FileSystem".into());
     }
     if receiver == Some("editable self") && !has("pure") {
         s.footprint.insert("self".into());

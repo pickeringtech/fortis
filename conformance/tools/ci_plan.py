@@ -23,11 +23,14 @@ DOC_CHECKS = {"syntax", "plan", "cite", "terms", "hygiene"}
 DOC_STEPS = DOC_CHECKS | {"unit", "cargo-build-release", "docs", "docset", "website", "site", "libref", "limitations",
                          "showcase", "shapes", "checker"}
 CLASS_STEPS = {"process": DOC_CHECKS, "documentation": DOC_STEPS, "tests": {"unit", "cargo-test"}}
-CLASS_ORDER = ("process", "documentation", "tests", "full")
+CLASS_STEPS["coverage"] = {"unit", "cargo-build-release", "cargo-test", "test-coverage"}
+CLASS_ORDER = ("process", "documentation", "tests", "coverage", "full")
 
 # (full-match regular expression, class, why). This is the only path-to-impact table.
 # Unknown Markdown is deliberately not a catch-all: newly added areas need review.
 PATH_RULES = (
+    (r"(?:tests/(?:cases/(?:testing|diagnostics)/coverage\.json|python/property_testing/test_coverage[^/]*\.py)|compiler/crates/fortis-(?:vm|diag)/tests/coverage\.rs)",
+     "coverage", "coverage case tables and runner agreement"),
     (r"spikes/SP-01/README\.md", "full", "parity reads this ownership-corpus inventory"),
     (r"(?:README\.md|docs/(?:guide|agent)/.+\.(?:md|html|txt)|docs/Fortis_(?:Specification|Language_Reference|Platform_Specification|Delivery_Programme)\.md|skills/fortis-code/SKILL\.md)",
      "documentation", "docset/cite inventories, extract.DOCS and site.SPEC_PAGES"),
@@ -114,7 +117,7 @@ def plan(paths, cited=(), force_full=False):
     steps = [nm for nm, _, _ in gate.tier_steps("quick") if "full" in classes or nm in selected]
     build = "cargo-build-release" in steps
     # Small plans fit one Python shard. Documentation gets three toolchain shards;
-    # the full plan keeps today's 14-way split and build overlap unchanged.
+    # The full quick plan uses eleven toolchain shards and three Python shards.
     n, py = (14, 3) if "full" in classes else (4, 1) if build else (1, 1)
     return {"version": 1, "tier": "quick", "classes": [c for c in CLASS_ORDER if c in classes],
             "steps": steps, "build": build, "rust_tests": "cargo-test" in steps,

@@ -8,7 +8,7 @@ The documentation set is `README.md` and every Markdown file under `docs/guide` 
 
 - A `fortis` block starts with one marker, as in the Language Reference (section 0):
   - `// accept`, optionally `// accept (exit status N)`: `fortisc check` and the reference checker
-    (`bin/fortis check`) report nothing at all, and the program runs on all three backends: the definitional
+    (`bin/fortis check`) report no errors and agree on any baseline warnings, and the program runs on all three backends: the definitional
     interpreter (`bin/fortis run`), the development VM (`fortisc vm`) and native code (`fortisc build`, then the
     executable). Each backend must exit with status N (0 when not given) and print the same standard output, and
     when the next fenced block is an `output` block the output must be exactly its text; a program that prints
@@ -21,11 +21,13 @@ The documentation set is `README.md` and every Markdown file under `docs/guide` 
     called `example.ft` (or its `// file:` name) in both.
   - `// illustrative`: a shape with placeholders, not a program. It must not parse as a module, so that no
     complete program escapes being run.
-  A second line `// file: NAME.ft` names a single module; `// file: PKG/src/PATH.ft` makes the block a module of
+  A second line `// file: NAME.ft` names a single module; `// file: PKG/src/PATH.ft` (or `PKG/tests/PATH.ft`, a test-only module) makes the block a module of
   the package `PKG`, whose manifest is a `yaml` block starting `# file: PKG/project.yaml`. A package is checked,
   run (from its `entry`) and tested as a directory, with every block of one page that names it; its `output`
   block follows its last block.
 - A `yaml` block is either a package manifest (`# file: …`) or starts `# illustrative`.
+- A `text` block whose first line is `# file: PKG/tests/snapshots/MODULE.NAME.txt` is a snapshot file of the package
+  `PKG` (LR 14, X-860): the rest of the block, with a final newline, is written there before the package is tested.
 - An `output` or `records` block belongs to the `fortis` block before it (only blank lines between).
 
 Every check is attributed to the tool it judges: `checker` (the two static checkers), `interpreter`, `vm`,
@@ -264,11 +266,11 @@ def collect(pages):
                 src = "\n".join(b["lines"]) + "\n"
                 fx = {"id": fid, "page": page, "line": b["start"], "verdict": verdict, "codes": codes, "exit": status, "expect": expect, "src": src,
                       "source": hashlib.sha256(src.encode("utf-8")).hexdigest()[:12]}
-                if name and "/" in name and not re.fullmatch(r"[a-z][a-z0-9_.]*/src/(?:[a-z_][a-z0-9_]*/)*[a-z_][a-z0-9_]*\.ft", name):
-                    # a module of a package is a canonical `.ft` path under src/, the only files the checkers load
-                    problems.append({"id": fid, "line": b["start"], "detail": f"`// file: {name}` is not a canonical module path PKG/src/PATH.ft"})
+                if name and "/" in name and not re.fullmatch(r"[a-z][a-z0-9_.]*/(?:src|tests)/(?:[a-z_][a-z0-9_]*/)*[a-z_][a-z0-9_]*\.ft", name):
+                    # a module of a package is a canonical `.ft` path under src/ or tests/, the only files the checkers load
+                    problems.append({"id": fid, "line": b["start"], "detail": f"`// file: {name}` is not a canonical module path PKG/src/PATH.ft or PKG/tests/PATH.ft"})
                     continue
-                if name and "/src/" in name:
+                if name and ("/src/" in name or "/tests/" in name):
                     pkg = name.split("/")[0]
                     p = packages.setdefault(pkg, {"id": f"{page}#{pkg}", "page": page, "line": b["start"], "package": pkg, "files": {}, "blocks": [], "expect": None, "manifest": None})
                     if name in p["files"]:
@@ -293,6 +295,14 @@ def collect(pages):
                     p["manifest"] = "\n".join(b["lines"][1:]) + "\n"
                 elif not first.startswith("# illustrative"):
                     problems.append({"id": f"{page}:{b['start']}", "line": b["start"], "detail": "a yaml block must start `# file: PKG/project.yaml` or `# illustrative`"})
+            elif b["lang"] == "text" and b["lines"] and re.match(r"^#\s*file:", b["lines"][0]):
+                # a package's snapshot file (LR 14, X-860), written beside its modules
+                fm = re.match(r"^#\s*file:\s*([a-z][a-z0-9_.]*)/tests/snapshots/([A-Za-z0-9][A-Za-z0-9._-]*\.txt)\s*$", b["lines"][0])
+                if not fm:
+                    problems.append({"id": f"{page}:{b['start']}", "line": b["start"], "detail": "a `text` block with `# file:` is a snapshot file, `# file: PKG/tests/snapshots/MODULE.NAME.txt`"})
+                    continue
+                p = packages.setdefault(fm.group(1), {"id": f"{page}#{fm.group(1)}", "page": page, "line": b["start"], "package": fm.group(1), "files": {}, "blocks": [], "expect": None, "manifest": None})
+                p.setdefault("snapshots", {})[f"{fm.group(1)}/tests/snapshots/{fm.group(2)}"] = "\n".join(b["lines"][1:]) + "\n"
         for b in blocks:
             if b["lang"] in ("output", "records") and not b.get("owned"):
                 problems.append({"id": f"{page}:{b['start']}", "line": b["start"], "detail": f"an `{b['lang']}` block that follows no fortis block"})
@@ -301,7 +311,8 @@ def collect(pages):
                 problems.append({"id": p["id"], "line": p["line"], "detail": f"package {pkg} has no `# file: {pkg}/project.yaml` block"})
                 continue
             verdicts = {b["verdict"] for b in p["blocks"]}
-            p["source"] = hashlib.sha256((p["manifest"] + "".join(p["files"][k] for k in sorted(p["files"]))).encode("utf-8")).hexdigest()[:12]
+            snapshots = p.get("snapshots", {})
+            p["source"] = hashlib.sha256((p["manifest"] + "".join(p["files"][k] for k in sorted(p["files"])) + "".join(k + snapshots[k] for k in sorted(snapshots))).encode("utf-8")).hexdigest()[:12]
             p["verdict"] = "reject" if "reject" in verdicts else "accept"
             if "reject" in verdicts and "accept" in verdicts:
                 # the release counts each `// accept` module as an example that runs; in a rejected package it never would
@@ -315,7 +326,7 @@ def destinations(fx):
     """The files a fixture writes, and its native executable."""
     if "package" in fx:
         d = os.path.join(WORK, slug(fx["page"]), "packages")
-        return [os.path.join(d, fx["package"]), os.path.join(WORK, "bin", fx["package"])] + [os.path.join(d, n) for n in fx["files"]]
+        return [os.path.join(d, fx["package"]), os.path.join(WORK, "bin", fx["package"])] + [os.path.join(d, n) for n in list(fx["files"]) + list(fx.get("snapshots", {}))]
     n = fx["id"].rsplit("#", 1)[1]
     return [os.path.join(WORK, slug(fx["page"]), f"{slug(fx['page'])}_{n}.ft"), os.path.join(WORK, "bin", f"{slug(fx['page'])}_{n}")]
 
@@ -335,10 +346,10 @@ def write_package(fx):
     shutil.rmtree(pdir, ignore_errors=True)
     os.makedirs(pdir, exist_ok=True)
     open(os.path.join(pdir, "project.yaml"), "w", encoding="utf-8").write(fx["manifest"])
-    for name, src in fx["files"].items():
+    for name, src in list(fx["files"].items()) + list(fx.get("snapshots", {}).items()):
         dest = os.path.join(d, name)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        open(dest, "w", encoding="utf-8").write(src)
+        open(dest, "w", encoding="utf-8", newline="").write(src)
     return pdir
 
 
@@ -505,9 +516,14 @@ def judge(fx):
                 checks.append(("docs", "the shown records block holds only records, one JSON object a line", not wbad, f"not records: {wbad[:3]}"))
                 checks.append(("checker", "the shown records are fortisc's", code == 1 and not bad and got == want, f"exit {code}: {head(json.dumps(got), 600)} {bad[:2]}", f"exit {code}: {json.dumps(got)} {bad}"))
         return finish(row, checks)
-    checks.append(("checker", "fortisc check reports nothing", not found, "; ".join(f"{r.get('code')}@{r.get('line')}: {head(r.get('message', ''), 100)}" for r in prod[:3]),
+    # Baseline warnings preserve acceptance (LR 4.3); TOOL entries and malformed severities still fail.
+    bad_prod = [r for r in prod if r.get('severity') != 'warning']
+    bad_ref = [r for r in refrecs if r.get('severity') != 'warning']
+    checks.append(("checker", "fortisc check reports no errors", not bad_prod, "; ".join(f"{r.get('code')}@{r.get('line')}: {head(r.get('message', ''), 100)}" for r in bad_prod[:3]),
                    whole(prod)))
-    checks.append(("checker", "the reference checker reports nothing", not ref, head(str(sorted(ref)), 300), f"{sorted(ref)}: {whole(refrecs)}"))
+    checks.append(("checker", "the reference checker reports no errors", not bad_ref, head(str(sorted(ref)), 300), f"{sorted(ref)}: {whole(refrecs)}"))
+    checks.append(("checker", "the checkers agree on baseline warnings", found == ref,
+                   f"fortisc {sorted(found)}, reference {sorted(ref)}"))
     main = any(has_main(s) for s in srcs)
     tests = any(has_tests(s) for s in srcs)
     if is_pkg:

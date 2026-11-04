@@ -84,9 +84,11 @@ impl<K: Hash + Eq + Clone, V> OrderedMap<K, V> {
     }
 }
 
+/// Two maps are equal when they hold as many entries and each key of one finds an equal value in the other: insertion
+/// order does not count, and a set compares its items the same way (6.7, X-851; D-946).
 impl<K: Hash + Eq + Clone + PartialEq, V: PartialEq> PartialEq for OrderedMap<K, V> {
     fn eq(&self, o: &Self) -> bool {
-        self.entries == o.entries
+        self.entries.len() == o.entries.len() && self.entries.iter().all(|(k, v)| o.get::<K>(k) == Some(v))
     }
 }
 
@@ -312,5 +314,44 @@ mod tests {
     fn joined_len_within_int_max() {
         let a: Vec<()> = vec![(); 3];
         assert_eq!(super::joined_len(&a, &a), 6);
+    }
+
+    fn map(entries: &[(i64, i64)]) -> super::OrderedMap<i64, i64> {
+        let mut m = super::OrderedMap::new();
+        for (k, v) in entries {
+            m.set(*k, *v);
+        }
+        m
+    }
+
+    fn set(items: &[i64]) -> super::OrderedSet<i64> {
+        let mut s = super::OrderedSet::new();
+        for x in items {
+            s.add(*x);
+        }
+        s
+    }
+
+    /// D-946: maps and sets are equal by their entries, whatever order they were inserted in (6.7, X-851).
+    #[test]
+    fn map_and_set_equality_ignores_insertion_order() {
+        assert!(map(&[(1, 10), (2, 20)]) == map(&[(2, 20), (1, 10)]));
+        assert!(map(&[]) == map(&[]));
+        assert!(map(&[(1, 10)]) != map(&[(1, 11)]));
+        assert!(map(&[(1, 10)]) != map(&[(2, 10)]));
+        assert!(map(&[(1, 10)]) != map(&[(1, 10), (2, 20)]));
+        assert!(set(&[1, 2, 3]) == set(&[3, 1, 2]));
+        assert!(set(&[1, 2]) != set(&[1, 3]));
+        assert!(set(&[]) != set(&[1]));
+    }
+
+    /// D-945: a map shows `{key: value, …}` and a set `{item, …}` in first-insertion order (X-850).
+    #[test]
+    fn map_and_set_show_in_insertion_order() {
+        use crate::show::Show;
+        assert_eq!(map(&[(2, 20), (1, 10)]).show(), "{2: 20, 1: 10}");
+        assert_eq!(map(&[]).show(), "{}");
+        assert_eq!(set(&[3, 1]).show(), "{3, 1}");
+        assert_eq!(set(&[]).show(), "{}");
     }
 }

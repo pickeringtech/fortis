@@ -16,7 +16,7 @@ the `io` that a capability's method or an operation taking an `Authority` has, L
 documentation comment states (for a trusted intrinsic, that comment is its review record, LR 11.3). `--check`
 fails, writing nothing, when either committed page differs from what the library gives now; the gate runs it
 (the `libref` step), so a new library operation cannot reach the branch without its page being regenerated.
-Neither page holds an example.
+Attached examples are shown with their declaration; their source module checks and runs them (LR 14).
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
 OUT = os.path.join(ROOT, "docs", "agent", "library.md")
 OUT_GUIDE = os.path.join(ROOT, "docs", "guide", "library.md")
 EFFECT_DATA = os.path.join(ROOT, "reference", "library", "effects")
-PREVIEW = "> Preview: the core runtime inventory (LR 15) arrives in v0.4."
+PREVIEW = "> Preview: the remaining core runtime inventory (LR 15) arrives in v0.8."
 MODULES = [
     ("prelude", "imported into every module: the built-in types, the optional and outcome operations, the built-in interfaces", "LR 4.3, LR 6.2, LR 6.10"),
     ("text", "text building, scalars and graphemes", "LR 6.6"),
@@ -241,14 +241,25 @@ def model():
     return out
 
 
+def failure_cell(d):
+    """The viewer supplies checked identities; an unknown set is visibly open (X-805)."""
+    fs = d.get("failures")
+    if fs is None or not ("try" in d.get("modifiers", ()) or fs["open"] or fs["identities"]):
+        return ""
+    if fs["open"] and not fs["identities"]:
+        return "fails open"
+    return "fails {" + ", ".join(fs["identities"] + (["..."] if fs["open"] else [])) + "}" + (" (open)" if fs["open"] else "")
+
+
 def effect_cell(d):
     """Pure/noalloc claims, then effects: `pure`, `pure; alloc`, `fail; block, alloc`, `none` for neither."""
     claims, effs = d["_claims"], d["_effects"]
     if d["declaration"] not in ("method", "function", "func"):
         return "—"
-    if not claims and not effs:
-        return "none"
-    return ", ".join(claims) + ("; " if claims and effs else "") + ", ".join(effs)
+    text = ", ".join(claims) + ("; " if claims and effs else "") + ", ".join(effs)
+    failures = failure_cell(d)
+    if failures: text += ("; " if text else "") + failures
+    return text or "none"
 
 
 def sentence(text):
@@ -257,6 +268,12 @@ def sentence(text):
         return ""
     text = text[0].upper() + text[1:]
     return text if text[-1] in ".!?" else text + "."
+
+
+def example_lines(d):
+    """The viewer supplies the attached block; its source, not this extracted fragment, owns its scope."""
+    examples = d.get("examples", "")
+    return ["", f"Checked examples for `{d['name']}` (LR 14):", "", "```text", examples, "```", ""] if examples else []
 
 
 def agent_page(mods):
@@ -295,6 +312,7 @@ def agent_page(mods):
             doc = contract(d.get("doc"))
             if doc:
                 out += [doc, ""]
+            out += example_lines(d)
             if d["declaration"] == "enum":
                 out += ["Variants: " + ", ".join(f"`{v}`" for v in t["variants"]) + ".", ""]
             if t["members"]:
@@ -302,6 +320,8 @@ def agent_page(mods):
                 for m in t["members"]:
                     out.append(f"| `{cell(m['head'])}` | {effect_cell(m)} | {cell(contract(m.get('doc'))) or '—'} |")
                 out.append("")
+                for m in t["members"]:
+                    out += example_lines(m)
         if free:
             out += ["### Functions and aspects", "", "| Declaration | Effects | Contract |", "|---|---|---|"]
             for f in free:
@@ -310,6 +330,8 @@ def agent_page(mods):
                     doc = "the conformance corpus's fault-injection hook (LR 10.8); not part of the language"
                 out.append(f"| `{cell(f['head'])}` | {effect_cell(f)} | {cell(doc) or '—'} |")
             out.append("")
+            for f in free:
+                out += example_lines(f)
     return "\n".join(out).rstrip("\n") + "\n"
 
 
@@ -357,6 +379,7 @@ def guide_page(mods):
             doc = sentence(contract(d.get("doc")))
             if doc:
                 out += [doc, ""]
+            out += example_lines(d)
             if d["declaration"] == "enum":
                 out += ["Variants: " + ", ".join(f"`{v}`" for v in t["variants"]) + ".", ""]
             for m in t["members"]:
@@ -381,7 +404,7 @@ def guide_entry(d, doc=None):
     line = f"- `{head}`"
     if doc:
         line += f". {doc}"
-    return [line + ("" if effects == "—" else f" *Effects: {effects}.*")]
+    return [line + ("" if effects == "—" else f" *Effects: {effects}.*")] + example_lines(d)
 
 
 def generate():

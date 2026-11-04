@@ -1,0 +1,649 @@
+[
+  {
+    "name": "absent",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet inner: Int? = null\nlet x: (Int?)? = null\nconsole.print(\"${classify(x)}\")\n}\n"
+    },
+    "expect": [
+      "9"
+    ]
+  },
+  {
+    "name": "inner_absent",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet inner: Int? = null\nlet x: (Int?)? = present(inner)\nconsole.print(\"${classify(x)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "inner_present",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet inner: Int? = null\nlet x: (Int?)? = present(present(3))\nconsole.print(\"${classify(x)}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "assignment",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet inner: Int? = null\nlet mut x: (Int?)? = null\nx = inner\nconsole.print(\"${classify(x)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "binding",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet inner: Int? = null\nlet x: (Int?)? = inner\nconsole.print(\"${classify(x)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "argument",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet inner: Int? = null\nconsole.print(\"${classify(inner)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "return_value",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\nfunc wrap(x: Int?) (Int?)? { return x }\nfunc main(console: Console) {\nlet inner: Int? = null\nconsole.print(\"${classify(wrap(alias inner))}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "field",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\ntrivial class Box { value: (Int?)? }\nfunc main(console: Console) {\nlet inner: Int? = null\nlet box = Box(value: inner)\nconsole.print(\"${classify(box.value)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "list_element",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet inner: Int? = null\nlet xs: List[(Int?)?] = List.of(inner)\nfor x in xs { console.print(\"${classify(x)}\") }\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "generic_first",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\nfunc first[T](xs: List[T]) T? where T implements Copyable { let found = xs.get(0)\nreturn copy found }\nfunc main(console: Console) {\nlet xs: List[Int?] = List.of(null)\nconsole.print(\"${classify(first(xs))}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "generic_wrap",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\nfunc wrap[T](x: owned T) T? { return move x }\nfunc main(console: Console) {\nlet inner: Int? = null\nconsole.print(\"${classify(wrap(copy inner))}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "map_get",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet mut xs: Map[Int, Int?] = Map.default()\nxs.set(1, null)\nconsole.print(\"${classify(xs.get(1))}:${classify(xs.get(2))}\")\n}\n"
+    },
+    "expect": [
+      "7:9"
+    ]
+  },
+  {
+    "name": "coalesce",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet x: (Int?)? = present(null)\nlet y = x ?? present(4)\nconsole.print(\"${y ?? 7}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "if_layers",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet x: (Int?)? = present(null)\nif x != null { console.print(\"${x == null}\") }\n}\n"
+    },
+    "expect": [
+      "true"
+    ]
+  },
+  {
+    "name": "if_inner",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet x: (Int?)? = present(present(3))\nif x != null { if x != null { console.print(\"${x}\") } }\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "equality_print",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc main(console: Console) {\nlet a: (Int?)? = null\nlet b: (Int?)? = present(null)\nlet c: (Int?)? = present(present(3))\nconsole.print(\"${a == b}:${b == b}:${b == c}:${a}:${b}:${c}\")\n}\n"
+    },
+    "expect": [
+      "false:true:false:null:null:3"
+    ]
+  },
+  {
+    "name": "grouped_injection",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\n\nfunc main(console: Console) {\nlet inner: Int? = null\nlet x: (Int?)? = (inner)\nconsole.print(\"${classify(x)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "branch_injection",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\n\nfunc main(console: Console) {\nlet inner: Int? = null\nlet x: (Int?)? = if true { give inner } else { give inner }\nconsole.print(\"${classify(x)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "field_narrow",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\ntrivial class Box { value: (Int?)? }\nfunc main(console: Console) {\nlet box = Box(value: present(null))\nif box.value != null { console.print(\"${box.value == null}\") }\n}\n"
+    },
+    "expect": [
+      "true"
+    ]
+  },
+  {
+    "name": "copy_narrow",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\n\nfunc main(console: Console) {\nlet x: (Int?)? = present(null)\nif x != null { let y = copy x\nconsole.print(\"${y == null}\") }\n}\n"
+    },
+    "expect": [
+      "true"
+    ]
+  },
+  {
+    "name": "optional_map",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\n\nfunc mapOptional[T, U](value: T?, f: pure fn(T) U) U? where U: linear {\nreturn match value { present(x) => f(x)\nnull => null }\n}\nfunc main(console: Console) {\nlet x: Int? = 1\nlet y = mapOptional(x, fn(n) Int? => null)\nconsole.print(\"${classify(y)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "cursor",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\n\nfunc main(console: Console) {\nlet xs: List[Int?] = List.of(null, 3)\nlet mut cursor = alias xs.iterate()\nconsole.print(\"${classify(cursor.next())}:${classify(cursor.next())}:${classify(cursor.next())}\")\n}\n"
+    },
+    "expect": [
+      "7:3:9"
+    ]
+  },
+  {
+    "name": "pop",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\n\nfunc main(console: Console) {\nlet mut xs: List[Int?] = List.of(null)\nconsole.print(\"${classify(xs.pop())}:${classify(xs.pop())}\")\n}\n"
+    },
+    "expect": [
+      "7:9"
+    ]
+  },
+  {
+    "name": "map_remove",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\n\nfunc main(console: Console) {\nlet mut xs: Map[Int, Int?] = Map.default()\nxs.set(1, null)\nconsole.print(\"${classify(xs.remove(1))}:${classify(xs.remove(1))}\")\n}\n"
+    },
+    "expect": [
+      "7:9"
+    ]
+  },
+  {
+    "name": "three_layers",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\n\nfunc main(console: Console) {\nlet x: ((Int?)?)? = present(present(null))\nlet y = x ?? null\nconsole.print(\"${classify(y)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "guard_layers",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc guard(x: (Int?)?) Int { if x == null { return 9 }\nif x == null { return 7 }\nreturn x }\nfunc main(console: Console) {\nlet x: (Int?)? = present(null)\nconsole.print(\"${guard(x)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "joined_layers",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\n\nfunc main(console: Console) {\nlet x: ((Int?)?)? = present(present(null))\nif x != null { if true { if x == null { return } }\nconsole.print(\"${classify(x)}\") }\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "text_layers",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc classifyText(x: (String?)?) Int { return match x { present(y) => match y { present(t) => 3\nnull => 7 }\nnull => 9 } }\nfunc main(console: Console) {\nlet inner: String? = null\nlet x: (String?)? = copy inner\nconsole.print(\"${classifyText(x)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "map_keys",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\n\nfunc main(console: Console) {\nlet mut xs: Map[(Int?)?, Int] = Map.default()\nlet a: (Int?)? = null\nlet b: (Int?)? = present(null)\nxs.set(a, 1)\nxs.set(b, 2)\nconsole.print(\"${xs.get(a) ?? 0}:${xs.get(b) ?? 0}\")\n}\n"
+    },
+    "expect": [
+      "1:2"
+    ]
+  },
+  {
+    "name": "lazy_inner",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc fallback(console: Console) Int? { console.print(\"wrong fallback\")\nreturn 3 }\nfunc main(console: Console) {\nlet x: (Int?)? = present(null)\nlet y = x ?? fallback(console)\nconsole.print(\"${y ?? 7}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "optional_field",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\ntrivial class Box { value: Int? }\nfunc main(console: Console) {\nlet b: Box? = Box(value: null)\nconsole.print(\"${classify(b?.value)}\")\n}\n"
+    },
+    "expect": [
+      "7"
+    ]
+  },
+  {
+    "name": "cross_depth_equality",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\n\nfunc main(console: Console) {\nlet inner: Int? = null\nlet x: (Int?)? = present(inner)\nlet absent: (Int?)? = null\nconsole.print(\"${x == inner}:${inner == x}:${absent == inner}:${inner == absent}\")\n}\n"
+    },
+    "expect": [
+      "true:true:false:false"
+    ]
+  },
+  {
+    "name": "generic_equality",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc same[T](a: T?, b: T) Bool where T implements Equatable { return a == b }\nfunc main(console: Console) {\nlet inner: Int? = null\nlet x: (Int?)? = present(inner)\nlet absent: (Int?)? = null\nconsole.print(\"${same(x, inner)}:${same(absent, inner)}\")\n}\n"
+    },
+    "expect": [
+      "true:false"
+    ]
+  },
+  {
+    "name": "inferred_generic_join",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc classify(x: (Int?)?) Int {\n  return match x { present(y) => match y { present(n) => n\n    null => 7 }\n    null => 9 }\n}\n\nfunc choose[T](x: owned T, ok: Bool) T? {\n let result = if ok { give move x } else { give null }\n return move result\n}\nfunc main(console: Console) {\n let inner: Int? = null\n console.print(\"${classify(choose(copy inner, true))}:${classify(choose(copy inner, false))}\")\n}\n"
+    },
+    "expect": [
+      "7:9"
+    ]
+  },
+  {
+    "name": "outcome_layers",
+    "input": {
+      "source": "import fortis.host { Console }\nerror OuterAbsent {\n  code: \"d815.outer_absent\"\n}\nerror InnerAbsent {\n  code: \"d815.inner_absent\"\n}\ntry func outer(x: (Int?)?) Int? {\n  return match x { present(v) => v\n    null => fail OuterAbsent() }\n}\ntry func inner(x: Int?) Int {\n  return match x { present(v) => v\n    null => fail InnerAbsent() }\n}\ntry func both(x: (Int?)?) Int {\n  let value = outer(x) or fail\n  return inner(value) or fail\n}\nfunc main(console: Console) {\n  let a: (Int?)? = present(null)\n  let b: (Int?)? = null\n  let c: (Int?)? = present(present(3))\n  let av = both(a) catch e { report e\n    recover 7 }\n  let bv = both(b) catch e { report e\n    recover 9 }\n  let cv = both(c) catch e { report e\n    recover -1 }\n  console.print(\"${av}:${bv}:${cv}\")\n}\n"
+    },
+    "expect": [
+      "7:9:3"
+    ]
+  },
+  {
+    "name": "consuming_cursor",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Cursor[T] implements Consumer[T] where T: linear {\n  items: List[T]\n  export func next(editable self) T? => self.items.pop()\n}\nclass Bag[T] implements Consumable[T, Cursor[T]] where T: linear {\n  items: List[T]\n  export func consume(owned self) Cursor[T] {\n    let Bag(items: contents) = move self\n    return Cursor(items: move contents)\n  }\n}\nfunc main(console: Console) {\n  let bag = Bag(items: List[Int?].of(null, 3))\n  for item in move bag {\n    console.print(\"${item ?? 7}\")\n  }\n}\n"
+    },
+    "expect": [
+      "3",
+      "7"
+    ]
+  },
+  {
+    "name": "optional_outcome",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Missing {\n  code: \"d815.missing\"\n}\ntry func value(n: Int) Int {\n  if n == 0 { fail Missing() }\n  return n\n}\nrecovers func choose(n: Int, flag: Bool) Int {\n  let maybe: Outcome[Int]? = if flag { give value(n) } else { give null }\n  return match move maybe {\n    present(o) => o catch e { report e\n      recover 7 }\n    null => 9\n  }\n}\nfunc main(console: Console) {\n  console.print(\"${choose(3, true)}:${choose(0, true)}:${choose(0, false)}\")\n}\n"
+    },
+    "expect": [
+      "3:7:9"
+    ]
+  },
+  {
+    "name": "list_lookup_layers",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\n  let mut xs: List[Int?] = List.of(3)\n  console.print(\"${xs.get(0) ?? 0}\")\n  xs[0] = null\n  console.print(\"${xs.get(0) ?? 0}\")\n  console.print(\"${xs.get(9) ?? 0}\")\n  let a: Array[Int?, 1] = Array.filled(null)\n  console.print(\"${a.get(0) ?? 0}\")\n  console.print(\"${a.asView().get(0) ?? 0}\")\n}\n"
+    },
+    "expect": [
+      "3",
+      "null",
+      "0",
+      "null",
+      "null"
+    ]
+  },
+  {
+    "name": "named_optional_null",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Item derive Default, Equatable { value: Int }\ntype MaybeItem = Item?\nclass Hold derive Default { item: MaybeItem }\nfunc main(console: Console) {\n  let h = Hold.default()\n  console.print(\"${h.item == null}:${h.item != null}\")\n}\n"
+    },
+    "expect": [
+      "true:false"
+    ]
+  },
+  {
+    "name": "optional_or_fail",
+    "input": {
+      "source": "import fortis.host { Console }\nerror OuterAbsent {\n  code: \"d815.outer_absent\"\n}\nerror InnerAbsent {\n  code: \"d815.inner_absent\"\n}\ntry func outer(x: (Int?)?) Int? => x or fail OuterAbsent()\ntry func inner(x: Int?) Int => x or fail InnerAbsent()\ntry func both(x: (Int?)?) Int {\n  let value = outer(x) or fail\n  return inner(value) or fail\n}\nfunc main(console: Console) {\n  let missing: Int? = null\n  let a: (Int?)? = present(missing)\n  let b: (Int?)? = null\n  let c: (Int?)? = present(present(3))\n  let x = both(a) catch e { report e\n    recover 7 }\n  let y = both(b) catch e { report e\n    recover 9 }\n  let z = both(c) catch e { report e\n    recover 0 }\n  console.print(\"${x}:${y}:${z}\")\n}\n"
+    },
+    "expect": [
+      "7:9:3"
+    ]
+  },
+  {
+    "name": "null_context_binding_2",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth2(v0: (Int?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => 99 } } }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc main(console: Console) {\nlet a: (Int?)? = null\nlet b: (Int?)? = present(null)\nconsole.print(\"${depth2(a)}:${depth2(b)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_argument_2",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth2(v0: (Int?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => 99 } } }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc main(console: Console) {\nconsole.print(\"${depth2(null)}:${depth2(present(null))}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_return_2",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth2(v0: (Int?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => 99 } } }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc absent() (Int?)? => null\nfunc innerAbsent() (Int?)? => present(null)\nfunc main(console: Console) {\nconsole.print(\"${depth2(absent())}:${depth2(innerAbsent())}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_field_2",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth2(v0: (Int?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => 99 } } }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\ntrivial class Box { item: (Int?)? }\nfunc main(console: Console) {\nlet a = Box(item: null)\nlet b = Box(item: present(null))\nconsole.print(\"${depth2(a.item)}:${depth2(b.item)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_list_2",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth2(v0: (Int?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => 99 } } }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc main(console: Console) {\nlet xs: List[(Int?)?] = List.of(null, present(null))\nfor item in xs { console.print(\"${depth2(item)}\") }\n}\n"
+    },
+    "expect": [
+      "0",
+      "1"
+    ]
+  },
+  {
+    "name": "null_context_wrap_2",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth2(v0: (Int?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => 99 } } }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc wrap[T](value: owned T) T? { return present(move value) }\nfunc main(console: Console) {\nlet a: ((Int?)?)? = wrap(null)\nlet b: ((Int?)?)? = wrap(present(null))\nconsole.print(\"${depth3(a)}:${depth3(b)}\")\n}\n"
+    },
+    "expect": [
+      "1:2"
+    ]
+  },
+  {
+    "name": "null_context_first_2",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth2(v0: (Int?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => 99 } } }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc first[T](xs: List[T]) T? where T implements Copyable { let item = xs.get(0)\nreturn copy item }\nfunc main(console: Console) {\nlet a: List[(Int?)?] = List.of(null)\nlet b: List[(Int?)?] = List.of(present(null))\nconsole.print(\"${depth3(first(a))}:${depth3(first(b))}\")\n}\n"
+    },
+    "expect": [
+      "1:2"
+    ]
+  },
+  {
+    "name": "null_context_fallback_2",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth2(v0: (Int?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => 99 } } }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc main(console: Console) {\nlet absent: ((Int?)?)? = null\nlet a: (Int?)? = absent ?? null\nlet b: (Int?)? = absent ?? present(null)\nconsole.print(\"${depth2(a)}:${depth2(b)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_match_2",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth2(v0: (Int?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => 99 } } }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc main(console: Console) {\nlet a: (Int?)? = match true { true => null\nfalse => present(null) }\nlet b: (Int?)? = match false { true => null\nfalse => present(null) }\nconsole.print(\"${depth2(a)}:${depth2(b)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_binding_3",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc main(console: Console) {\nlet a: ((Int?)?)? = null\nlet b: ((Int?)?)? = present(null)\nconsole.print(\"${depth3(a)}:${depth3(b)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_argument_3",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc main(console: Console) {\nconsole.print(\"${depth3(null)}:${depth3(present(null))}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_return_3",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc absent() ((Int?)?)? => null\nfunc innerAbsent() ((Int?)?)? => present(null)\nfunc main(console: Console) {\nconsole.print(\"${depth3(absent())}:${depth3(innerAbsent())}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_field_3",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\ntrivial class Box { item: ((Int?)?)? }\nfunc main(console: Console) {\nlet a = Box(item: null)\nlet b = Box(item: present(null))\nconsole.print(\"${depth3(a.item)}:${depth3(b.item)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_list_3",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc main(console: Console) {\nlet xs: List[((Int?)?)?] = List.of(null, present(null))\nfor item in xs { console.print(\"${depth3(item)}\") }\n}\n"
+    },
+    "expect": [
+      "0",
+      "1"
+    ]
+  },
+  {
+    "name": "null_context_wrap_3",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc wrap[T](value: owned T) T? { return present(move value) }\nfunc main(console: Console) {\nlet a: (((Int?)?)?)? = wrap(null)\nlet b: (((Int?)?)?)? = wrap(present(null))\nconsole.print(\"${depth4(a)}:${depth4(b)}\")\n}\n"
+    },
+    "expect": [
+      "1:2"
+    ]
+  },
+  {
+    "name": "null_context_first_3",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc first[T](xs: List[T]) T? where T implements Copyable { let item = xs.get(0)\nreturn copy item }\nfunc main(console: Console) {\nlet a: List[((Int?)?)?] = List.of(null)\nlet b: List[((Int?)?)?] = List.of(present(null))\nconsole.print(\"${depth4(first(a))}:${depth4(first(b))}\")\n}\n"
+    },
+    "expect": [
+      "1:2"
+    ]
+  },
+  {
+    "name": "null_context_fallback_3",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc main(console: Console) {\nlet absent: (((Int?)?)?)? = null\nlet a: ((Int?)?)? = absent ?? null\nlet b: ((Int?)?)? = absent ?? present(null)\nconsole.print(\"${depth3(a)}:${depth3(b)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_match_3",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth3(v0: ((Int?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => 99 } } } }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc main(console: Console) {\nlet a: ((Int?)?)? = match true { true => null\nfalse => present(null) }\nlet b: ((Int?)?)? = match false { true => null\nfalse => present(null) }\nconsole.print(\"${depth3(a)}:${depth3(b)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_binding_4",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc depth5(v0: ((((Int?)?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => match v4 { null => 4\npresent(v5) => 99 } } } } } }\nfunc main(console: Console) {\nlet a: (((Int?)?)?)? = null\nlet b: (((Int?)?)?)? = present(null)\nconsole.print(\"${depth4(a)}:${depth4(b)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_argument_4",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc depth5(v0: ((((Int?)?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => match v4 { null => 4\npresent(v5) => 99 } } } } } }\nfunc main(console: Console) {\nconsole.print(\"${depth4(null)}:${depth4(present(null))}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_return_4",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc depth5(v0: ((((Int?)?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => match v4 { null => 4\npresent(v5) => 99 } } } } } }\nfunc absent() (((Int?)?)?)? => null\nfunc innerAbsent() (((Int?)?)?)? => present(null)\nfunc main(console: Console) {\nconsole.print(\"${depth4(absent())}:${depth4(innerAbsent())}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_field_4",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc depth5(v0: ((((Int?)?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => match v4 { null => 4\npresent(v5) => 99 } } } } } }\ntrivial class Box { item: (((Int?)?)?)? }\nfunc main(console: Console) {\nlet a = Box(item: null)\nlet b = Box(item: present(null))\nconsole.print(\"${depth4(a.item)}:${depth4(b.item)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_list_4",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc depth5(v0: ((((Int?)?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => match v4 { null => 4\npresent(v5) => 99 } } } } } }\nfunc main(console: Console) {\nlet xs: List[(((Int?)?)?)?] = List.of(null, present(null))\nfor item in xs { console.print(\"${depth4(item)}\") }\n}\n"
+    },
+    "expect": [
+      "0",
+      "1"
+    ]
+  },
+  {
+    "name": "null_context_wrap_4",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc depth5(v0: ((((Int?)?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => match v4 { null => 4\npresent(v5) => 99 } } } } } }\nfunc wrap[T](value: owned T) T? { return present(move value) }\nfunc main(console: Console) {\nlet a: ((((Int?)?)?)?)? = wrap(null)\nlet b: ((((Int?)?)?)?)? = wrap(present(null))\nconsole.print(\"${depth5(a)}:${depth5(b)}\")\n}\n"
+    },
+    "expect": [
+      "1:2"
+    ]
+  },
+  {
+    "name": "null_context_first_4",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc depth5(v0: ((((Int?)?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => match v4 { null => 4\npresent(v5) => 99 } } } } } }\nfunc first[T](xs: List[T]) T? where T implements Copyable { let item = xs.get(0)\nreturn copy item }\nfunc main(console: Console) {\nlet a: List[(((Int?)?)?)?] = List.of(null)\nlet b: List[(((Int?)?)?)?] = List.of(present(null))\nconsole.print(\"${depth5(first(a))}:${depth5(first(b))}\")\n}\n"
+    },
+    "expect": [
+      "1:2"
+    ]
+  },
+  {
+    "name": "null_context_fallback_4",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc depth5(v0: ((((Int?)?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => match v4 { null => 4\npresent(v5) => 99 } } } } } }\nfunc main(console: Console) {\nlet absent: ((((Int?)?)?)?)? = null\nlet a: (((Int?)?)?)? = absent ?? null\nlet b: (((Int?)?)?)? = absent ?? present(null)\nconsole.print(\"${depth4(a)}:${depth4(b)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "null_context_match_4",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc depth4(v0: (((Int?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => 99 } } } } }\nfunc depth5(v0: ((((Int?)?)?)?)?) Int { return match v0 { null => 0\npresent(v1) => match v1 { null => 1\npresent(v2) => match v2 { null => 2\npresent(v3) => match v3 { null => 3\npresent(v4) => match v4 { null => 4\npresent(v5) => 99 } } } } } }\nfunc main(console: Console) {\nlet a: (((Int?)?)?)? = match true { true => null\nfalse => present(null) }\nlet b: (((Int?)?)?)? = match false { true => null\nfalse => present(null) }\nconsole.print(\"${depth4(a)}:${depth4(b)}\")\n}\n"
+    },
+    "expect": [
+      "0:1"
+    ]
+  },
+  {
+    "name": "map_null_depth_1",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc mapOptional[T, U](value: T?, f: pure fn(T) U) U? where U: linear {\nreturn match value { present(x) => f(x)\nnull => null }\n}\nfunc show1(x: Int?) String { return match x { present(n) => \"p(${n})\"\nnull => \"null\" } }\nfunc show2(x: (Int?)?) String { return match x { present(y) => \"p(${show1(y)})\"\nnull => \"null\" } }\nfunc returned(x: Int?) (Int?)? { return mapOptional(x, fn(n) => null) }\nfunc stored(x: Int?) (Int?)? { let m = mapOptional(x, fn(n) => null)\nreturn m }\nfunc main(console: Console) {\nlet p: Int? = 1\nlet q: Int? = null\nlet a: (Int?)? = mapOptional(p, fn(n) => null)\nlet b: (Int?)? = mapOptional(q, fn(n) => null)\nconsole.print(\"${show2(a)} ${show2(b)} ${show2(returned(p))} ${show2(returned(q))} ${show2(stored(p))} ${show2(stored(q))}\")\n}\n"
+    },
+    "expect": [
+      "p(null) null p(null) null p(null) null"
+    ]
+  },
+  {
+    "name": "map_null_depth_2",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc mapOptional[T, U](value: T?, f: pure fn(T) U) U? where U: linear {\nreturn match value { present(x) => f(x)\nnull => null }\n}\nfunc show1(x: Int?) String { return match x { present(n) => \"p(${n})\"\nnull => \"null\" } }\nfunc show2(x: (Int?)?) String { return match x { present(y) => \"p(${show1(y)})\"\nnull => \"null\" } }\nfunc show3(x: ((Int?)?)?) String { return match x { present(y) => \"p(${show2(y)})\"\nnull => \"null\" } }\nfunc returned(x: (Int?)?) ((Int?)?)? { return mapOptional(x, fn(n) => null) }\nfunc stored(x: (Int?)?) ((Int?)?)? { let m = mapOptional(x, fn(n) => null)\nreturn m }\nfunc main(console: Console) {\nlet p: (Int?)? = present(1)\nlet q: (Int?)? = null\nlet a: ((Int?)?)? = mapOptional(p, fn(n) => null)\nlet b: ((Int?)?)? = mapOptional(q, fn(n) => null)\nconsole.print(\"${show3(a)} ${show3(b)} ${show3(returned(p))} ${show3(returned(q))} ${show3(stored(p))} ${show3(stored(q))}\")\n}\n"
+    },
+    "expect": [
+      "p(null) null p(null) null p(null) null"
+    ]
+  },
+  {
+    "name": "map_null_depth_3",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc mapOptional[T, U](value: T?, f: pure fn(T) U) U? where U: linear {\nreturn match value { present(x) => f(x)\nnull => null }\n}\nfunc show1(x: Int?) String { return match x { present(n) => \"p(${n})\"\nnull => \"null\" } }\nfunc show2(x: (Int?)?) String { return match x { present(y) => \"p(${show1(y)})\"\nnull => \"null\" } }\nfunc show3(x: ((Int?)?)?) String { return match x { present(y) => \"p(${show2(y)})\"\nnull => \"null\" } }\nfunc show4(x: (((Int?)?)?)?) String { return match x { present(y) => \"p(${show3(y)})\"\nnull => \"null\" } }\nfunc returned(x: ((Int?)?)?) (((Int?)?)?)? { return mapOptional(x, fn(n) => null) }\nfunc stored(x: ((Int?)?)?) (((Int?)?)?)? { let m = mapOptional(x, fn(n) => null)\nreturn m }\nfunc main(console: Console) {\nlet p: ((Int?)?)? = present(present(1))\nlet q: ((Int?)?)? = null\nlet a: (((Int?)?)?)? = mapOptional(p, fn(n) => null)\nlet b: (((Int?)?)?)? = mapOptional(q, fn(n) => null)\nconsole.print(\"${show4(a)} ${show4(b)} ${show4(returned(p))} ${show4(returned(q))} ${show4(stored(p))} ${show4(stored(q))}\")\n}\n"
+    },
+    "expect": [
+      "p(null) null p(null) null p(null) null"
+    ]
+  },
+  {
+    "name": "map_null_depth_3_same",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc mapOptional[T, U](value: T?, f: pure fn(T) U) U? where U: linear {\nreturn match value { present(x) => f(x)\nnull => null }\n}\nfunc show1(x: Int?) String { return match x { present(n) => \"p(${n})\"\nnull => \"null\" } }\nfunc show2(x: (Int?)?) String { return match x { present(y) => \"p(${show1(y)})\"\nnull => \"null\" } }\nfunc show3(x: ((Int?)?)?) String { return match x { present(y) => \"p(${show2(y)})\"\nnull => \"null\" } }\nfunc returned(x: ((Int?)?)?) ((Int?)?)? { return mapOptional(x, fn(n) => null) }\nfunc stored(x: ((Int?)?)?) ((Int?)?)? { let m = mapOptional(x, fn(n) => null)\nreturn m }\nfunc main(console: Console) {\nlet p: ((Int?)?)? = present(present(1))\nlet q: ((Int?)?)? = null\nlet a: ((Int?)?)? = mapOptional(p, fn(n) => null)\nlet b: ((Int?)?)? = mapOptional(q, fn(n) => null)\nconsole.print(\"${show3(a)} ${show3(b)} ${show3(returned(p))} ${show3(returned(q))} ${show3(stored(p))} ${show3(stored(q))}\")\n}\n"
+    },
+    "expect": [
+      "p(null) null p(null) null p(null) null"
+    ]
+  }
+]

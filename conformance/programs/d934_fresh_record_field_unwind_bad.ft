@@ -1,0 +1,39 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-05-02
+// D-934: a record literal's field is in flight until the record is made, as a constructor's is (D-881): the `or fail`
+// may unwind while `mk(src, "rec")` is not yet handed on, and the unwind destroys it, so its cleanup's `io` is charged
+// to the function, which is then not pure.
+import fortis.host { Console }
+
+export error Bad {
+  code: "demo.bad"
+}
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+pure try func risky(flag: Bool) Int {
+  if flag {
+    fail Bad()
+  }
+  return 1
+}
+
+pure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())
+
+pure try func build(src: Resource, flag: Bool) { r: Resource, n: Int } {
+  return { r: mk(src, "rec"), n: risky(flag) or fail }
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let src = Resource(label: "src", console: console.retain())
+  let w = build(src, false) catch e {
+    report e
+    recover { r: mk(src, "fallback"), n: 0 }
+  }
+  console.print("after ${w.n}")
+}

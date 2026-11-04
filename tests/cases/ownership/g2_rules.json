@@ -1,0 +1,303 @@
+[
+  {
+    "name": "tuple_reassign",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc use(xs: List[Cell]) { let mut pair = (xs.get(0), 1)\n pair = (xs.get(1), 2) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "tuple_return",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc first(xs: List[Cell]) ((alias Cell from xs)?, Int) { return (xs.get(0), 1) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "record_return",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc first(xs: List[Cell]) { item: (alias Cell from xs)?, count: Int } { return { item: xs.get(0), count: 1 } }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "tuple_owned_sibling",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc first(xs: List[Cell]) ((alias Cell from xs)?, Cell) { return (xs.get(0), xs.get(0) ?? Cell(value: 1)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ]
+    }
+  },
+  {
+    "name": "tuple_other_origin",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc first(xs: List[Cell], ys: List[Cell]) ((alias Cell from xs)?, Int) { return (ys.get(0), 1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-050"
+      ]
+    }
+  },
+  {
+    "name": "tuple_local_owner",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc first(xs: List[Cell]) ((alias Cell from xs)?, Int) { let ys = List.of(Cell(value: 1))\n return (ys.get(0), 1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-051"
+      ]
+    }
+  },
+  {
+    "name": "tuple_live_write",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc use(xs: editable List[Cell]) { let mut pair = (xs.get(0), 1)\n pair = (xs.get(1), 2)\n let v = xs.pop() }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-010"
+      ]
+    }
+  },
+  {
+    "name": "defer_optional",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc use(xs: editable List[Cell]) { let t = xs.get(0)\n defer { let v = xs.pop() } }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "defer_tuple",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc use(xs: editable List[Cell]) { let t = (xs.get(0), 1)\n defer { let v = xs.pop() } }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "defer_enclosing",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc use(xs: editable List[Cell]) { let t = xs.get(0)\n { defer { let v = xs.pop() } } }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-010"
+      ]
+    }
+  },
+  {
+    "name": "defer_ended_use",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc use(xs: editable List[Cell]) { let t = xs.get(0)\n defer { discard t?.value } }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-052"
+      ]
+    }
+  },
+  {
+    "name": "defer_restores_live",
+    "input": {
+      "source": "class Cell {\n export value: Int\n}\nfunc use(xs: editable List[Cell]) { let t = xs.get(0)\n defer { let v = xs.pop() }\n let v = xs.pop() }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-010"
+      ]
+    }
+  },
+  {
+    "name": "void_map",
+    "input": {
+      "source": "func use() { let o = (\"21\" as Int).map(fn(n) => Void)\n match move o { success(v) => {}\n failure(f) => { report f } } }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "void_wrong_result",
+    "input": {
+      "source": "func use() Int => Void"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "void_constructor",
+    "input": {
+      "source": "func use() => Void()"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "shadow_void",
+    "input": {
+      "source": "class Void {}\nfunc use() { let v = Void }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "function_hint",
+    "input": {
+      "source": "try func parse(s: String) Int => s as Int or fail\nfunc use() { let ops: List[try fn(String) Int] = List.of(parse) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "write `move parse`"
+    }
+  },
+  {
+    "name": "function_copy",
+    "input": {
+      "source": "try func parse(s: String) Int => s as Int or fail\nfunc use() { let ops: List[try fn(String) Int] = List.of(copy parse) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-002"
+      ]
+    }
+  },
+  {
+    "name": "function_move",
+    "input": {
+      "source": "try func parse(s: String) Int => s as Int or fail\nfunc use() { let ops: List[try fn(String) Int] = List.of(move parse) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "copyable_hint",
+    "input": {
+      "source": "func use(s: owned String) { let xs = List.of(s) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "write `move s` or `copy s`"
+    }
+  },
+  {
+    "name": "tuple_clear_loan",
+    "input": {
+      "source": "class Cell { export value: Int }\nfunc use(xs: editable List[Cell]) { let mut pair = (xs.get(0), 1)\n pair = (null, 2)\n let v = xs.pop() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "tuple_owned_place",
+    "input": {
+      "source": "class Cell { value: Int\n cleanup(editable self) { log.info(\"drop\") } }\nfunc use(xs: List[Cell]) ((alias Cell from xs)?, Cell) { let own = Cell(value: 1)\n return (xs.get(0), own) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ]
+    }
+  },
+  {
+    "name": "record_owned_place",
+    "input": {
+      "source": "class Cell { value: Int\n cleanup(editable self) { log.info(\"drop\") } }\nfunc use(xs: List[Cell]) { item: (alias Cell from xs)?, own: Cell } { let own = Cell(value: 1)\n return { item: xs.get(0), own: own } }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ]
+    }
+  },
+  {
+    "name": "tuple_inferred_owned_place",
+    "input": {
+      "source": "class Cell { value: Int\n cleanup(editable self) { log.info(\"drop\") } }\nfunc use(xs: List[Cell]) { let own = Cell(value: 1)\n let pair = (xs.get(0), own) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ]
+    }
+  },
+  {
+    "name": "tuple_moved_owned_place",
+    "input": {
+      "source": "class Cell { value: Int\n cleanup(editable self) { log.info(\"drop\") } }\nfunc use(xs: List[Cell]) ((alias Cell from xs)?, Cell) { let own = Cell(value: 1)\n return (xs.get(0), move own) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "record_moved_owned_place",
+    "input": {
+      "source": "class Cell { value: Int\n cleanup(editable self) { log.info(\"drop\") } }\nfunc use(xs: List[Cell]) { item: (alias Cell from xs)?, own: Cell } { let own = Cell(value: 1)\n return { item: xs.get(0), own: move own } }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "tuple_fresh_in_loan",
+    "input": {
+      "source": "class Cell { value: Int\n cleanup(editable self) { log.info(\"drop\") } }\nfunc use(xs: List[Cell]) ((alias Cell from xs)?, alias Cell from xs) { return (xs.get(0), Cell(value: 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-051"
+      ]
+    }
+  },
+  {
+    "name": "tuple_moved_in_loan",
+    "input": {
+      "source": "class Cell { value: Int\n cleanup(editable self) { log.info(\"drop\") } }\nfunc use(xs: List[Cell]) ((alias Cell from xs)?, alias Cell from xs) { let own = Cell(value: 2)\n return (xs.get(0), move own) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-051"
+      ]
+    }
+  },
+  {
+    "name": "stored_owned_in_loan",
+    "input": {
+      "source": "class Cell { value: Int\n cleanup(editable self) { log.info(\"drop\") } }\nfunc use(xs: List[Cell]) ((alias Cell from xs)?, alias Cell from xs) { let own = Cell(value: 1)\n let p = (xs.get(0), move own)\n return p }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-051"
+      ]
+    }
+  }
+]

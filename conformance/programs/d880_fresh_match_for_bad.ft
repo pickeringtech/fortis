@@ -1,0 +1,25 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-09-06
+// D-880: a `match` on a fresh value and a `for` over a fresh collection destroy it, what the arms' bindings own
+// included; the cleanup is charged to the function, which is then not pure.
+import fortis.host { Console }
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+pure func mkList(src: Resource) List[Resource] {
+  return List.of(Resource(label: "item", console: src.console.retain()))
+}
+pure func walk(src: Resource) Int {
+  let mut n = 0
+  for r in mkList(src) {
+    n = 1
+  }
+  return n
+}
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let src = Resource(label: "src", console: console.retain())
+  console.print("after ${walk(src)}")
+}

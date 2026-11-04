@@ -1,0 +1,13 @@
+// execute: true false true true
+// requires: runtime
+// covers: LANG-04-03, LANG-09-07
+// A bare variant compared with `==` or `!=` takes its enum from the other operand, which this module does not
+// import (9.7, D-905): a call's result, a field, on either side and in parentheses.
+import fortis.host { Console }
+import exec.bare.variant.colour { favourite, swatch }
+import exec.bare.variant.named { isBlue }
+
+func main(console: Console) {
+  let s = swatch()
+  console.print("${favourite() == Blue} ${Blue == s.colour} ${s.colour != (Blue)} ${isBlue()}")
+}

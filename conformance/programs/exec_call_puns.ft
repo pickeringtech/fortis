@@ -4,7 +4,7 @@
 // 5.8, 9.2 (X-345): a bare local name stands for `name: name` where a positional argument cannot stand: anywhere in a
 // class's generated constructor, and after a named argument in any call (a function, an error kind, a variant). Before
 // the first named argument a bare name stays positional, as before.
-import fortis.host { Host }
+import fortis.host { Console }
 
 class Item {
   sku: Int
@@ -39,19 +39,18 @@ try func take(sku: Int, held: Int, wanted: Int) Int {
   return wanted
 }
 
-export recovers func main(args: List[String]) Void {
-  let caps = Host.capabilities()
+recovers func main(console: Console) {
   let sku = 7
   let held = 3
   let wanted = 9
   let item = Item(wanted, sku, held)
-  caps.console.print("${item.sku} ${item.held} ${item.wanted}")
+  console.print("${item.sku} ${item.held} ${item.wanted}")
   let high = 2
-  caps.console.print(shift(Move.Shift(sku, low: 1, high)))
-  caps.console.print(placed(sku, held: 4, wanted))
-  let got = take(sku, held: held, wanted) catch e {
+  console.print(shift(Shift(sku, low: 1, high)))
+  console.print(placed(sku, held: 4, wanted))
+  let got = take(sku, held, wanted) catch e {
     match move e {
-      is Insufficient(sku: s, held: h, wanted: w) => caps.console.print("demo.insufficient ${s} ${h} ${w}")
+      is Insufficient(sku: s, held: h, wanted: w) => console.print("demo.insufficient ${s} ${h} ${w}")
       otherwise(other) => {
         report other
       }

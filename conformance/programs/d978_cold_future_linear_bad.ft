@@ -1,0 +1,55 @@
+// reject: E-OBL-001 (at the marked lines)
+// covers: LANG-10-01, LANG-12-03
+// D-978: `discard` of a never-polled future is allowed only when the future owns nothing linear (LR 12.3); one whose
+// call took a linear value `owned` would drop it unconsumed: E-OBL-001. Before the fix both checkers accepted it and
+// every backend lost the failure (the future was never started).
+import fortis.host { Console }
+import fortis.text { Builder }
+
+export error A {
+    code: "rv.a"
+}
+
+pure try func riskyA(x: Int) Int {
+    if x > 0 {
+        fail A()
+    }
+    return x
+}
+
+class Label {
+    text: String
+}
+
+class OP implements Displayable, Equatable {
+    o: Outcome[Int]
+    n: Int
+    export pure func display(self, into: editable Builder) {
+        into.append("op")
+    }
+    export pure func equals(self, other: OP) Bool => self.n == other.n
+    export convert to Label {
+        return Label(text: "op")
+    }
+}
+
+async func settle(op: owned OP) Int {
+    let OP(o: o, n: k) = move op
+    return o catch e {
+        report e
+        recover k
+    }
+}
+
+try func via(x: Int) Int {
+    discard settle(OP(o: riskyA(x), n: 5))  // reject: E-OBL-001
+    return 3
+}
+
+func main(out: Console) {
+    let v0 = via(1) catch e {
+        report e
+        recover -1
+    }
+    out.print("v ${v0}")
+}

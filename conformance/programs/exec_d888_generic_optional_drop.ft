@@ -1,0 +1,59 @@
+// accept
+// requires: runtime
+// execute: cleanup bare|after-bare|cleanup one|after-one|cleanup two|after-two|cleanup three|after-three|cleanup nested|after-nest|after-none
+// execute-trace: loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource
+// D-888: a value whose type is a type parameter, held at any optional depth (written in the local's annotation or
+// not), is destroyed in its turn and its class records the `drop` trace event natively, as in the interpreter and
+// the VM. An absent one destroys nothing and records nothing (7.9).
+// covers: LANG-11-01, LANG-11-03
+import fortis.host { Console }
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+func bare[T](value: owned T) {
+  let held = move value
+  discard held
+}
+
+func one[T](value: owned T) {
+  let inner: T? = move value
+}
+
+func two[T](value: owned T) {
+  let outer: (T?)? = present(present(move value))
+}
+
+func three[T](value: owned T) {
+  let deep: ((T?)?)? = move value
+}
+
+func nest[T](value: owned T) {
+  let inner: T? = move value
+  let outer: (T?)? = move inner
+  discard outer
+}
+
+func none[T](value: owned T?) {
+  let held: (T?)? = present(move value)
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  bare(Resource(label: "bare", console: console.retain()))
+  console.print("after-bare")
+  one(Resource(label: "one", console: console.retain()))
+  console.print("after-one")
+  two(Resource(label: "two", console: console.retain()))
+  console.print("after-two")
+  three(Resource(label: "three", console: console.retain()))
+  console.print("after-three")
+  nest(Resource(label: "nested", console: console.retain()))
+  console.print("after-nest")
+  let missing: Resource? = null
+  none(move missing)
+  console.print("after-none")
+}

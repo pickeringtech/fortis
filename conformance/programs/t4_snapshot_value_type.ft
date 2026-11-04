@@ -1,0 +1,8 @@
+// reject: E-TYP-040
+// covers: LANG-14-07
+// A snapshot compares a String, a List[String] or a Displayable value's text; a function value has none (14, X-859).
+func answer() Int => 42
+
+test "a function" {
+  expect answer matches snapshot "answer"     // reject: E-TYP-040
+}

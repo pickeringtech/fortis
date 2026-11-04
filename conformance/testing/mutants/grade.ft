@@ -1,0 +1,18 @@
+// Mutation testing on both runners (R29): fortisc's tests/mutants.rs runs `fortis test --mutants` and
+// `fortisc test --mutants` on this module and compares their records. No test reaches a score of 70, so the
+// boundary there survives, with a hint; the boundary at 40 is tested, so its mutants are killed.
+pure func grade(score: Int<0..100>) StringView from static {
+  if score >= 70 {
+    return "distinction"
+  }
+  if score >= 40 && score <= 100 {
+    return "pass"
+  }
+  return "fail"
+}
+
+test "grades" {
+  expect grade(75) == "distinction"
+  expect grade(40) == "pass"
+  expect grade(10) == "fail"
+}

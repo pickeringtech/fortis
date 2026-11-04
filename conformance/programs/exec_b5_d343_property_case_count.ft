@@ -1,0 +1,10 @@
+// accept
+// requires: runtime
+// execute: 1 passed, 0 failed
+// tests: run
+// B5 verified D-343 on both checkers and all three backends.
+pure func notSeven(n: Int) Bool => n != 7
+
+property "seven is rare" forall (n: Int<0..199>) {
+  expect notSeven(n)
+}

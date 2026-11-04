@@ -1,0 +1,3 @@
+// accept
+// covers: LANG-11-05
+export func value() Int => 1 // expect: E-EFF-070, E-EFF-070

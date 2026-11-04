@@ -1,0 +1,74 @@
+[
+  {
+    "name": "flag",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n let mut failed = false\n let unused = bad() catch e {\n  failed = true\n  recover 0\n }\n expect failed\n}\n"
+    },
+    "expect": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n expect bad() fails\n}\n"
+    }
+  },
+  {
+    "name": "flag_grouping",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n let mut failed = false\n let unused = (bad()) catch e {\n  failed = true\n  recover 0\n }\n expect failed\n}\n"
+    },
+    "expect": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n expect (bad()) fails\n}\n"
+    }
+  },
+  {
+    "name": "report",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n let mut failed = false\n let unused = bad() catch e {\n  failed = true\n  report e\n  recover 0\n }\n expect failed\n}\n"
+    },
+    "expect": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n let mut failed = false\n let unused = bad() catch e {\n  failed = true\n  report e\n  recover 0\n }\n expect failed\n}\n"
+    }
+  },
+  {
+    "name": "shadow",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n let mut failed = false\n let unused = bad() catch failed {\n  failed = true\n  recover 0\n }\n expect failed\n}\n"
+    },
+    "expect": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n let mut failed = false\n let unused = bad() catch failed {\n  failed = true\n  recover 0\n }\n expect failed\n}\n"
+    }
+  },
+  {
+    "name": "dummy_only",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"dummy\" { let n = bad() catch e { report e\n recover 0 }\n expect n == 0 }\n"
+    },
+    "expect": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"dummy\" { let n = bad() catch e { report e\n recover 0 }\n expect n == 0 }\n"
+    }
+  },
+  {
+    "name": "side_effect",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n let mut failed = false\n let unused = bad() catch e {\n  failed = true\n  discard bad() or recover 0\n  recover 0\n }\n expect failed\n}\n"
+    },
+    "expect": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n let mut failed = false\n let unused = bad() catch e {\n  failed = true\n  discard bad() or recover 0\n  recover 0\n }\n expect failed\n}\n"
+    }
+  },
+  {
+    "name": "captured_flag",
+    "input": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n let mut failed = false\n let unused = (if failed { give bad() } else { give bad() }) catch e {\n  failed = true\n  recover 0\n }\n expect failed\n}\n"
+    },
+    "expect": {
+      "source": "error Bad {\n code: \"test.bad\"\n}\ntry func bad() Int { fail Bad() }\ntest \"failure\" {\n let mut failed = false\n let unused = (if failed { give bad() } else { give bad() }) catch e {\n  failed = true\n  recover 0\n }\n expect failed\n}\n"
+    }
+  },
+  {
+    "name": "conversion",
+    "input": {
+      "source": "test \"parse\" { expect (\"42\" as Int or fail) == 42 }\n"
+    },
+    "expect": {
+      "source": "test \"parse\" { expect \"42\" as Int == 42 }\n"
+    }
+  }
+]

@@ -32,8 +32,8 @@ recovers func main(console: Console) {
   console.print("[${chained}]")
   console.print("[${(fields.get(0) ?? "").trim()}]")
   console.print((first(alias fields) or recover " fallback ").trim())
-  console.print((first(alias empty) or recover (" fresh " as String)).trim())
-  console.print("[${(empty.get(0) ?? (" fresh " as String)).trim()}]")
+  console.print((first(alias empty) or recover (" fresh ")).trim())
+  console.print("[${(empty.get(0) ?? (" fresh ")).trim()}]")
   let stored = " stored " as String
   let borrowed = (empty.get(0) ?? alias stored).trim()
   console.print("[${borrowed}]")

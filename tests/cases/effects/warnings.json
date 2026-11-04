@@ -1,0 +1,317 @@
+[
+  {
+    "name": "removes_pure",
+    "input": {
+      "source": "export func id(x: Int) Int => x",
+      "strict": false,
+      "local": false,
+      "old": "export pure func id(x: Int) Int => x"
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-040:pure"
+      ]
+    }
+  },
+  {
+    "name": "removes_noalloc",
+    "input": {
+      "source": "export func id(x: Int) Int => x",
+      "strict": false,
+      "local": false,
+      "old": "export noalloc func id(x: Int) Int => x"
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-040:noalloc"
+      ]
+    }
+  },
+  {
+    "name": "adds_type_modifiers",
+    "input": {
+      "source": "export async try recovers func id(x: Int) Int => x",
+      "strict": false,
+      "local": false,
+      "old": "export func id(x: Int) Int => x"
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-040:async",
+        "E-EFF-040:try",
+        "E-EFF-040:recovers"
+      ]
+    }
+  },
+  {
+    "name": "strengthens",
+    "input": {
+      "source": "export pure noalloc func id(x: Int) Int => x",
+      "strict": false,
+      "local": false,
+      "old": "export func id(x: Int) Int => x"
+    },
+    "expect": {
+      "warnings": []
+    }
+  },
+  {
+    "name": "contract_is_written",
+    "input": {
+      "source": "contract Tight { pure\nnoalloc\n}\nexport Tight func id(x: Int) Int => x",
+      "strict": true,
+      "local": false,
+      "old": "export pure noalloc func id(x: Int) Int => x"
+    },
+    "expect": {
+      "warnings": []
+    }
+  },
+  {
+    "name": "contract_removed",
+    "input": {
+      "source": "export func id(x: Int) Int => x",
+      "strict": false,
+      "local": false,
+      "old": "contract Tight { pure\nnoalloc\n}\nexport Tight func id(x: Int) Int => x"
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-040:pure",
+        "E-EFF-040:noalloc"
+      ]
+    }
+  },
+  {
+    "name": "private_ignored",
+    "input": {
+      "source": "func id(x: Int) Int => x",
+      "strict": true,
+      "local": false,
+      "old": "pure noalloc func id(x: Int) Int => x"
+    },
+    "expect": {
+      "warnings": []
+    }
+  },
+  {
+    "name": "public_method",
+    "input": {
+      "source": "export class Box { export func id(self, x: Int) Int => x }",
+      "strict": false,
+      "local": false,
+      "old": "export class Box { export pure func id(self, x: Int) Int => x }"
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-040:pure"
+      ]
+    }
+  },
+  {
+    "name": "new_removed_ignored",
+    "input": {
+      "source": "export func added() Int => 1",
+      "strict": false,
+      "local": false,
+      "old": "export pure func removed() Int => 1"
+    },
+    "expect": {
+      "warnings": []
+    }
+  },
+  {
+    "name": "strict_empty",
+    "input": {
+      "source": "export func id(x: Int) Int => x",
+      "strict": true,
+      "local": false
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-070:pure",
+        "E-EFF-070:noalloc"
+      ]
+    }
+  },
+  {
+    "name": "baseline_empty",
+    "input": {
+      "source": "export func id(x: Int) Int => x",
+      "strict": false,
+      "local": false
+    },
+    "expect": {
+      "warnings": []
+    }
+  },
+  {
+    "name": "strict_one_claim",
+    "input": {
+      "source": "export pure func id(x: Int) Int => x",
+      "strict": true,
+      "local": false
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-070:noalloc"
+      ]
+    }
+  },
+  {
+    "name": "strict_alloc",
+    "input": {
+      "source": "export func text() String => String.from(\"x\")",
+      "strict": true,
+      "local": false
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-070:pure"
+      ]
+    }
+  },
+  {
+    "name": "strict_authority",
+    "input": {
+      "source": "import fortis.host { Console }\nexport func ignore(console: Console) {}",
+      "strict": true,
+      "local": false
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-070:noalloc"
+      ]
+    }
+  },
+  {
+    "name": "strict_callback_unknown",
+    "input": {
+      "source": "export func call(f: fn() Void) { f() }",
+      "strict": true,
+      "local": false
+    },
+    "expect": {
+      "warnings": []
+    }
+  },
+  {
+    "name": "strict_pure_callback",
+    "input": {
+      "source": "export func call(f: pure fn() Void) { f() }",
+      "strict": true,
+      "local": false
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-070:pure"
+      ]
+    }
+  },
+  {
+    "name": "strict_interface_no_body",
+    "input": {
+      "source": "export interface Reader { func read(self) Int }",
+      "strict": true,
+      "local": false
+    },
+    "expect": {
+      "warnings": []
+    }
+  },
+  {
+    "name": "local_mutation",
+    "input": {
+      "source": "func count() Int { let mut n = 0\nn = 1\nreturn n }",
+      "strict": false,
+      "local": true
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-080:no-local-mutation"
+      ]
+    }
+  },
+  {
+    "name": "local_off",
+    "input": {
+      "source": "func count() Int { let mut n = 0\nn = 1\nreturn n }",
+      "strict": false,
+      "local": false
+    },
+    "expect": {
+      "warnings": []
+    }
+  },
+  {
+    "name": "local_nested",
+    "input": {
+      "source": "func work() { let f = fn() Int { let mut n = 0\nreturn n }\ndiscard f() }\ntest \"nested\" { let mut n = 0\nexpect n == 0 }",
+      "strict": false,
+      "local": true
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-080:no-local-mutation",
+        "E-EFF-080:no-local-mutation"
+      ]
+    }
+  },
+  {
+    "name": "editable_is_not_local_binding",
+    "input": {
+      "source": "class Cell { export n: Int }\nfunc set(c: editable Cell) { c.n = 2 }",
+      "strict": false,
+      "local": true
+    },
+    "expect": {
+      "warnings": []
+    }
+  },
+  {
+    "name": "imported_contract",
+    "input": {
+      "source": "import sample.rules { Tight }\nexport Tight func id(x: Int) Int => x",
+      "strict": true,
+      "local": false,
+      "old": "export pure noalloc func id(x: Int) Int => x",
+      "modules": {
+        "sample.rules": "export contract Tight { pure\nnoalloc\n}"
+      }
+    },
+    "expect": {
+      "warnings": []
+    }
+  },
+  {
+    "name": "contract_versions_resolve_separately",
+    "input": {
+      "source": "import sample.rules { Tight }\nexport Tight func id(x: Int) Int => x",
+      "old": "import sample.rules { Tight }\nexport Tight func id(x: Int) Int => x",
+      "modules": {
+        "sample.rules": "export contract Tight { noalloc\n}"
+      },
+      "old_modules": {
+        "sample.rules": "export contract Tight { pure\n}"
+      }
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-040:pure"
+      ]
+    }
+  },
+  {
+    "name": "strict_observed_noalloc",
+    "input": {
+      "source": "observation Trace {  }\n\n@observe(Trace)\nexport func work(x: Int) Int => x",
+      "strict": true,
+      "local": false
+    },
+    "expect": {
+      "warnings": [
+        "E-EFF-070:pure"
+      ]
+    }
+  }
+]

@@ -39,6 +39,9 @@ pub enum Value {
     Obj(Shared<Obj>),
     Enum(Rc<EnumVal>),
     Failure(Shared<FailureVal>),
+    /// A success protecting an inner failure or another success layer (X-793).
+    Success(Rc<Value>),
+    Present(Rc<Value>),
     Report(Rc<str>),
     Closure(Rc<ClosureVal>),
     Func(usize),
@@ -66,6 +69,7 @@ pub enum Value {
     Join(Rc<Vec<Value>>),
     /// `clock.sleep(d)` not yet awaited: virtual nanoseconds
     Sleep(i64),
+    TestSleep(Rc<CapVal>, i64, Rc<Cell<bool>>),
     /// an async intrinsic that completed without suspending
     Ready(Rc<Value>),
 }
@@ -211,6 +215,7 @@ pub struct EnumVal {
 
 #[derive(Debug)]
 pub struct FailureVal {
+    pub identity: Rc<str>,
     pub code: Rc<str>,
     pub payload: Vec<(Rc<str>, Value)>,
     pub origin: Rc<str>,
@@ -262,6 +267,7 @@ pub struct FileVal {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
     Null,
+    Present(Box<Key>),
     Bool(bool),
     Int(i128),
     Str(String),
@@ -323,6 +329,25 @@ impl Value {
     pub fn list(items: Vec<Value>) -> Value {
         Value::List(shared(items))
     }
+    /// Protect an inner absence without changing ordinary present payloads (X-800).
+    pub fn present(self) -> Value {
+        match self {
+            Value::Null | Value::Present(_) => Value::Present(Rc::new(self)),
+            v => v,
+        }
+    }
+    pub fn optional_value(self) -> Value {
+        match self { Value::Present(v) => (*v).clone(), v => v }
+    }
+    pub fn success(self) -> Value {
+        match self {
+            Value::Failure(_) | Value::Success(_) => Value::Success(Rc::new(self)),
+            v => v,
+        }
+    }
+    pub fn outcome_value(self) -> Value {
+        match self { Value::Success(v) => (*v).clone(), v => v }
+    }
     pub fn is_failure(&self) -> bool {
         matches!(self, Value::Failure(_))
     }
@@ -371,6 +396,8 @@ impl Value {
             Value::Obj(_) => "Object",
             Value::Enum(_) => "Enum",
             Value::Failure(_) => "Failure",
+            Value::Success(_) => "Outcome",
+            Value::Present(_) => "Optional",
             Value::Report(_) => "Report",
             Value::Closure(_) | Value::Func(_) | Value::Intrinsic(_) => "Function",
             Value::Builder(_) => "Builder",
@@ -389,7 +416,7 @@ impl Value {
             Value::Task(_) => "Task",
             Value::Scope(_) => "Scope",
             Value::Join(_) => "Join",
-            Value::Sleep(_) => "Sleep",
+            Value::Sleep(_) | Value::TestSleep(..) => "Sleep",
             Value::Ready(_) => "Ready",
         }
     }
@@ -438,7 +465,9 @@ pub fn display(v: &Value) -> String {
         Value::Report(c) => format!("Report(code='{c}')"),
         Value::Obj(o) => {
             let o = o.borrow();
-            format!("{}({})", o.ty, o.fields.iter().map(|(k, v)| format!("{k}: {}", display(v))).collect::<Vec<_>>().join(", "))
+            // the type's source name: a class named like a library type is `Money@main` inside, `Money` shown (D-980)
+            let name = o.ty.split('@').next().unwrap_or(&o.ty);
+            format!("{}({})", name, o.fields.iter().map(|(k, v)| format!("{k}: {}", display(v))).collect::<Vec<_>>().join(", "))
         }
         Value::Enum(e) => {
             if e.fields.is_empty() {
@@ -448,7 +477,12 @@ pub fn display(v: &Value) -> String {
             }
         }
         Value::List(items) | Value::Array(items) => format!("[{}]", items.borrow().iter().map(display).collect::<Vec<_>>().join(", ")),
+        // `{key: value, …}` and `{item, …}` in first-insertion order (6.7, X-850; D-945)
+        Value::Map(m) => format!("{{{}}}", m.borrow().entries.iter().map(|(k, x)| format!("{}: {}", display(k), display(x))).collect::<Vec<_>>().join(", ")),
+        Value::Set(m) => format!("{{{}}}", m.borrow().entries.iter().map(|(k, _)| display(k)).collect::<Vec<_>>().join(", ")),
         Value::Failure(f) => format!("Failure({})", f.borrow().code),
+        Value::Success(v) => format!("success({})", display(v)),
+        Value::Present(v) => display(v),
         Value::SharedRef(b) => display(&b.value.borrow()),
         Value::WeakRef(_) => "Weak".into(),
         Value::Cap(c) => {
@@ -466,7 +500,7 @@ pub fn display(v: &Value) -> String {
         Value::Task(t) => format!("Task({})", t.name),
         Value::Scope(s) => format!("Scope({})", s.name),
         Value::Join(_) => "Join".into(),
-        Value::Sleep(ns) => format!("Sleep({ns}ns)"),
+        Value::Sleep(ns) | Value::TestSleep(_, ns, _) => format!("Sleep({ns}ns)"),
         Value::Ready(v) => display(v),
         Value::Bytes(b) => format!("BytesVal(data=b'{}')", String::from_utf8_lossy(b)),
         other => format!("<{}>", other.type_name()),
@@ -505,6 +539,7 @@ pub fn deep_copy(v: &Value) -> Value {
         Value::Failure(f) => {
             let f = f.borrow();
             Value::Failure(shared(FailureVal {
+                identity: f.identity.clone(),
                 code: f.code.clone(),
                 payload: f.payload.iter().map(|(k, v)| (k.clone(), deep_copy(v))).collect(),
                 origin: f.origin.clone(),
@@ -523,6 +558,7 @@ pub fn deep_copy(v: &Value) -> Value {
 pub fn freeze(v: &Value) -> Result<Key, String> {
     Ok(match v {
         Value::Null => Key::Null,
+        Value::Present(v) => Key::Present(Box::new(freeze(v)?)),
         Value::Bool(b) => Key::Bool(*b),
         Value::Int(n) => Key::Int(*n),
         Value::Str(s) => Key::Str(s.to_string()),

@@ -1,5 +1,7 @@
 //! Expressions, calls and members (Language Reference 5.8, 6, 7.5, 8): the expression half of checker/typer.py.
 
+use crate::future_effects as future;
+use crate::effects::Deferred;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -17,7 +19,7 @@ use crate::conversions::{self as cv, Conversion};
 use crate::decls::{core_origin_of, named_of_decl, Convert, DeclChecker, DeclRef, Sig};
 use crate::effects::{Summary, PURE_FORBIDS};
 use crate::intervals::{self as iv, Facts};
-use crate::literals::{assignable, closure_conflict, concrete, contains_dynamic_fn, declared_vs_lambda, dynamic_covers, interp, is_interp, is_strlit, literal_type, negate, CLOSURE_WHY};
+use crate::literals::{assignable, boxes_callable, callable_boxings, closure_conflict, concrete, contains_dynamic_fn, converted, declared_vs_lambda, dynamic_positions, dynamic_covers, interp, is_interp, is_strlit, literal_type, negate, CLOSURE_WHY};
 use crate::owners::{root_of, Owners};
 use crate::types::*;
 
@@ -200,7 +202,7 @@ pub fn lambda_body<'a>(node: N<'a>) -> Option<N<'a>> {
 }
 
 /// The operators with a checked `Int` operation (6.4, X-345).
-pub const CHECKED_OPS: &[&str] = &["+", "-", "*", "/", "%", "<<"];
+pub const CHECKED_OPS: &[&str] = &["+", "-", "*", "/", "%", "<<", ">>"];
 
 /// The methods a `T?` receiver has without a null test: the prelude's `Optional` class holds them (6.8, X-479).
 pub const OPTIONAL_HELPERS: &[&str] = &["map"];
@@ -313,7 +315,7 @@ impl<'a> Typer<'a> {
             if n.origin.is_empty() && n.package.is_empty() {
                 let origin = self.dc.core_module(&n.name);
                 if !origin.is_empty() {
-                    return Type::Named(NamedT { name: n.name.clone(), args: n.args.clone(), package: String::new(), origin });
+                    return Type::Named(NamedT { deferred: None, failures: n.failures.clone(), name: n.name.clone(), args: n.args.clone(), package: String::new(), origin });
                 }
             }
         }
@@ -372,6 +374,7 @@ impl<'a> Typer<'a> {
     }
 
     fn check_call_at(&mut self, sig: &Sig<'a>, al: Option<N<'a>>, env: &Env, m: &mut BTreeMap<String, Type>, where_: &str, tok: &Token, expected: Option<&Type>) -> Type {
+        for value in m.values_mut() { *value = crate::future_effects::forget_local_cleanup(value); }
         let optional = std::mem::take(&mut self.optional_arguments);
         let (call_decl, call_label) = (self.call_decl.clone(), self.call_label.clone());
         let args = Self::arg_nodes(al);
@@ -488,6 +491,7 @@ impl<'a> Typer<'a> {
             .filter(|(_, e)| self.is_lambda(*e))
             .flat_map(|(p, _)| Self::tparams_of(&p.1))
             .collect();
+        let n_hand = self.handing.len();
         for (p, e) in pairs {
             if self.is_lambda(e) {
                 deferred.push((p, e));
@@ -541,6 +545,7 @@ impl<'a> Typer<'a> {
             let t = self.outcome_callback(&p, t, e, m, where_);
             arg_types.push((p, t, e));
         }
+        self.hand_over(n_hand); // the call takes its owned operands (D-881)
         // an omitted parameter's default that is evaluated afresh (not a literal string) is a temporary too (D-31)
         if sig.has_mod("async") {
             if let Some(node) = sig.node {
@@ -571,6 +576,9 @@ impl<'a> Typer<'a> {
             }
             let t = self.infer(e, env, Some(&want));
             self.infer_capture_node = previous_infer;
+            if ["owned", "payload"].contains(&p.2.trim_start_matches('.')) {
+                self.hand_on(e); // an `owned` callback parameter takes the closure (R28)
+            }
             if optional && e.is_some() { self.optional_scopes.pop(); }
             if !carries && p.2.trim_start_matches('.') != "owned" {
                 // a lambda lent to a plain callback parameter: the callee holds a read loan of the closure for the call, so
@@ -599,14 +607,66 @@ impl<'a> Typer<'a> {
         self.own.reservations = saved_res;
         self.call_decl = call_decl.clone();
         self.call_label = call_label.clone();
-        let callee = self.callee_summary(call_decl.as_ref(), sig, &call_label);
+        let mut callee = self.callee_summary(call_decl.as_ref(), sig, &call_label);
+        if let Some(Type::TypeParam(tp)) = m.get("$effect_receiver") {
+            let mut dependent = Summary { footprint: callee.footprint.clone(), terms: callee.terms.clone(), authorities: callee.authorities.clone(), authority_exclusions: callee.authority_exclusions.clone(), ..Summary::default() };
+            for effect in ["fail", "suspend", "recovers"] {
+                if callee.has(effect) { dependent.add(effect, "proved", None); }
+            }
+            dependent.failures = callee.failures.clone();
+            dependent.term(tp, &sig.name, &BTreeMap::new());
+            callee = dependent;
+        }
         let arg_places: Vec<(String, String)> = arg_types
             .iter()
             .filter(|(p, _, e)| self.path_of_expr(*e).is_some() && p.2.trim_start_matches('.') == "editable")
             .map(|(p, _, e)| (p.0.clone(), self.path_of_expr(*e).unwrap()))
             .collect();
         let rp = recv.as_ref().map(|r| r.0.clone()).or_else(|| self.coll_path.clone());
-        self.import_call(&callee, tok, rp, &arg_places, env, sig.has_mod("async"));
+        let mut future_mapping = m.clone();
+        for (p, t, _) in &arg_types { future::bind_parameters(&self.with_closure(&self.subst(&p.1, m), t), &p.0, &mut future_mapping); }
+        let mut deferred = None;
+        self.call_sites.insert((tok.line, tok.col), sig.has_mod("async")); // what made a future that is dropped (D-987)
+        if sig.has_mod("async") {
+            let poll = self.resolve_future_summary(&callee, &future_mapping, tok, rp.clone(), &arg_places, env);
+            let saved = std::mem::take(&mut self.eff);
+            for (p, t, _) in &arg_types { if p.2.trim_start_matches('.') == "owned" { self.charge_drop(t, tok); } }
+            if sig.receiver.as_deref() == Some("owned self") {
+                if let Some(d) = &call_decl {
+                    let ty = named_of_decl(d, d.type_params.iter().map(|p| Type::TypeParam(p.clone())).collect());
+                    self.charge_drop(&self.subst(&ty, m), tok);
+                }
+            }
+            deferred = Some(Box::new(Deferred { poll, destroy: std::mem::replace(&mut self.eff, saved) }));
+            // the future owns what its call took `owned`: a linear one makes it a future that may not be dropped
+            // unpolled (12.3; D-978)
+            // a cold future handed on is itself droppable unpolled, so it does not stop this one being cold
+            let owns_linear = arg_types.iter().any(|(p, t, e)| p.2.trim_start_matches('.') == "owned" && self.is_linear(t) && !e.is_some_and(|e| self.cold_future(e, strip(t))))
+                || (sig.receiver.as_deref() == Some("owned self") && call_decl.as_ref().is_some_and(|d| {
+                    let ty = named_of_decl(d, d.type_params.iter().map(|p| Type::TypeParam(p.clone())).collect());
+                    self.is_linear(&self.subst(&ty, m))
+                }));
+            if owns_linear {
+                self.linear_futures.insert((tok.line, tok.col));
+            }
+        } else {
+            self.import_call(&callee, tok, rp.clone(), &arg_places, env, false);
+            self.instantiate_terms(&callee, &future_mapping, tok, true);
+        }
+        let scope = call_decl.as_ref().is_some_and(|d| d.module == "fortis.prelude" && d.name == "Scope");
+        let mut launched = if scope && sig.name == "launchBlocking" {
+            Some(Box::new(Deferred { poll: future::flat(&callee), destroy: Summary::default() }))
+        } else { None };
+        if scope && matches!(sig.name.as_str(), "launch" | "launchParallel") {
+            for (p, t, _) in &arg_types {
+                if p.0 == "work" && future::is_future(strip(t)) {
+                    self.import_future(strip(t), tok, sig.name == "launchParallel");
+                    let mut poll = self.future_operation(strip(t), "poll");
+                    if sig.name == "launchParallel" { poll.remove("block"); }
+                    launched = Some(Box::new(Deferred { poll, destroy: self.future_operation(strip(t), "destroy") }));
+                }
+            }
+        }
         if self.call_label == "method Shared.create" || self.call_label == "method Mutex.create" {
             let what = self.call_label.split('.').next().unwrap().split_whitespace().last().unwrap().to_string();
             let at: Vec<(Type, N<'a>)> = arg_types.iter().filter_map(|(_, t, e)| e.map(|e| (t.clone(), e))).collect();
@@ -627,10 +687,13 @@ impl<'a> Typer<'a> {
                     let what = format!("argument `{}`", p.0);
                     self.typ("E-TYP-040", format!("{what} has type {shown}, expected {ws}: {CLOSURE_WHY}"), ftok(e), &ws, &shown, &what, "LANG-08-04");
                 } else {
+                    self.lending = p.2 != "payload" && !p.2.trim_start_matches('.').starts_with("owned"); // a loan (X-883)
                     self.expect(t, &want, ftok(e), &format!("argument `{}`", p.0));
+                    self.lending = false;
                 }
             }
-            if self.is_linear(t) && self.path_of_expr(Some(e)).is_none() && p.2 != "payload" && !p.2.trim_start_matches('.').starts_with("owned") && e.find("markerExpr").is_none() && assignable(t, &want).0 != Some(false) {
+            let judged = if dynamic_positions(t, &want).is_empty() { t.clone() } else { converted(t, &want) };
+            if self.is_linear(t) && self.path_of_expr(Some(e)).is_none() && p.2 != "payload" && !p.2.trim_start_matches('.').starts_with("owned") && e.find("markerExpr").is_none() && assignable(&judged, &want).0 != Some(false) {
                 let ft = ftok(e);
                 self.obl_err(
                     "E-OBL-001",
@@ -640,6 +703,7 @@ impl<'a> Typer<'a> {
                     &format!("argument {}", p.0),
                     "LANG-10-01",
                 );
+                self.temps_reported.insert((ft.line, ft.col)); // the temporary's loss, reported once (X-862)
             }
         }
         // the callee's `where` bounds, and a generic owner's, hold for the type arguments the call fixes (6.10):
@@ -756,7 +820,39 @@ impl<'a> Typer<'a> {
         }
         self.check_storage_call(sig, &storage, call_decl.as_ref(), where_, tok);
         let built = self.widened_args(&sig.ret, m, &fixed);
-        let result = self.result_of_call(sig, built.as_ref().unwrap_or(m), unknown_args);
+        let mut result_sig = sig.clone();
+        result_sig.failures = Some(callee.failures.clone());
+        let mut result = self.result_of_call(&result_sig, built.as_ref().unwrap_or(m), unknown_args);
+        if let Some(d) = call_decl.as_ref().filter(|d| d.module == "fortis.prelude") {
+            if d.kind == "func" && d.name == "annotate" {
+                let fs = arg_types.iter().find(|(p,_,_)| p.0 == sig.params[0].0).map_or_else(FailureSet::open, |(_,t,_)| failure_set(t));
+                result = with_failures(result, fs);
+            } else if d.name == "Outcome" && matches!(sig.name.as_str(), "success" | "failure") {
+                let fs = if sig.name == "success" { FailureSet::default() } else { arg_types.iter().find(|(p,_,_)| p.0 == sig.params[0].0).map_or_else(FailureSet::open, |(_,t,_)| failure_set(t)) };
+                result = with_failures(result, fs);
+
+            }
+        }
+        let known_body = call_decl.as_ref().map_or(false, |d| d.module == self.module || self.dc.library().modules.contains_key(&d.module));
+        if callee.returned.is_none() && sig.body.is_some() && !sig.has_mod("trusted") && known_body {
+            result = future::map_values(result, "", &mut |mut n, _| {
+                if n.deferred().is_none() { n.set_deferred(Some(Box::new(Deferred { poll: Summary::default(), destroy: Summary::default() }))); }
+                n
+            });
+        }
+        if let Some(returned) = &callee.returned {
+            let returned = self.subst(returned, m);
+            let mut returned = self.resolve_future_type(returned, &future_mapping, tok, rp.clone(), &arg_places, env);
+            if sig.has_mod("try") { returned = named_args("Outcome", vec![returned]); }
+            if sig.has_mod("async") { returned = named_args("Future", vec![returned]); }
+            result = self.with_closure(&result, &returned);
+        }
+        if let Type::Named(n) = &mut result {
+            if n.package.is_empty() && matches!(n.name.as_str(), "Future" | "Task") {
+                if deferred.is_some() { n.deferred = deferred; }
+                if launched.is_some() { n.deferred = launched; }
+            }
+        }
         self.check_stored_type(&result, tok, false);
         result
     }
@@ -937,6 +1033,7 @@ impl<'a> Typer<'a> {
         self.ctx.clear();
         self.loop_labels.clear();
         self.current_label = label;
+        self.current_pure = false;
     }
 
     /// Each parameter default (5.8) is typed where it is declared, against the parameter's type, under a label of its
@@ -1058,6 +1155,7 @@ impl<'a> Typer<'a> {
             }
         }
         let cur = m[n].clone();
+        if cur == a { m.insert(n.clone(), carry_failures(&cur, &a, true, false, false)); return; }
         if a == never() || !known(&a) || assignable(&exact, &cur).0 == Some(true) {
             return;
         }
@@ -1079,9 +1177,57 @@ impl<'a> Typer<'a> {
         }
     }
 
+    /// X-781: probe only the type; the real walk keeps left-to-right ownership and effects.
+    /// An operand of `==` or `!=` that is a bare variant read from the other operand's enum: that enum need not be
+    /// imported (9.7, D-905).
+    fn note_compared_variant(&mut self, operand: C<'a>) {
+        let Some(node) = operand.node().map(super::reading::ungroup) else { return };
+        if !matches!(node.name(), "primaryExpr" | "typeRef") { return; }
+        let first = ftok(node);
+        if self.bare_variant_uses.contains_key(&(first.line, first.col)) {
+            self.compared_variants.insert((first.line, first.col));
+        }
+    }
+
+    fn equality_context(&self, left: C<'a>, right: C<'a>, env: &Env) -> Option<Type> {
+        let left = left.node().map(super::reading::ungroup).map(C::N).unwrap_or(left);
+        let first = ctok(left);
+        if first.kind != Kind::Upper { return None; }
+        // an undeclared name may be a variant of an enum this module does not import: the right operand names it (D-905)
+        let enum_or_undeclared = self.dc.table.get(&first.text).map_or(true, |d| d.kind == "enum");
+        if self.variant_owners(&first.text).is_empty() && !enum_or_undeclared { return None; }
+        let mut probe = Typer::new(self.dc.clone());
+        probe.dc.records.clear();
+        probe.aliases = self.aliases.clone();
+        probe.summaries = self.summaries.clone();
+        probe.self_type = self.self_type.clone();
+        probe.self_mode = self.self_mode.clone();
+        probe.tparams_in_scope = self.tparams_in_scope.clone();
+        probe.where_in_scope = self.where_in_scope.clone();
+        probe.linear_in_scope = self.linear_in_scope.clone();
+        probe.facts = self.facts.clone();
+        let outer = env_new(None);
+        let mut frame = Some(env.clone());
+        while let Some(f) = frame {
+            for (n, b) in f.vars.borrow().iter() {
+                if !outer.vars.borrow().contains_key(n) { outer.vars.borrow_mut().insert(n.clone(), b.clone()); }
+            }
+            frame = f.parent.clone();
+        }
+        // A probe must not establish closure identities or inferred constants for the real walk.
+        let closures = self.dc.sess.field_closures.borrow().clone();
+        let constants = self.dc.sess.inferred_consts.borrow().clone();
+        let result = probe.infer_c(right, &outer, None);
+        *self.dc.sess.field_closures.borrow_mut() = closures;
+        *self.dc.sess.inferred_consts.borrow_mut() = constants;
+        self.enum_operand(&result)
+    }
+
     fn seed_expected_result(&self, ret: &Type, expected: &Type, m: &mut BTreeMap<String, Type>, drop_functions: bool) {
         let pat = self.subst(ret, m);
-        if matches!(strip(&pat), Type::TypeParam(_)) {
+        let mut target = strip(expected);
+        while let Type::Optional(inner) = target { target = strip(inner); }
+        if matches!(strip(&pat), Type::TypeParam(_)) && target != &string() {
             return;
         }
         let before: BTreeSet<String> = m.keys().cloned().collect();
@@ -1208,6 +1354,11 @@ impl<'a> Typer<'a> {
         }
         let ws = strip(want);
         let hs = strip(have);
+        if future::is_future(ws) && !future::is_future(hs) && known(hs) {
+            let Type::Named(mut n) = ws.clone() else { unreachable!() };
+            if n.deferred.is_none() { n.deferred = Some(Box::new(Deferred { poll: Summary::default(), destroy: Summary::default() })); }
+            return Type::Named(n);
+        }
         if let Type::Optional(inner) = ws {
             let inner_have = match hs {
                 Type::Optional(i) => i.as_ref(),
@@ -1215,13 +1366,18 @@ impl<'a> Typer<'a> {
             };
             return Type::Optional(Box::new(self.with_closure(inner, inner_have)));
         }
-        if let (Type::Fn { params, ret, kind, modifiers, origin, dynamic, identity, param_modes, capture_origins }, Type::Fn { identity: hid, dynamic: hd, origin: ho, capture_origins: hc, .. }) = (ws, hs) {
+        if matches!(ws, Type::Fn { .. }) && matches!(hs, Type::Unknown(why) if matches!(why.as_str(), "stored function loan" | "unsupported function value")) {
+            let mut value = ws.clone();
+            value.set_deferred(Some(Box::new(Deferred { poll: Summary::default(), destroy: Summary::default() })));
+            return value;
+        }
+        if let (Type::Fn { deferred, failures, params, ret, kind, modifiers, origin, dynamic, identity, param_modes, capture_origins }, Type::Fn { deferred: hdeferred, identity: hid, dynamic: hd, origin: ho, capture_origins: hc, .. }) = (ws, hs) {
             let mut origins = capture_origins.clone();
             origins.extend(hc.iter().cloned());
             if !ho.is_empty() && ho != origin { origins.push((ho.clone(), "alias".into())); }
             origins.sort();
             origins.dedup();
-            return Type::Fn {
+            return Type::Fn { deferred: crate::types::ValueEffects(future::join(&deferred.0, &hdeferred.0)), failures: failures.clone(),
                 params: params.clone(), ret: ret.clone(), kind: kind.clone(), modifiers: modifiers.clone(),
                 origin: origin.clone(), dynamic: *dynamic,
                 identity: if !*dynamic && identity.is_empty() && !*hd { hid.clone() } else { identity.clone() },
@@ -1233,7 +1389,7 @@ impl<'a> Typer<'a> {
                 let args = w.args.iter().zip(h.args.iter()).map(|(a, b)| self.with_closure(a, b)).collect();
                 // the declared type's origin stays. `named_pkg` would drop it, so a later use of the binding
                 // (`sum = Money.add(sum, …)` in a loop, which rewrites the binding) would name a different Money.
-                return Type::Named(NamedT { name: w.name.clone(), args, package: w.package.clone(), origin: w.origin.clone() });
+                return Type::Named(NamedT { deferred: future::join(&w.deferred, &h.deferred), failures: w.failures.clone(), name: w.name.clone(), args, package: w.package.clone(), origin: w.origin.clone() });
             }
         }
         if let (Type::Tuple(wi), Type::Tuple(hi)) = (ws, hs) {
@@ -1261,21 +1417,21 @@ impl<'a> Typer<'a> {
         if let Type::Loan { inner, mode, origin } = slot {
             return Type::Loan { inner: Box::new(self.overlay_pins(decl, field, inner, path)), mode: mode.clone(), origin: origin.clone() };
         }
-        if let Type::Fn { capture_origins, dynamic, identity, params, ret, kind, modifiers, origin, param_modes } = slot {
+        if let Type::Fn { deferred, failures, capture_origins, dynamic, identity, params, ret, kind, modifiers, origin, param_modes } = slot {
             if *dynamic || !identity.is_empty() {
                 return slot.clone();
             }
             let key = Self::field_pin_key(decl, field, path);
             let ident = self.dc.sess.field_closures.borrow().get(&key).cloned();
             if let Some(ident) = ident {
-                return Type::Fn { capture_origins: capture_origins.clone(), params: params.clone(), ret: ret.clone(), kind: kind.clone(), modifiers: modifiers.clone(), origin: origin.clone(), dynamic: false, identity: ident, param_modes: param_modes.clone() };
+                return Type::Fn { deferred: deferred.clone(), failures: failures.clone(), capture_origins: capture_origins.clone(), params: params.clone(), ret: ret.clone(), kind: kind.clone(), modifiers: modifiers.clone(), origin: origin.clone(), dynamic: false, identity: ident, param_modes: param_modes.clone() };
             }
             return slot.clone();
         }
         match slot {
             Type::Named(n) => {
                 let args = n.args.iter().enumerate().map(|(i, a)| self.overlay_pins(decl, field, a, &format!("{path}/{i}"))).collect();
-                Type::Named(NamedT { name: n.name.clone(), args, package: n.package.clone(), origin: n.origin.clone() })
+                Type::Named(NamedT { deferred: n.deferred.clone(), failures: n.failures.clone(), name: n.name.clone(), args, package: n.package.clone(), origin: n.origin.clone() })
             }
             Type::Tuple(xs) => Type::Tuple(xs.iter().enumerate().map(|(i, a)| self.overlay_pins(decl, field, a, &format!("{path}/{i}"))).collect()),
             Type::Record(fs) => Type::Record(fs.iter().map(|(k, ft)| (k.clone(), self.overlay_pins(decl, field, ft, &format!("{path}/{k}")))).collect()),
@@ -1418,6 +1574,66 @@ impl<'a> Typer<'a> {
         }
     }
 
+    /// The owner's rule (X-875; D-970): destroying a `dynamic I` value is charged as a foreign cleanup without `block`
+    /// (X-862), so a value whose drop may block (its class's `cleanup`, or a field's drop, has `block`) cannot become
+    /// one: E-EFF-020 where it is converted (a return, binding, argument, field or element of a `dynamic` type). A type
+    /// parameter's drop is judged where the generic is instantiated, through a `dynamic` term (11.3).
+    fn dynamic_drop_blocks(&mut self, have: &Type, want: &Type, tok: &Token, what: &str) {
+        let claims: BTreeMap<String, String> = [("block".to_string(), "dynamic".to_string())].into_iter().collect();
+        let hs = strip(have).clone();
+        if let Type::TypeParam(tp) = &hs {
+            self.eff.term(tp, "dynamic", &claims);
+            return;
+        }
+        if !matches!(hs, Type::Named(_) | Type::Refined { .. }) || !known(&hs) {
+            return;
+        }
+        let resolved = self.operation_summary(have, "cleanup", tok, &mut Vec::new());
+        if resolved.has("block") {
+            let names = diagnostic_types(&[have, want]);
+            let (shown, wanted) = (&names[0], &names[1]);
+            self.eff_err("E-EFF-020", format!("{what}: {shown} becomes {wanted} here, but destroying it may block (its cleanup, or a field's, has `block`), and a `dynamic` value's destruction is charged without `block`: destroy the value in synchronous code, or keep the concrete type (11.3, X-875)"), tok, "dynamic", "block", shown, "LANG-11-01");
+        }
+        for (tp, op) in resolved.terms.keys() {
+            if op == "cleanup" {
+                self.eff.term(tp, "dynamic", &claims);
+            }
+        }
+    }
+
+    /// A linear value never becomes a `dynamic` value (6.12, 9.5; X-880): a `dynamic I` is not linear, so the obligation
+    /// the value holds would be dropped unseen with it. E-OBL-003, as for `Shared` or `Mutex` over a linear type (X-868),
+    /// at every position. True when refused.
+    fn linear_dynamic_refused(&mut self, have: &Type, want: &Type, tok: &Token, what: &str) -> bool {
+        if !self.is_linear(have) {
+            return false;
+        }
+        let names = diagnostic_types(&[have, want]);
+        let (shown, wanted) = (&names[0], &names[1]);
+        self.obl_err("E-OBL-003", format!("{what}: the linear type {shown} cannot become {wanted}: a `dynamic` value is not linear, so the obligation it holds would be lost when it is dropped; consume the obligation first, or keep the concrete type (6.12, 9.5; X-880)"), tok, &format!("{}:{}", tok.line, tok.col), shown, "LANG-10-02");
+        true
+    }
+
+    /// The owner's rule for closures (X-881; X-875, D-970): destroying a `dynamic fn` is charged as a foreign cleanup
+    /// without `block`, as a `dynamic I` is, so a closure whose environment's destruction may block cannot become one:
+    /// E-EFF-020 where it is boxed. An owned callable parameter's environment is judged where the function is
+    /// instantiated, through a `dynamic` term (11.3).
+    fn dynamic_fn_drop_blocks(&mut self, have: &Type, want: &Type, tok: &Token, what: &str) {
+        let claims: BTreeMap<String, String> = [("block".to_string(), "dynamic".to_string())].into_iter().collect();
+        let resolved = self.future_operation(strip(have), "destroy");
+        if resolved.has("block") {
+            let names = diagnostic_types(&[have, want]);
+            let (shown, wanted) = (&names[0], &names[1]);
+            self.eff_err("E-EFF-020", format!("{what}: a closure becomes {wanted} here, but destroying its environment may block (a capture's cleanup, or a field's, has `block`), and a `dynamic fn`'s destruction is charged without `block`: destroy the closure in synchronous code, or keep the closure's own type (11.3, X-881)"), tok, "dynamic", "block", shown, "LANG-11-01");
+        }
+        let terms: Vec<(String, String)> = resolved.terms.keys().cloned().collect();
+        for (tp, op) in terms {
+            if op == "cleanup" || op == "destroy" {
+                self.eff.term(&tp, "dynamic", &claims);
+            }
+        }
+    }
+
     pub fn expect(&mut self, have: &Type, want: &Type, tok: &Token, what: &str) {
         self.check_static_source(have, want, tok, what);
         self.expect_type(have, want, tok, what);
@@ -1432,15 +1648,49 @@ impl<'a> Typer<'a> {
 
     fn expect_type(&mut self, have: &Type, want: &Type, tok: &Token, what: &str) {
         self.dc.check_linear_instantiation(want, &self.linear_in_scope, tok);
-        // a class value, or a bounded `T`'s, made an owned `dynamic I` is boxed: the creation allocates (Appendix C.3;
-        // X-117; D-88)
-        if matches!(want, Type::Dynamic(_)) && matches!(strip(have), Type::Named(_) | Type::Refined { .. } | Type::TypeParam(_)) {
-            self.eff.add("alloc", "proved", Some(tok));
+        let mut target = strip(want);
+        while let Type::Optional(inner) = target { target = strip(inner); }
+        if boxes_callable(have, want) {
+            self.eff.add("alloc", "proved", Some(tok)); // X-761: explicit callable boxing at its creation site.
         }
-        if self.dynamic_conversion_refused(have, want, tok, what) {
-            return;
+        if is_strlit(strip(have)) && (target == &string() || matches!(target, Type::Refined { base, .. } if base.as_type() == string())) {
+            self.eff.add("alloc", "proved", Some(tok)); // X-780: contextual literals create owned text.
         }
-        let (ok, why) = assignable(have, want);
+        // one conversion rule at every position a value becomes `dynamic I` (9.5; D-970, X-880): the value itself, inside
+        // an optional, a tuple element or a record field
+        // A loan (a read or editable parameter's argument) makes no value and drops nothing, so of the conversion's checks
+        // only the interface check applies there (X-883): not linearity (X-880), X-875 or X-881.
+        let lent = std::mem::replace(&mut self.lending, false);
+        let positions = dynamic_positions(have, want);
+        for (h, w) in &positions {
+            // a class value, or a bounded `T`'s, made an owned `dynamic I` is boxed: the creation allocates (Appendix C.3;
+            // X-117; D-88)
+            if matches!(w, Type::Dynamic(_)) && matches!(strip(h), Type::Named(_) | Type::Refined { .. } | Type::TypeParam(_)) {
+                self.eff.add("alloc", "proved", Some(tok));
+            }
+        }
+        for (h, w) in &positions {
+            if self.dynamic_conversion_refused(h, w, tok, what) {
+                return;
+            }
+            if !lent && !matches!(strip(h), Type::Dynamic(_)) {
+                if self.linear_dynamic_refused(h, w, tok, what) {
+                    return;
+                }
+                self.dynamic_drop_blocks(h, w, tok, what);
+            }
+        }
+        if !lent {
+            for (h, w) in callable_boxings(have, want) {
+                self.dynamic_fn_drop_blocks(&h, &w, tok, what);
+            }
+        }
+        if matches!(strip(want), Type::Dynamic(_)) && matches!(strip(have), Type::TypeParam(_)) {
+            return; // The bound proved the explicit boxing conversion above (9.5).
+        }
+        // every conversion is judged here, as converted; a class value is never `assignable` to a `dynamic I` (X-882)
+        let judged = if !positions.is_empty() { converted(have, want) } else { have.clone() };
+        let (ok, why) = assignable(&judged, want);
         let hs = strip(have).clone();
         let ws = strip(want).clone();
         if ok.is_none() {
@@ -1543,6 +1793,8 @@ impl<'a> Typer<'a> {
     }
 
     pub fn unify_branches(&mut self, types: &[(Type, Token)], what: &str, expected: Option<&Type>) -> Type {
+        let values: Vec<_> = types.iter().map(|(t, tok)| (crate::future_effects::forget_local_cleanup(t), tok.clone())).collect();
+        let types = values.as_slice();
         let mut result: Option<Type> = None;
         for (t, tok) in types {
             if !known(t) || *t == never() {
@@ -1557,6 +1809,7 @@ impl<'a> Typer<'a> {
                 Some(r) => r.clone(),
             };
             if t == r {
+                result = Some(carry_failures(&r, &t, true, false, false));
                 continue;
             }
             // LR 6.3/6.10: branch values join by the hull of their intervals.
@@ -1616,7 +1869,10 @@ impl<'a> Typer<'a> {
             }
         }
         if let Some(r) = result.as_mut() {
-            for (t, _) in types { *r = self.with_closure(r, t); }
+            for (t, _) in types {
+                *r = self.with_closure(r, t);
+                if known(t) && *t != never() { *r = carry_failures(r, t, true, false, false); }
+            }
         }
         if let Some(r) = result.as_ref() {
             let target = expected.filter(|t| known(t) && !has_free(t)).unwrap_or(r);
@@ -1658,6 +1914,7 @@ impl<'a> Typer<'a> {
             }
             t
         };
+        t = self.complete_future_values(t);
         if let Some(n) = node {
             if self.test_body && (n.name() == "postfixExpr" || n.name() == "markerExpr") && !self.consumed_ops.contains(&n.id()) {
                 t = self.implied_or_fail(n, t, env);
@@ -1677,11 +1934,13 @@ impl<'a> Typer<'a> {
             self.dc.check_keys(&t, ftok(n), None, true);
             self.check_stored_type(&t, ftok(n), false);
         }
+        if let Some(n) = node { self.literal_reading(n, expected, &t); }
         if let (Some(nt_), Some(n)) = (self.node_types.as_mut(), node) {
             nt_.insert(n.id(), t.clone());
         }
         if let Some(n) = node {
             if self.temporary_value(Some(n), Some(&t)) { self.temporary_values.insert(n.id()); }
+            self.note_temporary(n, &t); // a fresh value is a statement temporary until handed on (R28)
         }
         if self.borrows_value(&t) { saved_borrows.append(&mut self.temporary_borrows); }
         self.temporary_borrows = saved_borrows;
@@ -1696,6 +1955,23 @@ impl<'a> Typer<'a> {
     }
 
     fn infer_raw(&mut self, node: Option<N<'a>>, env: &Env, expected: Option<&Type>) -> Type {
+        // Grammar wrappers still pass through `infer`, which records every node's
+        // type and loan facts. Keep the larger compound-operation frame off this
+        // common recursive path so sources within the nesting quota fit (D-762).
+        if let Some(n) = node {
+            let kids = n.kids();
+            if kids.len() == 1 && matches!(n.name(),
+                "constExpr" | "expr" | "exprStmt" | "coalesceExpr" | "orExpr" | "andExpr" |
+                "bitOrExpr" | "bitXorExpr" | "bitAndExpr" | "shiftExpr" | "additiveExpr" |
+                "multiplicativeExpr" | "equalityExpr" | "relationalExpr" | "asExpr" | "unaryExpr") {
+                return self.infer_c(kids[0], env, expected);
+            }
+        }
+        self.infer_compound(node, env, expected)
+    }
+
+    #[inline(never)]
+    fn infer_compound(&mut self, node: Option<N<'a>>, env: &Env, expected: Option<&Type>) -> Type {
         let node = match node {
             Some(n) => n,
             None => return unknown(""),
@@ -1775,12 +2051,22 @@ impl<'a> Typer<'a> {
                 if kids.len() == 1 {
                     return self.infer_c(kids[0], env, expected);
                 }
-                let l = self.infer_c(kids[0], env, None);
+                let want = if n == "equalityExpr" { self.equality_context(kids[0], kids[2], env) } else { None };
+                let l = self.infer_c(kids[0], env, want.as_ref());
                 // `s == Error`: the right operand is expected to have the left operand's enum (9.7, X-345)
-                let want = self.enum_operand(&l);
+                let mut want = self.enum_operand(&l);
+                if n == "equalityExpr" {
+                    if let Type::Named(list) = strip(&l) {
+                        if list.package.is_empty() && list.name == "List" { want = Some(strip(&l).clone()); }
+                    }
+                }
                 let r = self.infer_c(kids[2], env, want.as_ref());
+                if n == "equalityExpr" {
+                    self.note_compared_variant(kids[0]);
+                    self.note_compared_variant(kids[2]);
+                }
                 let op = kids[1].tok().unwrap().clone();
-                self.compare(&op, &l, &r);
+                self.compare(&op, &l, &r); // a fresh operand is read, then destroyed with the statement (D-937, R28)
                 return boolean();
             }
             "rangeExpr" => {
@@ -1802,6 +2088,7 @@ impl<'a> Typer<'a> {
             "unaryExpr" => {
                 if let C::T(optok) = kids[0] {
                     let op = optok.text.clone();
+                    let operand_records = self.dc.records.len();
                     let t = self.infer_c(kids[1], env, if op == "-" { expected } else { None });
                     let s = strip(&t).clone();
                     if op == "!" {
@@ -1815,7 +2102,7 @@ impl<'a> Typer<'a> {
                         return self.negated_type(optok, kids[1], &t);
                     }
                     if op == "await" {
-                        return self.await_(optok, kids[1], env, &t, &s);
+                        return self.await_(optok, kids[1], env, &t, &s, operand_records);
                     }
                 }
                 return self.infer_c(kids[0], env, expected);
@@ -1829,7 +2116,16 @@ impl<'a> Typer<'a> {
                     self.check_interpolation(tk, env);
                     self.eff.add("alloc", "proved", Some(tk));
                 }
-                return self.stamp_literal(literal_type(tk));
+                if tk.kind.as_str() == "DEC" && crate::effects::lowering_allocates("decimal_literal") {
+                    self.eff.add("alloc", "proved", Some(tk));
+                }
+                let result = self.stamp_literal(literal_type(tk));
+                let mut target = expected.map(strip);
+                while let Some(Type::Optional(inner)) = target { target = Some(strip(inner)); }
+                if is_strlit(&result) && (target == Some(&string()) || matches!(target, Some(Type::Refined { base, .. }) if base.as_type() == string())) {
+                    self.eff.add("alloc", "proved", Some(tk));
+                }
+                return result;
             }
             "place" => return self.place_type(node, env),
             "lambda" => return self.lambda_type(node, env, expected),
@@ -1847,6 +2143,7 @@ impl<'a> Typer<'a> {
                 self.unresolved_args += 1;
                 for a in node.find_all("expr") {
                     self.infer(Some(a), env, None);
+                    self.hand_on(Some(a)); // what an unresolved callee does with it is unknown (R28)
                 }
                 self.unresolved_args -= 1;
                 return void();
@@ -1873,6 +2170,8 @@ impl<'a> Typer<'a> {
         let right = self.infer_c(kids[2], env, exp_r.as_ref());
         self.facts = after_left.join(&self.facts); // D-76: the fallback runs only when the left is null
         self.join_conditional(&skip_own);
+        self.hand_on(kids[0].node()); // the result is one operand's value or the other's (R28)
+        self.hand_on(kids[2].node());
         let ls = strip(&left).clone();
         if known(&ls) && !ls.is_optional() {
             self.typ("E-TYP-040", format!("`??` needs an optional left operand, got {}", ls.show()), ctok(kids[0]), "T?", &ls.show(), "??", "LANG-06-08");
@@ -1912,16 +2211,20 @@ impl<'a> Typer<'a> {
         let exp = expected.map(peel_optional);
         let mut items = Vec::new();
         let mut owned = false;
+        let n_hand = self.handing.len();
         for (i, e) in es.into_iter().enumerate() {
             let child = match exp {
                 Some(Type::Tuple(ts)) if i < ts.len() => Some(&ts[i]),
                 _ => None,
             };
             let t = self.infer(Some(e), env, child);
+            self.check_element_marker(e, &t, child, env);
             owned = owned || self.owns_value(Some(e), &t, env) || self.has_owned_part(Some(e));
-            items.push(t);
             self.settle_element(); // a move in this element is consumed before the next one (D-159)
+            self.hand_later(e);
+            items.push(t);
         }
+        self.hand_over(n_hand); // the tuple holds its items (D-881)
         let tt = Type::Tuple(items);
         self.note_owned_part(node, &tt, owned); // a tuple owns the parts beside its loans (7.9; D-366)
         tt
@@ -1948,19 +2251,23 @@ impl<'a> Typer<'a> {
         };
         let mut fields = Vec::new();
         let mut owned = false;
+        let n_hand = self.handing.len();
         for (k, e) in ks.iter().zip(es.iter()) {
             let child = em.get(k.text.as_str()).copied();
             let t = self.infer(Some(*e), env, child);
+            self.check_element_marker(*e, &t, child, env);
             owned = owned || self.owns_value(Some(*e), &t, env) || self.has_owned_part(Some(*e));
             self.settle_element();
+            self.hand_later(*e);
             fields.push((k.text.clone(), t));
         }
+        self.hand_over(n_hand); // the record holds its fields (D-934)
         let rt = Type::Record(fields);
         self.note_owned_part(node, &rt, owned); // a record owns the fields beside its loans (7.9; D-366)
         rt
     }
 
-    fn await_(&mut self, optok: &Token, operand: C<'a>, env: &Env, t: &Type, s: &Type) -> Type {
+    fn await_(&mut self, optok: &Token, operand: C<'a>, env: &Env, t: &Type, s: &Type, operand_records: usize) -> Type {
         if self.defer_depth > 0 {
             self.def_err("E-DEF-001", "`await` inside a deferred block: `defer await` is not in v1 (12.1)".into(), optok, "await", "LANG-12-01");
         }
@@ -1978,6 +2285,7 @@ impl<'a> Typer<'a> {
         self.obs_exit("cancellation", optok, &format!("the await at line {} (a cancellation point)", optok.line));
         // the awaited value is consumed by the await, not live across it (X-123)
         let awaited = self.path_of_expr(operand.node());
+        self.hand_on(operand.node()); // the awaited future is consumed (12.3; R28)
         self.unwind_point(optok, "await", env, awaited.as_deref());
         self.eff.add("suspend", "proved", Some(optok));
         // the future awaited here lends its temporaries no further, unless what it gives can still carry them (a
@@ -2024,6 +2332,7 @@ impl<'a> Typer<'a> {
                     }
                     self.own.move_(ap);
                 }
+                if !self.dc.records[operand_records..].iter().any(|r| r.code.starts_with("E-OWN")) { self.import_future(s, optok, false); }
                 self.consume(ap, ctok(operand).line, "awaited");
                 return n.args[0].clone();
             }
@@ -2117,6 +2426,7 @@ impl<'a> Typer<'a> {
             "/" => "Int.div",
             "%" => "Int.rem",
             "<<" => "Int.shiftLeft",
+            ">>" => "Int.shiftRight",
             _ => "a checked operation",
         };
         let r = iv::arith(o, a, b, width);
@@ -2127,6 +2437,7 @@ impl<'a> Typer<'a> {
             // the operation's interval clipped to the type's range, as theirs does (6.3)
             self.regions.last_mut().unwrap().1.push(op.clone());
             self.checked_ops.insert((op.line, op.col));
+            if op.text != "%" && crate::effects::lowering_allocates("failure_payload") { self.eff.add("alloc", "proved", Some(op)); }
             return match r.and_then(|r| iv::meet(r, full)) {
                 Some(c) => refined(base.clone(), Some(c.0), Some(c.1), "range"),
                 None => Type::Named(base.clone()),
@@ -2232,6 +2543,8 @@ impl<'a> Typer<'a> {
             "sub" => "-",
             "mul" => "*",
             "div" => "/",
+            "shiftLeft" => "<<",
+            "shiftRight" => ">>",
             _ => "%",
         };
         let args = Self::arg_nodes(prim.find("argList"));
@@ -2299,9 +2612,12 @@ impl<'a> Typer<'a> {
     pub fn compare(&mut self, op: &Token, l: &Type, r: &Type) {
         let ls = concrete(strip(l));
         let rs = concrete(strip(r));
-        if !known(&ls) || !known(&rs) {
-            return;
-        }
+        if !known(&ls) || !known(&rs) { return; }
+        let operation = if op.text == "==" || op.text == "!=" { "equals" } else { "compare" };
+        let actual = ls.opt_inner().unwrap_or(&ls);
+        let effects = self.operation_summary(actual, operation, op, &mut Vec::new());
+        self.eff.imports(&effects, Some(op), &[]);
+        self.instantiate_terms(&effects, &BTreeMap::new(), op, true);
         if op.text == "==" || op.text == "!=" {
             if (ls.is_optional() && rs == null_t()) || (rs.is_optional() && ls == null_t()) {
                 return;
@@ -2319,7 +2635,7 @@ impl<'a> Typer<'a> {
                 self.typ("E-TYP-040", format!("`{}` compares {} with {}", op.text, names[0], names[1]), op, &names[0], &names[1], &op.text, rule);
                 return;
             }
-            if !self.dc.implements(&a, "Equatable") {
+            if self.bound_holds(&a, &nt("Equatable")) == Some(false) {
                 let displays = diagnostic_types(&[&a, &named("Equatable")]);
                 self.typ("E-TYP-040", format!("`{}` needs {expected}; {} does not implement it", op.text, displays[0], expected = displays[1]), op, &displays[1], &displays[0], &op.text, "LANG-06-01");
             }
@@ -2336,15 +2652,69 @@ impl<'a> Typer<'a> {
             self.typ("E-TYP-040", format!("`{}` compares {} with {}", op.text, names[0], names[1]), op, &names[0], &names[1], &op.text, "LANG-06-01");
             return;
         }
-        if !self.dc.implements(&a, "Comparable") {
+        if self.bound_holds(&a, &nt("Comparable")) == Some(false) {
             let displays = diagnostic_types(&[&a, &named("Comparable")]);
             self.typ("E-TYP-040", format!("`{}` needs {expected}; {} does not implement it", op.text, displays[0], expected = displays[1]), op, &displays[1], &displays[0], &op.text, "LANG-06-01");
         }
     }
 
+    fn optional_failure(&mut self, node: N<'a>, env: &Env, expected: Option<&Type>) -> Type {
+        let kids = node.kids();
+        let want = expected.map(|t| optional(t.clone()));
+        let left = self.infer_c(kids[0], env, want.as_ref());
+        self.hand_on(kids[0].node()); // the present value is the expression's (R28)
+        self.settle_element();
+        let inner = match strip(&left) {
+            Type::Optional(inner) => self.coalesce_result(inner, &never(), kids[0].node(), None, env),
+            _ => {
+                self.typ("E-TYP-040", "`or fail Error(...)` needs an optional left operand".into(), ctok(kids[0]), "T?", &left.show(), "or fail", "LANG-06-08");
+                unknown("optional")
+            }
+        };
+        if let Some(lp) = self.path_of_expr(kids[0].node()) {
+            if kids[0].node().and_then(|n| n.find("markerExpr")).is_none() && self.is_bearing(&inner) && !matches!(inner, Type::Loan { .. }) {
+                self.coalesced_places.insert(node.id(), lp);
+            }
+        }
+        // The error branch terminates; only the present path contributes continuing ownership and facts.
+        let success_facts = self.facts.clone();
+        let success_own = self.own.copy();
+        let success_carried = self.carried.clone();
+        let failure = self.infer_c(kids[3], env, Some(&named("Failure")));
+        self.hand_on(kids[3].node()); // the failure propagates (R28)
+        self.expect(&failure, &named("Failure"), ctok(kids[3]), "optional failure");
+        let fp = self.path_of_expr(kids[3].node());
+        if let Some(p) = &fp {
+            self.use_place(Some(p), ctok(kids[3]), "move", env);
+            self.own.move_(p);
+        }
+        self.consume(fp, ctok(kids[3]).line, "optional failure");
+        self.settle_element();
+        let ortok = ctok(kids[1]);
+        self.eff.fails_with(&failure_set(&failure), Some(ortok), "proved");
+        self.journal_exit("or fail", ortok.line);
+        self.unwind_point(ortok, "or fail", env, None);
+        self.obs_exit("failure", ortok, &format!("the `or fail` at line {}", ortok.line));
+        if !self.in_try {
+            self.rec("E-ERR-001", "`or fail` outside a `try` function".into(), "LANG-10-01", ortok,
+                Json::obj([("obligation_origin", Json::str(format!("{}:{}", ortok.line, ortok.col))), ("unconsumed_path", Json::str("or fail"))]));
+        }
+        if self.defer_depth > 0 {
+            self.def_err("E-DEF-001", "`or fail` inside a deferred block".into(), ortok, "or fail", "LANG-12-01");
+        }
+        self.facts = success_facts;
+        self.own = success_own;
+        self.carried = success_carried;
+        self.note_owned_part(node, &inner, self.has_owned_part(kids[0].node()));
+        inner
+    }
+
     pub fn outcome(&mut self, node: N<'a>, env: &Env, expected: Option<&Type>) -> Type {
         let kids = node.kids();
         let words: Vec<String> = kids.iter().filter_map(|k| k.tok()).map(|t| t.text.clone()).collect();
+        if words.first().map(String::as_str) == Some("or") && words.get(1).map(String::as_str) == Some("fail") && kids.len() == 4 {
+            return self.optional_failure(node, env, expected);
+        }
         if kids.len() > 1 {
             self.mark_consumed(kids[0].node()); // `or` and `catch` consume the outcome themselves (14)
         }
@@ -2361,6 +2731,7 @@ impl<'a> Typer<'a> {
         if kids.len() == 1 {
             return left;
         }
+        self.hand_on(kids[0].node()); // `or` and `catch` consume the outcome (10.2; R28)
         if self.final_pass && !is_region {
             let or_fail = words.len() >= 2 && words[0] == "or" && words[1] == "fail";
             self.note_operator_form(kids[0], or_fail);
@@ -2395,7 +2766,7 @@ impl<'a> Typer<'a> {
             if self.defer_depth > 0 {
                 self.def_err("E-DEF-001", "`or fail` inside a deferred block: there is no outcome to propagate to (12.1)".into(), or_tok.as_ref().unwrap(), "or fail", "LANG-12-01");
             }
-            self.eff.add("fail", "proved", Some(ctok(kids[0])));
+            self.eff.fails_with(&failure_set(&ls), Some(ctok(kids[0])), "proved");
             let ortok = or_tok.unwrap();
             self.journal_exit("or fail", ortok.line);
             self.unwind_point(&ortok, "or fail", env, None);
@@ -2426,6 +2797,7 @@ impl<'a> Typer<'a> {
             let last = *kids.last().unwrap();
             self.eff.add("recovers", "proved", Some(ctok(last)));
             let r = self.infer_c(last, env, Some(&target));
+            self.hand_on(last.node()); // the replacement is the expression's value (R28)
             self.facts = after_left.join(&self.facts); // D-76: the replacement runs only on failure
             self.join_conditional(&skip_own);
             // an `or recover` whose value side lends and whose replacement is the expression's own (7.9; D-366, D-369)
@@ -2442,7 +2814,7 @@ impl<'a> Typer<'a> {
         }
         let ident = kids.iter().filter_map(|k| k.tok()).find(|t| t.kind == Kind::Lower).unwrap().clone();
         let e = env_new(Some(env));
-        env_set(&e, &ident.text, named("Failure"), false, "catch");
+        env_set(&e, &ident.text, with_failures(named("Failure"), failure_set(&ls)), false, "catch");
         self.ctx.push("catch".into());
         self.arm_types.push(vec![]);
         self.arm_loans.push(vec![]);
@@ -2519,12 +2891,28 @@ impl<'a> Typer<'a> {
         self.pending = None;
         // Table fields are typed by use (14). A newtype wrap has exactly one representation source, so it
         // supplies that expected base just as the retired validator's parameter does (D-507).
-        let row_source = self.path_of_expr(operand.node()).filter(|path| self.row_name.as_ref().map_or(false, |row| {
+        let mut row_source = self.path_of_expr(operand.node()).filter(|path| self.row_name.as_ref().map_or(false, |row| {
             path.strip_prefix(&format!("{row}.")).map_or(false, |field| !field.is_empty() && !field.contains('.'))
         })).and_then(|_| kids.get(2).and_then(|k| k.node())).and_then(|tr| {
             let target = self.dc.type_of_ref(tr);
             self.dc.resolve_type(&target, None).filter(|d| d.kind == "type").and_then(|d| d.alias.clone())
         }).map(|rep| match rep { Type::Refined { base, .. } => base.as_type(), rep => rep });
+        if row_source.is_none() {
+            if let (Some(row), Some(path), Some(tr)) = (&self.row_name, self.path_of_expr(operand.node()), kids.get(2).and_then(|k| k.node())) {
+                if let Some(field) = path.strip_prefix(&format!("{row}.")) {
+                    if !field.contains('.') {
+                        row_source = self.row_source_types.get(field).cloned();
+                        if row_source.is_none() {
+                            let target = self.dc.type_of_ref(tr);
+                            if let Some(decl) = self.dc.resolve_type(&target, None) {
+                                let sources: Vec<_> = self.dc.instantiated_conversions(&decl, &target).into_iter().filter(|c| c.direction == "from" && (c.exported || decl.module == self.module)).map(|c| c.other).collect();
+                                if sources.len() == 1 { row_source = Some(sources[0].clone()); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let mut t = self.infer_c(operand, env, row_source.as_ref());
         if !known(&t) {
             if let Some(source) = row_source { t = source; }
@@ -2554,7 +2942,15 @@ impl<'a> Typer<'a> {
                 Some(tr) => self.dc.type_of_ref(tr),
                 None => unknown("conversion target"),
             };
+            if i == 1 { self.parse_reading(node, &t, &dst); }
+            self.conversion_takes = false;
             t = self.convert_once(&t, &dst, kids[i].tok().unwrap(), Some(env), if i == 1 { Some(ctx.clone()) } else { None });
+            if i == 1 && self.conversion_takes {
+                self.hand_on(operand.node()); // the conversion takes its fresh source; a read one leaves it a temporary (R28)
+            }
+            if self.test_body && (i + 2 < kids.len() || !self.consumed_ops.contains(&node.id())) {
+                t = self.unwrap_call(kids[i].tok().unwrap(), t, env, None);
+            }
             let result = match &t { Type::Named(n) if n.package.is_empty() && n.name == "Outcome" && !n.args.is_empty() => &n.args[0], _ => &t };
             if known(result) && !self.loan_carrying_or_cursor(result) && !self.holds_loan(result) {
                 self.carried.truncate(incoming_loans); // D-419: keep enclosing receiver/argument loans.
@@ -2598,6 +2994,19 @@ impl<'a> Typer<'a> {
         }
     }
 
+    /// The two steps from text to a newtype over a refined integer (6.3, 6.13, D-907): `as Name` takes the
+    /// newtype's representation, and text reaches that representation by `as Int<...>` alone.
+    fn newtype_text_hint(&self, s: &Type, d: &Type) -> Option<String> {
+        let Type::Named(_) = d else { return None };
+        let dd = self.decl_of(d)?;
+        if dd.kind != "type" { return None; }
+        let rep = dd.alias.clone()?;
+        let Type::Refined { base, kind, .. } = &rep else { return None };
+        if kind != "range" || !crate::types::INT_TYPE_NAMES.contains(&base.name.as_str()) || !self.dc.is_core_type(&rep) { return None; }
+        if !matches!(cv::base_of(s), Some("String" | "StringView")) || !self.dc.is_core_type(s) { return None; }
+        Some(format!("`as {}` takes its representation {}; convert in two steps, `let n = text as {} or fail`, then `{}(n)`", d.show(), rep.show(), rep.show(), d.show()))
+    }
+
     pub fn newtype_conversion(&self, src: &Type, dst: &Type) -> Option<(DeclRef<'a>, Type, bool, bool)> {
         self.dc.newtype_conversion(src, dst)
     }
@@ -2623,6 +3032,7 @@ impl<'a> Typer<'a> {
                 self.eff.add("alloc", "proved", Some(as_tok)); // X-17's literal-to-owned-String representation
             }
             if self.is_bearing(&rep) {
+                self.conversion_takes = true; // a newtype conversion takes its representation (6.14)
                 let (path, marker) = operand.clone().unwrap_or((None, None));
                 if matches!(src, Type::Loan { .. }) || (path.is_some() && matches!(marker.as_deref(), None | Some("alias" | "editable"))) {
                     let shown = path.as_deref().unwrap_or("the operand");
@@ -2672,6 +3082,7 @@ impl<'a> Typer<'a> {
                         let text_copy = cvm.direction == "from" && cvm.owned && cvm.sig.params[0].1 == string() && self.dc.is_core_type(&s) && cv::base_of(&s) == Some("StringView");
                         if text_copy { self.eff.add("alloc", "proved", Some(as_tok)); }
                         if cvm.owned && !text_copy {
+                            self.conversion_takes = true; // a member written `owned` consumes its source (6.13, X-551)
                             if let Some((Some(p), omk)) = &operand {
                                 // `editable` is refused for every conversion operand where the marker is read
                                 // (7.5), so only a bare place and a loan marker reach here
@@ -2692,13 +3103,14 @@ impl<'a> Typer<'a> {
                     }
                     MemberConv::None => {}
                 }
-                let hint = cv::rounding_hint(cv::base_of(&s).unwrap_or(""), cv::base_of(&d).unwrap_or(""));
+                let hint = cv::rounding_hint(cv::base_of(&s).unwrap_or(""), cv::base_of(&d).unwrap_or("")).map(str::to_string).or_else(|| self.newtype_text_hint(&s, &d));
                 let why = hint.map(|h| format!(": {h}")).unwrap_or_default();
                 let names = diagnostic_types(&[&s, &d]);
                 self.typ("E-TYP-180", format!("no conversion from {} to {}{why} (6.13)", names[0], names[1]), as_tok, &format!("a conversion from {} to {}", names[0], names[1]), "none", "as", "LANG-06-14");
                 unknown("no conversion")
             }
             Resolved::Refine => {
+                if crate::effects::lowering_allocates("failure_payload") { self.eff.add("alloc", "proved", Some(as_tok)); }
                 let result = if self.loan_carrying(&d) {
                     let path = operand.as_ref().and_then(|(p, _)| p.as_deref());
                     if let Some(p) = path {
@@ -2711,7 +3123,7 @@ impl<'a> Typer<'a> {
                 named_args("Outcome", vec![result])
             },
             Resolved::Builtin(c) => {
-                if c.allocates() {
+                if c.allocates() || (c.fallible && crate::effects::lowering_allocates("failure_payload")) {
                     self.eff.add("alloc", "proved", Some(as_tok)); // a new String or Bytes (6.6)
                 }
                 if c.fallible {
@@ -2743,6 +3155,11 @@ impl<'a> Typer<'a> {
                     }
                 }
                 return Resolved::Refine;
+            }
+            if core_pair && dkind == "range" && is_int_type(&dbase.name) && matches!(cv::base_of(s), Some("String" | "StringView")) {
+                let bound = |n: &Option<i128>| n.map(|n| n.to_string()).unwrap_or_else(|| "_".into());
+                return Resolved::Builtin(Conversion { kind: "parse_refined", source: cv::base_of(s).unwrap().into(),
+                    target: format!("{}:{}:{}", dbase.name, bound(dlo), bound(dhi)), fallible: true });
             }
             return Resolved::None;
         }
@@ -2951,11 +3368,12 @@ impl<'a> Typer<'a> {
         }
         self.receiver = None;
         self.marker_call_field(pl, &mk, &mtok, &rest, env);
+        let mut fresh = true; // what follows a marked call has the call's result as its receiver
         for pf in rest {
             if pf.is("postfix") {
                 let pfn = pf.node().unwrap();
                 self.temp_field_siblings(&t, pfn);
-                t = self.apply_postfix(&t, pfn, env);
+                (t, fresh) = self.temp_postfix(&t, pfn, env, fresh, false, false);
             }
         }
         t
@@ -2966,15 +3384,19 @@ impl<'a> Typer<'a> {
             Type::Fn { params, ret, modifiers, param_modes, .. } => (params.clone(), (**ret).clone(), modifiers.clone(), param_modes.clone()),
             _ => return unknown(""),
         };
-        let sig = Sig::simple(where_, params.iter().enumerate().map(|(i, p)| (format!("p{i}"), p.clone(), param_modes.get(i).cloned().unwrap_or_default())).collect(), ret, modifiers);
+        let mut sig = Sig::simple(where_, params.iter().enumerate().map(|(i, p)| (format!("p{i}"), p.clone(), param_modes.get(i).cloned().unwrap_or_default())).collect(), ret, modifiers);
+        sig.failures = Some(failure_set(ft));
         self.call_decl = None;
         self.call_label = "closure".into();
-        let s = known_eff.unwrap_or_else(|| Self::summary_from_modifiers(&sig));
+        // A substituted null constant has no invocation, including in a hook's unreachable present arm.
+        let absent = self.coll_path.as_ref().and_then(|p| env_lookup(env, p)).is_some_and(|b| b.absent_callable);
+        let s = if absent { Summary::default() } else { known_eff.unwrap_or_else(|| self.declared_summary(&sig)) };
         self.summaries.insert("closure".into(), s);
         let t = match tok {
             Some(t) => t.clone(),
             None => al.and_then(|a| a.first_token()).cloned().unwrap_or_else(|| synth("(", 1, 1)),
         };
+        if matches!(ft, Type::Fn { kind, .. } if kind == "fn once") { self.charge_drop(ft, &t); }
         let mut m = BTreeMap::new();
         self.check_call(&sig, al, env, &mut m, where_, &t)
     }
@@ -3073,7 +3495,7 @@ impl<'a> Typer<'a> {
         self.check_storage_function(sig, &subst, owner, tok);
         if self.dc.records[before..].iter().any(|r| r.code == "E-OWN-053") { return unknown("stored function loan"); }
         // A function type stores its success result, as a lambda does. call_fn applies the modifiers once.
-        let ft = Type::Fn { capture_origins: Vec::new(), params: sig.params.iter().map(|p| self.subst(&p.1, &subst)).collect(),
+        let ft = Type::Fn { deferred: crate::types::ValueEffects(Some(Box::new(Deferred { poll: Summary::default(), destroy: Summary::default() }))), failures: None, capture_origins: Vec::new(), params: sig.params.iter().map(|p| self.subst(&p.1, &subst)).collect(),
             ret: Box::new(self.subst(&sig.ret, &subst)), kind: "fn".into(), modifiers: sig.modifiers.clone(), origin: String::new(),
             dynamic: false, identity: String::new(), param_modes: sig.params.iter().map(|p| p.2.trim_start_matches('.').to_string()).collect() };
         let missing = parameters.iter().any(|p| !subst.contains_key(p)) || Self::tparams_of(&ft).iter().any(|p| !self.tparams_in_scope.contains(p));
@@ -3082,7 +3504,10 @@ impl<'a> Typer<'a> {
                 "a complete function type", "a generic or constrained function value", &tok.text, "LANG-06-01");
             return unknown("unsupported function value");
         }
-        ft
+        let label = if owner.kind == "func" { self.function_label(owner) } else { self.method_label(owner, &sig.name) };
+        let summary = self.callee_summary(Some(owner), sig, &label);
+        self.instantiate_terms(&summary, &subst, tok, false);
+        with_failures(ft, summary.failures)
     }
 
     pub fn member_type(&mut self, t: &Type, mtok: &Token) -> Type {
@@ -3280,6 +3705,7 @@ impl<'a> Typer<'a> {
         // A marked receiver (`editable p.m(...)`) belongs to this call only: it is handed back on the path that
         // reaches check_call and dropped on every other exit, so it cannot attach to a later call (7.6; X-114).
         let marked = self.receiver.take();
+        let fresh_recv = std::mem::replace(&mut self.fresh_receiver, false); // the chain's own: not an argument's (D-937)
         let mut s = concrete(strip(recv));
         let forwarded = self.collection_representation(&s);
         if let Some((_, rep)) = &forwarded { s = rep.clone(); }
@@ -3311,9 +3737,36 @@ impl<'a> Typer<'a> {
         // a `dynamic I` receiver's methods are I's (X-124: they were looked up after an early unknown return)
         let d = match &s {
             Type::Dynamic(i) => self.dc.resolve_named(i, None),
+            Type::TypeParam(tp) => self.where_in_scope.iter().filter(|(p, _)| p == tp)
+                .filter_map(|(_, bound)| self.dc.resolve_named(bound, None))
+                .find_map(|d| self.effect_member(&d, &mtok.text, &mut BTreeSet::new())),
             _ => self.decl_of(&s),
         };
-        if d.is_none() || !known(&s) {
+        if let (None, Type::TypeParam(tp)) = (&d, &s) {
+            // a type parameter has the methods its in-scope bounds declare and no others: a call no bound proves would
+            // be a dynamic lookup that fails for a type without the method (6.10, X-750; D-913)
+            let m = &mtok.text;
+            self.typ("E-TYP-040", format!("method `{m}` on the type parameter {tp}, which no bound in scope declares: add `where {tp} implements I` for an interface I that declares `{m}` (6.10)"),
+                mtok, &format!("a bound of {tp} declaring `{m}`"), tp, m, "LANG-06-01");
+            if let Some(al) = al {
+                self.infer(Some(al), env, None);
+            }
+            return unknown("method on an unbounded type parameter");
+        }
+        if let Type::Record(_) = &s {
+            // a record has fields, not methods: `holder.work(args)` calls the field's value (X-790; D-932); a fresh
+            // record is read for the call and destroyed with the statement (D-937)
+            if marked.is_none() && fresh_recv {
+                self.charge_fresh(recv, mtok);
+            }
+            // a record that is not a place is only read for the call and destroyed with the statement: a linear one is
+            // lost, as a class method's linear temporary receiver is (10.1; v0.2.0-rc.3 A2)
+            if marked.is_none() && self.coll_path.is_none() && self.is_linear(recv) {
+                self.obl_err("E-OBL-001", format!("the linear receiver of `{}` is only loaned for the call and dropped afterwards; bind it and consume it after the call", mtok.text), mtok, &format!("{}:{}", mtok.line, mtok.col), "temporary receiver", "LANG-10-01");
+            }
+            return self.record_field_call(&s, mtok, al, env);
+        }
+        if d.is_none() || matches!(s, Type::Unknown(_)) {
             if let Some(al) = al {
                 self.infer(Some(al), env, None);
             }
@@ -3321,6 +3774,11 @@ impl<'a> Typer<'a> {
         }
         let d = d.unwrap();
         let m = mtok.text.clone();
+        if d.module == "fortis.host" && d.name == "Console" && m == "printed" && !self.in_test_code {
+            let actual = if self.current_label.is_empty() { "a function body".into() } else { self.current_label.clone() };
+            self.typ("E-TYP-120", "`Console.printed()` outside a `test` or `property` body: it is test code (14)".into(), mtok,
+                "a test or property body", &actual, "printed", "LANG-14-04");
+        }
         let mut sig = d.methods.get(&m).cloned();
         if sig.is_none() && d.kind == "mixin" {
             sig = d.methods.get(&format!("requires:{m}")).cloned();
@@ -3416,6 +3874,7 @@ impl<'a> Typer<'a> {
             self.eff.add("alloc", "proved", Some(mtok)); // an async call through `dynamic` boxes its future (C.3; X-122)
         }
         let mut mm = self.recv_subst(&s, &d);
+        if let Type::TypeParam(_) = &s { mm.insert("$effect_receiver".into(), s.clone()); }
         let rp = self.coll_path.clone();
         let receiver_place = rp.is_some();
         if marked.is_none() && rp.is_none() && matches!(sig.receiver.as_deref(), Some("self" | "editable self")) && self.is_linear(recv) {
@@ -3440,8 +3899,8 @@ impl<'a> Typer<'a> {
         if self.receiver.is_none() && rp.is_none() && sig.receiver.is_some() && Self::lends_from_self(&sig) && (self.temporary_receiver || (self.is_bearing(recv) && !recv.is_loan() && !self.loan_carrying_or_cursor(recv))) {
             self.temporary_borrows.push(mtok.clone());
         }
-        if self.receiver.is_none() && rp.is_none() && sig.receiver.as_deref() == Some("self") && self.is_bearing(recv) && !recv.is_loan() {
-            self.charge_drop(recv, mtok); // a temporary receiver is destroyed with the statement (7.9, 11.3; D-393)
+        if self.receiver.is_none() && fresh_recv && matches!(sig.receiver.as_deref(), Some("self") | Some("editable self")) && self.is_bearing(recv) && !recv.is_loan() {
+            self.charge_drop(recv, mtok); // a temporary receiver is destroyed with the statement (7.9, 11.3; D-393, D-937)
         }
         if self.receiver.is_none() && rp.is_some() && sig.receiver.as_deref() == Some("editable self") {
             // reached only on a root `editable` could not be written on (X-345; D-303: whatever the receiver's type, a
@@ -3488,8 +3947,9 @@ impl<'a> Typer<'a> {
         }
         let saved_optional = self.optional_arguments;
         self.optional_arguments |= optional;
-        let t = self.check_call(&sig, al, env, &mut mm, &where_, mtok);
+        let mut t = self.check_call(&sig, al, env, &mut mm, &where_, mtok);
         self.optional_arguments = saved_optional;
+        if d.module == "fortis.prelude" && d.name == "Outcome" && m == "map" { t = with_failures(t, failure_set(&recv)); }
         if d.name == "Scope" && (m == "launch" || m == "launchParallel") {
             // a future launched directly owns its call's own temporaries (its arguments and receiver): they live as
             // long as the task; a nested future's are not the launched call's (12.3, X-251)
@@ -3582,12 +4042,90 @@ impl<'a> Typer<'a> {
         self.apply_postfix_context(t, pf, env, false, false)
     }
 
+    /// One postfix applied to a value, and whether its result is fresh. A fresh value is one the statement owns: not
+    /// a place, not a loan, not an element of a place. It is destroyed with the statement unless it is handed on, so
+    /// its drop is charged where it is used up: a field projected from it takes that field and drops the rest, an
+    /// index or a call of it drops it whole, and a method call charges a read or `editable` receiver
+    /// (method_call_named; an `owned self` receiver is handed on). A call's owned result is fresh, a field of a fresh
+    /// value is fresh, an element is not (7.9, 11.3; D-393, D-936, D-937).
+    pub fn temp_postfix(&mut self, t: &Type, pf: N<'a>, env: &Env, fresh: bool, temporary: bool, for_receiver: bool) -> (Type, bool) {
+        let fresh = fresh && !t.is_loan();
+        let got = if pf.name() == "postfix" { Self::taken_field(pf).map(|(f, tok)| (f, tok.clone())) } else { None };
+        let k = pf.kids();
+        let index = pf.name() == "postfix" && k.first().is_some_and(|c| c.text_is("["));
+        if fresh {
+            if let Some((taken, tok)) = &got {
+                let base = strip(t);
+                let base = if k[0].text_is("?.") { base.opt_inner().unwrap_or(base).clone() } else { base.clone() };
+                self.charge_drop_skip(&base, tok, Some(taken.as_str()));
+            } else if index || (pf.name() == "postfix" && k.first().is_some_and(|c| c.text_is("("))) {
+                let tok = k[0].tok().unwrap().clone();
+                self.charge_drop(t, &tok);
+            }
+        }
+        let saved = std::mem::replace(&mut self.fresh_receiver, fresh);
+        let r = self.apply_postfix_context(t, pf, env, temporary, for_receiver);
+        self.fresh_receiver = saved;
+        if r.is_loan() || index {
+            return (r, false);
+        }
+        let f = if got.is_some() { fresh } else { true };
+        (r, f)
+    }
+
     fn apply_postfix_context(&mut self, t: &Type, pf: N<'a>, env: &Env, temporary: bool, for_receiver: bool) -> Type {
         let saved = std::mem::replace(&mut self.temporary_receiver, temporary);
         let result = self.apply_postfix_raw(t, pf, env, for_receiver);
         self.temporary_receiver = saved;
         if !self.borrows_value(&result) { self.temporary_borrows.clear(); }
         result
+    }
+
+    /// `holder.work(args)` on an anonymous record calls the value of its field `work` exactly as `(holder.work)(args)`
+    /// does: the field's signature, effects, outcome and result (8.x, X-790; D-932). A record has no methods, so a
+    /// member that is not a field is E-NAM-001 and a field that is not a function is not callable.
+    pub fn record_field_call(&mut self, s: &Type, mtok: &Token, al: Option<N<'a>>, env: &Env) -> Type {
+        let ft = self.member_type(s, mtok);
+        let saved = self.coll_path.clone();
+        self.coll_path = saved.as_ref().map(|p| format!("{p}.{}", mtok.text));
+        let t = self.call_value(&ft, al, env, mtok);
+        self.coll_path = saved;
+        t
+    }
+
+    /// A call of a function value, `f(args)` or `(h.work)(args)`: its kind decides the marker the place needs.
+    pub fn call_value(&mut self, t: &Type, al: Option<N<'a>>, env: &Env, ft: &Token) -> Type {
+        let ft = ft.clone();
+        let s = strip(t).clone();
+        if let Type::Fn { kind, .. } = &s {
+            if let Some(cp) = self.coll_path.clone() {
+                if kind == "fn mut" && self.unmarked_editable_root(&cp, env) {
+                    // X-345: a `fn mut` held by a binding that shows it may change is called as `editable f(…)` (8.2)
+                    self.unmarked_editable(&cp, &ft, env);
+                    let info = self.closures.get(&root_of(&cp)).cloned();
+                    for (cap, cm) in info.as_ref().map(|i| i.captures.clone()).unwrap_or_default() {
+                        if cm == "editable" {
+                            self.inval_log.push(cap.clone());
+                            self.facts.invalidate(&cap);
+                        }
+                    }
+                    return self.call_fn(&s, al, env, "closure", Some(&ft), info.and_then(|i| i.eff));
+                }
+                if kind == "fn mut" {
+                    self.own_err("E-OWN-001", format!("a `fn mut` closure is called `editable {cp}(…)`"), &ft, &cp, "editable call marker required", "LANG-08-02", "");
+                } else if kind == "fn once" {
+                    self.own_err("E-OWN-001", format!("a `fn once` closure is called `move {cp}(…)` and consumed"), &ft, &cp, "move call marker required", "LANG-08-02", "");
+                }
+            }
+            return self.call_fn(&s, al, env, "closure", Some(&ft), None);
+        }
+        if let Some(al) = al {
+            self.infer(Some(al), env, None);
+        }
+        if known(&s) {
+            self.typ("E-TYP-040", format!("call of a value of type {}", s.show()), &ft, "a function type", &s.show(), "call", "LANG-06-01");
+        }
+        return unknown("call");
     }
 
     fn apply_postfix_raw(&mut self, t: &Type, pf: N<'a>, env: &Env, for_receiver: bool) -> Type {
@@ -3653,37 +4191,7 @@ impl<'a> Typer<'a> {
         }
         if first.text_is("(") {
             let ft = first.tok().unwrap().clone();
-            let al = pf.find("argList");
-            let s = strip(t).clone();
-            if let Type::Fn { kind, .. } = &s {
-                if let Some(cp) = self.coll_path.clone() {
-                    if kind == "fn mut" && self.unmarked_editable_root(&cp, env) {
-                        // X-345: a `fn mut` held by a binding that shows it may change is called as `editable f(…)` (8.2)
-                        self.unmarked_editable(&cp, &ft, env);
-                        let info = self.closures.get(&root_of(&cp)).cloned();
-                        for (cap, cm) in info.as_ref().map(|i| i.captures.clone()).unwrap_or_default() {
-                            if cm == "editable" {
-                                self.inval_log.push(cap.clone());
-                                self.facts.invalidate(&cap);
-                            }
-                        }
-                        return self.call_fn(&s, al, env, "closure", Some(&ft), info.and_then(|i| i.eff));
-                    }
-                    if kind == "fn mut" {
-                        self.own_err("E-OWN-001", format!("a `fn mut` closure is called `editable {cp}(…)`"), &ft, &cp, "editable call marker required", "LANG-08-02", "");
-                    } else if kind == "fn once" {
-                        self.own_err("E-OWN-001", format!("a `fn once` closure is called `move {cp}(…)` and consumed"), &ft, &cp, "move call marker required", "LANG-08-02", "");
-                    }
-                }
-                return self.call_fn(&s, al, env, "closure", Some(&ft), None);
-            }
-            if let Some(al) = al {
-                self.infer(Some(al), env, None);
-            }
-            if known(&s) {
-                self.typ("E-TYP-040", format!("call of a value of type {}", s.show()), &ft, "a function type", &s.show(), "call", "LANG-06-01");
-            }
-            return unknown("call");
+            return self.call_value(t, pf.find("argList"), env, &ft);
         }
         if first.text_is("[") {
             let ft = first.tok().unwrap().clone();
@@ -3869,14 +4377,16 @@ impl<'a> Typer<'a> {
                             nt_.insert(k1.id(), t.clone());
                         }
                         self.coll_path = None; // a call's result is not a place (7.2): what follows has a temporary receiver
+                        let mut fresh = matches!(&d, Some(d) if d.kind == "func" && d.sig.is_some()) && is_call;
                         for pf in &kids[2..] {
                             let pfn = pf.node().unwrap();
                             self.temp_field_siblings(&t, pfn);
-                            t = self.apply_postfix(&t, pfn, env);
+                            (t, fresh) = self.temp_postfix(&t, pfn, env, fresh, false, false);
                             if let Some(nt_) = self.node_types.as_mut() {
                                 nt_.insert(pfn.id(), t.clone());
                             }
                         }
+                        self.chain_fresh.insert(node.id(), fresh);
                         return t;
                     }
                 }
@@ -3890,7 +4400,7 @@ impl<'a> Typer<'a> {
                     if let Some(fd) = fd {
                         if fd.kind == "func" && fd.sig.is_some() && !first_pf.is_empty() && first_pf[0].text_is("(") {
                             self.entry_main_ref(&fd, t0);
-                            self.call_decl = None;
+                            self.call_decl = Some(fd.clone());
                             self.call_label = self.function_label(&fd);
                             let sig = fd.sig.clone().unwrap();
                             if kids.len() == 2 {
@@ -3905,10 +4415,11 @@ impl<'a> Typer<'a> {
                             }
                             self.coll_path = None; // a call's result is not a place (7.2)
                             let posts: Vec<N<'a>> = kids[1..].iter().filter_map(|k| k.node()).collect();
+                            let mut fresh = true;
                             for (i, pf) in kids[2..].iter().enumerate() {
                                 let pfn = pf.node().unwrap();
                                 self.temp_field_siblings(&t, pfn);
-                                t = self.apply_postfix(&t, pfn, env);
+                                (t, fresh) = self.temp_postfix(&t, pfn, env, fresh, false, false);
                                 if let Some(nt_) = self.node_types.as_mut() {
                                     nt_.insert(pfn.id(), t.clone());
                                 }
@@ -3918,6 +4429,7 @@ impl<'a> Typer<'a> {
                                     }
                                 }
                             }
+                            self.chain_fresh.insert(node.id(), fresh && !t.is_loan());
                             return t;
                         }
                     }
@@ -3925,12 +4437,17 @@ impl<'a> Typer<'a> {
             }
         }
         let mut t = self.primary(prim, env, if kids.len() == 1 { expected } else { None });
+        if kids.len() > 1 {
+            self.hand_on(Some(prim)); // the postfix rules below account for the receiver (D-937; R28)
+        }
         self.note_row_use(prim, &kids[1..], expected);
         if let Some(nt_) = self.node_types.as_mut() {
             nt_.insert(prim.id(), t.clone());
         }
         let mut path = self.path_of_expr(Some(prim));
         let mut temporary = self.temporary_value(Some(prim), Some(&t));
+        // a value the statement owns and destroys unless it hands it on: not a place, not a loan, not a type name
+        let mut fresh = path.is_none() && !t.is_loan() && !(pk.len() == 1 && matches!(pk[0], C::T(t0) if t0.kind == Kind::Upper));
         let mut member_toks: Vec<Token> = Vec::new();
         let posts = &kids[1..];
         let post_nodes: Vec<N<'a>> = posts.iter().filter_map(|k| k.node()).collect();
@@ -3984,7 +4501,7 @@ impl<'a> Typer<'a> {
                 self.temp_field_siblings(&t, pfn);
             }
             let for_receiver = posts.iter().skip(i + 1).any(|q| q.node().is_some_and(|n| n.name() == "methodCall" || n.kid(0).is_some_and(|c| c.is("methodCall"))));
-            t = self.apply_postfix_context(&t, pfn, env, temporary, for_receiver);
+            (t, fresh) = self.temp_postfix(&t, pfn, env, fresh && path.is_none(), temporary, for_receiver);
             temporary = self.is_bearing(&t) && !self.borrows_value(&t);
             let k = pfn.kids();
             if path.is_some() && !k.is_empty() && k[0].text_is(".") && k.len() > 1 && k[1].is("memberName") {
@@ -4001,11 +4518,12 @@ impl<'a> Typer<'a> {
             }
         }
         self.coll_path = None;
+        self.chain_fresh.insert(node.id(), fresh && path.is_none() && !t.is_loan());
         let full = self.path_of_expr(Some(node));
         if full.is_some() && !self.in_marker {
             self.use_place(full.as_deref(), ftok(node), "read", env);
         }
-        self.fact_type(full.as_deref(), t)
+        t
     }
 
     /// `-e` (5.6): a numeric operand, its exact value or interval negated.
@@ -4138,7 +4656,17 @@ impl<'a> Typer<'a> {
                 }
                 if first.text == "present" {
                     let inner_e = node.find("expr");
-                    let pt = optional(self.infer(inner_e, env, None));
+                    // The constructor adds one layer; its payload inherits the remaining
+                    // context, including the layer at which null is absent (X-800).
+                    let payload = expected.and_then(|t| match strip(t) {
+                        Type::Optional(inner) => Some(&**inner), _ => None,
+                    });
+                    let inner = self.infer(inner_e, env, payload);
+                    self.hand_on(inner_e); // the optional holds the value (R28)
+                    if let Some(want) = payload {
+                        self.expect(&inner, want, inner_e.unwrap().tokens()[0], "present payload");
+                    }
+                    let pt = optional(payload.map(|p| self.with_closure(p, &inner)).unwrap_or(inner));
                     let owned = self.has_owned_part(inner_e);
                     self.note_owned_part(node, &pt, owned); // an optional holds nothing of its own (D-369)
                     return pt;
@@ -4148,7 +4676,8 @@ impl<'a> Typer<'a> {
                         self.def_err("E-DEF-001", "`fail` inside a deferred block: a defer consumes its own failures (or recover, catch … recover, report) (12.1)".into(), first, "fail", "LANG-12-01");
                     }
                     let fe = node.find("expr");
-                    self.infer(fe, env, None);
+                    let ft = self.infer(fe, env, None);
+                    self.hand_on(fe); // the failure propagates (R28)
                     let fp = self.path_of_expr(fe);
                     if let Some(fp) = &fp {
                         self.use_place(Some(fp), first, "move", env);
@@ -4159,7 +4688,8 @@ impl<'a> Typer<'a> {
                         let c = if self.ctx.iter().any(|c| c == "lambda") { None } else { self.insert_modifier("make the function `try`", "try", &["recovers", "func"]) };
                         self.rec_c("E-ERR-001", "`fail` outside a `try` function".into(), "LANG-10-01", first, Json::obj([("obligation_origin", Json::str(format!("{}:{}", first.line, first.col))), ("unconsumed_path", Json::str("fail"))]), c);
                     }
-                    self.eff.add("fail", "proved", Some(first));
+                    self.expect(&ft, &named("Failure"), first, "failure");
+                    self.eff.fails_with(&failure_set(&ft), Some(first), "proved");
                     self.journal_exit("fail", first.line);
                     self.unwind_point(first, "fail", env, None);
                     self.obs_exit("failure", first, &format!("the fail at line {}", first.line));
@@ -4171,7 +4701,7 @@ impl<'a> Typer<'a> {
                 unknown("primary token")
             }
             C::N(f) => match f.name() {
-                "literal" => self.infer(Some(f), env, None),
+                "literal" => self.infer(Some(f), env, expected),
                 "typeRef" => self.type_primary(node, env, expected),
                 "lambda" | "matchExpr" | "ifExpr" | "tupleLit" | "recordLit" => self.infer(Some(f), env, expected),
                 _ => unknown("primary"),
@@ -4182,6 +4712,23 @@ impl<'a> Typer<'a> {
     /// The enums in scope that declare `vname` as a variant, reachable bare: the table's entries under their own
     /// name (the module's, braced imports', the prelude's). An alias import's enum sits under its `alias.name`
     /// key and does not make the bare name ambiguous (the resolver's `enum_variants` agrees).
+    /// The correction that names `ed`'s variant `vname` qualified: `write Enum.V` where the module reaches the enum
+    /// by its name, `write alias.Enum.V` where only a module alias reaches it, and otherwise the import the qualified
+    /// form needs first (D-928).
+    fn qualify_variant(&self, ed: &Decl, vname: &str) -> String {
+        let reaches = |x: &Decl| x.kind == "enum" && x.name == ed.name && x.module == ed.module;
+        if self.dc.table.get(&ed.name).is_some_and(|x| reaches(x)) {
+            return format!("write `{}.{vname}`", ed.name);
+        }
+        let suffix = format!(".{}", ed.name);
+        let mut alias: Vec<&String> = self.dc.table.decls.iter().filter(|(k, x)| k.ends_with(&suffix) && reaches(x)).map(|(k, _)| k).collect();
+        alias.sort();
+        match alias.first() {
+            Some(a) => format!("write `{a}.{vname}`"),
+            None => format!("import `{}` from {} and write `{}.{vname}`", ed.name, ed.module, ed.name),
+        }
+    }
+
     fn variant_owners(&self, vname: &str) -> Vec<String> {
         let mut out: Vec<String> = self
             .dc
@@ -4202,7 +4749,7 @@ impl<'a> Typer<'a> {
         let mm = self.recv_subst(ret, d);
         let params: Vec<Type> = payload.iter().map(|(_, t)| self.subst(t, &mm)).collect();
         // a variant constructor is a declared function, not a lambda: empty identity, not `dynamic` (8.4)
-        let ft = Type::Fn { capture_origins: Vec::new(), params, ret: Box::new(ret.clone()), kind: "fn".into(), modifiers: vec!["pure".into()], origin: String::new(), dynamic: false, identity: String::new(), param_modes: vec![] };
+        let ft = Type::Fn { deferred: crate::types::ValueEffects(Some(Box::new(Deferred { poll: Summary::default(), destroy: Summary::default() }))), failures: None, capture_origins: Vec::new(), params, ret: Box::new(ret.clone()), kind: "fn".into(), modifiers: vec!["pure".into()], origin: String::new(), dynamic: false, identity: String::new(), param_modes: vec![] };
         if d.type_params.iter().any(|p| !mm.contains_key(p)) || Self::tparams_of(&ft).iter().any(|p| !self.tparams_in_scope.contains(p)) {
             self.typ("E-TYP-040", format!("`{}.{vname}` needs a complete expected function type, including the enum's type arguments: annotate it or wrap the call in a lambda", d.name), tok,
                 "a complete function type", "an unresolved variant constructor", vname, "LANG-06-01");
@@ -4361,19 +4908,32 @@ impl<'a> Typer<'a> {
             }
         }
         // a bare variant where the expected type is that enum (9.7) whose name also reaches a declaration in scope is
-        // ambiguous: the qualified form says which is meant, so a name never silently changes meaning (X-345)
-        if let (Some(dd), None, Type::Named(tn), Some(ex)) = (&d, &member, &t, expected) {
+        // ambiguous: the qualified form says which is meant, so a name never silently changes meaning (X-345). A type
+        // parameter in scope is such a declaration: the body's `Blue` names it (D-922)
+        let shadow = match (&tparam, &d) {
+            (Some(p), _) => Some(("type parameter".to_string(), p.clone())),
+            (None, Some(dd)) => Some((dd.kind.to_string(), dd.name.clone())),
+            _ => None,
+        };
+        let bare_name = match &t {
+            Type::Named(tn) => Some(tn.name.clone()),
+            Type::TypeParam(p) => Some(p.clone()),
+            _ => None,
+        };
+        if let (Some((skind, sname)), None, Some(n), Some(ex)) = (&shadow, &member, &bare_name, expected) {
             if rts[0].kind == Kind::Upper {
                 let es = strip(ex).clone();
                 if let Some(ed) = self.decl_of(&es) {
-                    if ed.kind == "enum" && ed.variants.contains(&tn.name) && !(dd.kind == "enum" && dd.name == ed.name) {
-                        let n = tn.name.clone();
+                    let same_enum = tparam.is_none() && d.as_ref().is_some_and(|dd| dd.kind == "enum" && dd.name == ed.name);
+                    if ed.kind == "enum" && ed.variants.contains(n) && !same_enum {
+                        let n = n.clone();
+                        let correction = self.qualify_variant(&ed, &n);
                         self.typ(
                             "E-TYP-040",
-                            format!("`{n}` is ambiguous: the {} `{}` is in scope and {}, the expected type, declares `{n}` as a variant; write `{}.{n}`", dd.kind, dd.name, ed.name, ed.name),
+                            format!("`{n}` is ambiguous: the {skind} `{sname}` is in scope and {}, the expected type, declares `{n}` as a variant; {correction}", ed.name),
                             &tr_tok,
                             &format!("{}.{n}", ed.name),
-                            &format!("{} {}", dd.kind, dd.name),
+                            &format!("{skind} {sname}"),
                             &n,
                             "LANG-06-01",
                         );
@@ -4385,12 +4945,20 @@ impl<'a> Typer<'a> {
                 }
             }
         }
+        if let (Some(p), None) = (&tparam, &member) {
+            // a type parameter names a type, never a value: `=> T`, `discard T`, `"${T}"` (6.10; D-958)
+            let p = p.clone();
+            self.typ("E-TYP-040", format!("type parameter `{p}` is used as a value: a type parameter names a type, not a value (6.10)"), &tr_tok, "a value", &format!("type parameter {p}"), &p, "LANG-06-01");
+            return unknown("type parameter as a value");
+        }
         if d.is_none() && member.is_none() {
             if let Type::Named(tn) = &t {
                 let es = expected.map(|e| strip(e).clone());
                 let ed = es.as_ref().and_then(|e| self.decl_of(e));
                 if let Some(ed) = ed {
                     if ed.kind == "enum" && ed.variants.contains(&tn.name) {
+                        // the expected type names the enum by identity, imported or not; an import that binds it is used (D-905)
+                        self.bare_variant_uses.insert((tr_tok.line, tr_tok.col), (ed.module.clone(), ed.name.clone()));
                         let m = self.variant_args(&ed, &tn.name, al, env, &tr_tok, es.as_ref());
                         let es = es.unwrap();
                         // an expected type that still names the enum's own type parameters (a payload of the generic
@@ -4412,6 +4980,7 @@ impl<'a> Typer<'a> {
                     if !called {
                         if let Some(ret_d) = self.decl_of(ret) {
                             if ret_d.kind == "enum" && ret_d.variants.contains(&tn.name) {
+                                self.bare_variant_uses.insert((tr_tok.line, tr_tok.col), (ret_d.module.clone(), ret_d.name.clone()));
                                 return self.variant_constructor(&ret_d, &tn.name, ret, &tr_tok);
                             }
                         }
@@ -4419,6 +4988,7 @@ impl<'a> Typer<'a> {
                         if owners.len() == 1 {
                             if let Some(only) = self.dc.table.get(&owners[0]).cloned() {
                                 if only.kind == "enum" && only.variants.contains(&tn.name) {
+                                    self.bare_variant_uses.insert((tr_tok.line, tr_tok.col), (only.module.clone(), only.name.clone()));
                                     let own = named_of_decl(&only, only.type_params.iter().map(|p| Type::TypeParam(p.clone())).collect());
                                     return self.variant_constructor(&only, &tn.name, &own, &tr_tok);
                                 }
@@ -4539,6 +5109,7 @@ impl<'a> Typer<'a> {
                     return self.construct_newtype(&d, al, env, &tr_tok, expected);
                 }
                 if d.kind == "error" && called {
+                    if !d.payload.is_empty() && crate::effects::lowering_allocates("failure_payload") { self.eff.add("alloc", "proved", Some(&tr_tok)); }
                     let mut seen_named = false;
                     for a in Self::arg_nodes(al) {
                         let ats = a.tokens();
@@ -4572,9 +5143,12 @@ impl<'a> Typer<'a> {
                             }
                         }
                     }
-                    return named_of_decl(&d, vec![]);
+                    return with_failures(named("Failure"), FailureSet::singleton(named_of_decl(&d, vec![]).named_ref().unwrap().interface_key())); // 10.3, X-805.
                 }
-                if !called && !(d.name == "Void" && d.module == "fortis.prelude") {
+                if !called && d.name == "Void" && d.module == "fortis.prelude" {
+                    return void();
+                }
+                if !called {
                     // a type is not a value: there is no first-class type, so `let h = Host` names nothing a program can
                     // use (4.5's qualified forms are `Type.associated` and `Enum.Variant`; D-141). `Void` alone is also its
                     // one value (6.2)
@@ -4600,6 +5174,7 @@ impl<'a> Typer<'a> {
                 if called {
                     self.call_decl = None;
                     self.call_label = format!("validate {}", t.show());
+                    if crate::effects::lowering_allocates("failure_payload") { self.eff.add("alloc", "proved", Some(&member)); }
                     if self.final_pass {
                         self.legacy_conversions.insert((member.line, member.col), crate::migrate::LegacyConversion { target: Some(t.clone()), kind: "validate" });
                     }
@@ -4615,14 +5190,15 @@ impl<'a> Typer<'a> {
                     if capture { self.node_types = None; }
                     return result;
                 }
-                return Type::Fn { capture_origins: Vec::new(), params: vec![base.as_type()], ret: Box::new(named_args("Outcome", vec![t.clone()])), kind: "fn".into(), modifiers: vec!["try".into()], origin: String::new(), dynamic: false, identity: String::new(), param_modes: vec![] };
+                return Type::Fn { deferred: Default::default(), failures: None, capture_origins: Vec::new(), params: vec![base.as_type()], ret: Box::new(named_args("Outcome", vec![t.clone()])), kind: "fn".into(), modifiers: vec!["try".into()], origin: String::new(), dynamic: false, identity: String::new(), param_modes: vec![] };
             }
         }
         if d.kind == "enum" && d.variants.contains(&m) && self.final_pass && node.name() != "constTerm" && rts.len() == 1 && tr.kids().len() == 1 {
             // `Severity.Error` where the expected type is Severity and no declaration is named `Error`: the formatter
             // may drop the prefix (9.7, X-345)
             let same = expected.map(|e| strip(e).clone()).and_then(|e| self.decl_of(&e)).map_or(false, |ed| ed.kind == "enum" && ed.name == d.name && ed.module == d.module);
-            if same && self.dc.table.get(&m).is_none() {
+            // a type parameter in scope named like the variant would read the bare name as itself (D-922)
+            if same && self.dc.table.get(&m).is_none() && !self.tparams_in_scope.contains(&m) {
                 let first = tr.tokens()[0];
                 self.migrations.push(crate::migrate::Edit { from: (first.line, first.col), to: (member.line, member.col), text: String::new(), rule: "R15" });
             }
@@ -4691,7 +5267,7 @@ impl<'a> Typer<'a> {
             }
             let mut mm: BTreeMap<String, Type> = BTreeMap::new();
             mm.insert("Self".into(), named_of_decl(&d, vec![]));
-            if iv::CHECKED_RESULT_INTERVAL && is_int_type(&d.name) && ["add", "sub", "mul", "div", "rem"].contains(&m.as_str()) && al.is_some() && called {
+            if iv::CHECKED_RESULT_INTERVAL && d.module == "fortis.prelude" && is_int_type(&d.name) && ["add", "sub", "mul", "div", "rem", "shiftLeft", "shiftRight"].contains(&m.as_str()) && al.is_some() && called {
                 let args = Self::arg_nodes(al);
                 if args.len() == 2 {
                     let a_t = self.infer(Self::arg_expr(args[0]), env, None);
@@ -4703,6 +5279,8 @@ impl<'a> Typer<'a> {
                         "sub" => "-",
                         "mul" => "*",
                         "div" => "/",
+                        "shiftLeft" => "<<",
+                        "shiftRight" => ">>",
                         _ => "%",
                     };
                     if let (Some(ai), Some(bi)) = (ai, bi) {
@@ -4714,6 +5292,8 @@ impl<'a> Typer<'a> {
                         }
                         if let Some(r) = iv::arith(op, ai, bi, 64) {
                             if let Some(c) = iv::meet(r, full) {
+                                let summary = self.callee_summary(Some(&d), &sig, &self.method_label(&d, &m));
+                                self.eff.imports(&summary, Some(&member), &["fail", "suspend"]);
                                 return named_args("Outcome", vec![refined(nt(&d.name), Some(c.0), Some(c.1), "range")]);
                             }
                         }
@@ -4871,6 +5451,18 @@ impl<'a> Typer<'a> {
     }
 
     pub fn construct(&mut self, d: &DeclRef<'a>, t: &Type, al: Option<N<'a>>, env: &Env, tok: &Token, expected: Option<&Type>) -> Type {
+        if self.dc.implements_core_authority(d) {
+            let sources = self.dc.authority_sources(d);
+            if self.dc.std_module_name(&d.module) || d.module != self.module || sources.is_empty() {
+                let label = if self.current_label.is_empty() { d.name.clone() } else { self.current_label.clone() };
+                self.eff_err("E-EFF-010", format!("authority {} has no source constructor here: use the runtime capability or its adapter's minting function (11.6)", d.name), tok,
+                    "authority minting provenance", "io", &label, "LANG-11-07");
+            } else {
+                self.eff.add("io", "proved", Some(tok));
+                self.eff.needs_auth = true;
+                self.eff.auth_paths.extend(sources);
+            }
+        }
         // a generic class's constructor takes its type arguments from the written type, else from the expected type,
         // and each argument is checked against them (6.10, 9.2, X-513; D-66)
         let from_expected = match (t, expected) {
@@ -4894,6 +5486,10 @@ impl<'a> Typer<'a> {
             }
         }
         let mut given: BTreeMap<String, Token> = BTreeMap::new();
+        let mut local_fields = BTreeMap::new();
+        let mut local_proof = !d.has_cleanup;
+        let n_hand = self.handing.len();
+        let mut has_callable = false;
         let infer_args = !matches!(t, Type::Named(n) if !n.args.is_empty());
         let mut mm = match t {
             Type::Named(n) if !n.args.is_empty() => self.recv_subst(t, d),
@@ -4907,6 +5503,7 @@ impl<'a> Typer<'a> {
             let ts = a.direct_tokens();
             let e = Self::arg_expr(a);
             if ts.first().map_or(false, |t| t.text == "...") {
+                local_proof = false;
                 let pl = a.find("place");
                 if let Some(pl) = pl {
                     let p = self.path_of_place(pl);
@@ -5008,8 +5605,20 @@ impl<'a> Typer<'a> {
                     self.expect(&et, &ft, ftok(e), &format!("field `{f}`"));
                 }
                 self.note_field_closure(d, &f, &ft, &et, ftok(e));
+                let declared = self.subst(&fdecl.0, &mm);
+                if let Type::Fn { dynamic, identity, .. } = strip(&et) {
+                    has_callable = true;
+                    let literal = e.find("lambda");
+                    let expected_identity = literal.and_then(|l| l.direct_tokens().into_iter().find(|t| t.text == "fn")).map(|t| format!("{}:{}:{}", self.module, t.line, t.col));
+                    let safe = !dynamic && !matches!(strip(&declared), Type::Fn { dynamic: true, .. })
+                        && expected_identity.as_ref() == Some(identity) && literal.and_then(|l| self.closure_info.get(&l.id())).is_some_and(|c| c.captures.is_empty());
+                    local_proof &= safe;
+                    local_fields.insert(f.clone(), if safe { et.clone() } else { declared });
+                } else { local_fields.insert(f.clone(), declared); }
+
             }
         }
+        self.hand_over(n_hand); // the value takes its fields (D-881)
         let missing: Vec<String> = d.fields.iter().filter(|(f, (_, _, hd))| !given.contains_key(*f) && !hd).map(|(f, _)| f.clone()).collect();
         if !missing.is_empty() {
             let s = if missing.len() > 1 { "s" } else { "" };
@@ -5017,10 +5626,23 @@ impl<'a> Typer<'a> {
             self.typ("E-TYP-050", format!("constructor of {} lacks field{s} {list}", d.name), tok, &missing.join(", "), "absent", &d.name, "LANG-09-02");
         }
         self.activate(tok, d.lifetime.is_some(), env, &BTreeMap::new());
-        match t {
+        let mut result = match t {
             Type::Named(n) if !n.args.is_empty() => t.clone(),
             _ => named_of_decl(&d, d.type_params.iter().map(|p| self.widened(&mm.get(p).cloned().unwrap_or_else(|| Type::TypeParam(p.clone())))).collect()),
+        };
+        if self.dc.std_module_name(&d.module) && d.fields.is_empty() && self.dc.contains_authority(&result) {
+            let label = if self.current_label.is_empty() { d.name.clone() } else { self.current_label.clone() };
+            self.eff_err("E-EFF-010", format!("{} cannot construct an authority-bearing handle without its value: use its declared factory (11.6)", d.name), tok,
+                "authority minting provenance", "io", &label, "LANG-11-07");
         }
+        if local_proof && has_callable && local_fields.len() == d.fields.len() {
+            let saved = std::mem::take(&mut self.eff);
+            for value in local_fields.values() { self.charge_drop(value, tok); }
+            let destroy = std::mem::replace(&mut self.eff, saved);
+            result.set_deferred(Some(Box::new(Deferred { poll: Summary::default(), destroy })));
+        }
+        self.check_interface_terms(d, &result, tok);
+        result
     }
 
     /// Discover captures in an isolated typing activation, then elaborate the head for the ordinary checker
@@ -5149,6 +5771,7 @@ impl<'a> Typer<'a> {
         }
         .to_string();
         let mut captures: Vec<(String, String)> = Vec::new();
+        let mut owned_capture_types = Vec::new();
         let mut cap_loans = Vec::new();
         let mut linear_capture = false;
         let ltok = ftok(node).clone();
@@ -5174,6 +5797,7 @@ impl<'a> Typer<'a> {
                         }
                     }
                     captures.push((path.clone(), mk.clone()));
+                    if matches!(mk.as_str(), "move" | "copy") { owned_capture_types.push(crate::future_effects::forget_local_cleanup(&ct)); }
                     let root_tok = pl.direct_tokens()[0];
                     let saved_f = std::mem::take(&mut self.facts);
                     let root_t = self.root_type(root_tok, env);
@@ -5209,6 +5833,7 @@ impl<'a> Typer<'a> {
             linear_capture = false;
             for (path, mk) in captures.clone() {
                 if (mk == "alias" || mk == "editable") && self.use_ok {
+                    self.invalidate_local_cleanup(&path, &ltok, env);
                     if !self.res_stack.is_empty() { self.reserve(&path, &mk, &ltok); }
                     let d = self.depth;
                     cap_loans.push(self.own.add_loan(&path, &mk, None, d, ltok.line));
@@ -5321,6 +5946,11 @@ impl<'a> Typer<'a> {
             let saved_optional = std::mem::take(&mut self.optional_arguments);
             let saved_scopes = std::mem::take(&mut self.optional_scopes);
             let saved_own = std::mem::take(&mut self.own);
+            // the lambda's parameters shadow the enclosing body's closures of the same name (11.3, D-903)
+            let saved_closures = self.closures.clone();
+            if let Some(lp) = node.child_node("lambdaParams") {
+                for p in lp.find_all("lambdaParam") { self.closures.remove(&p.direct_tokens()[0].text); }
+            }
             let saved_depth = std::mem::replace(&mut self.depth, 0);
             let saved_arg = self.arg_mode.take();
             let saved_pending = self.pending.take();
@@ -5338,6 +5968,7 @@ impl<'a> Typer<'a> {
             let saved_exits = std::mem::take(&mut self.exit_frames);
             let saved_breaks = std::mem::take(&mut self.break_frames);
             let saved_linear_loops = std::mem::take(&mut self.linear_loops);
+            let saved_flight = std::mem::take(&mut self.in_flight); // the body's unwinds leave the lambda only (D-881)
             let saved_defers = std::mem::take(&mut self.defer_bodies);
             let saved_rest = std::mem::take(&mut self.block_rest);
             let log_mark = self.inval_log.len();
@@ -5368,6 +5999,7 @@ impl<'a> Typer<'a> {
             self.exit_frames = saved_exits;
             self.break_frames = saved_breaks;
             self.linear_loops = saved_linear_loops;
+            self.in_flight = saved_flight;
             self.defer_bodies = saved_defers;
             self.block_rest = saved_rest;
             self.inval_log.truncate(log_mark);
@@ -5378,7 +6010,6 @@ impl<'a> Typer<'a> {
             }
             let mut lam_eff = std::mem::replace(&mut self.eff, outer_eff);
             self.lambda_kind.pop();
-            self.lambda_toks.pop();
             if self.final_pass {
                 // the reference mutates the one summary object the closure keeps: its callers import these authorities
                 lam_eff.authorities = self.eff.authorities.clone();
@@ -5388,9 +6019,11 @@ impl<'a> Typer<'a> {
                 let lparams: Vec<(String, Type, String)> = lam_names.into_iter().zip(params.iter().cloned()).map(|(n, t)| (n, t, String::new())).collect();
                 let mut lsig = Sig::simple("lambda", lparams, rt.clone(), modifiers.clone());
                 lsig.contracts = lam_contracts.clone();
+                lsig.failures = self.dc.failure_clause(node.child_node("failureClause"));
                 self.check_claims(&lsig, &ltok, "lambda");
                 lam_eff = std::mem::replace(&mut self.eff, outer);
             }
+            self.lambda_toks.pop(); // after the claims: a missing `recovers` is inserted before this lambda's `fn` (D-51.7)
             self.last_closure_eff = Some(lam_eff);
             self.ret_type = saved_ret;
             self.in_try = saved_try;
@@ -5398,6 +6031,7 @@ impl<'a> Typer<'a> {
             self.loop_labels = saved_labels;
             self.facts = saved_facts;
             self.own = saved_own;
+            self.closures = saved_closures;
             self.optional_arguments = saved_optional;
             self.optional_scopes = saved_scopes;
             self.depth = saved_depth;
@@ -5408,6 +6042,9 @@ impl<'a> Typer<'a> {
             self.res_stack = saved_res;
             self.part_owners = saved_parts;
         }
+        let outer_effects = std::mem::take(&mut self.eff);
+        for capture_type in owned_capture_types { self.charge_drop(&capture_type, &ltok); }
+        let destruction = std::mem::replace(&mut self.eff, outer_effects);
         let mut capture_origins: Vec<(String, String)> = cap_loans.iter().map(|l| {
             let l = l.borrow(); (l.owner.clone(), l.mode.clone())
         }).collect();
@@ -5422,9 +6059,6 @@ impl<'a> Typer<'a> {
         capture_origins.sort();
         capture_origins.dedup();
         self.carried.extend(cap_loans);
-        let info = ClosureInfo { kind: kind.clone(), captures, linear: linear_capture, eff: self.last_closure_eff.clone() };
-        self.last_closure = Some(info.clone());
-        self.closure_info.insert(node.id(), info);
         if body.is_some() {
             if let Some(le) = &self.last_closure_eff {
                 if !modifiers.iter().any(|m| m == "pure") && !le.effects.iter().any(|(k, _)| PURE_FORBIDS.contains(&k.as_str())) {
@@ -5432,8 +6066,20 @@ impl<'a> Typer<'a> {
                 }
             }
         }
+        if body.is_some() {
+            if let Some(mut effects) = self.last_closure_eff.clone() {
+                let mut signature = Sig::simple("lambda", vec![], rt.clone(), modifiers.clone());
+                signature.contracts = lam_contracts.clone();
+                effects.constrain(&self.claim_constraints(&signature));
+                self.instantiate_terms(&effects, &BTreeMap::new(), &ltok, false);
+                self.last_closure_eff = Some(effects);
+            }
+        }
+        let info = ClosureInfo { kind: kind.clone(), captures, linear: linear_capture, eff: self.last_closure_eff.clone() };
+        self.last_closure = Some(info.clone());
+        self.closure_info.insert(node.id(), info);
         let identity = node.direct_tokens().iter().find(|t| t.text == "fn").map(|t| format!("{}:{}:{}", self.module, t.line, t.col)).unwrap_or_default();
-        Type::Fn { capture_origins, params, ret: Box::new(rt), kind, modifiers, origin: String::new(), dynamic: false, identity, param_modes }
+        Type::Fn { deferred: crate::types::ValueEffects(Some(Box::new(Deferred { poll: Summary::default(), destroy: destruction }))), failures: self.last_closure_eff.as_ref().map(|s| s.failures.clone()), capture_origins, params, ret: Box::new(rt), kind, modifiers, origin: String::new(), dynamic: false, identity, param_modes }
     }
 
     pub fn check_interpolation(&mut self, tk: &'a Token, env: &Env) {
@@ -5461,7 +6107,10 @@ impl<'a> Typer<'a> {
                     DeclChecker::typ_fields("an infallible, non-suspending expression", &bad.join(", "), &format!("${{{src}}}")),
                 );
             }
-            if known(&t) && !self.dc.implements(&t, "Displayable") {
+            let display = self.operation_summary(&t, "display", tk, &mut Vec::new());
+            self.eff.imports(&display, Some(tk), &[]);
+            self.instantiate_terms(&display, &BTreeMap::new(), tk, true);
+            if known(&t) && self.bound_holds(&t, &nt("Displayable")) == Some(false) {
                 self.rec(
                     "E-TYP-040",
                     format!("interpolated `{src}` has type {}, which is not Displayable", t.show()),
@@ -5541,7 +6190,7 @@ impl<'a> Typer<'a> {
             }
         }
         self.consume(path, tok.line, "handled");
-        self.eff.add("fail", "proved", Some(tok));
+        self.eff.fails_with(&failure_set(&t), Some(tok), "proved");
         self.unwind_point(tok, "or fail", env, None);
         if self.defer_depth > 0 {
             self.def_err("E-DEF-001", "a failing call inside a deferred block: there is no outcome to propagate to (12.1)".into(), tok, "or fail", "LANG-12-01");
@@ -5561,6 +6210,7 @@ impl<'a> Typer<'a> {
             return true; // the names layer reports the level (E-NAM-001)
         }
         self.eff.add("io", "proved", Some(level)); // the diagnostic plane, as `report` (10.6, 11.6)
+        if crate::effects::lowering_allocates("diagnostic_log") { self.eff.add("alloc", "proved", Some(level)); }
         let args = Self::arg_nodes(al);
         let named = args.first().map_or(false, |a| a.direct_tokens().iter().any(|t| t.text == ":" || t.text == "..."));
         if args.len() != 1 || named {

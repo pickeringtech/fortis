@@ -1,0 +1,15 @@
+// execute: 1 2
+// reports: log:message=drop 1|log:message=drop 2
+// requires: runtime
+// stage: core
+// covers: LANG-08-04, LANG-07-06
+import fortis.host { Console }
+class Token { n: Int
+  cleanup(editable self) { log.info("drop ${self.n}") }
+}
+func main(console: Console) {
+  let first = Token(n: 1)
+  let second = Token(n: 2)
+  let r = { z: fn[move first]() Int => first.n, a: fn[move second]() Int => second.n }
+  console.print("${r.z()} ${r.a()}")
+}

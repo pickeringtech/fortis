@@ -66,12 +66,12 @@ export pure func sortedBy[T](items: ListView[T], precedes: pure fn(T, T) Bool) L
 }
 
 // Strings in ascending order.
-export pure func sortedStrings(items: ListView[String]) List[String] {
+pure func sortedStrings(items: ListView[String]) List[String] {
   return sortedBy(items, pure noalloc fn(a: String, b: String) Bool => a < b)
 }
 
 // True when the list holds the string.
-export pure func containsString(items: ListView[String], wanted: StringView) Bool {
+pure func containsString(items: ListView[String], wanted: StringView) Bool {
   for item in items {
     if item == wanted {
       return true
@@ -81,7 +81,7 @@ export pure func containsString(items: ListView[String], wanted: StringView) Boo
 }
 
 // The strings without repetitions, in the order of first appearance.
-export pure func distinctStrings(items: ListView[String]) List[String] {
+pure func distinctStrings(items: ListView[String]) List[String] {
   let mut seen: Set[String] = Set.default()
   let mut out: List[String] = List.default()
   for item in items {

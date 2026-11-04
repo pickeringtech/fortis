@@ -1,0 +1,4 @@
+// accept
+export func expected() Int => 7
+export class Sample { export value: Int }
+export const quantity = 2

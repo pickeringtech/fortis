@@ -1,0 +1,1212 @@
+[
+  {
+    "name": "seed_812_0",
+    "input": [
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A3",
+          "A4"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A7"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A3",
+          "A5"
+        ],
+        "except": null
+      }
+    ],
+    "expect": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  {
+    "name": "seed_812_1",
+    "input": [
+      {
+        "exact": [
+          "A0",
+          "A3",
+          "A4",
+          "A5"
+        ],
+        "except": [
+          "A2",
+          "A3",
+          "A4",
+          "A5"
+        ]
+      },
+      {
+        "exact": [
+          "A2",
+          "A6",
+          "A7"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A1",
+          "A3",
+          "A7"
+        ],
+        "except": null
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_2",
+    "input": [
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A3",
+          "A4",
+          "A5",
+          "A7"
+        ],
+        "except": [
+          "A2",
+          "A5",
+          "A6"
+        ]
+      },
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A3"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A2"
+        ],
+        "except": [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_3",
+    "input": [
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A5",
+          "A6",
+          "A7"
+        ],
+        "except": [
+          "A1",
+          "A2",
+          "A3",
+          "A6",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A2",
+          "A5",
+          "A6",
+          "A7"
+        ],
+        "except": [
+          "A0",
+          "A1",
+          "A3",
+          "A5",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A1",
+          "A4",
+          "A6",
+          "A7"
+        ],
+        "except": null
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_4",
+    "input": [
+      {
+        "exact": [
+          "A3",
+          "A4"
+        ],
+        "except": [
+          "A0",
+          "A1",
+          "A3",
+          "A4",
+          "A6"
+        ]
+      },
+      {
+        "exact": [
+          "A0",
+          "A2",
+          "A3",
+          "A5",
+          "A6",
+          "A7"
+        ],
+        "except": [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A6",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A5",
+          "A7"
+        ],
+        "except": [
+          "A0",
+          "A1",
+          "A3",
+          "A7"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_5",
+    "input": [
+      {
+        "exact": [
+          "A1",
+          "A3"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A2",
+          "A3",
+          "A4",
+          "A7"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A6"
+        ],
+        "except": [
+          "A1",
+          "A2",
+          "A5",
+          "A6"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_6",
+    "input": [
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A3",
+          "A4",
+          "A5",
+          "A6"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A2",
+          "A6",
+          "A7"
+        ],
+        "except": [
+          "A0",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A2",
+          "A4"
+        ],
+        "except": [
+          "A1",
+          "A5",
+          "A6"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_7",
+    "input": [
+      {
+        "exact": [
+          "A0",
+          "A2",
+          "A3",
+          "A5",
+          "A6"
+        ],
+        "except": [
+          "A5"
+        ]
+      },
+      {
+        "exact": [
+          "A2",
+          "A5",
+          "A6"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A1",
+          "A3",
+          "A5",
+          "A6"
+        ],
+        "except": null
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_8",
+    "input": [
+      {
+        "exact": [
+          "A4",
+          "A5"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A4",
+          "A5",
+          "A6"
+        ],
+        "except": [
+          "A3"
+        ]
+      },
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A5"
+        ],
+        "except": null
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_9",
+    "input": [
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A6"
+        ],
+        "except": [
+          "A0",
+          "A1",
+          "A5"
+        ]
+      },
+      {
+        "exact": [
+          "A1",
+          "A4"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A2",
+          "A3",
+          "A6",
+          "A7"
+        ],
+        "except": [
+          "A0",
+          "A1",
+          "A2"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_10",
+    "input": [
+      {
+        "exact": [
+          "A3",
+          "A7"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A2",
+          "A4",
+          "A6",
+          "A7"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A2",
+          "A5",
+          "A6"
+        ],
+        "except": [
+          "A1",
+          "A4",
+          "A5",
+          "A6",
+          "A7"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_11",
+    "input": [
+      {
+        "exact": [
+          "A1",
+          "A4",
+          "A6"
+        ],
+        "except": [
+          "A0",
+          "A4",
+          "A5",
+          "A6",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A3",
+          "A4",
+          "A5",
+          "A6"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A4",
+          "A7"
+        ],
+        "except": [
+          "A0",
+          "A1",
+          "A3",
+          "A5",
+          "A7"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_12",
+    "input": [
+      {
+        "exact": [
+          "A3",
+          "A4"
+        ],
+        "except": [
+          "A3",
+          "A5",
+          "A6",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A1",
+          "A3",
+          "A4",
+          "A5",
+          "A7"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A2",
+          "A4",
+          "A5",
+          "A6",
+          "A7"
+        ],
+        "except": [
+          "A2",
+          "A4",
+          "A5",
+          "A6",
+          "A7"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_13",
+    "input": [
+      {
+        "exact": [
+          "A2",
+          "A3",
+          "A4"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A4",
+          "A5",
+          "A6"
+        ],
+        "except": [
+          "A2",
+          "A3",
+          "A5",
+          "A6",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A2",
+          "A4",
+          "A7"
+        ],
+        "except": null
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_14",
+    "input": [
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A6",
+          "A7"
+        ],
+        "except": [
+          "A0",
+          "A1",
+          "A2",
+          "A4",
+          "A5",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A7"
+        ],
+        "except": [
+          "A3",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A0",
+          "A2",
+          "A3",
+          "A5",
+          "A6"
+        ],
+        "except": null
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_15",
+    "input": [
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A4",
+          "A5"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A3",
+          "A4",
+          "A5",
+          "A7"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A2",
+          "A6"
+        ],
+        "except": [
+          "A2",
+          "A3",
+          "A5"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_16",
+    "input": [
+      {
+        "exact": [
+          "A2",
+          "A3",
+          "A5",
+          "A7"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A3",
+          "A5",
+          "A6",
+          "A7"
+        ],
+        "except": [
+          "A4",
+          "A6",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A3",
+          "A4",
+          "A5"
+        ],
+        "except": null
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_17",
+    "input": [
+      {
+        "exact": [
+          "A4",
+          "A5",
+          "A6",
+          "A7"
+        ],
+        "except": [
+          "A4",
+          "A5",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A0",
+          "A2",
+          "A5",
+          "A7"
+        ],
+        "except": [
+          "A0",
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A2",
+          "A3",
+          "A4"
+        ],
+        "except": null
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_18",
+    "input": [
+      {
+        "exact": [
+          "A0",
+          "A4",
+          "A5"
+        ],
+        "except": [
+          "A0",
+          "A3",
+          "A4",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A0",
+          "A2",
+          "A3",
+          "A4"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A3",
+          "A6"
+        ],
+        "except": null
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_19",
+    "input": [
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A3",
+          "A5"
+        ],
+        "except": [
+          "A1",
+          "A3",
+          "A4",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A0",
+          "A4",
+          "A5",
+          "A6"
+        ],
+        "except": [
+          "A0",
+          "A3",
+          "A4"
+        ]
+      },
+      {
+        "exact": [],
+        "except": null
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_20",
+    "input": [
+      {
+        "exact": [
+          "A0",
+          "A5",
+          "A7"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A4",
+          "A5",
+          "A6",
+          "A7"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A3",
+          "A4",
+          "A6"
+        ],
+        "except": [
+          "A3",
+          "A4",
+          "A5",
+          "A7"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_21",
+    "input": [
+      {
+        "exact": [
+          "A2",
+          "A3",
+          "A4"
+        ],
+        "except": [
+          "A0",
+          "A1",
+          "A3",
+          "A4"
+        ]
+      },
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A4",
+          "A6"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A1",
+          "A2",
+          "A3",
+          "A5"
+        ],
+        "except": [
+          "A0",
+          "A1",
+          "A3",
+          "A4"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  {
+    "name": "seed_812_22",
+    "input": [
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A4",
+          "A7"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A1",
+          "A2",
+          "A3",
+          "A5",
+          "A6"
+        ],
+        "except": null
+      },
+      {
+        "exact": [
+          "A0",
+          "A6"
+        ],
+        "except": null
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  {
+    "name": "seed_812_23",
+    "input": [
+      {
+        "exact": [
+          "A0",
+          "A4",
+          "A5",
+          "A7"
+        ],
+        "except": [
+          "A4",
+          "A6"
+        ]
+      },
+      {
+        "exact": [
+          "A4",
+          "A5",
+          "A7"
+        ],
+        "except": [
+          "A0",
+          "A1",
+          "A2",
+          "A3",
+          "A5",
+          "A7"
+        ]
+      },
+      {
+        "exact": [
+          "A0",
+          "A2",
+          "A3",
+          "A6",
+          "A7"
+        ],
+        "except": [
+          "A0",
+          "A2",
+          "A5",
+          "A6",
+          "A7"
+        ]
+      }
+    ],
+    "expect": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  }
+]

@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-03
+import fortis.text // expect: E-NAM-007
+func main() {}

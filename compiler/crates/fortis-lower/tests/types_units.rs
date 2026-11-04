@@ -1,6 +1,18 @@
 //! LR 6 and Appendix C.1: representation types are checked as Rust text, without compilation.
 use fortis_testkit::Json;
 use fortis_types::types::{named, named_args, optional};
+
+#[test]
+fn returned_mutex_guard_carries_its_loan_inside_the_value() {
+    let t = fortis_types::types::Type::Loan {
+        inner: Box::new(named_args("MutexGuard", vec![named("Int")])),
+        mode: "alias".into(), origin: "mutex".into(),
+    };
+    let p = fortis_mir::Program::default();
+    assert_eq!(fortis_lower::types::rust_ty(&t, &p), "rt::Guard<'mutex, i64>");
+    assert!(fortis_lower::types::loan_is_value(&t, &p));
+    assert_eq!(fortis_lower::types::rust_ty(&optional(t), &p), "Option<rt::Guard<'mutex, i64>>");
+}
 fn check(d: &Json, e: &Json) {
     let n = d.get("name").unwrap().as_str().unwrap();
     let args = d

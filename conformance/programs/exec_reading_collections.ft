@@ -1,0 +1,34 @@
+// execute: 8 2 1 3 2|8 2 1 3 2|0 0 -1 -1 0|numeric.overflow|3 4
+// requires: runtime
+// covers: LANG-06-01, LANG-06-16, LANG-08-04
+// X-782: List and ListView agree on traversal, empty results, first equal keys and checked sums.
+import fortis.host { Console }
+try recovers func main(console: Console) {
+  let xs = List.of(3, 1, 3, 1)
+  let sum = xs.sumOf(fn(n: Int) Int => n) or fail
+  let count = xs.countBy(fn(n: Int) Bool => n == 3)
+  let least = xs.minBy(fn(n: Int) Int => n) ?? -1
+  let most = xs.maxBy(fn(n: Int) Int => n) ?? -1
+  let keys = xs.toSet()
+  console.print("${sum} ${count} ${least} ${most} ${keys.count()}")
+  let window: ListView[Int] = alias xs
+  let vsum = window.sumOf(fn(n: Int) Int => n) or fail
+  let vcount = window.countBy(fn(n: Int) Bool => n == 3)
+  let vleast = window.minBy(fn(n: Int) Int => n) ?? -1
+  let vmost = window.maxBy(fn(n: Int) Int => n) ?? -1
+  let vkeys = window.toSet()
+  console.print("${vsum} ${vcount} ${vleast} ${vmost} ${vkeys.count()}")
+  let empty: List[Int] = List.default()
+  let zero = empty.sumOf(fn(n: Int) Int => n) or fail
+  let noKeys = empty.toSet()
+  console.print("${zero} ${empty.countBy(fn(n: Int) Bool => true)} ${empty.minBy(fn(n: Int) Int => n) ?? -1} ${empty.maxBy(fn(n: Int) Int => n) ?? -1} ${noKeys.count()}")
+  let overflow = List.of(9223372036854775807, 1).sumOf(fn(n: Int) Int => n) catch problem {
+    console.print(problem.code)
+    recover 0
+  }
+  discard overflow
+  let ties = List.of(3, 1, 4, 2)
+  let firstOdd = ties.minBy(fn(n: Int) Int => n % 2) ?? -1
+  let firstEven = ties.maxBy(fn(n: Int) Int => n % 2) ?? -1
+  console.print("${firstEven} ${firstOdd}")
+}

@@ -6,8 +6,9 @@ import pilot.ledger.date { Date }
 import pilot.ledger.account { AccountClass, AccountName }
 import pilot.ledger.amount { Amount, Commodities, CommodityCode, Holdings, formatAmount, parseCommodityCode }
 import pilot.ledger.journal { Flag, Journal, Posting, PostingDraft, Transaction, TransactionDraft }
-import pilot.ledger.diagnostic { Diagnostic, Diagnostics, Problem, settle }
+import pilot.ledger.diagnostic { Diagnostics, Problem }
 import pilot.ledger.parser { ParsedJournal, parseJournal }
+import pilot.ledger.tests.fixtures { loadWith, problemsOf }
 
 // A journal of the transactions that passed every check, and every problem found on the way.
 export class Loaded {
@@ -25,14 +26,6 @@ export enum Verdict {
 export pure try func loadJournal(text: StringView, sink: editable List[Failure]) Loaded {
   let parsed = parseJournal(text, editable sink) or fail
   return check(move parsed, editable sink) or fail
-}
-
-// Loads a journal for a test: the sink is settled before anything else can fail.
-export pure try recovers func loadedForTest(text: StringView) Loaded {
-  let mut sink: List[Failure] = List.default()
-  let loaded = loadJournal(text, editable sink)
-  discard settle(move sink)
-  return loaded or fail
 }
 
 // Checks every draft of a parsed journal, in order.
@@ -177,27 +170,6 @@ export pure func describeHoldings(holdings: Holdings, commodities: Commodities) 
     out.append("nothing")
   }
   return out.finish()
-}
-
-// The header and postings shared by the tests below.
-const declarations = """commodity GBP 2
-commodity USD 2
-account assets:bank
-account assets:cash
-account expenses:food
-account expenses:travel
-account income:salary
-"""
-
-// Loads a journal made of the shared declarations followed by `body`.
-pure try recovers func loadWith(body: StringView) Loaded {
-  let text: String = "${declarations}${body}"
-  return loadedForTest(text) or fail
-}
-
-// The rendered problems of a load, in line order.
-pure func problemsOf(loaded: Loaded) List[String] {
-  return loaded.diagnostics.inLineOrder().map(fn(d: Diagnostic) String => d.render())
 }
 
 test "written amounts that balance" {

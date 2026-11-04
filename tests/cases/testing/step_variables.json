@@ -1,0 +1,18 @@
+[
+  {"name": "unset", "input": {"steps": null, "allowance": null}, "expect": {"left": null, "bound": null, "reporting": false}},
+  {"name": "empty", "input": {"steps": "", "allowance": null}, "expect": {"left": null, "bound": null, "reporting": false}},
+  {"name": "count", "input": {"steps": "count", "allowance": null}, "expect": {"left": null, "bound": null, "reporting": true}},
+  {"name": "a number", "input": {"steps": "25", "allowance": null}, "expect": {"left": 25, "bound": 25, "reporting": true}},
+  {"name": "leading zeros", "input": {"steps": "0030", "allowance": null}, "expect": {"left": 30, "bound": 30, "reporting": true}},
+  {"name": "a plus sign is no number", "input": {"steps": "+300", "allowance": null}, "expect": {"left": null, "bound": null, "reporting": true}},
+  {"name": "a minus sign is no number", "input": {"steps": "-1", "allowance": null}, "expect": {"left": null, "bound": null, "reporting": true}},
+  {"name": "a space is no number", "input": {"steps": " 30", "allowance": null}, "expect": {"left": null, "bound": null, "reporting": true}},
+  {"name": "non-ASCII digits are no number", "input": {"steps": "٣٠٠", "allowance": null}, "expect": {"left": null, "bound": null, "reporting": true}},
+  {"name": "full-width digits are no number", "input": {"steps": "３０", "allowance": null}, "expect": {"left": null, "bound": null, "reporting": true}},
+  {"name": "a mutant's allowance", "input": {"steps": "count", "allowance": "10002"}, "expect": {"left": 10002, "bound": null, "reporting": true}},
+  {"name": "an allowance alone", "input": {"steps": null, "allowance": "30"}, "expect": {"left": 30, "bound": null, "reporting": false}},
+  {"name": "an allowance over a number", "input": {"steps": "25", "allowance": "40"}, "expect": {"left": 40, "bound": 25, "reporting": true}},
+  {"name": "an allowance that is no number", "input": {"steps": "", "allowance": "x"}, "expect": {"left": null, "bound": null, "reporting": false}},
+  {"name": "an allowance with a plus sign", "input": {"steps": "count", "allowance": "+50"}, "expect": {"left": null, "bound": null, "reporting": true}},
+  {"name": "an allowance in non-ASCII digits", "input": {"steps": "count", "allowance": "٥٠"}, "expect": {"left": null, "bound": null, "reporting": true}}
+]

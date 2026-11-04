@@ -14,7 +14,7 @@ import dataclasses
 import copy
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 import lexer as lexer_mod
@@ -31,12 +31,15 @@ from checker import effects as fx
 from checker.types import diagnostic_types
 from checker import conversions as cv
 from checker.effects import Summary
-from checker.literals import CLOSURE_WHY, INTERP, STRLIT, VIEW_OF, assignable, closure_conflict, concrete, contains_dynamic_fn, declared_vs_lambda, dynamic_covers, is_strlit, literal_type, negate
-from checker.types import (BOOL, DECIMAL, DURATION, FLOAT, INT, INT_TYPES, NEVER, STRING, STRING_VIEW, VOID, DynamicT, FnT, LoanT, Named,
+from checker import futures
+from checker.futures import FutureAnalysis, Deferred
+from checker.effect_worklist import Worklist
+from checker.literals import CLOSURE_WHY, INTERP, STRLIT, VIEW_OF, assignable, boxes_callable, callable_boxings, closure_conflict, concrete, contains_dynamic_fn, converted, dynamic_positions, declared_vs_lambda, dynamic_covers, is_strlit, literal_type, negate
+from checker.types import (FailureSet, OPEN_FAILURES, failure_set, carry_failures, BOOL, DECIMAL, DURATION, FLOAT, INT, INT_TYPES, NEVER, STRING, STRING_VIEW, VOID, DynamicT, FnT, LoanT, Named,
                            OptionalT, RecordT, Refined, TupleT, Type, TypeParam, Unknown, base_name, core_name, int_bounds)
 
 STRUCTURAL = (TupleT, RecordT)
-CHECKED_OPS = ("+", "-", "*", "/", "%", "<<")     # the operators with a checked `Int` operation (6.4, X-345)
+CHECKED_OPS = ("+", "-", "*", "/", "%", "<<", ">>")     # the operators with a checked `Int` operation (6.4, X-345)
 
 
 FLOAT32 = Named("Float32")
@@ -53,6 +56,7 @@ class Binding:
     mutable: bool = False
     kind: str = "let"            # let | mut | param | editable | owned | self | pattern | for | catch | capture | scope
     depth: int = 0               # block depth of the declaration (0: a parameter)
+    absent_callable: bool = False  # constant null aspect argument: no invocation can occur (11.8)
 
 
 class Env:
@@ -88,7 +92,31 @@ def strip(t: Type) -> Type:
 
 
 def known(t: Type) -> bool:
-    return not isinstance(t, (Unknown, TypeParam))
+    return not isinstance(t, Unknown)
+
+
+def text_type(t: Type) -> bool:
+    """A core `String` or `StringView`, refined or not."""
+    while isinstance(t, Refined):
+        t = t.base
+    t = strip(t)
+    return isinstance(t, Named) and not t.package and t.name in ("String", "StringView")
+
+
+def snapshot_kind(t: Type) -> Optional[str]:
+    """What a snapshot compares (14, X-859): `text` for a String, `lines` for a List[String], else None (the caller
+    asks whether the type is Displayable)."""
+    if text_type(t):
+        return "text"
+    base = t.base if isinstance(t, Refined) else t
+    if isinstance(base, Named) and not base.package and base.name == "List" and len(base.args) == 1 and text_type(concrete(base.args[0])):
+        return "lines"
+    return None
+
+
+def source_text(node) -> str:
+    """A node's source as its tokens spell it, for a message."""
+    return " ".join(t.text for t in tokens(node))
 
 
 def hole_sources(tk: Token) -> List[str]:
@@ -135,9 +163,10 @@ def lower_names(toks: Sequence[Token]) -> Set[str]:
     return out
 
 
-class Typer:
+class Typer(FutureAnalysis):
     def __init__(self, dc: DeclChecker):
         self.dc = dc
+        self.lending = False        # the next `expect_type` judges a loan, not a conversion (X-883)
         self.table = dc.table
         self.module = dc.module_name
         self.package = dc.package
@@ -168,7 +197,26 @@ class Typer:
         self.capture_uses = []
         self.inferred_heads = {}
         self.lambda_modes = {}
+        self.lambda_modifiers = {}
+        self.function_modifiers = {}
         self.lambda_kind: List[str] = []                        # kinds of the lambdas being typed (8.2)
+        # the statement temporaries (R28, X-862): every value a statement makes and has not handed to an owner yet, as
+        # (type, token, block depth, linear, node key, statement); registered where it becomes fresh (`infer`), released
+        # where it is handed on, destroyed at the statement's end and at every exit that leaves it (7.9, 11.3, 10.1)
+        self.in_flight: List[Tuple[Type, Token, int, bool, object, int]] = []
+        self.handing: List[object] = []                         # temporaries a call, constructor, tuple or record takes once made
+        self.temps_reported: Set[Tuple[int, int]] = set()       # linear temporaries already reported lost (one record each)
+        self.linear_futures: Set[Tuple[int, int]] = set()       # async calls whose future owns a linear value (12.3; D-978)
+        self.call_sites: Dict[Tuple[int, int], bool] = {}       # each call's callee token: whether the call is async (12.3; D-987)
+        # a pattern that owns what it matches (an owning `match`, a destructuring `let`), and the arm pattern whose own
+        # catch-all E-MAT-002 already reports: a `_` or `otherwise` there drops a linear value (9.8; D-976)
+        self.pattern_owner: Tuple[bool, object] = (False, None)
+        self.stmt_tag = 0                                       # the statement whose temporaries are being registered
+        self.stmt_serial = 0
+        self.drop_code_cache: Dict[Type, bool] = {}
+        self.conversion_takes = False
+        self.stmt_records: Dict[int, int] = {}                  # where each statement's records start
+        self.drops: Optional[dict] = None                       # deferred cleanup charges of the function being typed (X-822)
         self.last_closure: Optional[dict] = None                # captures of the lambda just typed, awaiting its binding
         self.closures: Dict[str, dict] = {}                     # closure binding -> {"kind", "captures": [(path, marker)]}
         self.discharges: List[dict] = []                        # failures discharged without a report (for the recovers effect, DEL-19)
@@ -181,6 +229,7 @@ class Typer:
         self.storage_failed = False
         self.storage_expected = None
         self.current_label: str = ""
+        self.current_pure = False            # the body being typed is `pure`: a correction never names `report` (D-926)
         self.async_body: bool = False
         self.call_decl: Optional[Decl] = None
         self.call_label: str = ""
@@ -191,9 +240,16 @@ class Typer:
         self.current_aspects: list = []                          # aspectUse nodes of the function being typed (11.8)
         self.caps_calls: int = 0                                 # Host.capabilities() calls in the body (11.6)
         self.call_sigs: Dict[Tuple[int, int], Sig] = {}          # a call's callee by its name token's position (5.5, `@ignorable`)
+        self.row_source_types = {}
         self.test_body: bool = False                             # typing a test or property body: `or fail` is implied (14, X-345)
         self.in_test_code: bool = False                          # inside a test or property body, lambdas included: `expect` is allowed (14)
-        self.mixin_summaries: Dict[Tuple[int, str], Dict[str, Summary]] = {}  # lexical helpers inferred without re-entering applications
+        self.snapshot_kinds: dict = {}                           # (line, column) of a snapshot `expect` -> what it compares (14, X-859)
+        self.effect_worklist = None
+        self.effect_publish_enabled = True
+        self.effect_required = set()
+        self.summary_evaluations = {}
+        self.module_declarations = {}
+        self.effect_modules = {}  # (library identity, module) -> lexical context and converging summaries
         self.mixin_view: Optional[str] = None                    # typing a mixin's body at an application: only exported members (9.6)
         self.row_name: Optional[str] = None                      # the `as` binding of a `cases` table being typed (14)
         self.row_uses: Dict[str, List[Type]] = {}                # the types the body expects of each row field (14, D-50.3)
@@ -208,6 +264,9 @@ class Typer:
         self.const_stack: Set[str] = set()                       # constants whose value is being typed (a cycle guard)
         self.elaborations: List[str] = []                        # aspect elaboration records (golden tests, LANG-11-09)
         self.defer_depth: int = 0                                # > 0 while typing a deferred block (12.1)
+        self.class_pattern_uses = set()                       # resolved class pattern heads, for import uses (D-855)
+        self.bare_variant_uses: Dict[Tuple[int, int], Tuple[str, str]] = {}  # bare variant -> its enum's (module, name) (D-905)
+        self.compared_variants: Set[Tuple[int, int]] = set()     # those that are an operand of `==` or `!=` (9.7, D-905)
         self.node_types: Optional[Dict[int, Type]] = None        # id(expr node) -> inferred type when recording (DEL-25)
         self.branch_expected: List[Optional[Type]] = []           # the type a `give`/`recover` value joins, when known
         self.branch_target = False                                 # typing a branch value whose target type is known
@@ -236,6 +295,8 @@ class Typer:
         self.temporary_values: Set[int] = set()  # expressions that may own a statement temporary (7.9; D-562)
         self.temporary_borrows: List[Token] = []  # loans of those temporaries in the expression being inferred
         self.temporary_receiver = False
+        self.fresh_receiver = False                    # the receiver of the call being typed is a fresh value (D-937)
+        self.chain_fresh: Dict[int, bool] = {}          # per postfix chain: whether its value is fresh (D-937)
         self.optional_arguments = False                         # the next call skips arguments on null (D-742)
         self.optional_scopes = []                               # (external obligations, argument token)
         self.call_depth = 0                                      # calls being checked, innermost last
@@ -347,8 +408,10 @@ class Typer:
         if path is None:
             return t
         s = strip(t)
-        if isinstance(s, OptionalT) and self.facts.present.get(path):
-            return s.inner
+        for _ in range(self.facts.present.get(path, 0)):
+            if isinstance(s, OptionalT):
+                t = s.inner
+                s = strip(t)
         if path in self.facts.ints and self.interval_of(s) is not None:
             lo, hi = self.facts.ints[path]
             base = s.base if isinstance(s, Refined) else s
@@ -564,7 +627,7 @@ class Typer:
                     other = rt if p == lp else lt
                     if p is not None and isinstance(t, OptionalT) and strip(other) == OptionalT(NEVER):
                         yes, no = cur.copy(), cur.copy()
-                        (no if op == "==" else yes).present[p] = True
+                        (no if op == "==" else yes).present[p] = cur.present.get(p, 0) + 1
                         return yes, no, True
             # length facts (6.7): i < p.count(); the else branch of `i >= p.count()` gives `i < p`, and the else branch of
             # `i > p.count()` gives only `i <= p`, which does not permit indexing (D-70)
@@ -648,28 +711,196 @@ class Typer:
             return False
         return not self.dc.is_trivial(s)
 
-    def charge_drop(self, t: Type, tok: Token):
-        """The function may drop an owned value of type `t` here (a binding's end, an `owned` parameter, a temporary, a
-        discarded value): a class's `cleanup` contributes its effects to every function that may drop its type (11.3;
-        D-393). A loan destroys nothing (7.9), so what is lent is not charged (D-400)."""
+    def charge_drop(self, t: Type, tok: Token, seen=frozenset(), skip: Optional[str] = None):
+        """Charge destruction of every owned part, stopping at loans and recursive shapes (X-757). `skip` names a field
+        (or a tuple position) of the value itself that is not destroyed with it: the field a projection takes (D-937)."""
         if isinstance(t, LoanT):
             return
         s = strip(t)
-        while isinstance(s, OptionalT):
-            s = s.inner
-            if isinstance(s, LoanT):
-                return
+        if isinstance(s, Named) and not futures.is_future(s) and s.deferred is not None:
+            self.eff.imports(s.deferred.destroy, tok)
+            for (tp, op), claims in s.deferred.destroy.terms.items(): self.eff.term(tp, op, claims)
+            return
+        if futures.is_future(s) or isinstance(s, FnT):
+            summary = self.future_operation(s, 'destroy')
+            self.eff.imports(summary, tok)
+            for (parameter, operation), claims in summary.terms.items():
+                self.eff.term(parameter, operation, claims)
+            return
+        if isinstance(s, OptionalT):
+            self.charge_drop(s.inner, tok, seen)
+            return
+        if isinstance(s, TypeParam):
+            self.eff.term(s.name, "cleanup")
+            return
+        if isinstance(s, DynamicT):
+            # the class behind a `dynamic I` value is not known here: its cleanup is charged as a foreign one, which may
+            # allocate, perform I/O, mutate and be nondeterministic (11.3; D-956). Its possible `block` is not charged
+            # yet: it would refuse every `async` function that drops a dynamic value (X-862, D-970)
+            self.eff.imports(Summary(authority_exclusions=set()), tok)
+            for effect in ("alloc", "io", "mutate", "nondet"):
+                self.eff.add_uncertain(effect, "proved", "possible", tok)
+            return
         if isinstance(s, TupleT):
-            for x in s.items:
-                self.charge_drop(x, tok)
+            for i, x in enumerate(s.items):
+                if str(i) != skip:
+                    self.charge_drop(x, tok, seen)
             return
         if isinstance(s, RecordT):
-            for _, x in s.fields:
-                self.charge_drop(x, tok)
+            for k, x in s.fields:
+                if k != skip:
+                    self.charge_drop(x, tok, seen)
             return
+        if s in seen:
+            return
+        seen = seen | {s}
+        if isinstance(s, Named) and self.dc.is_core_type(s) and s.name in ("List", "Array", "Set", "Map", "Shared", "Mutex", "Outcome"):
+            for x in s.args:
+                self.charge_drop(x, tok, seen)
         cd = self.decl_of(s) if known(s) else None
-        if cd is not None and cd.has_cleanup:
-            self.eff.imports(self.summaries.get(f"cleanup {cd.name}", Summary()), tok)
+        if cd is not None:
+            if cd.module == "fortis.host" and cd.name == "File":
+                self.eff.imports(fx.library_summary(cd.module, cd.name, "close", (), False, "editable self", ()), tok)
+            if cd.has_cleanup:
+                if cd.module == self.module:
+                    summary = self.read_summary(f"cleanup {cd.name}")
+                    needs_auth = self.eff.needs_auth
+                    auth_paths = set(self.eff.auth_paths)
+                    self.eff.imports(summary, tok)
+                    if self.receiver_authorities(s):
+                        self.eff.needs_auth = needs_auth
+                        self.eff.auth_paths = auth_paths
+                    self.instantiate_terms(summary, self.dc.type_substitution(cd, s), tok, seen=seen)
+                else:
+                    # A foreign cleanup has no public purity/allocation or authority exclusion claim.
+                    self.eff.imports(Summary(authority_exclusions=set()), tok)
+                    for effect in ("alloc", "io", "mutate", "nondet", "block"):
+                        self.eff.add_uncertain(effect, "proved", "possible", tok)
+            sub = self.dc.type_substitution(cd, s)
+            parts = [ft for fname, (ft, _, _) in cd.fields.items() if fname != skip]
+            parts += [ft for fields in cd.variants.values() for _, ft in fields]
+            if cd.alias is not None:
+                parts.append(cd.alias)
+            for ft in parts:
+                self.charge_drop(self.subst(ft, sub), tok, seen)
+
+    def charge_fresh(self, t: Type, tok: Token):
+        """A fresh value (not a place) that a destructuring `let`, a `match` or a `for` takes apart or walks is destroyed
+        by the function, what its bindings own included, as a place's drop is charged (7.9, 11.3; D-393, D-879, D-880)."""
+        if not isinstance(t, LoanT):
+            self.charge_drop(t, tok)
+
+    def fresh_value(self, e) -> bool:
+        """Whether `e` makes a value of the statement's own: not a place (a binding, `self`, a member path, a marked
+        place) and not a postfix chain that ends at a place or a loan (D-937)."""
+        core = self.core_expr(e)
+        if core is None or isinstance(core, Token):
+            return False
+        f = self.chain_fresh.get(id(core))
+        return f if f is not None else self.path_of_expr(core) is None
+
+    def cold_future(self, node, s: Type) -> bool:
+        """A never-polled future that may be dropped (12.3): its call is not marked `editable` or `move`, and took no
+        linear value `owned`; the call is the one written outside the expression's argument lists (D-978). It comes
+        straight from a direct call of an async function, method or function value: every call written outside the
+        argument lists and lambdas is async and owns nothing linear. A future that a non-async function, a generic
+        call or a lambda returns may own whatever its maker took, which the caller cannot see, so it is never cold
+        (X-877; D-987)."""
+        if not (isinstance(s, Named) and s.name == "Future") or [m for m in find_all(node, "markerExpr") if tokens(m)[0].text in ("editable", "move")]:
+            return False
+        inner = {(t.line, t.col) for a in find_all(node, "argList") + find_all(node, "lambda") for t in tokens(a)}
+        calls = [k for k in ((t.line, t.col) for t in tokens(node)) if k not in inner and k in self.call_sites]
+        return bool(calls) and all(self.call_sites[k] and k not in self.linear_futures for k in calls)
+
+    def note_temporary(self, node, t: Type):
+        """R28 (X-862): a value an expression makes is a statement temporary from here until it is handed to an owner
+        (a binding, an `owned` parameter, a field, an item, a return, a `give`): one whose destruction runs code or that
+        is linear is registered, so the statement's end and every exit that leaves the statement destroy it (7.9, 11.3)."""
+        if node is None or isinstance(node, Token) or isinstance(t, LoanT):
+            return
+        core = self.core_expr(node)
+        if core is None or isinstance(core, Token) or name(core) in ("block", "argList", "place", "lambda"):
+            return
+        if any(x[4] is core for x in self.in_flight):
+            return
+        s = strip(t)
+        linear = self.is_linear(t)
+        if not linear and (not known(s) or s in (VOID, NEVER) or not self.drop_runs_code(t)):
+            return
+        if not self.fresh_value(core):
+            return
+        # a never-polled future is the one linear value that may be dropped (12.3), as `discard` allows
+        cold = self.cold_future(core, s)
+        self.in_flight.append((t, tokens(core)[0], self.depth, linear and not cold, core, self.stmt_tag))
+
+    def hand_on(self, e):
+        """The value of `e` is handed to an owner, or consumed: it is no longer a statement temporary (R28)."""
+        if e is None or isinstance(e, Token):
+            return
+        core = self.core_expr(e)
+        if any(x[4] is core for x in self.in_flight):
+            self.in_flight = [x for x in self.in_flight if x[4] is not core]
+
+    def hand_later(self, e):
+        """An operand a call, constructor, tuple or record takes: a temporary until that value is made, so an exit in a
+        later operand still destroys it (D-881, D-933, D-934, D-935)."""
+        if e is not None and not isinstance(e, Token):
+            self.handing.append(self.core_expr(e))
+
+    def hand_over(self, mark: int):
+        """The call, constructor, tuple or record is made: it takes the operands handed to it since `mark`."""
+        keys = {id(c) for c in self.handing[mark:]}
+        del self.handing[mark:]
+        if keys:
+            self.in_flight = [x for x in self.in_flight if id(x[4]) not in keys]
+
+    def begin_statement(self) -> int:
+        saved = self.stmt_tag
+        self.stmt_serial += 1
+        self.stmt_tag = self.stmt_serial
+        self.stmt_records[self.stmt_tag] = len(self.records)
+        return saved
+
+    def typing_failed(self, tag: int) -> bool:
+        """The statement already has a type error: a linear temporary in it is not reported lost as well (a cascade)."""
+        start = self.stmt_records.get(tag)
+        return start is not None and any(r["code"].startswith(("E-TYP", "E-ERR")) for r in self.records[start:])
+
+    def end_statement(self, saved: int):
+        """The statement ends: each temporary it still holds is destroyed, its drop charged, and a linear one is lost
+        without a consumer, E-OBL-001 as for a binding dropped unconsumed (7.9, 10.1, 11.3; R28, X-862)."""
+        tag = self.stmt_tag
+        self.stmt_tag = saved
+        ending = [x for x in self.in_flight if x[5] == tag]
+        if not ending:
+            return
+        self.in_flight = [x for x in self.in_flight if x[5] != tag]
+        for t, tok, _d, linear, _core, _tag in ending:
+            self.charge_drop(t, tok)
+            if linear and (tok.line, tok.col) not in self.temps_reported and not self.typing_failed(tag):
+                self.temps_reported.add((tok.line, tok.col))
+                self.obl_err("E-OBL-001", f"the linear value {strip(t).show()} made at {tok.line}:{tok.col} is not handed to an owner, so it is destroyed at the end of its statement without being consumed: bind it and consume it (or fail, or recover, catch, match) (7.9, 10.1)", tok, f"{tok.line}:{tok.col}", "statement temporary")
+
+    def leave_flight(self, tok: Token, what: str, env: Env, depth: int = -1, unwind: bool = False):
+        """An exit destroys every statement temporary deeper than `depth` (all of them for a return or an unwind): its drop
+        is charged, and a linear one has no consumer: E-OBL-005 at an unwind unless it is Abandonable, E-OBL-001 at a
+        `return`, `break` or `continue`, as for a bound one (5.3, 10.1, 12.4; D-933, D-935)."""
+        for t, tok1, d, linear, _core, tag in self.in_flight:
+            if d <= depth:
+                continue
+            self.charge_drop(t, tok1)
+            if not linear or self.typing_failed(tag):
+                continue
+            s = strip(t)
+            if unwind and known(s) and self.dc.implements(s, "Abandonable"):
+                continue
+            if not unwind and (tok1.line, tok1.col) in self.temps_reported:
+                continue                                   # its loss is reported already, once (X-862)
+            self.temps_reported.add((tok1.line, tok1.col))
+            if unwind:
+                self.obl_err("E-OBL-005", f"the linear operand {s.show()} at {tok1.line}:{tok1.col} is evaluated and not yet handed on at `{what}`, which may unwind the function, and its type is not Abandonable: bind it and consume it, or evaluate the `{what}` first (12.4)", tok, f"{tok1.line}:{tok1.col}", "operand in flight", "LANG-06-09")
+            else:
+                self.obl_err("E-OBL-001", f"the linear operand {s.show()} at {tok1.line}:{tok1.col} is evaluated and not yet handed on at this `{what}`, which drops it without consuming it: bind it and consume it before the `{what}` (10.1)", tok, f"{tok1.line}:{tok1.col}", "operand in flight")
 
     @staticmethod
     def lent(t: Type) -> Optional[Type]:
@@ -1040,12 +1271,28 @@ class Typer:
                 return None
             n = kids[0]
 
-    def loan_into_owned(self, have: Type, want: Optional[Type], tok: Token, what: str):
+    def loan_into_owned(self, have: Type, want: Optional[Type], tok: Token, what: str, aggregate=False):
         """A loan where an owned value is expected (a return, an annotated binding, an assignment, an `owned` argument
         or field, a payload, a recovered value) stays a loan (X-95): an owned value is made from it
         only by `copy` (7.5, 7.6; D-341). A trivial value needs no marker. Without one, a copyable value is E-OWN-001
         (write `copy`); a value that is not Copyable has no owned copy at all, E-OWN-002. `want` is the expected type,
         or None where the position itself is owned; a loan or a view expected is lent on."""
+        # Compare aggregate constituents, without erasing a loan in an owned sibling (X-754).
+        if isinstance(want, OptionalT):
+            self.loan_into_owned(have.inner if isinstance(have, OptionalT) else have, want.inner, tok, what, aggregate)
+            return
+        if isinstance(have, TupleT) and isinstance(want, TupleT) and len(have.items) == len(want.items):
+            for h, w in zip(have.items, want.items):
+                self.loan_into_owned(h, w, tok, what, True)
+            return
+        if isinstance(have, RecordT) and isinstance(want, RecordT) and {k for k, _ in have.fields} == {k for k, _ in want.fields}:
+            fields = dict(want.fields)
+            for k, h in have.fields:
+                self.loan_into_owned(h, fields[k], tok, what, True)
+            return
+        if aggregate and isinstance(want, LoanT) and self.lent(have) is None and self.is_bearing(have):
+            self.own_err("E-OWN-051", f"{what} contains an owned {have.show()} where a loan is declared: an aggregate cannot relabel its owned constituent as a loan (7.6)", tok, tok.text, "owned value in a lent result", "LANG-07-06")
+            return
         lent = self.lent(have)
         if lent is None:
             return
@@ -1194,12 +1441,13 @@ class Typer:
             self.dc.records[-1]["status"] = status
 
     def eff_err(self, code: str, msg: str, tok: Token, required: str, effect: str, witness: str, rule: str = "LANG-11-01"):
-        self.rec(code, msg, rule, tok, {"required_contract": required, "violating_effect": effect, "witness_path": witness})
+        self.rec(code, msg, rule, tok, {"required_contract": required, "violating_effect": effect, "witness_path": witness, "evidence": self.eff.effects.get(effect, "proved")})
 
     def provenance(self, path: str, env: Env) -> str:
         """fresh | footprint:<param> | mutate | none, for a write through the place (11.3)."""
         root = root_of(path)
-        if root == "self":
+        binding = env.lookup(root)
+        if root == "self" and (binding is None or not binding.kind.startswith("capture-")):
             return "footprint:self" if self.self_mode == "editable self" else "none"   # a write through read self is E-NAM-002 already
         h = self.own.holders.get(root)
         if h is not None and root_of(h.owner) != root:
@@ -1209,13 +1457,23 @@ class Typer:
             return "none"
         if b.kind == "editable":
             return f"footprint:{root}"
-        if b.kind.startswith("capture-"):
-            return "mutate" if b.kind in ("capture-editable",) else "fresh"
+        if b.kind in ("capture-alias", "capture-editable"):
+            return "mutate"
+        if b.kind in ("capture-move", "capture-copy"):
+            return "fresh" if self.lambda_kind and self.lambda_kind[-1] == "fn once" else "mutate"  # X-762
         if root in self.fresh or b.kind in ("mut", "let", "owned", "for", "pattern", "pattern-loan"):
             return "fresh"
         return "mutate"
 
+    def invalidate_local_cleanup(self, path, tok, env):
+        for root in {root_of(path), root_of(self.own.owner_path(path))}:
+            binding = env.lookup(root)
+            if binding is not None and futures.has_local_cleanup(binding.type):
+                binding.type = futures.forget_local_cleanup(binding.type)
+                self.charge_drop(binding.type, tok)
+
     def note_write(self, path: str, tok: Token, env: Env):
+        self.invalidate_local_cleanup(path, tok, env)
         prov = self.provenance(path, env)
         if prov.startswith("footprint:"):
             self.eff.footprint.add(prov.split(":", 1)[1])
@@ -1254,6 +1512,11 @@ class Typer:
             return self.derived_conversion_summary(d, sig, set())
         if label == "closure":
             return self.summaries["closure"]          # a callback contributes what its type permits (11.3)
+        if d is not None and d.kind == "interface":
+            return self.opaque_summary(sig)
+        if sig.body is None and sig.node is not None and d is not None and not standard(d.module) and "trusted" not in sig.modifiers:
+            # X-812: signature-only boundaries promise only their written claims.
+            return self.opaque_summary(sig)
         if sig.body is None or "trusted" in sig.modifiers:
             # the declaration the effect data names the operation by: the owning type of a method or associated
             # function, else the free function itself (an alias call names it; otherwise its label does)
@@ -1265,15 +1528,22 @@ class Typer:
             auth = owner is not None and (self.dc.implements_core_authority(owner) or (owner.name in fx.AUTHORITIES and owner.module.startswith("fortis")))
             s = fx.library_summary(home.module if home is not None else None, owner.name if owner is not None else None, sig.name, sig.modifiers, auth,
                                    sig.receiver, sorted(self.authority_params(sig)))
+            if "async" in sig.modifiers:
+                futures.declared_terms(sig, s)
+                s.constrain(self.claim_constraints(sig))
             # Callback effects follow the declared type, including pure callbacks' allocation (11.3, X-610).
             for _, pt, _ in sig.params:
                 ft = strip(pt)
                 if isinstance(ft, FnT):
                     if "pure" not in ft.modifiers:
+                        s.authority_exclusions = set()
                         for e in ("io", "mutate", "nondet"):
                             s.add_uncertain(e, "proved", "possible")
                     if "noalloc" not in ft.modifiers:
                         s.add_uncertain("alloc", "proved", "possible")
+                    pool = owner is not None and owner.module == "fortis.prelude" and owner.name == "Scope" and sig.name == "launchBlocking"
+                    if "pure" not in ft.modifiers and "async" not in ft.modifiers and not pool:
+                        s.add_uncertain("block", "proved", "possible")
             # a foreign `trusted` function of the program (not the standard library, whose summaries are tabled):
             # what it does is behind a trust boundary except for the claims its signature writes (X-132)
             def user(x):
@@ -1285,14 +1555,75 @@ class Typer:
             else:
                 f = self.table.get(label[len("function "):].rsplit("::", 1)[-1]) if label.startswith("function ") else None
                 foreign = f is not None and f.kind == "func" and user(f)
+            if s.needs_auth:
+                s.auth_paths = self.authority_keys(sig)
+                if owner is not None and sig.receiver is not None:
+                    s.auth_paths |= self.receiver_authority_keys(owner.as_named())
             if foreign:
                 if "pure" not in sig.modifiers:
                     for e in ("io", "mutate", "nondet"):
                         s.add_uncertain(e, "trusted", "unknown")
                 if "noalloc" not in sig.modifiers:
                     s.add_uncertain("alloc", "trusted", "unknown")
+            s.failures = sig.failures if sig.failures is not None and not foreign else (OPEN_FAILURES if "try" in sig.modifiers else FailureSet())
             return s
-        return self.summaries.get(label, self.summary_from_modifiers(sig))
+        if d is not None and d.module != self.module:
+            home, summaries = self.effect_module(d)
+            out = Typer(home).declared_summary(sig) if home is not None else self.declared_summary(sig)
+            if sig.receiver is not None and "pure" not in self.expanded_mods(sig):
+                paths = self.receiver_authority_keys(d.as_named())
+                out.auth_paths |= paths
+                out.needs_auth |= bool(paths)
+            local = f"function {d.name}" if d.kind == "func" else f"method {d.name}.{sig.name}"
+            # A concrete declaration cannot export a free type-parameter term. Its
+            # concrete effects still cross this boundary solely by its signature.
+            carries_future = futures.facts(futures.parameter_type(sig.ret, '$return')) or any(futures.facts(futures.parameter_type(pt, pn)) for pn, pt, _ in sig.params)
+            if not d.type_params and not sig.type_params and not carries_future:
+                return out
+            if d.module in fx.parametric_modules() and not carries_future:
+                owner = None if d.kind == "func" else d.name
+                for tp, operation, claims in fx.parametric_data().get((d.module, owner, sig.name), ()):
+                    out.term(tp, operation, claims)
+                return out
+            if home is not None:
+                # A known body exports the operations it actually reaches. An
+                # opaque callable's permission to poll is not an operation of a
+                # forwarding function which only returns the cold future.
+                out.terms = {key: claims for key, claims in out.terms.items() if not key[0].startswith('$future:')}
+                key = (id(home.lib), home.module_name)
+                self.effect_required.add(key)
+                if self.effect_worklist is not None:
+                    self.effect_worklist.read((key, local))
+            inferred = summaries.get(local, Summary())
+            for (tp, operation), claims in inferred.terms.items():
+                out.term(tp, operation, claims)
+            out.returned = inferred.returned
+            return out
+        return self.read_summary(label)
+
+    def effect_module(self, d):
+        lm = self.dc.lib.modules.get(d.module)
+        if lm is None:
+            return None, {}
+        library = getattr(lm, "library", None) or self.dc.lib
+        key = (id(library), d.module)
+        if key not in self.effect_modules:
+            self.dc.session.loaded[(id(self.dc.lib), self.module)] = self.table
+            home = DeclChecker(library, lm.path, d.module, d.package, self.dc.session, self.dc.entry_module)
+            home.load(lm.tree)
+            self.effect_modules[key] = (home, {})
+        return self.effect_modules[key]
+
+    def read_summary(self, label):
+        if self.effect_worklist is not None and label != "closure":
+            self.effect_worklist.read(((id(self.dc.lib), self.module), label))
+        return self.summaries.get(label, Summary())
+
+    def publish_summary(self, label, summary):
+        if self.effect_worklist is not None and self.effect_publish_enabled and label != "closure":
+            before = self.summaries.get(label, Summary()).semantic_key()
+            self.effect_worklist.publish(((id(self.dc.lib), self.module), label), before != summary.semantic_key())
+        self.summaries[label] = summary
 
     def derived_conversion_summary(self, d, sig, seen):
         out = Summary()
@@ -1317,7 +1648,7 @@ class Typer:
                 continue
             owner = self.decl_of(st)
             if owner is not None and owner.has_cleanup:
-                out.imports(self.summaries.get(f"cleanup {owner.name}", Summary()))
+                out.imports(self.read_summary(f"cleanup {owner.name}"))
             sb, tb = cv.base_of(st), cv.base_of(ft)
             row = cv.resolve(sb, tb) if sb and tb and self.dc.is_core_type(st) and self.dc.is_core_type(ft) else None
             if row is not None:
@@ -1334,11 +1665,72 @@ class Typer:
                         out.imports(sub)
         return out
 
+    def opaque_summary(self, sig):
+        """An unavailable generic body may use any operation its written bounds permit (X-812)."""
+        summary = self.declared_summary(sig)
+        claims = self.claim_constraints(sig)
+        for parameter, interface in sig.where:
+            pending, seen = [interface], set()
+            while pending:
+                bound = pending.pop()
+                declaration = self.decl_of(bound)
+                if declaration is None or (declaration.module, declaration.name) in seen:
+                    continue
+                seen.add((declaration.module, declaration.name))
+                if declaration.module == 'fortis.prelude' and declaration.name == 'Copyable':
+                    summary.term(parameter, 'copy', claims)
+                    summary.term(parameter, 'cleanup', claims)
+                for operation, member in declaration.methods.items():
+                    summary.term(parameter, operation, claims)
+                    returned = self.subst(member.ret, {'Self': TypeParam(parameter)})
+                    if self.has_free(returned):
+                        saved, self.eff = self.eff, Summary()
+                        try:
+                            self.charge_drop(returned, None)
+                            for (tp, op) in self.eff.terms:
+                                if tp == parameter: summary.term(tp, op, claims)
+                        finally:
+                            self.eff = saved
+                pending.extend(declaration.requires)
+        return summary
+
+    def declared_summary(self, sig: Sig) -> Summary:
+        """Only signature guarantees cross an interface or module boundary (X-756)."""
+        from dataclasses import replace
+        s = self.summary_from_modifiers(replace(sig, modifiers=tuple(self.expanded_mods(sig))))
+        s.footprint = {pn for pn, _, mode in sig.params if mode.lstrip(".") == "editable"}
+        if sig.receiver == "editable self":
+            s.footprint.add("self")
+        s.authorities = self.authority_params(sig)
+        s.needs_auth = bool(s.authorities) and "pure" not in self.expanded_mods(sig)
+        if s.needs_auth:
+            s.auth_paths = self.authority_keys(sig)
+        for c in sig.contracts:
+            d = self.table.get(c)
+            if d is not None and d.kind == "contract":
+                for e in d.items.get("forbids", ()):
+                    s.remove(e)
+        if "io" in s.effects:
+            s.authority_exclusions = {self.contract_authority_key(d, a)
+                for c in sig.contracts for d in [self.table.get(c)] if d is not None and d.kind == "contract"
+                for a in d.items.get("excludes", ())}
+        saved, self.eff = self.eff, Summary()
+        try:
+            for _, pt, mode in sig.params:
+                if mode.lstrip(".") == "owned" and self.has_free(pt):
+                    self.charge_drop(pt, tokens(sig.node)[0] if sig.node is not None else None)
+            s.terms = self.eff.terms
+            futures.declared_terms(sig, s)
+            s.constrain(self.claim_constraints(sig))
+        finally:
+            self.eff = saved
+        return s
+
     def summary_from_modifiers(self, sig: Sig) -> Summary:
         """Before a body has been analysed (or across a module boundary) only its written claims count (11.3)."""
         s = Summary()
         mods = set(sig.modifiers)
-        if "try" in mods: s.add("fail")
+        if "try" in mods: s.fails_with(sig.failures if sig.failures is not None else OPEN_FAILURES)
         if "async" in mods: s.add("suspend")
         if "recovers" in mods: s.add("recovers")
         # a function value's effects are those its type permits: possible, not shown to happen (11.3; X-132)
@@ -1347,6 +1739,8 @@ class Typer:
                 s.add_uncertain(e, "proved", "possible")
         if "noalloc" not in mods:
             s.add_uncertain("alloc", "proved", "possible")
+        if "pure" not in mods and "async" not in mods:
+            s.add_uncertain("block", "proved", "possible")
         return s
 
     def expanded_mods(self, sig: Sig) -> Set[str]:
@@ -1380,7 +1774,7 @@ class Typer:
         for pn, pt, pm in sig.params:
             s = self.unshared(pt)
             if isinstance(s, Named) and self.is_authority(s):
-                out.add(s.name)
+                out.add(s.interface_key())
         return out
 
     def receiver_authorities(self, t: Type) -> Set[str]:
@@ -1392,11 +1786,20 @@ class Typer:
         if not isinstance(s, Named):
             return set()
         if self.is_authority(s):
-            return {s.name}
+            return {s.interface_key()}
         d = self.decl_of(s)
         if d is None or d.kind != "class":
             return set()
-        return {self.unshared(ft).name for ft, _, _ in d.fields.values() if self.is_authority(ft)}
+        return {self.unshared(ft).interface_key() for ft, _, _ in d.fields.values() if self.is_authority(ft)}
+
+    def authority_keys(self, sig: Sig) -> Set[str]:
+        return set().union(*(self.receiver_authority_keys(pt) for _, pt, _ in sig.params if self.is_authority(pt)))
+
+    def receiver_authority_keys(self, t: Type) -> Set[str]:
+        s = self.unshared(t)
+        own = {s.interface_key()} if self.is_authority(s) else set()
+        d = self.decl_of(s)
+        return own | ({self.unshared(ft).interface_key() for ft, _, _ in d.fields.values() if self.is_authority(ft)} if d is not None and d.kind == "class" else set())
 
     def is_entry_main(self, label: Optional[str] = None) -> bool:
         """The body being typed (or `label`) is the entry `main` (4.6): the function `main` of the entry module."""
@@ -1440,10 +1843,15 @@ class Typer:
             return
         self.caps_calls += 1
 
+    def contract_authority_key(self, contract: Decl, name: str) -> str:
+        home = self.dc if contract.module == self.module else self.effect_module(contract)[0]
+        d = home.table.get(name) if home is not None else None
+        return d.as_named().interface_key() if d is not None and d.kind != "unknown" else name
+
     def check_contracts(self, sig: Sig, head_tok: Token, label: str):
         """Each named contract subtracts (11.5): forbidden effects, required and excluded authorities, named by origin."""
         e = self.eff
-        params = {base_name(self.unshared(pt)) for _, pt, _ in sig.params}
+        params = self.authority_params(sig)
         for c in sig.contracts:
             d = self.table.get(c)
             if d is None or d.kind != "contract":
@@ -1453,12 +1861,12 @@ class Typer:
                 if f in e.effects:
                     self.eff_err("E-EFF-001", f"{label} carries contract {c}, which forbids `{f}`, but its body has that effect", e.sites.get(f, head_tok), c, f, label, "LANG-11-06")
             for a in sorted(d.items.get("requires", ())):
-                if a not in params:
+                if self.contract_authority_key(d, a) not in params:
                     self.eff_err("E-EFF-001", f"{label} carries contract {c}, which requires capability {a}, but takes no parameter of that type", head_tok, c, "io", label, "LANG-11-06")
             for a in sorted(d.items.get("excludes", ())):
-                if a in params:
+                if self.contract_authority_key(d, a) in params:
                     self.eff_err("E-EFF-001", f"{label} carries contract {c}, which excludes capability {a}, but takes a parameter of that type", head_tok, c, "io", label, "LANG-11-06")
-                elif a in e.authorities:
+                elif e.may_use_authority(self.contract_authority_key(d, a)):
                     self.eff_err("E-EFF-001", f"{label} carries contract {c}, which excludes capability {a}, but calls a function that requires it", head_tok, c, "io", label, "LANG-11-06")
 
     def check_contradictions(self, sig: Sig, head_tok: Token, label: str):
@@ -1469,7 +1877,10 @@ class Typer:
         for c in sig.contracts:
             cd = self.table.get(c)
             if cd is not None and cd.kind == "contract":
-                parts.append((c, cd.items))
+                items = dict(cd.items)
+                for clause in ("requires", "excludes"):
+                    items[clause] = {self.contract_authority_key(cd, a) for a in items.get(clause, ())}
+                parts.append((c, items))
         side = lambda o: "its own modifiers" if not o else f"contract {o}"   # noqa: E731
         for kind, first, second, claim, effect in fx.contract_contradictions(parts, skip_own=True):
             if kind == "pure":
@@ -1480,10 +1891,167 @@ class Typer:
                 msg = f"{label} requires capability {claim} (by {side(first)}) and excludes it (by {side(second)}): the declaration contradicts itself (11.5)"
             self.eff_err("E-EFF-050", msg, head_tok, second, effect, label, "LANG-11-06")
 
+    def claim_constraints(self, sig):
+        mods = self.expanded_mods(sig)
+        claims = {e: "pure" for e in ("io", "mutate", "nondet", "block", "suspend") if "pure" in mods}
+        if "noalloc" in mods:
+            claims["alloc"] = "noalloc"
+        if "async" in mods:
+            claims["block"] = "async"
+        for contract in sig.contracts:
+            d = self.table.get(contract)
+            if d is not None and d.kind == "contract":
+                for effect in d.items.get("forbids", ()):
+                    claims[effect] = contract
+                for authority in d.items.get("excludes", ()):
+                    claims["$authority:" + self.contract_authority_key(d, authority)] = contract
+        return claims
+
+    def check_interface_terms(self, d, actual, tok):
+        substitution = self.recv_subst(actual, d)
+        for interface in d.implements:
+            instantiated = self.subst(interface, substitution)
+            definition = self.decl_of(instantiated)
+            if definition is None:
+                continue
+            mapping = self.recv_subst(instantiated, definition)
+            mapping["Self"] = actual
+            for member, signature in definition.methods.items():
+                summary = self.declared_summary(signature)
+                summary.terms = {k: v for k, v in summary.terms.items() if k[0] in mapping}
+                self.instantiate_terms(summary, mapping, tok, execute=False)
+                implementation = d.methods.get(member)
+                if implementation is not None:
+                    summary = self.callee_summary(d, implementation, self.method_label(d, member))
+                    dependent = Summary(terms={k: v for k, v in summary.terms.items() if k[0] in substitution})
+                    self.instantiate_terms(dependent, substitution, tok, execute=False)
+
+    def effect_member(self, declaration, member, seen=frozenset()):
+        if declaration is None or (declaration.module, declaration.name) in seen:
+            return None
+        if member in declaration.methods:
+            return declaration
+        seen = seen | {(declaration.module, declaration.name)}
+        for parent in declaration.requires:
+            found = self.effect_member(self.decl_of(parent), member, seen)
+            if found is not None:
+                return found
+        return None
+
+    def operation_summary(self, actual, operation, tok, seen=frozenset()):
+        saved, self.eff = self.eff, Summary()
+        try:
+            t = strip(actual)
+            if operation in ('poll', 'destroy') and (futures.is_future(t) or isinstance(t, FnT)):
+                self.eff = self.future_operation(t, operation)
+            elif operation == "cleanup" or operation == "dynamic" and not isinstance(t, TypeParam):
+                self.charge_drop(actual, tok, seen)          # `dynamic`: the drop a conversion to `dynamic I` defers (X-875)
+            elif isinstance(t, TypeParam):
+                self.eff.term(t.name, operation)
+            elif operation == 'copy':
+                if known(t) and not self.dc.is_trivial(t): self.eff.add('alloc', 'proved', tok)
+            elif t not in seen:
+                d = self.decl_of(t)
+                sig = d.methods.get(operation) if d is not None else None
+                if sig is not None:
+                    summary = self.callee_summary(d, sig, self.method_label(d, operation))
+                    self.eff.imports(summary, tok, {"fail", "suspend"})
+                    if sig.type_params:
+                        from dataclasses import replace
+                        summary = replace(summary, terms={key: claims for key, claims in summary.terms.items() if key[0] not in sig.type_params})
+                    self.instantiate_terms(summary, self.recv_subst(t, d), tok, seen=seen)
+                else:
+                    parts = []
+                    if operation in ('equals', 'compare', 'hash', 'display'):
+                        if isinstance(t, OptionalT): parts = [t.inner]
+                        elif isinstance(t, TupleT): parts = list(t.items)
+                        elif isinstance(t, RecordT): parts = [ft for _, ft in t.fields]
+                        elif isinstance(t, Named) and self.dc.is_core_type(t) and t.name in ('List', 'Array', 'Set', 'Map', 'Outcome', 'Shared'):
+                            parts = list(t.args)
+                        elif d is not None:
+                            interface = {'equals': 'Equatable', 'compare': 'Comparable', 'hash': 'Hashable', 'display': 'Displayable'}[operation]
+                            if any(name == interface for name, _ in d.derives):
+                                parts = [ft for ft, _, _ in d.fields.values()]
+                                parts += [ft for fields in d.variants.values() for _, ft in fields]
+                            if d.alias is not None: parts.append(d.alias)
+                            sub = self.dc.type_substitution(d, t)
+                            parts = [self.subst(ft, sub) for ft in parts]
+                    for part in parts:
+                        summary = self.operation_summary(part, operation, tok, seen | {t})
+                        self.eff.imports(summary, tok)
+                        for (parameter, member), claims in summary.terms.items():
+                            self.eff.term(parameter, member, claims)
+            if self.dc.is_core_type(t) and fx.lowering_allocates(f"{core_name(t)}.{operation}"):
+                self.eff.add("alloc", "proved", tok)
+            return self.eff
+        finally:
+            self.eff = saved
+
+    def instantiate_terms(self, summary, substitution, tok, execute=True, seen=frozenset()):
+        """Substitute parametric operations once, retaining inner claims in generic callers (X-757)."""
+        for (parameter, operation), claims in sorted(summary.terms.items()):
+            if not execute and parameter.startswith(('$future:', '$callable:')) and parameter not in substitution:
+                continue
+            actual = self.subst(TypeParam(parameter), substitution)
+            resolved = self.operation_summary(actual, operation, tok, seen)
+            for effect, claim in sorted(claims.items()):
+                if operation == "dynamic" and effect != "block":
+                    continue                                 # a conversion to `dynamic` destroys nothing here (X-875)
+                if effect.startswith('$authority:'):
+                    authority = effect[len('$authority:'):]
+                    if resolved.may_use_authority(authority):
+                        self.eff_err("E-EFF-001", f"type argument {actual.show()}: {operation} may use excluded capability {authority}, breaking `{claim}`; drop the claim, or use a type whose operation does not use that authority (11.3)", tok, claim, "io", actual.show(), "LANG-11-06")
+                        self.records[-1]["fields"]["evidence"] = resolved.effects.get("io", "proved")
+                        self.set_last_status(resolved.status('io'))
+                elif effect in resolved.effects and (operation == "dynamic" or claim == "dynamic"):
+                    self.eff_err("E-EFF-020", f"type argument {actual.show()}: it becomes a `dynamic` value, but destroying it may block (its cleanup, or a field's, has `block`), and a `dynamic` value's destruction is charged without `block`: destroy the value in synchronous code, or keep the concrete type (11.3, X-875)", tok, "dynamic", "block", actual.show(), "LANG-11-01")
+                    self.records[-1]["fields"]["evidence"] = resolved.effects[effect]
+                    self.set_last_status(resolved.status(effect))
+                elif effect in resolved.effects:
+                    blocking = claim == "async" and effect == "block"
+                    correction = "route the blocking work through a pool, or use a type whose operation does not block" if blocking else f"drop the claim, or use a type whose {operation} has no such effect"
+                    self.eff_err("E-EFF-020" if blocking else "E-EFF-001", f"type argument {actual.show()}: {operation} has effect `{effect}`, breaking `{claim}`; {correction} (11.3)", tok, claim, effect, actual.show(), "LANG-11-01")
+                    self.records[-1]["fields"]["evidence"] = resolved.effects[effect]
+                    self.set_last_status(resolved.status(effect))
+            for (tp, op), inherited in resolved.terms.items():
+                op = "dynamic" if operation == "dynamic" and op in ("cleanup", "destroy") else op
+                self.eff.term(tp, op, inherited)
+                self.eff.term(tp, op, claims)
+            if execute and operation != "dynamic":
+                self.eff.imports(resolved, tok)
+                if operation in ('poll', 'destroy'):
+                    self.eff.footprint.update(resolved.footprint)
+
     def check_claims(self, sig: Sig, head_tok: Token, label: str):
+        # Parametric operations are checked when the actual type is known, not as unknown effects.
+        self._check_claims(sig, head_tok, label)
+
+    @staticmethod
+    def open_failure_repair(mods) -> str:
+        """E-EFF-060's repair for an open failure set under a closed `fails`, in a form that checks as written: the
+        caught failure must be consumed before the new `fail` replaces it (E-OBL-005), by `report` or, in a `pure`
+        function, which cannot `report`, by matching it (10.4, 10.5; D-926)."""
+        if "pure" in mods:
+            return "omit `fails`, or `catch e` and, as a `pure` function cannot `report e`, consume it with `match move e { otherwise => fail ... }`, failing with a declared error, and declare the function `recovers` (the arm discharges `e`; D-979)"
+        return "omit `fails`, or `catch e`, `report e`, then `fail` with a declared error"
+
+    def _check_claims(self, sig: Sig, head_tok: Token, label: str):
         """The body's summary against the modifiers (11.2): E-EFF-001; `block` in an async function: E-EFF-020."""
         mods = self.expanded_mods(sig)
         e = self.eff
+        if sig.failures is not None and not e.failures.subset(sig.failures):
+            unwritable = f": `...` stands for failures with no writable name, such as a library conversion's (`text as Int<1..9>`), which no `fails` clause can list; {self.open_failure_repair(mods)} (10.1; D-915)" if e.failures.open and not sig.failures.open else ""
+            self.eff_err("E-EFF-060", f"{label} may escape failures {e.failures.show()}, outside its written bound {sig.failures.show()}{unwritable}", e.sites.get("fail", head_tok), "fails " + sig.failures.show(), "fail", label, "LANG-10-01")
+        if self.self_type is not None and label != "lambda":
+            owner = self.decl_of(self.self_type)
+            if owner is not None:
+                interfaces = list(owner.implements)
+                interfaces += [i for i, target, _, _ in self.table.implement_blocks if target.interface_key() == owner.as_named().interface_key()]
+                for interface in interfaces:
+                    idecl = self.dc.resolve_type(interface)
+                    promised = idecl.methods.get(sig.name) if idecl is not None else None
+                    if promised is not None and promised.failures is not None and sig.failures is None and not e.failures.subset(promised.failures):
+                        self.typ("E-TYP-080", f"{owner.name}.{sig.name} failure set exceeds {interface.name}.{sig.name}", head_tok, promised.failures.show(), e.failures.show(), sig.name, "LANG-09-03")
         self.check_contracts(sig, head_tok, label)
         self.check_contradictions(sig, head_tok, label)
         # the authority must be in this function's own signature (11.6): one a callee takes, reached through a value that
@@ -1492,17 +2060,15 @@ class Typer:
         own = e.authorities if label == "lambda" else self.authority_params(sig)
         if label != "lambda" and sig.receiver is not None and self.self_type is not None:
             own = own | self.receiver_authorities(self.self_type)
-        if label != "lambda":
-            # a function that owns a value of a class holding an authority may drop it, and its `cleanup` acts under that
-            # authority (11.6; D-173): an `owned` parameter carries what its class holds, as a receiver does (D-393, X-495)
-            for pn, pt, pm in sig.params:
-                if pm.lstrip(".") == "owned":
-                    core = strip(pt)
-                    while isinstance(core, OptionalT):
-                        core = core.inner
-                    own = own | self.receiver_authorities(core)
-        if e.needs_auth and not own and not self.is_entry_main(label):
-            self.eff_err("E-EFF-010", f"{label} performs I/O but takes no Authority value: a capability or per-activation authority must be a parameter (11.6)", e.sites.get("io", head_tok), "an Authority parameter", "io", label, "LANG-11-07")
+        paths = self.authority_keys(sig)
+        if label == "lambda":
+            paths |= getattr(self, "authority_scope", set())
+        elif sig.receiver is not None and self.self_type is not None:
+            paths |= self.receiver_authority_keys(self.self_type)
+        missing = e.auth_paths - paths
+        if ((e.needs_auth and not own) or missing) and not self.is_entry_main(label):
+            detail = ", ".join(sorted(missing)) or "an Authority value"
+            self.eff_err("E-EFF-010", f"{label} performs I/O requiring {detail}, which its signature does not name (11.6)", e.sites.get("io", head_tok), "an explicit Authority parameter", "io", label, "LANG-11-07")
         if self.is_entry_main(label) and self.caps_calls > 1:
             self.eff_err("E-EFF-010", "`Host.capabilities()` is called more than once in main: the capabilities are created once (11.6)", head_tok, "one Host.capabilities() call", "io", label, "LANG-11-07")
         if "pure" in mods and label != "lambda":
@@ -1510,7 +2076,7 @@ class Typer:
             for a in sorted(self.authority_params(sig)):
                 self.eff_err("E-EFF-001", f"{label} is declared `pure` but takes the capability {a}: a pure function receives no authority (11.5)", head_tok, "pure", "io", label, "LANG-11-06")
         # the record's status says how certain the effect is (PROG-DIA-02, X-132)
-        why = {"unproved": ": a callback's type permits it, so it may happen (write the claim in the function type)",
+        why = {"unproved": ": the declared boundary permits it, so its absence is not proved",
                "unknown": ": it comes through a foreign `trusted` function that does not claim its absence, so it is behind a trust boundary"}
         for effect in fx.PURE_FORBIDS:
             if "pure" in mods and effect in e.effects:
@@ -1524,12 +2090,17 @@ class Typer:
             call = f" at call `{e.sites.get('alloc', head_tok).text}`" if st == "unproved" else ""
             self.eff_err("E-EFF-001", f"{label} is declared `noalloc` but its body {verb}{call}{why.get(st, '')}", e.sites.get("alloc", head_tok), "noalloc", "alloc", label, "LANG-11-03")
             self.set_last_status(st)
+        failure_site = e.sites.get("fail", head_tok)
+        reported_failure = any(r["code"] == "E-ERR-001" and r["line"] == failure_site.line for r in self.records)
+        if "fail" in e.effects and "try" not in mods and not reported_failure:
+            self.eff_err("E-EFF-001", f"{label} returns a failure but is not declared `try`", e.sites.get("fail", head_tok), "try", "fail", label, "LANG-11-01")
         if "suspend" in e.effects and "async" not in mods:
             self.eff_err("E-EFF-001", f"{label} suspends (`await`) but is not declared `async`", e.sites.get("suspend", head_tok), "async", "suspend", label, "LANG-11-05")
-        if "recovers" in e.effects and "recovers" not in mods and label != "lambda":
+        if "recovers" in e.effects and "recovers" not in mods:   # a lambda too: it writes `recovers` (8.4; D-51.7)
             self.eff_err("E-EFF-001", f"{label} discharges a failure without reporting it but is not declared `recovers`", e.sites.get("recovers", head_tok), "recovers", "recovers", label, "LANG-10-05")
         if "block" in e.effects and "async" in mods:
             self.eff_err("E-EFF-020", f"{label} is `async` but its body may block the executor's thread", e.sites.get("block", head_tok), "async", "block", label, "LANG-11-01")
+            self.set_last_status(e.status("block"))
 
     # ---- aspects (11.8) ---------------------------------------------------------------
     def asp_err(self, msg: str, tok: Token, expected: str, actual: str, span: str):
@@ -1668,11 +2239,11 @@ class Typer:
         self.eff.footprint |= out.footprint
         return out
 
-    def apply_aspects(self, sig: Sig, head_tok: Token, label: str):
+    def prepare_aspects(self, sig: Sig, label: str):
+        """Resolve arguments and schemas before typing the body; retain the chain for its summary."""
         uses = self.current_aspects
         if not uses:
-            return
-        target_try = "try" in self.expanded_mods(sig)
+            return []
         chain = []
         for use in uses:
             uts = direct_tokens(use)
@@ -1700,17 +2271,40 @@ class Typer:
                 if c not in sig.contracts:
                     self.asp_err(f"@{nm.text} needs contract {c} on its target; {label} does not carry it", nm, c, "absent", c)
             chain.append((base, bound, nm))
+        return chain
+
+    def apply_aspects(self, sig: Sig, head_tok: Token, label: str, chain):
+        target_try = "try" in self.expanded_mods(sig)
         if not chain:
             return
         def hook_env(base, bound):
             e = self.params_env(sig, Env())
-            for pn, pt, _ in base.aspect["params"]:
-                e.set(pn, self.subst(pt, {"R": sig.ret}), kind="let")
+            for pn, pt, has_default in base.aspect["params"]:
+                pt = self.subst(pt, {"R": sig.ret})
+                absent = False
+                if isinstance(self._peel_expected(pt), FnT) and pn not in bound and has_default:
+                    params = find(base.node, "aspectParams")
+                    parameter = next((p for p in children(params) if name(p) == "param" and direct_tokens(p)[0].text == pn), None)
+                    default = find(parameter, "constExpr") if parameter is not None else None
+                    absent = default is not None and [t.text for t in tokens(default) if t.text not in ("(", ")")] == ["null"]
+                if isinstance(self._peel_expected(pt), FnT) and pn in bound:
+                    expression, context = bound[pn]
+                    if expression is not None:
+                        actual = self.infer(expression, context, expected=self._peel_expected(pt))
+                        absent = [t.text for t in tokens(expression) if t.text not in ("(", ")")] == ["null"]
+                        if assignable(self.dc, actual, pt)[0] is not True:
+                            self.asp_err(f"@{base.name}: callback `{pn}` has type {actual.show()}, expected {pt.show()}", tokens(expression)[0], pt.show(), actual.show(), pn)
+                        elif isinstance(self._peel_expected(actual), FnT):
+                            # LR 11.8 elaborates constant arguments before effect checking.
+                            pt = OptionalT(actual) if isinstance(pt, OptionalT) and not isinstance(actual, OptionalT) else actual
+                e.set(pn, pt, kind="let")
+                e.lookup(pn).absent_callable = absent
             for n2, ty, mode in base.aspect["needs"]:
                 m = next(((pn, pt, pm) for pn, pt, pm in sig.params if self.dc.same_type(base_type(pt), base_type(ty))), None)
                 if m is not None:
                     e.set(n2, m[1], mutable=False, kind={"editable": "editable", "owned": "owned"}.get(m[2].lstrip("."), "param"))
             return e
+        escaping = self.eff.failures
         handler_above = False
         before_names, after_names, handler_names = [], [], []
         for base, bound, nm in chain:
@@ -1718,7 +2312,8 @@ class Typer:
             if a["on_failure"] is not None:
                 handler_above = True
             for blk in a["before"]:
-                self.aspect_hook(base, blk, hook_env(base, bound), VOID, target_try or handler_above, f"before hook of @{nm.text}")
+                out = self.aspect_hook(base, blk, hook_env(base, bound), VOID, target_try or handler_above, f"before hook of @{nm.text}")
+                escaping = escaping.join(out.failures)
                 before_names.append(nm.text)
         handler_at_or_above = [any(c[0].aspect["on_failure"] is not None for c in chain[:i + 1]) for i in range(len(chain))]
         for i in range(len(chain) - 1, -1, -1):
@@ -1729,6 +2324,7 @@ class Typer:
                 e = hook_env(base, bound)
                 e.set(rn, sig.ret, mutable=False, kind="param")
                 out = self.aspect_hook(base, blk, e, VOID, target_try or handler_at_or_above[i], f"after hook of @{nm.text}")
+                escaping = escaping.join(out.failures)
                 if "fail" in out.effects and self.is_linear(sig.ret):
                     self.obl_err("E-OBL-008", f"the after hook of @{nm.text} may fail, but the result type {sig.ret.show()} is linear: a failing `after` would leave the result with no consumer (11.8)", out.sites.get("fail", nm), f"{nm.line}:{nm.col}", rn, "LANG-11-09")
                 after_names.append(nm.text)
@@ -1738,12 +2334,13 @@ class Typer:
             if a["on_failure"] is not None:
                 fn, rt, blk, ftok = a["on_failure"]
                 e = hook_env(base, bound)
-                e.set(fn, Named("Failure"), mutable=False, kind="owned")
-                self.aspect_hook(base, blk, e, sig.ret, True, f"failure handler of @{nm.text}", owned=fn, tok=ftok)
+                e.set(fn, replace(FAILURE, failures=escaping), mutable=False, kind="owned")
+                out = self.aspect_hook(base, blk, e, sig.ret, True, f"failure handler of @{nm.text}", owned=fn, tok=ftok)
+                escaping = out.failures if escaping.open or escaping.identities else FailureSet()
                 handler_names.append(nm.text)
-        if not target_try:
-            self.eff.effects.pop("fail", None)
-            self.eff.sites.pop("fail", None)
+        self.eff.failures = escaping
+        if not target_try and not escaping.open and not escaping.identities:
+            self.eff.remove("fail")
         self.elaborations.append(f"{label}: before {before_names} -> body -> after {after_names}; on failure {handler_names} (innermost first)")
 
     def check_aspect_decl(self, d: Decl):
@@ -1760,8 +2357,13 @@ class Typer:
         self.rec(code, msg, rule, tok, {"frame_field": fld, "exit_path": exit_path})
 
     def pure_snapshot(self, e, env: Env, expected: Optional[Type], what: str, tok: Token, fld: str) -> Type:
+        """A `capture` or `record` expression is pure (13): every effect it causes counts, its temporaries' destruction
+        included, so it is typed as a statement of its own whose temporaries are destroyed, and charged, before the
+        effects it added are measured (7.9, 11.3; R28, X-862; v0.2.0-rc.3 A1)."""
         before = set(self.eff.effects)
+        outer_tag = self.begin_statement()
         t = self.infer(e, env, expected=expected)
+        self.end_statement(outer_tag)
         new = set(self.eff.effects) - before
         bad = sorted(new & {"io", "mutate", "nondet", "suspend", "fail", "block"})
         if bad:
@@ -1793,6 +2395,8 @@ class Typer:
         self.own.captured[fld.text] = "all"
 
     def record_stmt(self, inner, env: Env):
+        if fx.lowering_allocates("diagnostic_event"):
+            self.eff.add("alloc", "proved", tokens(inner)[0])
         ts = direct_tokens(inner)
         nm = ts[1]
         d = self.table.get(nm.text)
@@ -1933,6 +2537,9 @@ class Typer:
                 self.facts.invalidate(p)
         self.defer_depth += 1
         saved_try = self.in_try
+        saved_own = self.own
+        self.own = saved_own.copy()
+        self.own.end_block(self.depth)          # the block's own loans end before its defers (12.1, X-754)
         self.in_try = True                     # `fail` forms are E-DEF-001 here, not E-ERR-001
         try:
             self.walk_block(blk, env)
@@ -1940,6 +2547,7 @@ class Typer:
             self.in_try = saved_try
             self.defer_depth -= 1
             self.facts = saved_facts
+            self.own = saved_own
 
     def obl_err(self, code: str, msg: str, tok: Token, origin: str, path: str, rule: str = "LANG-10-01"):
         self.rec(code, msg, rule, tok, {"obligation_origin": origin, "unconsumed_path": path})
@@ -1966,8 +2574,166 @@ class Typer:
             self.optional_consume(path)
             self.own.obligations.pop(path, None)
 
+    # ---- cleanup charged at the exits that may still own it (R5, X-822) ----------------------------------------
+    INERT_WORDS = frozenset({"let", "mut", "return", "move", "if", "else", "give", "null", "present", "true", "false"})
+    INERT_PUNCT = frozenset({"(", ")", ",", ":", "{", "}", "="})
+
+    def defer_drop(self, name_: str, t: Type, tok: Token, depth: int):
+        """An owned binding of the function body: its cleanup is charged at the end of the function, and only when an
+        exit, an unwind or a statement that may run code or unwind is reached while it may still be owned. Bindings of
+        lambdas, deferred blocks, hooks and every other activation are charged where they are made, as before."""
+        if self.drops is None or self.lambda_kind or self.defer_depth or "hook" in self.ctx:
+            self.charge_drop(t, tok)
+            return
+        key = (name_, tok.line, tok.col) if tok is not None else (name_, 0, 0)
+        self.drops["pending"][key] = (t, tok)
+        if self.drop_runs_code(t):
+            self.drops["runs"].add(key)
+        self.own.cleanups[name_] = (key, depth)
+
+    def drop_risk(self, _node):
+        """Every binding that may still be owned here may be dropped here, and so may every value an enclosing
+        statement has moved into a temporary it has not handed on yet."""
+        if self.drops is not None:
+            for key, _ in self.own.cleanups.values():
+                self.drops["hit"].add(key)
+            for keys in self.drops["stack"]:
+                self.drops["hit"].update(keys)
+
+    def drop_exit(self, min_depth: int):
+        """An exit drops the bindings of the blocks it leaves that may still be owned. A destroyed value's cleanup
+        is code too: when one may run, every other owned binding and value in flight may be dropped by an unwind."""
+        if self.drops is None:
+            return
+        runs = False
+        for p, (key, d) in list(self.own.cleanups.items()):
+            if d >= min_depth:
+                self.drops["hit"].add(key)
+                runs = runs or key in self.drops["runs"]
+                del self.own.cleanups[p]
+        if runs:
+            self.drop_risk(None)
+
+    def drop_runs_code(self, t: Type, seen=frozenset()) -> bool:
+        """Whether destroying a value of type `t` may run code: a cleanup, an environment or a future of its own, or
+        a type the analysis cannot see into (a `dynamic I` value's class is one; D-956)."""
+        if isinstance(t, LoanT):
+            return False
+        if not seen:
+            try:
+                hit = self.drop_code_cache.get(t)
+            except TypeError:
+                hit = None
+            if hit is not None:
+                return hit
+            r = self.drop_runs_code(t, frozenset({None}))
+            try:
+                self.drop_code_cache[t] = r
+            except TypeError:
+                pass
+            return r
+        s = strip(t)
+        if isinstance(s, (TypeParam, FnT, DynamicT)) or futures.is_future(s) or not known(s):
+            return True
+        if isinstance(s, OptionalT):
+            return self.drop_runs_code(s.inner, seen)
+        if isinstance(s, TupleT):
+            return any(self.drop_runs_code(x, seen) for x in s.items)
+        if isinstance(s, RecordT):
+            return any(self.drop_runs_code(x, seen) for _, x in s.fields)
+        if not isinstance(s, Named) or s in seen:
+            return False
+        seen = seen | {s}
+        if any(self.drop_runs_code(x, seen) for x in s.args):
+            return True
+        cd = self.decl_of(s)
+        if cd is None:
+            return False
+        if cd.has_cleanup or (cd.module == "fortis.host" and cd.name == "File"):
+            return True
+        sub = self.dc.type_substitution(cd, s)
+        parts = [ft for ft, _, _ in cd.fields.values()] + [ft for fields in cd.variants.values() for _, ft in fields]
+        if cd.alias is not None:
+            parts.append(cd.alias)
+        return any(self.drop_runs_code(self.subst(ft, sub), seen) for ft in parts)
+
+    def settle_drops(self):
+        """Charge, in registration order, the cleanup of every binding some exit may have dropped (X-822)."""
+        frame, self.drops = self.drops, None
+        if frame is None:
+            return
+        for key, _ in self.own.cleanups.values():
+            frame["hit"].add(key)
+        for key, (t, tok) in frame["pending"].items():
+            if key in frame["hit"]:
+                self.charge_drop(t, tok)
+
+    def inert_tokens(self, ts) -> bool:
+        """The tokens run no code and cannot unwind: local names, plain literals, `move`, `if`, `return`, simple `let`
+        statements and constructors of classes whose construction runs nothing but the given values (X-822). Anything
+        else (a call, an operator, a member, an interpolation, a pattern) may run user code, which may reach
+        `checkpoint()` and unwind (12.4), or may bind parts its owner was charged for."""
+        for i, t in enumerate(ts):
+            if t.kind in ("NL", "INT", "FLOAT"):
+                continue
+            if t.kind == "LOWER":
+                if self.table.get(t.text) is not None:
+                    return False              # a module-level name, not a local binding
+                continue
+            if t.kind == "STR":
+                if "${" in t.text:
+                    return False
+                continue
+            if t.kind == "KW":
+                if t.text not in self.INERT_WORDS:
+                    return False
+                if t.text == "let" and i > 0 and ts[i - 1].kind != "NL" and ts[i - 1].text != "{":
+                    return False              # `if let`: a pattern binding, not a statement of its own
+                continue
+            if t.kind == "UPPER":
+                continue
+            if t.kind == "PUNCT" and t.text in self.INERT_PUNCT:
+                if t.text == "(" and i > 0:
+                    prev = ts[i - 1]
+                    if prev.kind == "KW" and prev.text == "present":
+                        continue
+                    if prev.kind == "UPPER" and not (i > 1 and ts[i - 2].text == ".") and self.inert_constructor(prev.text):
+                        continue
+                    if prev.kind == "PUNCT" and prev.text in ("(", ",", "=", ":"):
+                        continue
+                    if prev.kind == "KW" and prev.text in ("return", "give", "move", "if"):
+                        continue
+                    return False
+                continue
+            return False
+        return True
+
+    def inert_constructor(self, cname: str) -> bool:
+        d = self.table.get(cname)
+        if d is None or d.kind != "class" or d.requires or "validate" in d.methods:
+            return False
+        return not any(has_default for _, _, has_default in d.fields.values())
+
+    def inert_statement(self, st) -> bool:
+        ts = tokens(st)
+        words = [t for t in ts if t.kind != "NL"]
+        if not words:
+            return True
+        head = words[0].text
+        if head == "let":
+            rest = words[2:] if len(words) > 1 and words[1].text == "mut" else words[1:]
+            if len(rest) < 2 or rest[0].kind != "LOWER" or rest[1].text not in ("=", ":"):
+                return False                  # a pattern binds parts whose cleanup its owner was charged for
+        elif head == "if":
+            if len(words) > 1 and words[1].text == "let":
+                return False
+        elif head not in ("return", "give"):
+            return False
+        return self.inert_tokens(ts)
+
     def report_open(self, min_depth: int, where: str):
         """Every obligation at or below min_depth that is still open when the block (or function) exits."""
+        self.drop_exit(min_depth)
         for p, (tok, d) in list(self.own.obligations.items()):
             if p in self.catch_bound and min_depth == 0:
                 self.discharges.append({"line": tok.line, "kind": "catch left by return/fail/Never"})   # discharged (10.4)
@@ -1985,12 +2751,27 @@ class Typer:
                              f"`{what}` may leave unvisited linear elements in the consuming loop binding `{item.text}`; finish the loop and consume every item (5.3)",
                              tok, f"{item.line}:{item.col}", f"remainder of {item.text}", "LANG-06-09" if unwind else "LANG-10-01")
 
+    def consume_caught(self, p: str, what: str) -> str:
+        """The correction for a caught failure still live at `what` (E-OBL-005). A `pure` function cannot `report`
+        (io, 11.2), and a chained `annotate` keeps the caught failure's identities, which a closed `fails` may not
+        list (E-EFF-060), so there the failure is consumed by matching it, the new `fail` in the arm (10.5; D-926)."""
+        if self.current_pure and what in ("fail", "or fail"):
+            return f"a `pure` function cannot `report {p}`, so consume it with `match move {p} {{ otherwise => ... }}` and write the `{what}` in that arm, in a function declared `recovers` (the arm discharges it; D-979)"
+        return f"write `report {p}` before the `{what}`, or chain it with `fail annotate(move {p}, \"...\")`"
+
     def unwind_point(self, tok: Token, what: str, env: Env, keep: Optional[str] = None):
         """A point the function may leave by unwinding (`or fail`, `fail`, cancellation at `await`, 12.4): an
         open linear value is abandoned when Abandonable, otherwise it has no consumer (E-OBL-005)."""
         self.linear_loop_exit(0, tok, what, unwind=True)
+        self.drop_risk(None)                  # unwinding drops every owned binding (X-822)
+        self.leave_flight(tok, what, env, unwind=True)   # and every fresh operand not handed on yet (11.3; D-881, D-933)
         for p, (tok0, d) in list(self.own.obligations.items()):
-            if p == keep or p in self.catch_bound:
+            if p == keep:
+                continue
+            if p in self.catch_bound:
+                # a caught failure is consumed by `report`, `fail`, `move` or `match` (10.4): leaving the handler by
+                # another failure would lose it, as a match arm's failure binding would (12.4, D-904)
+                self.obl_err("E-OBL-005", f"the failure caught in `{p}` is live at `{what}`, which may leave the handler without consuming it: {self.consume_caught(p, what)} (10.4)", tok, f"{tok0.line}:{tok0.col}", p, "LANG-06-09")
                 continue
             t = env.get(p) if "." not in p else None
             if t is not None and known(strip(t)) and self.dc.implements(strip(t), "Abandonable"):
@@ -2325,13 +3106,19 @@ class Typer:
             static_literal = len(lit) == 1 and lit[0].kind == "STR" and "${" not in lit[0].text   # `StringView from static` (6.6)
             if mode == "from" and find(e, "markerExpr") is None and not static_literal:
                 self.own_err("E-OWN-051", f"the result borrows from `{p_name}`, so its argument must be a place, not a temporary (7.6)", tok, p_name, "loan of a temporary", "LANG-07-06")
-            if mode.lstrip(".") in ("", "loan", "from") and not isinstance(t, LoanT):
-                self.charge_drop(t, tok)             # a temporary lent for the call is destroyed with the statement (7.9, 11.3; D-393)
+            # a temporary lent for the call stays a statement temporary, destroyed with the statement (7.9, 11.3; D-393, R28)
             if mode.lstrip(".") in ("owned", "payload"):
                 self.coalesced_marker(e, t, f"`{p_name}:`")   # an owned argument or field of `p ?? v` (D-357)
+                self.hand_later(e)
             return
         if mode.startswith("..."):
             mode = mode[3:]
+        if mode == "" and isinstance(strip(t), FnT) and strip(t).kind == "fn mut":
+            if not self.editable_root(path, env) or (lent_marked and tokens(core)[0].text == "alias"):
+                self.own_err("E-OWN-001", f"callback `{p_name}` needs an exclusive loan of `{path}` (8.4)", tok, path, "mutable callback required", "LANG-08-04")
+            elif not lent_marked:
+                self.reserve(path, "editable", tok)
+            return
         if not self.is_bearing(t):
             if mode in ("editable",) and find(e, "markerExpr") is None:
                 self.own_err("E-OWN-001", f"argument `{p_name}` is an `editable` parameter: write `editable {path}`", tok, path, "editable marker required", "LANG-07-01")
@@ -2339,7 +3126,8 @@ class Typer:
         if name(core) == "markerExpr" and len(tokens(core)) > 0 and tokens(core)[0].text in ("copy", "alias", "move", "editable"):
             return
         if mode == "owned":
-            self.own_err("E-OWN-001", f"argument `{p_name}` is an `owned` parameter: write `move {path}` or `copy {path}`", tok, path, "move or copy required", "LANG-07-01")
+            choice = f"`move {path}`" + (f" or `copy {path}`" if self.dc.is_copyable(strip(t)) else "")
+            self.own_err("E-OWN-001", f"argument `{p_name}` is an `owned` parameter: write {choice}", tok, path, "move or copy required", "LANG-07-01")
         elif mode == "editable":
             self.own_err("E-OWN-001", f"argument `{p_name}` is an `editable` parameter: write `editable {path}`", tok, path, "editable marker required", "LANG-07-01")
         elif mode == "from":
@@ -2361,9 +3149,10 @@ class Typer:
         return m
 
     def unify(self, pattern: Type, actual: Type, m: Dict[str, Type], pin_empty: bool = True):
+        actual = futures.forget_local_cleanup(actual)
         if isinstance(pattern, TypeParam):
             if pattern.name in m:
-                m[pattern.name] = self.with_closure(m[pattern.name], actual)
+                m[pattern.name] = carry_failures(self.with_closure(m[pattern.name], actual), actual, join=True)
             # an argument of the body's own type parameter fixes the callee's: `label(x)` with `x: U` binds T to U, whose
             # bounds are then the body's (D-171)
             if pattern.name not in m and (known(actual) or (isinstance(actual, TypeParam) and actual.name in self.tparams_in_scope)):
@@ -2437,7 +3226,7 @@ class Typer:
     def subst(self, t: Type, m: Dict[str, Type]) -> Type:
         return self.dc.subst(t, m)
 
-    def result_of(self, sig: Sig, m: Dict[str, Type], unknown_args: bool = False) -> Type:
+    def result_of(self, sig: Sig, m: Dict[str, Type], unknown_args: bool = False, failures=None) -> Type:
         r = self.subst(sig.ret, m)
         if self.has_free(r) and not self.free_names(r) <= self.tparams_in_scope:
             # an uninferred type argument is one the call leaves unbound; a parameter bound to an enclosing generic's
@@ -2446,7 +3235,7 @@ class Typer:
             unbound = self.free_names(sig.ret) - set(m)
             return Unknown("generic result" if unbound and not unknown_args else "generic body")
         if "try" in sig.modifiers:
-            r = Named("Outcome", (r,))
+            r = Named("Outcome", (r,), failures=failures)
         if "async" in sig.modifiers:
             r = Named("Future", (r,))
         return r
@@ -2508,11 +3297,14 @@ class Typer:
         declared implementation with the same arguments, and its own bounds hold for them (D-171)."""
         if isinstance(a, Unknown) or any(p not in self.tparams_in_scope for p in self.tparams_of(a) | self.tparams_of(want)):
             return None
+        # Structural values support copying by 6.11, but satisfy no interface bound (6.9; X-802).
+        if isinstance(a, (TupleT, RecordT)):
+            return False
         if not want.package and want.name in ("Copyable", "Shareable"):
             return self.dc.implements(a, want.interface_key())
         if isinstance(a, TypeParam):
             return any(self.grants(b, want) for tp, b in self.where_in_scope if tp == a.name)
-        if not self.dc.implements(a, want.interface_key()):
+        if not self.dc.proves_interface(a, want.interface_key()):
             return False
         idecl = self.dc.resolve_type(want)
         if idecl is not None and want.args:
@@ -2555,6 +3347,7 @@ class Typer:
 
     def check_call_at(self, sig: Sig, al, env: Env, m: Dict[str, Type], where: str, tok: Token, expected: Optional[Type] = None) -> Type:
         """Bind arguments to parameters, type them, infer method type parameters, return the result type."""
+        for key in m: m[key] = futures.forget_local_cleanup(m[key])
         optional, self.optional_arguments = self.optional_arguments, False
         call_decl, call_label = self.call_decl, self.call_label   # the callee of this call; argument typing may call others
         args = self.arg_nodes(al)
@@ -2626,6 +3419,7 @@ class Typer:
         for p, e in pairs:
             if self.is_lambda(e):
                 pending_names |= self.tparams_of(p[1])
+        n_hand = len(self.handing)
         for p, e in pairs:
             if self.is_lambda(e):
                 deferred.append((p, e))
@@ -2651,6 +3445,7 @@ class Typer:
             self.unify(p[1], t, m, pin_empty=not any(tp not in m for tp in shared))
             t = self.outcome_callback(p, t, e, m, where)
             arg_types.append((p, t, e))
+        self.hand_over(n_hand)                          # the call takes its owned operands (D-881)
         # an omitted parameter's default that is evaluated afresh (not a literal string) is a temporary too (D-31)
         if "async" in sig.modifiers and sig.node is not None:
             for pn, pt, pm in sig.params:
@@ -2668,6 +3463,8 @@ class Typer:
                 self.optional_scopes.append((self.own.obligations.copy(), tokens(e)[0]))
             t = self.infer(e, env, expected=self.subst(p[1], m))
             self.infer_capture_node = previous_infer
+            if p[2].lstrip(".") in ("owned", "payload"):
+                self.hand_on(e)                         # an `owned` callback parameter takes the closure (R28)
             if optional:
                 self.optional_scopes.pop()
             if not carries and p[2].lstrip(".") != "owned":
@@ -2686,9 +3483,56 @@ class Typer:
         self.own.reservations = saved_res
         self.call_decl, self.call_label = call_decl, call_label
         callee = self.callee_summary(call_decl, sig, call_label)
+        if "$effect_receiver" in m:
+            dependent = Summary(footprint=set(callee.footprint), terms={key: dict(claims) for key, claims in callee.terms.items()},
+                                authorities=set(callee.authorities), authority_exclusions=None if callee.authority_exclusions is None else set(callee.authority_exclusions))
+            for effect in ("fail", "suspend", "recovers"):
+                if effect in callee.effects:
+                    dependent.add(effect)
+            dependent.failures = callee.failures
+            dependent.term(m["$effect_receiver"].name, sig.name)
+            callee = dependent
         arg_places = [(p[0], self.path_of_expr(e)) for p, t, e in arg_types if self.path_of_expr(e) is not None and p[2].lstrip(".") == "editable"]
         cb_types = [t for p, t, e in arg_types if isinstance(strip(t), FnT) and self.path_of_expr(e) is None]
-        self.import_call(callee, tok, recv[0] if recv is not None else self.coll_path, arg_places, env, "async" in sig.modifiers, [strip(t) for t in cb_types])
+        future_mapping = dict(m)
+        for p, t, _ in arg_types:
+            futures.bind_parameters(self.with_closure(self.subst(p[1], m), t), p[0], future_mapping)
+        receiver_path = recv[0] if recv is not None else self.coll_path
+        deferred = None
+        self.call_sites[(tok.line, tok.col)] = "async" in sig.modifiers     # what made a future that is dropped (D-987)
+        if "async" in sig.modifiers:
+            poll = self.resolve_future_summary(callee, future_mapping, tok, receiver_path, arg_places, env)
+            saved_effects, self.eff = self.eff, Summary()
+            try:
+                for p, t, _ in arg_types:
+                    if p[2].lstrip('.') == 'owned':
+                        self.charge_drop(t, tok)
+                if sig.receiver == 'owned self' and call_decl is not None:
+                    self.charge_drop(self.subst(call_decl.as_named(), m), tok)
+                deferred = Deferred(poll, self.eff)
+                # the future owns what its call took `owned`: a linear one makes it a future that may not be dropped
+                # unpolled (12.3; D-978); a cold future handed on is itself droppable unpolled, so it does not count
+                if any(p[2].lstrip('.') == 'owned' and self.is_linear(t) and not (e is not None and self.cold_future(e, strip(t))) for p, t, e in arg_types) or \
+                        (sig.receiver == 'owned self' and call_decl is not None and self.is_linear(self.subst(call_decl.as_named(), m))):
+                    self.linear_futures.add((tok.line, tok.col))
+            finally:
+                self.eff = saved_effects
+        else:
+            self.import_call(callee, tok, receiver_path, arg_places, env, False, [strip(t) for t in cb_types])
+            self.instantiate_terms(callee, future_mapping, tok)
+        launching = call_decl is not None and call_decl.module == 'fortis.prelude' and call_decl.name == 'Scope' and sig.name in ('launch', 'launchParallel')
+        launched = None
+        if call_decl is not None and call_decl.module == 'fortis.prelude' and call_decl.name == 'Scope' and sig.name == 'launchBlocking':
+            launched = Deferred(futures.flat(callee), Summary())
+        if launching:
+            for p, t, _ in arg_types:
+                if p[0] == 'work' and futures.is_future(strip(t)):
+                    self.import_future(strip(t), tok, pool=sig.name == 'launchParallel')
+                    poll = self.future_operation(strip(t), 'poll')
+                    if sig.name == 'launchParallel':
+                        poll.effects.pop('block', None)
+                        poll.uncertain.pop('block', None)
+                    launched = Deferred(poll, self.future_operation(strip(t), 'destroy'))
         if self.call_label in ("method Shared.create", "method Mutex.create"):
             self.check_shared_shape([(t, e) for p, t, e in arg_types], al, env, tok, self.call_label.split(".")[0].split()[-1])
         for p, t, e in arg_types:
@@ -2700,9 +3544,12 @@ class Typer:
                     shown, wanted = diagnostic_types(t, want)
                     self.typ("E-TYP-040", f"argument `{p[0]}` has type {shown}, expected {wanted}: {CLOSURE_WHY}", tokens(e)[0], wanted, shown, f"argument `{p[0]}`", "LANG-08-04")
                 else:
+                    self.lending = p[2] != "payload" and not p[2].lstrip(".").startswith("owned")     # a loan (X-883)
                     self.expect(t, want, tokens(e)[0], f"argument `{p[0]}`")
-            if self.is_linear(t) and self.path_of_expr(e) is None and p[2] != "payload" and not p[2].lstrip(".").startswith("owned") and find(e, "markerExpr") is None and assignable(self.dc, t, want)[0] is not False:
+                    self.lending = False
+            if self.is_linear(t) and self.path_of_expr(e) is None and p[2] != "payload" and not p[2].lstrip(".").startswith("owned") and find(e, "markerExpr") is None and assignable(self.dc, converted(t, want) if dynamic_positions(t, want) else t, want)[0] is not False:
                 self.obl_err("E-OBL-001", f"the linear value passed to `{p[0]}` is only loaned for the call and dropped afterwards; the parameter must be `owned`", tokens(e)[0], f"{tokens(e)[0].line}:{tokens(e)[0].col}", f"argument {p[0]}")
+                self.temps_reported.add((tokens(e)[0].line, tokens(e)[0].col))   # the temporary's loss, reported once (X-862)
         # the callee's `where` bounds, and a generic owner's, hold for the type arguments the call fixes (6.10):
         # `MutexGuard[T].get` needs a Copyable T (D-171)
         owner_where, self.pending_owner_where = self.pending_owner_where, ()
@@ -2774,7 +3621,30 @@ class Typer:
         if call_decl is not None and call_decl.kind in ("class", "enum"):
             self.check_stored_type(call_decl.as_named(tuple(storage.get(p, TypeParam(p)) for p in call_decl.type_params)), tok)
         self.check_storage_call(sig, storage, call_decl, where, tok)
-        result = self.result_of(sig, self.widened_args(sig.ret, m, fixed), unknown_args=unknown_args)
+        result = self.result_of(sig, self.widened_args(sig.ret, m, fixed), unknown_args=unknown_args, failures=callee.failures)
+        if call_decl is not None and call_decl.module == "fortis.prelude":
+            if call_decl.kind == "func" and call_decl.name == "annotate":
+                arg = next((t for p, t, _ in arg_types if p[0] == sig.params[0][0]), FAILURE)
+                result = replace(result, failures=failure_set(arg))
+            elif call_decl.name == "Outcome" and sig.name in ("success", "failure"):
+                arg = next((t for p, t, _ in arg_types if p[0] == sig.params[0][0]), FAILURE)
+                result = replace(result, failures=FailureSet() if sig.name == "success" else failure_set(arg))
+
+        returned = self.subst(callee.returned, m) if callee.returned is not None else None
+        known_body = call_decl is not None and (call_decl.module == self.module or call_decl.module in self.dc.lib.modules)
+        if returned is None and sig.body is not None and 'trusted' not in sig.modifiers and known_body:
+            result = futures.map_values(result, lambda value, path: value if value.deferred is not None else dataclasses.replace(value, deferred=Deferred(Summary(), Summary())))
+        if returned is not None:
+            returned = self.resolve_future_type(returned, future_mapping, tok, receiver_path, arg_places, env)
+            if "try" in sig.modifiers:
+                returned = Named('Outcome', (returned,))
+            if "async" in sig.modifiers:
+                returned = Named('Future', (returned,))
+            result = self.with_closure(result, returned)
+        if deferred is not None and futures.is_future(result):
+            result = dataclasses.replace(result, deferred=deferred)
+        if launched is not None and futures.is_future(result):
+            result = dataclasses.replace(result, deferred=launched)
         self.check_stored_type(result, tok)
         return result
 
@@ -3000,7 +3870,7 @@ class Typer:
         self.facts, self.own, self.depth, self.eff = Facts(), Owners(), 0, Summary()
         self.reported, self.schema, self.caps_calls, self.discharges = set(), None, 0, []
         self.self_type, self.self_mode, self.ret_type, self.in_try, self.ctx, self.loop_labels = None, "self", None, False, [], []
-        self.current_label = label
+        self.current_label, self.current_pure = label, False
 
     def has_default(self, sig: Sig, pname: str) -> bool:
         if sig.node is None:
@@ -3059,6 +3929,9 @@ class Typer:
         if isinstance(a, Refined) and a.kind == "exact":
             a = a.base
         cur = m[s.name]
+        if cur == a:
+            m[s.name] = carry_failures(cur, a, join=True)
+            return
         if a == NEVER or not known(a) or assignable(self.dc, exact, cur)[0] is True:
             return
         if assignable(self.dc, cur, a)[0] is True:
@@ -3078,13 +3951,14 @@ class Typer:
         pending (8.4), so the first lambda pins the closure and a second conflicts. With no lambda the
         expected function type stays: `List.of(move id)` annotated `List[fn(Int) Int]` keeps that `fn`.
 
-        A result that is itself a type parameter is left unbound. The arguments fix it, and the caller
+        A result that is itself a type parameter is left unbound, except for an expected String
+        that supplies the literal-to-owned rule (X-780). Otherwise the arguments fix it, and the caller
         checks that result against the expected type. Binding `T` to `print`'s `StringView` would reject
         `same(text)` for a Copyable `String` (6.6, 6.10). `List[T]` against `List[Int]` still binds `T`:
         the parameter is inside the result, not the result itself."""
         before = set(m)
         pat = self.subst(ret, m)
-        if isinstance(strip(pat), TypeParam):
+        if isinstance(strip(pat), TypeParam) and self._peel_expected(expected) != STRING:
             return
         self.unify(pat, strip(expected), m)
         for k in list(m):
@@ -3169,16 +4043,22 @@ class Typer:
         if isinstance(want, LoanT):
             return LoanT(self.with_closure(want.inner, strip(have)), want.mode, want.origin)
         ws, hs = strip(want), strip(have)
+        if futures.is_future(ws) and not futures.is_future(hs) and known(hs):
+            # A rejected non-future initialiser cannot introduce later effect cascades.
+            return ws if ws.deferred is not None else dataclasses.replace(ws, deferred=Deferred(Summary(), Summary()))
         if isinstance(ws, OptionalT):
             return OptionalT(self.with_closure(ws.inner, hs.inner if isinstance(hs, OptionalT) else hs))
+        if isinstance(ws, FnT) and isinstance(hs, Unknown) and hs.why in ("stored function loan", "unsupported function value"):
+            # The invalid initialiser already has its owning diagnostic; it creates no environment.
+            return dataclasses.replace(ws, deferred=Deferred(Summary(), Summary()))
         if isinstance(ws, FnT) and isinstance(hs, FnT):
             identity = hs.identity if not ws.dynamic and not ws.identity and not hs.dynamic else ws.identity
             origins = tuple(sorted(set(ws.capture_origins + hs.capture_origins)))
             if hs.origin and hs.origin != ws.origin:
                 origins = tuple(sorted(set(origins + ((hs.origin, "alias"),))))
-            return FnT(ws.params, ws.ret, ws.kind, ws.modifiers, ws.origin, ws.dynamic, identity, ws.modes, origins)
+            return FnT(ws.params, ws.ret, ws.kind, ws.modifiers, ws.origin, ws.dynamic, identity, ws.modes, origins, ws.failures, futures.join(ws.deferred, hs.deferred))
         if isinstance(ws, Named) and isinstance(hs, Named) and (ws.name == hs.name and ws.package == hs.package and ws.origin == hs.origin) and len(ws.args) == len(hs.args):
-            return Named(ws.name, tuple(self.with_closure(a, b) for a, b in zip(ws.args, hs.args)), ws.package, ws.origin)
+            return Named(ws.name, tuple(self.with_closure(a, b) for a, b in zip(ws.args, hs.args)), ws.package, ws.origin, ws.failures, futures.join(ws.deferred, hs.deferred))
         if isinstance(ws, TupleT) and isinstance(hs, TupleT) and len(ws.items) == len(hs.items):
             return TupleT(tuple(self.with_closure(a, b) for a, b in zip(ws.items, hs.items)))
         if isinstance(ws, RecordT) and isinstance(hs, RecordT):
@@ -3203,7 +4083,7 @@ class Typer:
             ident = self.field_closures.get(self._field_pin_key(decl, field, path))
             if not ident:
                 return slot
-            return FnT(slot.params, slot.ret, slot.kind, slot.modifiers, slot.origin, False, ident, slot.modes, slot.capture_origins)
+            return FnT(slot.params, slot.ret, slot.kind, slot.modifiers, slot.origin, False, ident, slot.modes, slot.capture_origins, slot.failures, slot.deferred)
         if isinstance(slot, Named):
             return Named(slot.name, tuple(self._overlay_pins(decl, field, a, f"{path}/{i}") for i, a in enumerate(slot.args)), slot.package, slot.origin)
         if isinstance(slot, TupleT):
@@ -3297,6 +4177,74 @@ class Typer:
         d = self.decl_of(s) if known(s) else None
         return s if d is not None and d.kind == "enum" else None
 
+    def newtype_text_hint(self, s: Type, d: Type) -> Optional[str]:
+        """The two steps from text to a newtype over a refined integer (6.3, 6.13, D-907): `as Name` takes the
+        newtype's representation, and text reaches that representation by `as Int<...>` alone."""
+        dd = self.decl_of(d) if isinstance(d, Named) else None
+        rep = dd.alias if dd is not None and dd.kind == "type" else None
+        if not (isinstance(rep, Refined) and rep.kind == "range" and rep.base.name in INT_TYPES and self.dc.is_core_type(rep)):
+            return None
+        if not (cv.base_of(s) in cv.TEXT and self.dc.is_core_type(s)):
+            return None
+        return f"`as {d.show()}` takes its representation {rep.show()}; convert in two steps, `let n = text as {rep.show()} or fail`, then `{d.show()}(n)`"
+
+    def note_compared_variant(self, operand):
+        """An operand of `==` or `!=` that is a bare variant read from the other operand's enum: that enum need not be
+        imported (9.7, D-905)."""
+        node = operand
+        while isinstance(node, tuple):
+            parts = children(node)
+            if len(parts) == 1 and isinstance(parts[0], tuple):
+                node = parts[0]
+            elif name(node) == "primaryExpr" and len(parts) == 3 and isinstance(parts[0], Token) and parts[0].text == "(":
+                node = parts[1]
+            else:
+                break
+        if not isinstance(node, tuple) or name(node) not in ("primaryExpr", "typeRef"):
+            return
+        first = tokens(node)[0]
+        if (first.line, first.col) in self.bare_variant_uses:
+            self.compared_variants.add((first.line, first.col))
+
+    def equality_context(self, left, right, env):
+        """Read only the other operand's type in an isolated activation (X-781).
+
+        The real walk still evaluates left then right, including payload calls and moves.
+        """
+        while isinstance(left, tuple):
+            parts = children(left)
+            if len(parts) == 1:
+                left = parts[0]
+            elif name(left) == "primaryExpr" and len(parts) == 3 and isinstance(parts[0], Token) and parts[0].text == "(":
+                left = parts[1]
+            else:
+                break
+        ts = tokens(left)
+        if not ts or ts[0].kind != "UPPER":
+            return None
+        decl = self.table.get(ts[0].text)
+        # an undeclared name may be a variant of an enum this module does not import: the right operand names it (D-905)
+        if not self.variant_owners(ts[0].text) and not (decl is None or decl.kind == "enum"):
+            return None
+        import copy
+        dc = copy.copy(self.dc)
+        dc.records = []
+        dc.session = copy.copy(self.dc.session)
+        dc.session.field_closures = dict(self.dc.session.field_closures)
+        dc.session.inferred_consts = dict(self.dc.session.inferred_consts)
+        probe = Typer(dc)
+        probe.aliases = dict(self.aliases)
+        probe.summaries = dict(self.summaries)
+        probe.self_type, probe.self_mode = self.self_type, self.self_mode
+        probe.tparams_in_scope = set(self.tparams_in_scope)
+        probe.where_in_scope = list(self.where_in_scope)
+        probe.facts = self.facts.copy()
+        outer = copy.deepcopy(env)
+        mark = len(iv.LOG)
+        result = probe.infer(right, outer)
+        del iv.LOG[mark:]
+        return self.enum_operand(result)
+
     def widened(self, t: Type) -> Type:
         """The type an unannotated binding takes from its initialiser (5.1): a computed integer interval or a literal's exact
         value widens to its base type, which stays a fact; an inferred lambda result takes the same (8.2, X-345)."""
@@ -3338,6 +4286,48 @@ class Typer:
                 return True
         return False
 
+    def dynamic_drop_blocks(self, have: Type, want: Type, tok: Token, what: str):
+        """The owner's rule (X-875; D-970): destroying a `dynamic I` value is charged as a foreign cleanup without `block`
+        (X-862), so a value whose drop may block (its class's `cleanup`, or a field's drop, has `block`) cannot become
+        one: E-EFF-020 where it is converted (a return, binding, argument, field or element of a `dynamic` type). A type
+        parameter's drop is judged where the generic is instantiated, through a `dynamic` term (11.3)."""
+        hs = strip(have)
+        if isinstance(hs, TypeParam):
+            self.eff.term(hs.name, "dynamic", {"block": "dynamic"})
+            return
+        if not isinstance(hs, (Named, Refined)) or not known(hs):
+            return
+        resolved = self.operation_summary(have, "cleanup", tok)
+        if "block" in resolved.effects:
+            shown, wanted = diagnostic_types(have, want)
+            self.eff_err("E-EFF-020", f"{what}: {shown} becomes {wanted} here, but destroying it may block (its cleanup, or a field's, has `block`), and a `dynamic` value's destruction is charged without `block`: destroy the value in synchronous code, or keep the concrete type (11.3, X-875)", tok, "dynamic", "block", shown, "LANG-11-01")
+        for tp, op in sorted(resolved.terms):
+            if op == "cleanup":
+                self.eff.term(tp, "dynamic", {"block": "dynamic"})
+
+    def linear_dynamic_refused(self, have: Type, want: Type, tok: Token, what: str) -> bool:
+        """A linear value never becomes a `dynamic` value (6.12, 9.5; X-880): a `dynamic I` is not linear, so the
+        obligation the value holds would be dropped unseen with it. E-OBL-003, as for `Shared` or `Mutex` over a linear
+        type (X-868), at every position. True when refused."""
+        if not self.is_linear(have):
+            return False
+        shown, wanted = diagnostic_types(have, want)
+        self.obl_err("E-OBL-003", f"{what}: the linear type {shown} cannot become {wanted}: a `dynamic` value is not linear, so the obligation it holds would be lost when it is dropped; consume the obligation first, or keep the concrete type (6.12, 9.5; X-880)", tok, f"{tok.line}:{tok.col}", shown, "LANG-10-02")
+        return True
+
+    def dynamic_fn_drop_blocks(self, have: Type, want: Type, tok: Token, what: str):
+        """The owner's rule for closures (X-881; X-875, D-970): destroying a `dynamic fn` is charged as a foreign cleanup
+        without `block`, as a `dynamic I` is, so a closure whose environment's destruction may block cannot become one:
+        E-EFF-020 where it is boxed. An owned callable parameter's environment is judged where the function is
+        instantiated, through a `dynamic` term (11.3)."""
+        resolved = self.future_operation(strip(have), "destroy")
+        if "block" in resolved.effects:
+            shown, wanted = diagnostic_types(have, want)
+            self.eff_err("E-EFF-020", f"{what}: a closure becomes {wanted} here, but destroying its environment may block (a capture's cleanup, or a field's, has `block`), and a `dynamic fn`'s destruction is charged without `block`: destroy the closure in synchronous code, or keep the closure's own type (11.3, X-881)", tok, "dynamic", "block", shown, "LANG-11-01")
+        for tp, op in sorted(resolved.terms):
+            if op in ("cleanup", "destroy"):
+                self.eff.term(tp, "dynamic", {"block": "dynamic"})
+
     def expect(self, have: Type, want: Type, tok: Token, what: str):
         self.check_static_source(have, want, tok, what)
         self.expect_type(have, want, tok, what)
@@ -3350,11 +4340,33 @@ class Typer:
 
     def expect_type(self, have: Type, want: Type, tok: Token, what: str):
         self.dc.check_linear_instantiation(want, tok)
-        if isinstance(want, DynamicT) and isinstance(strip(have), (Named, Refined, TypeParam)):
-            self.eff.add("alloc", "proved", tok)          # a class value, or a bounded `T`'s, made an owned `dynamic I` is boxed (Appendix C.3; X-117; D-88)
-        if self.dynamic_conversion_refused(have, want, tok, what):
-            return
-        ok, why = assignable(self.dc, have, want)
+        target = self._peel_expected(want)
+        if boxes_callable(have, want):
+            self.eff.add("alloc", "proved", tok)  # X-761: explicit callable boxing at its creation site.
+        if is_strlit(strip(have)) and (target == STRING or isinstance(target, Refined) and target.base == STRING):
+            self.eff.add("alloc", "proved", tok)  # X-780: the contextual literal creates owned text.
+        # one conversion rule at every position a value becomes `dynamic I` (9.5; D-970, X-880): the value itself, inside an
+        # optional, a tuple element or a record field
+        # A loan (a read or editable parameter's argument) makes no value and drops nothing, so of the conversion's checks
+        # only the interface check applies there (X-883): not linearity (X-880), X-875 or X-881.
+        lent, self.lending = self.lending, False
+        positions = dynamic_positions(have, want)
+        for h, w in positions:
+            if isinstance(w, DynamicT) and isinstance(strip(h), (Named, Refined, TypeParam)):
+                self.eff.add("alloc", "proved", tok)      # a class value, or a bounded `T`'s, made an owned `dynamic I` is boxed (Appendix C.3; X-117; D-88)
+        for h, w in positions:
+            if self.dynamic_conversion_refused(h, w, tok, what):
+                return
+            if not lent and not isinstance(strip(h), DynamicT):
+                if self.linear_dynamic_refused(h, w, tok, what):
+                    return
+                self.dynamic_drop_blocks(h, w, tok, what)
+        for h, w in callable_boxings(have, want) if not lent else []:
+            self.dynamic_fn_drop_blocks(h, w, tok, what)
+        if isinstance(strip(want), DynamicT) and isinstance(strip(have), TypeParam):
+            return  # the bound proved the explicit boxing conversion above (9.5), not rigid assignability
+        # every conversion is judged here, as converted; a class value is never `assignable` to a `dynamic I` (X-882)
+        ok, why = assignable(self.dc, converted(have, want) if positions else have, want)
         hs, ws = strip(have), strip(want)
         if ok is None and isinstance(ws, Refined) and self.is_int(ws) and self.is_int(hs):
             hi_, wi = self.interval_of(hs), self.interval_of(ws)
@@ -3409,6 +4421,7 @@ class Typer:
         return None
 
     def unify_branches(self, types: List[Tuple[Type, Token]], what: str, expected: Optional[Type] = None) -> Type:
+        types = [(futures.forget_local_cleanup(t), tok) for t, tok in types]
         result: Optional[Type] = None
         for t, tok in types:
             if not known(t) or t == NEVER:
@@ -3419,6 +4432,7 @@ class Typer:
                 result = t                  # STRLIT stays literal: the context decides view or String (6.6)
                 continue
             if t == result:
+                result = carry_failures(result, t, join=True)
                 continue
             # LR 6.3/6.10: branch values join by the hull, not by the first branch's interval.
             rb, tb = int_bounds(result), int_bounds(t)
@@ -3458,6 +4472,7 @@ class Typer:
         if result is not None:
             for t, _ in types:
                 result = self.with_closure(result, t)
+                if known(t) and t != NEVER: result = carry_failures(result, t, join=True)
             for t, tok in types:
                 self.check_static_source(t, expected if expected is not None and known(expected) and not self.has_free(expected) else result, tok, "branch result")
         return result if result is not None else Unknown("branches")
@@ -3484,22 +4499,25 @@ class Typer:
                 self.implied_regions.add(min(ops))
         else:
             t = self._infer(node, env, expected)
+        t = self.complete_future_values(t)
         if self.test_body and not isinstance(node, Token) and name(node) in ("postfixExpr", "markerExpr") and id(node) not in self.consumed_ops:
             t = self.implied_or_fail(node, t, env)
+        site_tokens = tokens(node) if node is not None and not isinstance(node, Token) else []
         if isinstance(t, Unknown) and t.why == "generic result" and expected is None and not self.branch_target and not isinstance(node, Token):
             # a call whose arguments do not fix its type arguments, with no expected type to fix them (6.10): a
             # proved inference failure, repaired by annotating the receiving binding
             # (each enclosing expression node sees the same result; the record is kept once per line and message)
-            tok = tokens(node)[0]
+            tok = site_tokens[0]
             self.typ("E-TYP-160", "the type arguments of this call are not fixed by its arguments; annotate the receiving binding (6.10)", tok, "an annotated binding", "uninferred type arguments", tok.text, "LANG-06-11")
-        if node is not None and not isinstance(node, Token) and tokens(node):
-            self.dc.check_linear_instantiation(t, tokens(node)[0])
-            self.dc.check_keys(t, tokens(node)[0], unfixed=True)
-            self.check_stored_type(t, tokens(node)[0])
+        if site_tokens:
+            self.dc.check_linear_instantiation(t, site_tokens[0])
+            self.dc.check_keys(t, site_tokens[0], unfixed=True)
+            self.check_stored_type(t, site_tokens[0])
         if self.node_types is not None and not isinstance(node, Token):
             self.node_types[id(node)] = t          # per-expression types for the experimental lowering (DEL-25)
         if node is not None and not isinstance(node, Token) and self.temporary_value(node, t):
             self.temporary_values.add(id(node))
+        self.note_temporary(node, t)                # a fresh value is a statement temporary until handed on (R28)
         self.temporary_borrows = saved_borrows + (self.temporary_borrows if self.borrows_value(t) else [])
         self.storage_expected = saved_storage_expected
         if known(t) and not self.has_free(t) and not self.carries_onward(t):
@@ -3533,6 +4551,8 @@ class Typer:
             right = self.infer(kids[2], env, expected=left.inner if isinstance(strip(left), OptionalT) else None)
             self.facts = after_left.join(self.facts)       # D-76: the fallback runs only when the left is null
             self.join_conditional(skip_own)
+            self.hand_on(kids[0])                          # the result is one operand's value or the other's (R28)
+            self.hand_on(kids[2])
             ls = strip(left)
             if known(ls) and not isinstance(ls, OptionalT):
                 self.typ("E-TYP-040", f"`??` needs an optional left operand, got {ls.show()}", tokens(kids[0])[0], "T?", ls.show(), "??", "LANG-06-08")
@@ -3598,9 +4618,17 @@ class Typer:
         if n in ("equalityExpr", "relationalExpr"):
             if len(kids) == 1:
                 return self.infer(kids[0], env, expected)
-            l = self.infer(kids[0], env)
-            r = self.infer(kids[2], env, expected=self.enum_operand(l))   # `s == Error`: the left operand's enum (9.7, X-345)
-            self.compare(kids[1], l, r)
+            want = self.equality_context(kids[0], kids[2], env) if n == "equalityExpr" else None
+            l = self.infer(kids[0], env, expected=want)
+            want = self.enum_operand(l)
+            sl = strip(l)
+            if n == "equalityExpr" and isinstance(sl, Named) and not sl.package and sl.name == "List":
+                want = sl                 # an owned list comparison supplies its element context (X-818)
+            r = self.infer(kids[2], env, expected=want)
+            if n == "equalityExpr":
+                self.note_compared_variant(kids[0])
+                self.note_compared_variant(kids[2])
+            self.compare(kids[1], l, r)              # a fresh operand is read, then destroyed with the statement (D-937, R28)
             return BOOL
         if n == "rangeExpr":
             for k in kids[::2]:
@@ -3616,6 +4644,7 @@ class Typer:
         if n == "unaryExpr":
             if isinstance(kids[0], Token):
                 op = kids[0].text
+                operand_records = len(self.records)
                 t = self.infer(kids[1], env, expected if op == "-" else None)
                 s = strip(t)
                 if op == "!":
@@ -3632,6 +4661,7 @@ class Typer:
                         if gdepth <= self.depth and env.lookup(gname) is not None and not self.own.is_moved(gname):
                             self.rec("E-ASY-002", f"the MutexGuard `{gname}` (line {gtok.line}) is live across this await: an exclusive guard may not be held across a suspension (12.3)", "LANG-12-06", kids[0], {"offending_statement": "await", "rule_reference": "12.3"})
                     self.obs_exit("cancellation", kids[0], f"the await at line {kids[0].line} (a cancellation point)")
+                    self.hand_on(kids[1])                   # the awaited future is consumed (12.3; R28)
                     self.unwind_point(kids[0], "await", env, keep=self.path_of_expr(kids[1]))   # the awaited value is consumed here (X-123)
                     self.eff.add("suspend", "proved", kids[0])
                     # the future awaited here lends its temporaries no further, unless what it gives can still carry
@@ -3659,6 +4689,8 @@ class Typer:
                             else:
                                 self.use_place(ap, tokens(kids[1])[0], "move", env)
                             self.own.move(ap)
+                        if not any(r["code"].startswith("E-OWN") for r in self.records[operand_records:]):
+                            self.import_future(s, kids[0])
                         self.consume(ap)
                         return s.args[0]
                     if known(s):
@@ -3676,7 +4708,13 @@ class Typer:
             if tk.kind == "STR" and "${" in tk.text:
                 self.check_interpolation(tk, env)
                 self.eff.add("alloc", "proved", tk)      # interpolation allocates a String (6.6)
-            return self.stamp_literal(literal_type(tk))
+            if tk.kind == "DEC" and fx.lowering_allocates("decimal_literal"):
+                self.eff.add("alloc", "proved", tk)
+            result = self.stamp_literal(literal_type(tk))
+            target = self._peel_expected(expected)
+            if is_strlit(result) and (target == STRING or isinstance(target, Refined) and target.base == STRING):
+                self.eff.add("alloc", "proved", tk)
+            return result
         if n == "place":
             return self.place_type(node, env)
         if n == "lambda":
@@ -3693,11 +4731,15 @@ class Typer:
             exp = self._peel_expected(expected)
             items = []
             owned = False
+            n_hand = len(self.handing)
             for i, e in enumerate(es):
                 child = exp.items[i] if isinstance(exp, TupleT) and i < len(exp.items) else None
                 items.append(self.infer(e, env, expected=child))
+                self.check_element_marker(e, items[-1], child, env)
                 owned = owned or self.owns_value(e, items[-1], env) or self.has_owned_part(e)
                 self.settle_element()          # a move in this element is consumed before the next one (D-159)
+                self.hand_later(e)
+            self.hand_over(n_hand)             # the tuple holds its items (D-881)
             tt = TupleT(tuple(items))
             self.note_owned_part(node, tt, owned)   # a tuple owns the parts beside its loans (7.9; D-366)
             return tt
@@ -3713,10 +4755,14 @@ class Typer:
             exp = self._peel_expected(expected)
             em = dict(exp.fields) if isinstance(exp, RecordT) else {}
             owned = False
+            n_hand = len(self.handing)
             for k, e in zip(ks, es):
                 fields.append((k.text, self.infer(e, env, expected=em.get(k.text))))
+                self.check_element_marker(e, fields[-1][1], em.get(k.text), env)
                 owned = owned or self.owns_value(e, fields[-1][1], env) or self.has_owned_part(e)
                 self.settle_element()
+                self.hand_later(e)
+            self.hand_over(n_hand)             # the record holds its fields (D-934)
             rt = RecordT(tuple(fields))
             self.note_owned_part(node, rt, owned)   # a record owns the fields beside its loans (7.9; D-366)
             return rt
@@ -3726,6 +4772,7 @@ class Typer:
             self.unresolved_args += 1
             for a in find_all(node, "expr"):
                 self.infer(a, env)
+                self.hand_on(a)               # what an unresolved callee does with it is unknown (R28)
             self.unresolved_args -= 1
             return VOID
         for c in kids:
@@ -3774,13 +4821,15 @@ class Typer:
         width = {"Int8": 8, "UInt8": 8, "Byte": 8, "Int16": 16, "UInt16": 16, "Int32": 32, "UInt32": 32}.get(base.name, 64)
         if op.text in ("&", "|", "^"):
             return base                    # bitwise operators are total (6.4 lists only + - * / % << >> as proof-required)
-        checked = {"+": "Int.add", "-": "Int.sub", "*": "Int.mul", "/": "Int.div", "%": "Int.rem", "<<": "Int.shiftLeft"}.get(op.text, "a checked operation")
+        checked = {"+": "Int.add", "-": "Int.sub", "*": "Int.mul", "/": "Int.div", "%": "Int.rem", "<<": "Int.shiftLeft", ">>": "Int.shiftRight"}.get(op.text, "a checked operation")
         r = iv.arith(op.text, a, b, width)
         if self.regions and (op.line, op.col) in self.regions[-1]["ops"] and base.name in ("Int", "Int64") and op.text in CHECKED_OPS and not self.proved(op, base, a, b, r):
             # the checked operation (6.4, X-345): it fails as `Int.add` and its family fail, and its success value has the
             # operation's interval clipped to the type's range, as theirs does (6.3)
             self.regions[-1]["checked"].append(op)
             self.checked_ops.add((op.line, op.col))
+            if op.text != "%" and fx.lowering_allocates("failure_payload"):
+                self.eff.add("alloc", "proved", op)
             clipped = iv.meet(r, full) if r is not None else None
             return Refined(base, clipped[0], clipped[1]) if clipped is not None else base
         if base.name in ("Int", "Int64") and op.text in CHECKED_OPS:
@@ -3822,6 +4871,11 @@ class Typer:
         ls, rs = concrete(strip(l)), concrete(strip(r))
         if not known(ls) or not known(rs):
             return
+        operation = "equals" if op.text in ("==", "!=") else "compare"
+        actual = ls.inner if isinstance(ls, OptionalT) else ls
+        operation_effects = self.operation_summary(actual, operation, op)
+        self.eff.imports(operation_effects, op)
+        self.instantiate_terms(operation_effects, {}, op)
         if op.text in ("==", "!="):
             if isinstance(ls, OptionalT) and rs == OptionalT(NEVER) or isinstance(rs, OptionalT) and ls == OptionalT(NEVER):
                 return              # null test (6.8)
@@ -3835,7 +4889,7 @@ class Typer:
                 shown, wanted = diagnostic_types(ls, rs)
                 self.typ("E-TYP-040", f"`{op.text}` compares {shown} with {wanted}", op, shown, wanted, op.text, "LANG-06-08" if isinstance(ls, OptionalT) != isinstance(rs, OptionalT) else "LANG-06-01")
                 return
-            if not self.dc.implements(a, "Equatable"):
+            if self.bound_holds(a, Named("Equatable")) is False:
                 display_0, display_1 = diagnostic_types(a, Named("Equatable"))
                 self.typ("E-TYP-040", f"`{op.text}` needs {display_1}; {display_0} does not implement it", op, display_1, display_0, op.text)
             return
@@ -3848,13 +4902,54 @@ class Typer:
             shown, wanted = diagnostic_types(a, b)
             self.typ("E-TYP-040", f"`{op.text}` compares {shown} with {wanted}", op, shown, wanted, op.text)
             return
-        if not self.dc.implements(a, "Comparable"):
+        if self.bound_holds(a, Named("Comparable")) is False:
             display_0, display_1 = diagnostic_types(a, Named("Comparable"))
             self.typ("E-TYP-040", f"`{op.text}` needs {display_1}; {display_0} does not implement it", op, display_1, display_0, op.text)
+
+    def optional_failure(self, node, env, expected):
+        """X-783: unwrap once; the error branch leaves the activation and lends nothing onward."""
+        kids = children(node)
+        left = self.infer(kids[0], env, OptionalT(expected) if expected is not None else None)
+        self.hand_on(kids[0])                       # the present value is the expression's (R28)
+        self.settle_element()
+        ls = strip(left)
+        if not isinstance(ls, OptionalT):
+            self.typ("E-TYP-040", "`or fail Error(...)` needs an optional left operand", tokens(kids[0])[0], "T?", ls.show(), "or fail", "LANG-06-08")
+            inner = Unknown("optional")
+        else:
+            inner = self.coalesce_result(ls.inner, NEVER, kids[0], None, env)
+        lp = self.path_of_expr(kids[0])
+        if lp is not None and find(kids[0], "markerExpr") is None and self.is_bearing(inner) and not isinstance(inner, LoanT):
+            self.coalesced_places[id(node)] = lp
+        # A failure branch terminates. Keep its effects and diagnostics, but only the present path continues.
+        success_facts, success_own, success_carried = self.facts.copy(), self.own.copy(), list(self.carried)
+        failure = self.infer(kids[-1], env, FAILURE)
+        self.hand_on(kids[-1])                      # the failure propagates (R28)
+        self.expect(failure, FAILURE, tokens(kids[-1])[0], "optional failure")
+        fp = self.path_of_expr(kids[-1])
+        if fp is not None:
+            self.use_place(fp, tokens(kids[-1])[0], "move", env)
+            self.own.move(fp)
+        self.consume(fp)
+        self.settle_element()
+        ortok = kids[1]
+        self.eff.fails_with(failure_set(failure), ortok)
+        self.unwind_point(ortok, "or fail", env)
+        self.obs_exit("failure", ortok, f"the `or fail` at line {ortok.line}")
+        if not self.in_try:
+            self.rec("E-ERR-001", "`or fail` outside a `try` function", "LANG-10-01", ortok,
+                     {"obligation_origin": f"{ortok.line}:{ortok.col}", "unconsumed_path": "or fail"})
+        if self.defer_depth:
+            self.def_err("E-DEF-001", "`or fail` inside a deferred block", ortok, "or fail")
+        self.facts, self.own, self.carried = success_facts, success_own, success_carried
+        self.note_owned_part(node, inner, self.has_owned_part(kids[0]))
+        return inner
 
     def outcome(self, node, env: Env, expected) -> Type:
         kids = children(node)
         words = [k.text for k in kids if isinstance(k, Token)]
+        if words[:2] == ["or", "fail"] and len(kids) == 4:
+            return self.optional_failure(node, env, expected)
         # the left operand of an outcome operator, when it is integer arithmetic, is a checked region: an `Int` operator
         # in it that the interval rules cannot prove safe is the checked operation, and the region fails as it fails
         # (6.4, X-345)
@@ -3867,6 +4962,7 @@ class Typer:
         region = self.regions.pop() if ops else None
         if len(kids) == 1:
             return left
+        self.hand_on(kids[0])                       # `or` and `catch` consume the outcome (10.2; R28)
         if region is not None and region["checked"]:
             left = Named("Outcome", (left,))
         ls = strip(left)
@@ -3885,7 +4981,7 @@ class Typer:
         if "fail" in words:
             if self.defer_depth:
                 self.def_err("E-DEF-001", "`or fail` inside a deferred block: there is no outcome to propagate to (12.1)", next(k for k in kids if isinstance(k, Token) and k.text == "or"), "or fail")
-            self.eff.add("fail", "proved", kids[0] if isinstance(kids[0], Token) else tokens(kids[0])[0])
+            self.eff.fails_with(failure_set(ls), kids[0] if isinstance(kids[0], Token) else tokens(kids[0])[0])
             ortok = next(k for k in kids if isinstance(k, Token) and k.text == "or")
             self.unwind_point(ortok, "or fail", env)
             self.obs_exit("failure", ortok, f"the `or fail` at line {ortok.line}")
@@ -3902,6 +4998,7 @@ class Typer:
         if "recover" in words:
             self.eff.add("recovers", "proved", tokens(kids[-1])[0])   # `or recover` discharges without a report (10.2)
             r = self.infer(kids[-1], env, expected=target)
+            self.hand_on(kids[-1])                         # the replacement is the expression's value (R28)
             self.facts = after_left.join(self.facts)       # D-76: the replacement runs only on failure
             self.join_conditional(skip_own)
             # an `or recover` whose value side lends and whose replacement is the expression's own (7.9; D-366, D-369)
@@ -3915,7 +5012,7 @@ class Typer:
         # catch e { ... }
         ident = next(k for k in kids if isinstance(k, Token) and k.kind == "LOWER")
         e = Env(env)
-        e.set(ident.text, FAILURE, kind="catch")
+        e.set(ident.text, replace(FAILURE, failures=failure_set(ls)), kind="catch")
         self.ctx.append("catch")
         self.arm_types.append([])
         self.arm_loans.append([])
@@ -3983,6 +5080,12 @@ class Typer:
             if decl is not None and decl.kind == "type" and decl.alias is not None:
                 rep = strip(decl.alias)
                 row_source = rep.base if isinstance(rep, Refined) else rep
+            if row_source is None:
+                row_source = self.row_source_types.get(path[len(prefix):])
+            if row_source is None and decl is not None:
+                sources = [c.other for c in self.dc.instantiated_conversions(decl, target)
+                           if c.direction == "from" and (c.exported or decl.module == self.module)]
+                if len(sources) == 1: row_source = sources[0]
         t = self.infer(operand, env, expected=row_source)
         if not known(t) and row_source is not None:
             t = row_source
@@ -4004,7 +5107,12 @@ class Typer:
         mk_node = find(operand, "markerExpr")
         ctx = (self.path_of_expr(operand), tokens(mk_node)[0].text if mk_node is not None else None)
         for i in range(1, len(kids), 2):
+            self.conversion_takes = False
             t = self.convert_once(t, self.dc.type_of_ref(kids[i + 1]), kids[i], env, ctx if i == 1 else None)
+            if i == 1 and self.conversion_takes:
+                self.hand_on(operand)             # the conversion takes its fresh source; a read one leaves it a temporary (R28)
+            if self.test_body and (i + 2 < len(kids) or id(node) not in self.consumed_ops):
+                t = self.unwrap_call(kids[i], t, env)
             result = t.args[0] if isinstance(t, Named) and not t.package and t.name == "Outcome" and t.args else t
             if known(result) and not self.loan_carrying_or_cursor(result) and not self.holds_loan(result):
                 del self.carried[incoming_loans:]  # D-419: keep enclosing receiver/argument loans.
@@ -4056,6 +5164,7 @@ class Typer:
             if wrapping and is_strlit(s) and self.dc.same_type(rep_base, STRING):
                 self.eff.add("alloc", "proved", as_tok)  # X-17's literal-to-owned-String representation
             if self.is_bearing(rep):
+                self.conversion_takes = True            # a newtype conversion takes its representation (6.14)
                 opath, omk = operand if operand is not None else (None, None)
                 if isinstance(src, LoanT) or (opath is not None and omk in (None, "alias", "editable")):
                     shown = opath or "the operand"
@@ -4094,6 +5203,9 @@ class Typer:
                     self.typ("E-TYP-181", f"`as {d.show()}` converts nothing: the operand already has type {s.show()} (6.3, 6.13)", as_tok, "a different type", s.show(), "as", "LANG-06-14")
                     return d
                 kind, fallible = "refine", True
+            elif (d.kind == "range" and d.base.name in INT_TYPES and cv.base_of(s) in cv.TEXT
+                  and self.dc.is_core_type(s) and self.dc.is_core_type(d)):
+                kind, fallible = "parse_refined", True
         elif isinstance(s, Refined) and isinstance(d, Named) and self.dc.same_type(s.base, d):
             self.typ("E-TYP-181", f"`as {d.show()}` converts nothing: the operand already has type {s.show()} (6.3, 6.13)", as_tok, "a different type", s.show(), "as", "LANG-06-14")
             return d
@@ -4109,7 +5221,7 @@ class Typer:
             conv = cv.resolve(sname, dname) if s_core and d_core else None
             if conv is not None:
                 kind, fallible = conv.kind, conv.fallible
-                if conv.allocates:
+                if conv.allocates or (conv.fallible and fx.lowering_allocates("failure_payload")):
                     self.eff.add("alloc", "proved", as_tok)      # a new String or Bytes (6.6)
             if fallible is None:
                 m = self.member_conversion(s, d)
@@ -4126,6 +5238,8 @@ class Typer:
                     if text_copy:
                         self.eff.add("alloc", "proved", as_tok)
                         selected_member["text_copy"] = True
+                    if cvm.owned and not text_copy:
+                        self.conversion_takes = True    # a member written `owned` consumes its source (6.13, X-551)
                     if cvm.owned and not text_copy and operand is not None:
                         opath, omk = operand
                         # `editable` is refused for every conversion operand where the marker is read (7.5), so
@@ -4139,10 +5253,12 @@ class Typer:
                         label = self.method_label(decl, cvm.sig.name)
                         self.import_call(self.callee_summary(decl, cvm.sig, label), as_tok, None, [], env, False, [])
         if fallible is None:
-            hint = cv.rounding_hint(cv.base_of(s) or "", cv.base_of(d) or "")
+            hint = cv.rounding_hint(cv.base_of(s) or "", cv.base_of(d) or "") or self.newtype_text_hint(s, d)
             why = f": {hint}" if hint else ""
             self.typ("E-TYP-180", f"no conversion from {pair}{why} (6.13)", as_tok, f"a conversion from {pair}", "none", "as", "LANG-06-14")
             return Unknown("no conversion")
+        if kind in ("refine", "parse_refined") and fx.lowering_allocates("failure_payload"):
+            self.eff.add("alloc", "proved", as_tok)
         if kind == "refine" and self.loan_carrying(d):
             path = operand[0] if operand is not None else None
             if path is not None:
@@ -4275,17 +5391,25 @@ class Typer:
             rest = [r for r in rest if name(r) == "postfix"]
         self.receiver = None
         self.marker_call_field(pl, mk, mtok, rest, env)
+        fresh = True                                # what follows a marked call has the call's result as its receiver
         for pf in rest:
             if name(pf) == "postfix":
                 self.temp_field_siblings(t, pf)
-                t = self.apply_postfix(t, pf, env)
+                t, fresh = self.temp_postfix(t, pf, env, fresh)
         return t
 
     def call_fn(self, ft: FnT, al, env: Env, where: str, tok: Optional[Token] = None, known_eff: Optional[Summary] = None) -> Type:
-        sig = Sig(where, [(f"p{i}", p, ft.mode(i)) for i, p in enumerate(ft.params)], ft.ret, None, ft.modifiers, (), True)
+        sig = Sig(where, [(f"p{i}", p, ft.mode(i)) for i, p in enumerate(ft.params)], ft.ret, None, ft.modifiers, (), True, failures=ft.failures)
         self.call_decl, self.call_label = None, "closure"
+        # A substituted null constant is absent on every path, including a hook's unreachable present arm.
+        binding = env.lookup(self.coll_path) if self.coll_path is not None else None
+        if binding is not None and binding.absent_callable:
+            known_eff = Summary()
+        if ft.kind == "fn once":
+            self.charge_drop(ft, tok or tokens(al)[0])
         # a callback parameter contributes what its type permits; a local closure its computed summary (11.3)
-        self.summaries["closure"] = known_eff if known_eff is not None else self.summary_from_modifiers(sig)
+        callable_summary = known_eff if known_eff is not None else self.declared_summary(sig)
+        self.summaries["closure"] = callable_summary
         return self.check_call(sig, al, env, {}, where, tok or (tokens(al)[0] if al is not None and tokens(al) else Token("PUNCT", "(", 1, 1)))
 
     def place_type(self, pl, env: Env, writing=False, as_value=False) -> Type:
@@ -4340,13 +5464,16 @@ class Typer:
             return Unknown("stored function loan")
         # A function type stores its success result, as a lambda does. call_fn applies the modifiers once.
         ft = FnT(tuple(self.subst(p[1], subst) for p in sig.params), self.subst(sig.ret, subst), "fn", sig.modifiers,
-                 modes=tuple(p[2].lstrip(".") for p in sig.params))
+                 modes=tuple(p[2].lstrip(".") for p in sig.params), deferred=Deferred(Summary(), Summary()))
         missing = parameters - set(subst) or self.tparams_of(ft) - self.tparams_in_scope
         if missing or sig.where or getattr(owner, "where", ()):
             self.typ("E-TYP-040", f"`{tok.text}` has unresolved type parameters or `where` bounds: call it directly, or wrap the call in a lambda with typed parameters", tok,
                      "a complete function type", "a generic or constrained function value", tok.text)
             return Unknown("unsupported function value")
-        return ft
+        label = self.function_label(owner) if owner.kind == "func" else self.method_label(owner, sig.name)
+        summary = self.callee_summary(owner, sig, label)
+        self.instantiate_terms(summary, subst, tok, execute=False)
+        return replace(ft, failures=summary.failures)
 
     def member_type(self, t: Type, mtok: Token, as_value: bool = False) -> Type:
         s = strip(t)
@@ -4412,6 +5539,7 @@ class Typer:
         # A marked receiver (`editable p.m(...)`) belongs to this call only: it is handed back on the path that
         # reaches check_call and dropped on every other exit, so it cannot attach to a later call (7.6; X-114).
         marked, self.receiver = self.receiver, None
+        fresh_recv, self.fresh_receiver = self.fresh_receiver, False    # the chain's own: not an argument's (D-937)
         s = concrete(strip(recv))
         forwarded = self.collection_representation(s)
         if forwarded is not None:
@@ -4432,10 +5560,38 @@ class Typer:
             return Unknown()
         # a `dynamic I` receiver's methods are I's (X-124: they were looked up after an early unknown return)
         d = self.dc.resolve_type(s.iface) if isinstance(s, DynamicT) else self.decl_of(s)
-        if d is None or not known(s):
+        if isinstance(s, TypeParam):
+            for tp, bound in self.where_in_scope:
+                bd = self.decl_of(bound)
+                if tp == s.name:
+                    found = self.effect_member(bd, mtok.text)
+                    if found is not None:
+                        d = found
+                        break
+        if d is None and isinstance(s, TypeParam):
+            # a type parameter has the methods its in-scope bounds declare and no others: a call no bound proves would
+            # be a dynamic lookup that fails for a type without the method (6.10, X-750; D-913)
+            self.typ("E-TYP-040", f"method `{mtok.text}` on the type parameter {s.name}, which no bound in scope declares: add `where {s.name} implements I` for an interface I that declares `{mtok.text}` (6.10)",
+                     mtok, f"a bound of {s.name} declaring `{mtok.text}`", s.name, mtok.text)
+            self.infer(al, env) if al is not None else None
+            return Unknown("method on an unbounded type parameter")
+        if isinstance(s, RecordT):
+            # a record has fields, not methods: `holder.work(args)` calls the field's value (X-790; D-932); a fresh
+            # record is read for the call and destroyed with the statement (D-937)
+            if marked is None and fresh_recv:
+                self.charge_fresh(recv, mtok)
+            # a record that is not a place is only read for the call and destroyed with the statement: a linear one is
+            # lost, as a class method's linear temporary receiver is (10.1; v0.2.0-rc.3 A2)
+            if marked is None and self.coll_path is None and self.is_linear(recv):
+                self.obl_err("E-OBL-001", f"the linear receiver of `{mtok.text}` is only loaned for the call and dropped afterwards; bind it and consume it after the call", mtok, f"{mtok.line}:{mtok.col}", "temporary receiver")
+            return self.record_field_call(s, mtok, al, env)
+        if d is None or isinstance(s, Unknown):
             self.infer(al, env) if al is not None else None
             return Unknown("method on unknown")
         m = mtok.text
+        if d.module == "fortis.host" and d.name == "Console" and m == "printed" and not self.in_test_code:
+            self.typ("E-TYP-120", "`Console.printed()` outside a `test` or `property` body: it is test code (14)", mtok,
+                     "a test or property body", self.current_label or "a function body", "printed", "LANG-14-04")
         sig = d.methods.get(m)
         if sig is None and d.kind == "mixin":
             sig = d.methods.get("requires:" + m)
@@ -4492,6 +5648,8 @@ class Typer:
         if isinstance(strip(recv), DynamicT) and "async" in sig.modifiers:
             self.eff.add("alloc", "proved", mtok)        # an async call through `dynamic` boxes its future (C.3; X-122)
         mm = self.recv_subst(s, d)
+        if isinstance(s, TypeParam):
+            mm["$effect_receiver"] = s
         rp = self.coll_path
         if marked is None and rp is None and sig.receiver in ("self", "editable self") and self.is_linear(recv):
             self.obl_err("E-OBL-001", f"the linear receiver of `{m}` is only loaned for the call and dropped afterwards; bind it and consume it after the call", mtok, f"{mtok.line}:{mtok.col}", "temporary receiver")
@@ -4510,8 +5668,8 @@ class Typer:
         if self.receiver is None and rp is None and sig.receiver is not None and self.lends_from_self(sig) \
                 and (self.temporary_receiver or (self.is_bearing(recv) and not isinstance(recv, LoanT) and not self.loan_carrying_or_cursor(recv))):
             self.temporary_borrows.append(mtok)
-        if self.receiver is None and rp is None and sig.receiver == "self" and self.is_bearing(recv) and not isinstance(recv, LoanT):
-            self.charge_drop(recv, mtok)         # a temporary receiver is destroyed with the statement (7.9, 11.3; D-393)
+        if self.receiver is None and fresh_recv and sig.receiver in ("self", "editable self") and self.is_bearing(recv) and not isinstance(recv, LoanT):
+            self.charge_drop(recv, mtok)         # a temporary receiver is destroyed with the statement (7.9, 11.3; D-393, D-937)
         if self.receiver is None and rp is not None and sig.receiver == "editable self":
             # reached only on a root `editable` could not be written on (X-345; D-303: whatever the receiver's type, a
             # trivial value or a read loan included): a `let` binding, a read parameter, capture or loan, a read `self`
@@ -4547,6 +5705,8 @@ class Typer:
             t = self.check_call(sig, al, env, mm, f"{d.name}.{m}", mtok)
         finally:
             self.optional_arguments = saved_optional
+        if d.module == "fortis.prelude" and d.name == "Outcome" and m == "map":
+            t = replace(t, failures=failure_set(recv))
         if d.name == "Scope" and m in ("launch", "launchParallel") and al is not None:
             # a future launched directly owns its call's own temporaries (its arguments and receiver): they live as
             # long as the task; a nested future's are not the launched call's (12.3, X-251)
@@ -4628,6 +5788,33 @@ class Typer:
         lent = LoanT(core, recv.mode, recv.origin)
         return OptionalT(lent) if isinstance(r, OptionalT) else lent
 
+    def temp_postfix(self, t: Type, pf, env: Env, fresh: bool, temporary=False, for_receiver=False) -> Tuple[Type, bool]:
+        """One postfix applied to a value, and whether its result is fresh. A fresh value is one the statement owns: not
+        a place, not a loan, not an element of a place. It is destroyed with the statement unless it is handed on, so
+        its drop is charged where it is used up: a field projected from it takes that field and drops the rest, an
+        index or a call of it drops it whole, and a method call charges a read or `editable` receiver
+        (method_call_named; an `owned self` receiver is handed on). A call's owned result is fresh, a field of a
+        fresh value is fresh, an element is not (7.9, 11.3; D-393, D-936, D-937)."""
+        fresh = fresh and not isinstance(t, LoanT)
+        got = self.field_postfix(pf)
+        k = children(pf)
+        index = name(pf) == "postfix" and bool(k) and isinstance(k[0], Token) and k[0].text == "["
+        if fresh and got is not None:
+            base = strip(t)
+            if k[0].text == "?." and isinstance(base, OptionalT):
+                base = base.inner
+            self.charge_drop(base, got[1], skip=got[0])
+        elif fresh and (index or (name(pf) == "postfix" and bool(k) and isinstance(k[0], Token) and k[0].text == "(")):
+            self.charge_drop(t, k[0])
+        saved, self.fresh_receiver = self.fresh_receiver, fresh
+        try:
+            r = self.apply_postfix(t, pf, env, temporary, for_receiver=for_receiver)
+        finally:
+            self.fresh_receiver = saved
+        if isinstance(r, LoanT) or index:
+            return r, False
+        return r, fresh if got is not None else True
+
     def apply_postfix(self, t: Type, pf, env: Env, temporary=False, for_receiver=False) -> Type:
         saved, self.temporary_receiver = self.temporary_receiver, temporary
         result = self.apply_postfix_raw(t, pf, env, for_receiver)
@@ -4678,28 +5865,7 @@ class Typer:
                     self.typ("E-TYP-040", f".{second.text} on {s.show()}, which is not a tuple", second, "a tuple", s.show(), f".{second.text}")
                 return Unknown("tuple field")
         if isinstance(first, Token) and first.text == "(":
-            al = find(pf, "argList")
-            s = strip(t)
-            if isinstance(s, FnT):
-                cp = self.coll_path
-                if cp is not None and s.kind == "fn mut" and self.unmarked_editable_root(cp, env):
-                    # X-345: a `fn mut` held by a binding that shows it may change is called as `editable f(…)` (8.2)
-                    self.unmarked_editable(cp, first, env)
-                    info = self.closures.get(root_of(cp), {})
-                    for cap, cm in info.get("captures", []):
-                        if cm == "editable":
-                            self.facts.invalidate(cap)        # a reachable editable capture of a called closure (6.3)
-                    return self.call_fn(s, al, env, "closure", first, info.get("eff"))
-                if cp is not None and s.kind == "fn mut":
-                    self.own_err("E-OWN-001", f"a `fn mut` closure is called `editable {cp}(…)`", first, cp, "editable call marker required", "LANG-08-02")
-                elif cp is not None and s.kind == "fn once":
-                    self.own_err("E-OWN-001", f"a `fn once` closure is called `move {cp}(…)` and consumed", first, cp, "move call marker required", "LANG-08-02")
-                return self.call_fn(s, al, env, "closure", first)
-            if al is not None:
-                self.infer(al, env)
-            if known(s):
-                self.typ("E-TYP-040", f"call of a value of type {s.show()}", first, "a function type", s.show(), "call")
-            return Unknown("call")
+            return self.call_value(t, find(pf, "argList"), env, first)
         if isinstance(first, Token) and first.text == "[":
             e = find(pf, "expr")
             cp = self.coll_path                 # captured before the index expression is typed (it resets the chain state)
@@ -4719,6 +5885,42 @@ class Typer:
                 self.typ("E-TYP-040", f"indexing a value of type {s.show()}", first, "a list, array or map", s.show(), "index")
             return Unknown("index")
         return Unknown("postfix")
+
+    def record_field_call(self, s: RecordT, mtok: Token, al, env: Env) -> Type:
+        """`holder.work(args)` on an anonymous record calls the value of its field `work` exactly as
+        `(holder.work)(args)` does: the field's signature, effects, outcome and result (8.x, X-790; D-932). A record has
+        no methods, so a member that is not a field is E-NAM-001 and a field that is not a function is not callable."""
+        ft = self.member_type(s, mtok)
+        saved = self.coll_path
+        self.coll_path = f"{saved}.{mtok.text}" if saved is not None else None
+        try:
+            return self.call_value(ft, al, env, mtok)
+        finally:
+            self.coll_path = saved
+
+    def call_value(self, t: Type, al, env: Env, first: Token) -> Type:
+        """A call of a function value, `f(args)` or `(h.work)(args)`: its kind decides the marker the place needs."""
+        s = strip(t)
+        if isinstance(s, FnT):
+            cp = self.coll_path
+            if cp is not None and s.kind == "fn mut" and self.unmarked_editable_root(cp, env):
+                # X-345: a `fn mut` held by a binding that shows it may change is called as `editable f(…)` (8.2)
+                self.unmarked_editable(cp, first, env)
+                info = self.closures.get(root_of(cp), {})
+                for cap, cm in info.get("captures", []):
+                    if cm == "editable":
+                        self.facts.invalidate(cap)        # a reachable editable capture of a called closure (6.3)
+                return self.call_fn(s, al, env, "closure", first, info.get("eff"))
+            if cp is not None and s.kind == "fn mut":
+                self.own_err("E-OWN-001", f"a `fn mut` closure is called `editable {cp}(…)`", first, cp, "editable call marker required", "LANG-08-02")
+            elif cp is not None and s.kind == "fn once":
+                self.own_err("E-OWN-001", f"a `fn once` closure is called `move {cp}(…)` and consumed", first, cp, "move call marker required", "LANG-08-02")
+            return self.call_fn(s, al, env, "closure", first)
+        if al is not None:
+            self.infer(al, env)
+        if known(s):
+            self.typ("E-TYP-040", f"call of a value of type {s.show()}", first, "a function type", s.show(), "call")
+        return Unknown("call")
 
     def index_proof(self, coll_t: Type, s: Named, it: Type, e, tok: Token):
         """`list[i]` needs i >= 0 and i below the length (6.7): from the type, a `i < p.count()` fact, or Array[T, N]."""
@@ -4789,9 +5991,11 @@ class Typer:
                 elif al is not None:
                     self.infer(al, env)
                 self.coll_path = None                   # a call's result is not a place (7.2): what follows has a temporary receiver
+                fresh = d is not None and d.kind == "func" and d.sig is not None and name(kids[1]) == "postfix" and name(children(kids[1])[0]) == "methodCall"
                 for pf in kids[2:]:
                     self.temp_field_siblings(t, pf)
-                    t = self.apply_postfix(t, pf, env)
+                    t, fresh = self.temp_postfix(t, pf, env, fresh)
+                self.chain_fresh[id(node)] = fresh
                 return t
         # a module function called directly
         if len(pk) == 1 and isinstance(pk[0], Token) and pk[0].kind == "LOWER" and env.lookup(pk[0].text) is None and len(kids) > 1:
@@ -4799,24 +6003,30 @@ class Typer:
             first_pf = children(kids[1])
             if fd is not None and fd.kind == "func" and fd.sig is not None and first_pf and isinstance(first_pf[0], Token) and first_pf[0].text == "(":
                 self.entry_main_ref(fd, pk[0])
-                self.call_decl, self.call_label = None, self.function_label(fd)
+                self.call_decl, self.call_label = fd, self.function_label(fd)
                 if len(kids) == 2:
                     self.pending_call_expected = expected   # the call is the chain's result
                 t = self.check_call(fd.sig, find(kids[1], "argList"), env, {}, pk[0].text, pk[0])
                 if len(kids) > 2:
                     t = self.unwrap_call(pk[0], t, env)        # a receiver in a test body (14)
                 self.coll_path = None                           # a call's result is not a place (7.2)
+                fresh = True
                 for i, pf in enumerate(kids[2:]):
                     self.temp_field_siblings(t, pf)
-                    t = self.apply_postfix(t, pf, env)
+                    t, fresh = self.temp_postfix(t, pf, env, fresh)
                     ct = postfix_call_token(kids[1:], i + 1, prim)
                     if ct is not None and i + 3 < len(kids):
                         t = self.unwrap_call(ct, t, env)
+                self.chain_fresh[id(node)] = fresh and not isinstance(t, LoanT)
                 return t
         t = self.primary(prim, env, expected if len(kids) == 1 else None)
+        if len(kids) > 1:
+            self.hand_on(prim)                  # the postfix rules below account for the receiver (D-937; R28)
         self.note_row_use(prim, kids[1:], expected)
         path = self.path_of_expr(prim)
         temporary = self.temporary_value(prim, t)
+        # a value the statement owns and destroys unless it hands it on: not a place, not a loan, not a type name
+        fresh = path is None and not isinstance(t, LoanT) and not (len(pk) == 1 and isinstance(pk[0], Token) and pk[0].kind == "UPPER")
         member_toks: List[Token] = []
         pfs = kids[1:]
         # a read of the root through `?.`, an index or a call's result is a read of the root: a moved binding there is
@@ -4856,7 +6066,7 @@ class Typer:
             if path is None:
                 self.temp_field_siblings(t, pf)
             for_receiver = any(name(q) == "methodCall" or children(q) and name(children(q)[0]) == "methodCall" for q in pfs[i + 1:])
-            t = self.apply_postfix(t, pf, env, temporary, for_receiver=for_receiver)
+            t, fresh = self.temp_postfix(t, pf, env, fresh and path is None, temporary, for_receiver=for_receiver)
             temporary = self.is_bearing(t) and not self.borrows_value(t)
             k = children(pf)
             if path is not None and k and isinstance(k[0], Token) and k[0].text == "." and len(k) > 1 and name(k[1]) == "memberName":
@@ -4867,10 +6077,11 @@ class Typer:
             else:
                 path = None
         self.coll_path = None
+        self.chain_fresh[id(node)] = fresh and path is None and not isinstance(t, LoanT)
         full = self.path_of_expr(node)
         if full is not None and not self.in_marker:
             self.use_place(full, tokens(node)[0], "read", env)
-        return self.fact_type(full, t)
+        return t
 
     def primary(self, node, env: Env, expected) -> Type:
         kids = children(node)
@@ -4890,13 +6101,22 @@ class Typer:
                 return OptionalT(NEVER)
             if first.text == "present":
                 inner_e = find(node, "expr")
-                pt = OptionalT(self.infer(inner_e, env))
+                # The explicit constructor supplies one layer. Its payload receives
+                # the remaining expected type, so null is absent at that layer (X-800).
+                target = strip(expected) if expected is not None else None
+                payload = target.inner if isinstance(target, OptionalT) else None
+                inner = self.infer(inner_e, env, payload)
+                self.hand_on(inner_e)                   # the optional holds the value (R28)
+                if payload is not None:
+                    self.expect(inner, payload, tokens(inner_e)[0], "present payload")
+                pt = OptionalT(self.with_closure(payload, inner) if payload is not None else inner)
                 self.note_owned_part(node, pt, self.has_owned_part(inner_e))   # an optional holds nothing of its own (D-369)
                 return pt
             if first.text == "fail":
                 if self.defer_depth:
                     self.def_err("E-DEF-001", "`fail` inside a deferred block: a defer consumes its own failures (or recover, catch … recover, report) (12.1)", first, "fail")
                 ft = self.infer(find(node, "expr"), env)
+                self.hand_on(find(node, "expr"))        # the failure propagates (R28)
                 fp = self.path_of_expr(find(node, "expr"))
                 if fp is not None:
                     self.use_place(fp, first, "move", env)
@@ -4904,7 +6124,8 @@ class Typer:
                 self.consume(fp)
                 if not self.in_try:
                     self.rec("E-ERR-001", "`fail` outside a `try` function", "LANG-10-01", first, {"obligation_origin": f"{first.line}:{first.col}", "unconsumed_path": "fail"})
-                self.eff.add("fail", "proved", first)
+                self.expect(ft, FAILURE, first, "failure")
+                self.eff.fails_with(failure_set(ft), first)
                 self.unwind_point(first, "fail", env)
                 self.obs_exit("failure", first, f"the fail at line {first.line}")
                 return NEVER
@@ -4913,12 +6134,24 @@ class Typer:
             return Unknown("primary token")
         n = name(first)
         if n == "literal":
-            return self.infer(first, env)
+            return self.infer(first, env, expected)
         if n == "typeRef":
             return self.type_primary(node, env, expected)
         if n in ("lambda", "matchExpr", "ifExpr", "tupleLit", "recordLit"):
             return self.infer(first, env, expected)
         return Unknown("primary")
+
+    def qualify_variant(self, ed: Decl, vname: str) -> str:
+        """The correction that names `ed`'s variant `vname` qualified: `write Enum.V` where the module reaches the enum
+        by its name, `write alias.Enum.V` where only a module alias reaches it, and otherwise the import the qualified
+        form needs first (D-928)."""
+        bare = self.dc.table.decls.get(ed.name)
+        if bare is not None and bare.kind == "enum" and bare.name == ed.name and bare.module == ed.module:
+            return f"write `{ed.name}.{vname}`"
+        alias = sorted(k for k, x in self.dc.table.decls.items() if k.endswith("." + ed.name) and x.kind == "enum" and x.name == ed.name and x.module == ed.module)
+        if alias:
+            return f"write `{alias[0]}.{vname}`"
+        return f"import `{ed.name}` from {ed.module} and write `{ed.name}.{vname}`"
 
     def variant_owners(self, vname: str) -> List[str]:
         """The enums in scope that declare `vname` as a variant, reachable bare: the table's entries under their
@@ -4931,7 +6164,7 @@ class Typer:
         are positional parameters and the result is that enum. `pure`, so it meets a `pure fn` position."""
         payload = d.variants.get(vname) or []
         mm = self.recv_subst(ret, d)
-        ft = FnT(tuple(self.subst(ft, mm) for _, ft in payload), ret, "fn", ("pure",))
+        ft = FnT(tuple(self.subst(ft, mm) for _, ft in payload), ret, "fn", ("pure",), deferred=Deferred(Summary(), Summary()))
         if set(d.type_params) - set(mm) or self.tparams_of(ft) - self.tparams_in_scope:
             self.typ("E-TYP-040", f"`{d.name}.{vname}` needs a complete expected function type, including the enum's type arguments: annotate it or wrap the call in a lambda", tok,
                      "a complete function type", "an unresolved variant constructor", vname)
@@ -5047,21 +6280,30 @@ class Typer:
                 self.infer(al, env)
             return Unknown("associated call on a type parameter")
         # a bare variant where the expected type is that enum (9.7) whose name also reaches a declaration in scope is
-        # ambiguous: the qualified form says which is meant, so a name never silently changes meaning (X-345)
-        if d is not None and member is None and isinstance(t, Named) and rts[0].kind == "UPPER" and expected is not None:
+        # ambiguous: the qualified form says which is meant, so a name never silently changes meaning (X-345). A type
+        # parameter in scope is such a declaration: the body's `Blue` names it (D-922)
+        shadow = ("type parameter", tparam) if tparam is not None else (d.kind, d.name) if d is not None else None
+        if shadow is not None and member is None and isinstance(t, (Named, TypeParam)) and rts[0].kind == "UPPER" and expected is not None:
             es = strip(expected)
             ed = self.decl_of(es)
-            if ed is not None and ed.kind == "enum" and t.name in ed.variants and not (d.kind == "enum" and d.name == ed.name):
-                self.typ("E-TYP-040", f"`{t.name}` is ambiguous: the {d.kind} `{d.name}` is in scope and {ed.name}, the expected type, declares `{t.name}` as a variant; write `{ed.name}.{t.name}`",
-                         tr_tok, f"{ed.name}.{t.name}", f"{d.kind} {d.name}", t.name)
+            if ed is not None and ed.kind == "enum" and t.name in ed.variants and not (tparam is None and d.kind == "enum" and d.name == ed.name):
+                self.typ("E-TYP-040", f"`{t.name}` is ambiguous: the {shadow[0]} `{shadow[1]}` is in scope and {ed.name}, the expected type, declares `{t.name}` as a variant; {self.qualify_variant(ed, t.name)}",
+                         tr_tok, f"{ed.name}.{t.name}", f"{shadow[0]} {shadow[1]}", t.name)
                 if al is not None:
                     self.infer(al, env)
                 return es
+        if tparam is not None and member is None:
+            # a type parameter names a type, never a value: `=> T`, `discard T`, `"${T}"` (6.10; D-958)
+            self.typ("E-TYP-040", f"type parameter `{tparam}` is used as a value: a type parameter names a type, not a value (6.10)",
+                     tr_tok, "a value", f"type parameter {tparam}", tparam)
+            return Unknown("type parameter as a value")
         # a bare variant where the expected type is that enum (9.7)
         if d is None and member is None and isinstance(t, Named):
             es = strip(expected) if expected is not None else None
             ed = self.decl_of(es) if es is not None else None
             if ed is not None and ed.kind == "enum" and t.name in ed.variants:
+                # the expected type names the enum by identity, imported or not; an import that binds it is used (D-905)
+                self.bare_variant_uses[(tr_tok.line, tr_tok.col)] = (ed.module, ed.name)
                 mm = self.variant_args(ed, t.name, al, env, tr_tok, es)
                 if any(p not in self.tparams_in_scope for p in self.tparams_of(es)):
                     return self.subst(es, mm)
@@ -5073,11 +6315,13 @@ class Typer:
             if isinstance(es, FnT) and not called:
                 ret_d = self.decl_of(es.ret)
                 if ret_d is not None and ret_d.kind == "enum" and t.name in ret_d.variants:
+                    self.bare_variant_uses[(tr_tok.line, tr_tok.col)] = (ret_d.module, ret_d.name)
                     return self.variant_constructor(ret_d, t.name, es.ret, tr_tok)
                 owners = self.variant_owners(t.name)
                 if len(owners) == 1:
                     only = self.table.get(owners[0])
                     if only is not None and only.kind == "enum" and t.name in only.variants:
+                        self.bare_variant_uses[(tr_tok.line, tr_tok.col)] = (only.module, only.name)
                         own = only.as_named(tuple(TypeParam(p) for p in only.type_params))
                         return self.variant_constructor(only, t.name, own, tr_tok)
             owners = self.variant_owners(t.name)
@@ -5150,6 +6394,8 @@ class Typer:
                 return self.construct_newtype(d, al, env, tr_tok, expected)
             if d.kind == "error" and called:
                 payload = getattr(d, "payload", None) or {}
+                if payload and fx.lowering_allocates("failure_payload"):
+                    self.eff.add("alloc", "proved", tr_tok)
                 seen_named = False
                 for a in self.arg_nodes(al):
                     ats = tokens(a)
@@ -5166,8 +6412,10 @@ class Typer:
                     ft_ = want if want is not None else at
                     if known(strip(ft_)) and isinstance(base_type(ft_), Named) and base_type(ft_).name in ("String", "Bytes", "List", "Map", "Set"):
                         self.eff.add("alloc", "proved", ats[0])      # an unbounded payload allocates (10.3, noalloc try)
-                return d.as_named()
-            if not called and not (d.name == "Void" and d.module == "fortis.prelude"):
+                return replace(FAILURE, failures=FailureSet(frozenset({d.as_named().interface_key()})))  # 10.3, X-805.
+            if not called and d.name == "Void" and d.module == "fortis.prelude":
+                return VOID
+            if not called:
                 # a type is not a value: there is no first-class type, so `let h = Host` names nothing a program can use
                 # (4.5's qualified forms are `Type.associated` and `Enum.Variant`; D-141). `Void` alone is also its one value (6.2)
                 self.typ("E-TYP-040", f"type `{d.name}` is used as a value: name a value, a constructor call, `{d.name}.associated(…)` or a variant", tr_tok,
@@ -5178,6 +6426,8 @@ class Typer:
             # every refinement type has `validate(value: Base) Outcome[Refined]` (6.3)
             sig = Sig("validate", [("value", t.base, "owned" if not self.is_int(t.base) else "")], t, None, ("try",), (), True)
             if called:
+                if fx.lowering_allocates("failure_payload"):
+                    self.eff.add("alloc", "proved", member)
                 self.call_decl, self.call_label = None, f"validate {t.show()}"
                 self.pending_call_expected = expected
                 return self.check_call(sig, al, env, {}, f"{t.show()}.validate", member)
@@ -5232,16 +6482,17 @@ class Typer:
                 if al is not None:
                     self.check_call(sig, al, env, mm, f"{t.show()}.validate", member)
                 return Named("Outcome", (t,))
-            if iv.CHECKED_RESULT_INTERVAL and d.name in INT_TYPES and m in ("add", "sub", "mul", "div", "rem") and al is not None and called:
+            if iv.CHECKED_RESULT_INTERVAL and d.module == "fortis.prelude" and d.name in INT_TYPES and m in ("add", "sub", "mul", "div", "rem", "shiftLeft", "shiftRight") and al is not None and called:
                 args = self.arg_nodes(al)
                 if len(args) == 2:
                     a_t, b_t = self.infer(self.arg_expr(args[0]), env), self.infer(self.arg_expr(args[1]), env)
                     ai, bi = self.interval_of(a_t), self.interval_of(b_t)
                     full = INT_TYPES[d.name]
-                    r = iv.arith({"add": "+", "sub": "-", "mul": "*", "div": "/", "rem": "%"}[m], ai, bi) if ai is not None and bi is not None else None
+                    r = iv.arith({"add": "+", "sub": "-", "mul": "*", "div": "/", "rem": "%", "shiftLeft": "<<", "shiftRight": ">>"}[m], ai, bi) if ai is not None and bi is not None else None
                     if r is not None:
                         clipped = iv.meet(r, full)
                         if clipped is not None:
+                            self.eff.imports(self.callee_summary(d, sig, self.method_label(d, m)), member, {"fail", "suspend"})
                             return Named("Outcome", (Refined(d.as_named(), clipped[0], clipped[1]),))
             if d.type_params and isinstance(t, Named) and t.args:
                 for p, a in zip(d.type_params, t.args):
@@ -5344,6 +6595,15 @@ class Typer:
         return result
 
     def construct(self, d: Decl, t: Type, al, env: Env, tok: Token, expected=None) -> Type:
+        if self.dc.implements_core_authority(d):
+            sources = self.dc.authority_sources(d)
+            if self.dc.std_module_name(d.module) or d.module != self.module or not sources:
+                self.eff_err("E-EFF-010", f"authority {d.name} has no source constructor here: use the runtime capability or its adapter's minting function (11.6)", tok,
+                             "authority minting provenance", "io", self.current_label or d.name, "LANG-11-07")
+            else:
+                self.eff.add("io", "proved", tok)
+                self.eff.needs_auth = True
+                self.eff.auth_paths |= sources
         if d.type_params and not (isinstance(t, Named) and t.args) and expected is not None:
             # a generic class's constructor takes its type arguments from the written type, else from the expected type,
             # and each argument is checked against them (6.10, 9.2, X-513; D-66)
@@ -5357,12 +6617,17 @@ class Typer:
                 self.rec("E-NAM-004", f"constructor of {d.name} is not callable here: field{'s' if len(hidden) > 1 else ''} {', '.join('`' + h + '`' for h in hidden)} not exported ({d.name} is declared in {d.module})",
                          "LANG-09-02", tok, {"name": d.name, "candidates": hidden})
         given: Dict[str, Token] = {}
+        local_fields = {}
+        local_proof = not d.has_cleanup
+        n_hand = len(self.handing)
+        has_callable = False
         mm = self.recv_subst(t, d) if isinstance(t, Named) and t.args else {"Self": t}
         infer_args = not (isinstance(t, Named) and t.args)
         for a in self.arg_nodes(al):
             ts = direct_tokens(a)
             e = self.arg_expr(a)
             if ts and ts[0].text == "...":
+                local_proof = False
                 pl = find(a, "place")
                 if pl is not None:
                     self.use_place(self.path_of_place(pl), tokens(a)[0], "move" if ts[1].text == "move" else "copy", env)
@@ -5427,11 +6692,34 @@ class Typer:
             if not self.has_free(ft):
                 self.expect(et, ft, tokens(e)[0], f"field `{f}`")
             self.note_field_closure(d, f, ft, et, tokens(e)[0])
+            declared = self.subst(d.fields[f][0], mm)
+            if isinstance(strip(et), FnT):
+                has_callable = True
+                literal = find(e, "lambda")
+                info = self.closure_info.get(id(literal)) if literal is not None else None
+                fn_token = next((t for t in direct_tokens(literal) if t.text == "fn"), None) if literal is not None else None
+                identity = f"{self.module}:{fn_token.line}:{fn_token.col}" if fn_token is not None else ""
+                safe = not strip(et).dynamic and not (isinstance(strip(declared), FnT) and strip(declared).dynamic) and strip(et).identity == identity and info is not None and not info['captures']
+                local_proof = local_proof and safe
+                local_fields[f] = et if safe else declared
+            else:
+                local_fields[f] = declared
+        self.hand_over(n_hand)                          # the value takes its fields (D-881)
         missing = [f for f, (ft, _, has_default) in d.fields.items() if f not in given and not has_default]
         if missing:
             self.typ("E-TYP-050", f"constructor of {d.name} lacks field{'s' if len(missing) > 1 else ''} {', '.join('`' + f + '`' for f in missing)}", tok, ", ".join(missing), "absent", d.name, "LANG-09-02")
         self.activate(tok, d.lifetime is not None, env)   # the constructor takes ownership of every argument (9.2); a lifetime class keeps the loans it stores (7.7)
-        return t if isinstance(t, Named) and t.args else d.as_named(tuple(self.widened(mm.get(tp, TypeParam(tp))) for tp in d.type_params))
+        result = t if isinstance(t, Named) and t.args else d.as_named(tuple(self.widened(mm.get(tp, TypeParam(tp))) for tp in d.type_params))
+        if self.dc.std_module_name(d.module) and not d.fields and self.dc.contains_authority(result):
+            self.eff_err("E-EFF-010", f"{d.name} cannot construct an authority-bearing handle without its value: use its declared factory (11.6)", tok,
+                         "authority minting provenance", "io", self.current_label or d.name, "LANG-11-07")
+        if local_proof and has_callable and len(local_fields) == len(d.fields):
+            saved, self.eff = self.eff, Summary()
+            for ft in local_fields.values(): self.charge_drop(ft, tok)
+            destruction, self.eff = self.eff, saved
+            result = dataclasses.replace(result, deferred=Deferred(Summary(), destruction))
+        self.check_interface_terms(d, result, tok)
+        return result
 
     def infer_lambda_captures(self, node, env: Env, expected):
         """Type a private probe activation to discover free places, then use the ordinary written-capture rules.
@@ -5541,6 +6829,7 @@ class Typer:
         kind = "fn once" if "once" in kinds else ("fn mut" if "mut" in kinds else "fn")
         cl = tree_mod.child(node, "captureList")
         captures: List[Tuple[str, str]] = []
+        owned_capture_types = []
         cap_loans = []
         linear_capture = False
         if cl is not None:
@@ -5560,6 +6849,8 @@ class Typer:
                     if mk == "copy" and known(strip(self.declared_type(pl, env))) and not self.dc.is_copyable(strip(self.declared_type(pl, env))):
                         self.own_err("E-OWN-002", f"`copy {path}` in a capture list: {strip(ct).show()} is not Copyable", ctok, path, "copy of a non-copyable place", "LANG-07-01")
                     captures.append((path, mk))
+                    if mk in ("move", "copy"):
+                        owned_capture_types.append(futures.forget_local_cleanup(ct))
                     root_tok = direct_tokens(pl)[0]
                     saved_f, self.facts = self.facts, Facts()
                     root_t = self.root_type(root_tok, env)          # the body sees the captured root by its declared type (facts stay outside)
@@ -5581,6 +6872,7 @@ class Typer:
             linear_capture = False
             for path, mk in captures:
                 if mk in ("alias", "editable") and self.use_ok:
+                    self.invalidate_local_cleanup(path, tokens(node)[0], env)
                     if self.res_stack:
                         self.reserve(path, mk, tokens(node)[0])
                     cap_loans.append(self.own.add_loan(path, mk, None, self.depth, tokens(node)[0].line))
@@ -5639,11 +6931,16 @@ class Typer:
                 elif pm != "owned" and self.is_bearing(pt):
                     self.own.holders[pn] = self.own.add_loan(pn, pm or "alias", pn, 0, tokens(node)[0].line)
             saved_parts, self.part_owners = self.part_owners, set()     # the body's bindings are its own (D-369)
+            # the lambda's parameters shadow the enclosing body's closures of the same name (11.3, D-903)
+            saved_closures, self.closures = self.closures, dict(self.closures)
+            for p in (find_all(lp, "lambdaParam") if lp is not None else []):
+                self.closures.pop(direct_tokens(p)[0].text, None)
             self.lambda_kind.append(kind)
             # the lambda body is a separate activation: its exits and defers are its own, and the places it writes are its
             # own (its invalidations are dropped from the log when it ends, D-74)
             outer_flow = (self.exit_frames, self.break_frames, self.defer_bodies, self.block_rest, self.linear_loops, len(iv.LOG))
             self.exit_frames, self.break_frames, self.defer_bodies, self.block_rest, self.linear_loops = [], [], [], [], []
+            outer_flight, self.in_flight = self.in_flight, []       # the body's unwinds leave the lambda only (D-881)
             outer_eff, self.eff = self.eff, Summary()
             for pt, pm in zip(params, modes):
                 if pm == "owned":
@@ -5654,6 +6951,7 @@ class Typer:
             if inferred_rt and not known(strip(rt)) and body_t is not None:
                 rt = self.widened(body_t)
             self.exit_frames, self.break_frames, self.defer_bodies, self.block_rest, self.linear_loops, log_mark = outer_flow
+            self.in_flight = outer_flight
             del iv.LOG[log_mark:]
             if isinstance(strip(rt), FnT):
                 # natively, a closure's function result is boxed: a Rust closure cannot name an `impl Fn` result
@@ -5667,12 +6965,20 @@ class Typer:
                 self.eff = lam_eff                       # a lambda's own claims are checked against its own summary
                 lam_eff.authorities = set(outer_eff.authorities) | {"enclosing"}   # it acts under the enclosing function's authorities (11.6)
                 lam_names = [direct_tokens(p)[0].text for p in find_all(lp, "lambdaParam")] if lp is not None else []
-                self.check_claims(Sig("lambda", [(n, t, "") for n, t in zip(lam_names, params)], rt, None, modifiers, lam_contracts, True), tokens(node)[0], "lambda")
+                self.check_claims(Sig("lambda", [(n, t, "") for n, t in zip(lam_names, params)], rt, None, modifiers, lam_contracts, True, failures=self.dc.failure_clause(tree_mod.child(node, "failureClause"))), tokens(node)[0], "lambda")
                 self.eff = outer_eff
             self.part_owners = saved_parts
+            self.closures = saved_closures
             self.ret_type, self.in_try, self.ctx, self.loop_labels, self.facts, self.own, self.depth, self.arg_mode, self.pending, self.carried, self.res_stack, self.carried_temps = saved
             self.optional_arguments = saved_optional
             self.optional_scopes = saved_scopes
+        outer_effects, self.eff = self.eff, Summary()
+        try:
+            for capture_type in owned_capture_types:
+                self.charge_drop(capture_type, tokens(node)[0])
+            destruction = self.eff
+        finally:
+            self.eff = outer_effects
         capture_origins = {(l.owner, l.mode) for l in cap_loans}
         # Moving a loan-carrying closure captures its environment too.
         for path, mk in captures:
@@ -5686,9 +6992,13 @@ class Typer:
         le = getattr(self, "last_closure_eff", None)
         if body is not None and le is not None and "pure" not in modifiers and not (set(le.effects) & set(fx.PURE_FORBIDS)):
             modifiers = tuple(modifiers) + ("pure",)   # a lambda literal's type carries its inferred purity (11.3: local summaries are inferred)
+        if body is not None and le is not None:
+            le.constrain(self.claim_constraints(Sig("lambda", [], rt, None, modifiers, lam_contracts, True)))
+            self.instantiate_terms(le, {}, tokens(node)[0], execute=False)
         fn_tok = next((t for t in direct_tokens(node) if t.text == "fn"), tokens(node)[0])
         self.lambda_modes[(fn_tok.line, fn_tok.col)] = tuple(modes)
-        return FnT(tuple(params), rt, kind, modifiers, "", False, f"{self.module}:{fn_tok.line}:{fn_tok.col}", tuple(modes), tuple(sorted(capture_origins)))
+        self.lambda_modifiers[(fn_tok.line, fn_tok.col)] = tuple(modifiers)
+        return FnT(tuple(params), rt, kind, modifiers, "", False, f"{self.module}:{fn_tok.line}:{fn_tok.col}", tuple(modes), tuple(sorted(capture_origins)), le.failures if le is not None else OPEN_FAILURES, Deferred(Summary(), destruction))
 
     @staticmethod
     def hole_tokens(tk: Token, k: int, src: str) -> List[Token]:
@@ -5718,7 +7028,10 @@ class Typer:
             if bad:
                 self.rec("E-TYP-040", f"interpolated `{src}` may {' and '.join(bad)}: an interpolated expression is evaluated once, in order, and is neither fallible nor suspending (3.6)", "LANG-03-06", tk,
                          {"expected_type": "an infallible, non-suspending expression", "actual_type": ", ".join(bad), "primary_span": "${" + src + "}"})
-            if known(t) and not self.dc.implements(t, "Displayable"):
+            display = self.operation_summary(t, "display", tk)
+            self.eff.imports(display, tk)
+            self.instantiate_terms(display, {}, tk)
+            if known(t) and self.bound_holds(t, Named("Displayable")) is False:
                 self.rec("E-TYP-040", f"interpolated `{src}` has type {t.show()}, which is not Displayable", "LANG-03-05", tk,
                          {"expected_type": "Displayable", "actual_type": t.show(), "primary_span": "${" + src + "}"})
 
@@ -5735,16 +7048,25 @@ class Typer:
         moving = any(isinstance(k, Token) and k.text == "move" for k in kids)
         scrut = next((c for c in kids if name(c) in ("expr", "place")), None)
         self.mark_consumed(scrut)                   # a `match` consumes its outcome itself (14)
-        st = strip(self.infer(scrut, env))
+        scrut_type = self.infer(scrut, env)
+        st = strip(scrut_type)
         if is_strlit(st): st = STRING_VIEW
         sp = self.path_of_place(scrut) if name(scrut) == "place" else self.path_of_expr(scrut)
+        # A consuming match transfers nested loans to its payload bindings, just as a lending temporary does.
+        # Keep their origins before releasing the consumed holder, including loans that an arm passes onward
+        # (7.3; X-802; D-402, D-768). Other holders of the same owner remain live.
+        scrut_loans = [l for l in self.carried if l.holder is None] if sp is None else []
         if sp is not None and moving:
             self.use_place(sp, tokens(scrut)[0], "move", env)
             self.own.move(sp)
+            if self.use_ok:
+                scrut_loans = [l for l in self.own.loans if l.holder == sp]
+                self.own.loans = [l for l in self.own.loans if l.holder != sp]
+                self.own.holders.pop(sp, None)
         owning = moving or sp is None
-        # a temporary scrutinee that lends (`match xs.get(0)`): the loans it carries are held by the arms' payload
-        # bindings, so the owner cannot change while an arm reads them (7.3; D-355)
-        scrut_loans = [l for l in self.carried if l.holder is None] if sp is None else []
+        if sp is None:
+            self.hand_on(scrut)                         # the match takes the value apart (R28)
+            self.charge_fresh(scrut_type, tokens(scrut)[0])
         handed: List[Loan] = []
         owned_arm = False
         kw = kids[0]
@@ -5785,7 +7107,11 @@ class Typer:
                 self.check_alternatives(pats, next((k for k in children(arm) if isinstance(k, Token) and k.text == "when"), None))
             cov, is_catch = set(), False
             for p in pats:
-                c, k = self.pattern(p, st, e, moving)
+                arm_st = replace(st, failures=FailureSet(failure_set(st).identities - covered, failure_set(st).open)) if core_name(st) == "Failure" else st
+                saved_owner = self.pattern_owner
+                self.pattern_owner = (owning, p if closed is not None and guard is None else None)
+                c, k = self.pattern(p, arm_st, e, moving)
+                self.pattern_owner = saved_owner
                 cov |= c
                 is_catch = is_catch or k
             arm_ivs = [i for i in (self.pattern_interval(p, st) for p in pats) if i is not None]   # the arm's ranges (9.8)
@@ -5809,7 +7135,8 @@ class Typer:
                         arm_holders.append(b)
             elif scrut_loans:
                 for b in bound:
-                    if b in e.vars and (self.is_bearing(e.vars[b].type) or self.holds_loan(e.vars[b].type)):
+                    if b in e.vars and (self.holds_loan(e.vars[b].type) or
+                                        (not moving or isinstance(scrut_type, LoanT)) and self.is_bearing(e.vars[b].type)):
                         for l in scrut_loans:
                             c = Loan(l.owner, l.mode, b, self.depth + 1, l.line, True, l.via, parent=l.parent)
                             self.own.loans.append(c)
@@ -5895,6 +7222,8 @@ class Typer:
                 outer_pending = self.pending
                 self.pending = None
                 t = self.infer(body_node, e, expected)
+                if not as_statement:
+                    self.hand_on(body_node)                # the match expression takes the arm's value (R28)
                 handed += self.handed_on(body_node, t)[len(self.carried):]   # what the arm's bindings lend; its calls' loans are carried already
                 owned_arm = owned_arm or self.owns_value(body_node, t, e) or self.has_owned_part(body_node)
                 self.branch_value(body_node, t, "=>")   # an expression arm is its `give` (9.8): the value is handed on (D-159)
@@ -5917,9 +7246,9 @@ class Typer:
         # exhaustiveness
         exhaustive = True
         if closed is not None:
-            if catch_all is not None:
+            if catch_all is not None and core_name(st) != "Failure":
                 self.rec("E-MAT-002", f"catch-all arm over the closed type {st.show()}: name every case instead", "LANG-09-05", catch_all, {"missing_variants": [], "arm_set": st.show()})
-            else:
+            elif catch_all is None:
                 missing = [v for v in closed if not self.covers(v, covered, st)]
                 exhaustive = not missing
                 for v in missing:
@@ -5965,8 +7294,8 @@ class Typer:
         inner: Optional[Type] = None
         if isinstance(st, OptionalT) and v == "present":
             inner = st.inner
-        elif isinstance(st, Named) and not st.package and st.name == "Outcome" and st.args and v == "success":
-            inner = st.args[0]
+        elif isinstance(st, Named) and not st.package and st.name == "Outcome" and st.args and v in ("success", "failure"):
+            inner = st.args[0] if v == "success" else replace(FAILURE, failures=failure_set(st))
         else:
             d = self.decl_of(st)
             if d is not None and d.kind == "enum" and v in d.variants and len(d.variants[v]) == 1:
@@ -6019,6 +7348,7 @@ class Typer:
         if isinstance(st, Refined):
             st = st.base
         if isinstance(st, Named):
+            if not st.package and st.name == "Failure" and not failure_set(st).open: return sorted(failure_set(st).identities)
             if not st.package and st.name == "Outcome": return ["success", "failure"]
             if not st.package and st.name == "Bool": return ["true", "false"]
             d = self.decl_of(st)
@@ -6042,10 +7372,13 @@ class Typer:
             return set(), False
         head = ts[0]
         if head.text == "_":
+            self.wildcard_drop(pat, st, head)
             return set(), True
         if head.text == "otherwise":
             if len(ts) >= 3:
                 env.set(ts[2].text, st, kind="pattern")
+            else:
+                self.wildcard_drop(pat, st, head)
             return set(), True
         if len(ts) == 1 and head.kind == "LOWER":
             env.set(head.text, st, kind="pattern")
@@ -6056,6 +7389,8 @@ class Typer:
                 self.typ("E-TYP-040", f"literal pattern {shown} against {wanted}", head, wanted, shown, "pattern")
             return {head.text}, False
         if name(children(pat)[0]) == "literal":
+            if tokens(pat)[0].kind == "DEC" and fx.lowering_allocates("decimal_literal"):
+                self.eff.add("alloc", "proved", tokens(pat)[0])
             lt = self.stamp_literal(literal_type(tokens(pat)[0]))
             if known(st):
                 a = STRING_VIEW if is_strlit(lt) else lt
@@ -6085,7 +7420,7 @@ class Typer:
         if head.text in ("success", "failure"):
             inner: Type = Unknown()
             if isinstance(st, Named) and not st.package and st.name == "Outcome" and st.args:
-                inner = st.args[0] if head.text == "success" else FAILURE
+                inner = st.args[0] if head.text == "success" else replace(FAILURE, failures=failure_set(st))
             elif known(st):
                 self.typ("E-TYP-040", f"`{head.text}` pattern against {st.show()}, which is not an Outcome", head, "Outcome[T]", st.show(), head.text)
             if not subs:
@@ -6098,14 +7433,15 @@ class Typer:
             if known(st) and core_name(st) != "Failure":
                 display_0, display_1 = diagnostic_types(st, Named("Failure"))
                 self.typ("E-TYP-040", f"`is` pattern against {display_0}, which is not a {display_1}", head, display_1, display_0, "is")
-            ename = ts[1].text
+            ei = 3 if len(ts) > 3 and ts[1].kind == "LOWER" and ts[2].text == "." else 1
+            ename = "".join(t.text for t in ts[1:ei+1])
             ed = self.table.get(ename)
             if ed is None or ed.kind != "error":
                 self.rec("E-NAM-001", f"`{ename}` is not a declared error", "LANG-04-05", ts[1], {"name": ename, "candidates": sorted(k for k, v in self.table.decls.items() if v.kind == "error")})
-            self.pattern_fields(pat, ed.payload if ed is not None else {}, env, moving, ts[1], ename)
+            self.pattern_fields(pat, ed.payload if ed is not None else {}, env, moving, ts[ei], ename)
             if "as" in words:
-                env.set(ts[words.index("as") + 1].text, FAILURE, kind="pattern")
-            return set(), False
+                env.set(ts[words.index("as") + 1].text, replace(FAILURE, failures=FailureSet(frozenset({ed.as_named().interface_key()}))) if ed is not None else FAILURE, kind="pattern")
+            return {ed.as_named().interface_key()} if ed is not None else set(), False
         if head.text == "(":
             items = st.items if isinstance(st, TupleT) else [Unknown()] * len(subs)
             if isinstance(st, TupleT) and len(items) != len(subs):
@@ -6122,6 +7458,8 @@ class Typer:
             keys = [t for t in ts if t.kind == "LOWER"]
             for k, p in zip(keys, subs):
                 self.pattern(p, fields.get(k.text, Unknown()), env, moving)
+            named = {k.text for k in keys}
+            self.left_out_drop([(f, fields[f]) for f in sorted(fields) if f not in named], head, "the record pattern")
             return set(), all(self.irrefutable(p) for p in subs)
         if head.kind == "UPPER":
             d = self.decl_of(st)
@@ -6131,7 +7469,7 @@ class Typer:
                     return set(), False
                 payload = dict(d.variants[head.text])
                 mm = self.recv_subst(st, d)
-                covs = self.pattern_fields(pat, {k: self.subst(v, mm) for k, v in payload.items()}, env, moving, head, f"{d.name}.{head.text}")
+                covs = self.pattern_fields(pat, {k: self.subst(v, mm) for k, v in payload.items()}, env, moving, head, f"{d.name}.{head.text}", drops_rest=f"the variant pattern `{head.text}`")
                 # D-79: a variant is covered by irrefutable payload patterns, or, for a one-field payload, by refutable
                 # ones that cover the field's cases together (`Flag(true)` and `Flag(false)`)
                 field_pats = self.field_patterns(pat)
@@ -6145,12 +7483,23 @@ class Typer:
                 if self.table.get(head.text) is None or self.table.get(head.text).as_named() != d.as_named():
                     self.typ("E-TYP-040", f"pattern {head.text} against {st.show()}", head, st.show(), head.text, "pattern")
                     return set(), False
+                self.class_pattern_uses.add((head.line, head.col))
                 if not moving:
                     self.rec("E-MAT-002", f"destructuring class {d.name} needs `match move` / `let … = move` (9.8)", "LANG-09-06", head, {"missing_variants": [], "arm_set": d.name})
                 if d.has_cleanup:
                     self.rec("E-MAT-002", f"class {d.name} has a cleanup and cannot be destructured", "LANG-09-06", head, {"missing_variants": [], "arm_set": d.name})
+                if self.foreign(d):
+                    # a class pattern names every field, so like the constructor it needs them all visible here (9.8; D-882)
+                    hidden = [f for f, (ft, exp, _) in d.fields.items() if not exp]
+                    if hidden:
+                        self.rec("E-NAM-004", f"class pattern {d.name}(…) is not usable here: field{'s' if len(hidden) > 1 else ''} {', '.join('`' + h + '`' for h in hidden)} not exported ({d.name} is declared in {d.module})",
+                                 "LANG-09-02", head, {"name": d.name, "candidates": hidden})
                 mm = self.recv_subst(st, d)
+                saved_owner = self.pattern_owner
+                if not moving or d.has_cleanup:
+                    self.pattern_owner = (False, None)      # the destructure is refused already (E-MAT-002)
                 self.pattern_fields(pat, {k: self.subst(v[0], mm) for k, v in d.fields.items()}, env, moving, head, d.name, require_all=True)
+                self.pattern_owner = saved_owner
                 # D-79: a class destructure always matches only when every field pattern is irrefutable
                 return set(), all(fp is None or self.irrefutable(fp) for fp in self.field_patterns(pat))
             if known(st):
@@ -6162,6 +7511,23 @@ class Typer:
                             env.set(b, Unknown("pattern binding"), kind="pattern")
             return set(), False
         return set(), False
+
+    def wildcard_drop(self, pat, st: Type, tok: Token):
+        """A `_` or a bare `otherwise` binds nothing, so in a pattern that owns what it matches (an owning `match`, a
+        destructuring `let`) it destroys the value or part it matches: a linear one is lost, E-OBL-001, at the top level
+        or nested (9.8: `_` only for non-linear fields; D-976). A `Failure` is discharged there, as an `is` arm without
+        `as` discharges it (10.5), so the function must be `recovers` (10.4; D-979), and a catch-all arm over a closed
+        type is E-MAT-002 already."""
+        owning, reported = self.pattern_owner
+        if not owning:
+            return
+        if known(strip(st)) and core_name(strip(st)) == "Failure":
+            self.discharges.append({"line": tok.line, "kind": "wildcard over a failure"})   # discharged: recovers effect (D-979)
+            self.eff.add("recovers", "proved", tok)
+            return
+        if pat is reported or not known(strip(st)) or not self.is_linear(st):
+            return
+        self.obl_err("E-OBL-001", f"`{tok.text}` matches the linear value {strip(st).show()} and binds nothing, so it is destroyed here without being consumed: bind it to a name and consume it (`_` and `otherwise` discard only non-linear values; 9.8)", tok, f"{tok.line}:{tok.col}", "wildcard pattern")
 
     def range_pattern(self, rp, st: Type) -> Tuple[Set[str], bool]:
         """A range pattern (9.8, X-517): over the integer types only, with the bounds of a refinement (X-512). An
@@ -6284,8 +7650,9 @@ class Typer:
         pfs = find(pat, "patternFields")
         return [find(pf, "pattern") for pf in children(pfs) if name(pf) == "patternField"] if pfs is not None else []
 
-    def pattern_fields(self, pat, fields: Dict[str, Type], env: Env, moving: bool, tok: Token, label: str, require_all=False) -> List[Tuple[Set[str], bool]]:
-        """Bind each field pattern; return each typed field pattern's (covered cases, is catch-all) in order (D-79)."""
+    def pattern_fields(self, pat, fields: Dict[str, Type], env: Env, moving: bool, tok: Token, label: str, require_all=False, drops_rest: Optional[str] = None) -> List[Tuple[Set[str], bool]]:
+        """Bind each field pattern; return each typed field pattern's (covered cases, is catch-all) in order (D-79). With
+        `drops_rest` (a variant pattern), each payload field the pattern leaves out is matched by `_` (9.8; D-986)."""
         covs: List[Tuple[Set[str], bool]] = []
         pfn = find(pat, "patternFields")
         pfs = [c for c in children(pfn) if name(c) == "patternField"] if pfn is not None else []    # its own, not a nested pattern's
@@ -6312,7 +7679,25 @@ class Typer:
             missing = [f for f in names_ if f not in seen]
             if missing:
                 self.typ("E-TYP-050", f"destructure of {label} lacks field{'s' if len(missing) > 1 else ''} {', '.join(missing)}", tok, ", ".join(missing), "absent", label, "LANG-09-06")
+        if drops_rest is not None:
+            self.left_out_drop([(f, fields[f]) for f in names_ if f not in seen], tok, drops_rest)
         return covs
+
+    def left_out_drop(self, rest: List[Tuple[str, Type]], tok: Token, what: str):
+        """A payload or record field that a variant or record pattern leaves out (a bare `Has`, `Both(a: a)`, `{ n: n }`)
+        is matched by `_` (9.8, X-876; D-986): in a pattern that owns what it matches it is destroyed, so a linear one is
+        E-OBL-001 and a `Failure` is discharged, adding `recovers` (10.4; D-979), as `_` written out would be."""
+        if not self.pattern_owner[0]:
+            return
+        for fname, ft in rest:
+            s = strip(ft)
+            if not known(s):
+                continue
+            if core_name(s) == "Failure":
+                self.discharges.append({"line": tok.line, "kind": "left-out failure field"})   # discharged: recovers effect (D-986)
+                self.eff.add("recovers", "proved", tok)
+            elif self.is_linear(ft):
+                self.obl_err("E-OBL-001", f"{what} leaves out the linear field `{fname}` ({s.show()}), so it is destroyed here without being consumed: a left-out field is matched by `_`; name it in the pattern and consume it (9.8)", tok, f"{tok.line}:{tok.col}", fname)
 
     def names_in(self, pat) -> List[str]:
         out = []
@@ -6406,7 +7791,18 @@ class Typer:
         stmts = [c for c in children(block) if name(c) == "statement"]
         for i, st in enumerate(stmts):
             self.block_rest = stmts[i + 1:]          # what runs after a `defer` registered here, before it (D-75)
-            self.statement(st, e)
+            if not self.inert_statement(st):
+                self.drop_risk(None)
+            frame = self.drops
+            if frame is not None:
+                frame["stack"].append({key for key, _ in self.own.cleanups.values()})
+            outer_tag = self.begin_statement()
+            try:
+                self.statement(st, e)
+            finally:
+                if frame is not None:
+                    frame["stack"].pop()
+            self.end_statement(outer_tag)         # the statement's temporaries are destroyed at its end (7.9; R28)
             self.temporaries_escape(st)
             self.own.end_statement()
             self.pending = None
@@ -6421,6 +7817,9 @@ class Typer:
             for p, (tok, d) in list(self.own.obligations.items()):
                 if d >= self.depth:
                     del self.own.obligations[p]
+            for p, (_, d) in list(self.own.cleanups.items()):
+                if d >= self.depth:
+                    del self.own.cleanups[p]      # every path left the block through an exit that charged it (X-822)
         self.own.end_block(self.depth)
         del self.deferred[n_deferred:]           # the block's defers have run at its exit (12.1)
         self.guards = [g for g in self.guards if g[1] < self.depth]
@@ -6475,7 +7874,13 @@ class Typer:
             if not self.in_test_code:
                 # `expect` is test code (14; D-414): outside a `test` or `property` body it has no meaning
                 self.typ("E-TYP-120", "`expect` outside a `test` or `property` body: it is test code, with no meaning in production code (14)", tokens(inner)[0], "a test or property body", self.current_label or "a function body", "expect", "LANG-14-04")
-            self.condition(find(inner, "expr"), env)
+            words = [t.text for t in direct_tokens(inner)]
+            if "fails" in words:
+                self.expect_failure(inner, env)
+            elif words[-3:-1] == ["matches", "snapshot"]:
+                self.snapshot_value(inner, env)
+            else:
+                self.condition(find(inner, "expr"), env)
         elif n == "exprStmt":
             self.expr_statement(inner, env)
         elif n == "block":
@@ -6484,6 +7889,25 @@ class Typer:
             for c in children(inner):
                 if name(c) == "expr":
                     self.infer(c, env)
+
+    def snapshot_value(self, inner, env: Env):
+        """`expect value matches snapshot "name"` compares a `String`, a `List[String]` (its lines joined by `\\n`) or a
+        `Displayable` value's display text (14, X-859); anything else is E-TYP-040. The value is read, not consumed."""
+        e = find(inner, "expr")
+        tk = tokens(e)[0]
+        t = concrete(strip(self.infer(e, env)))
+        kind = snapshot_kind(t)
+        if kind is None and known(t):
+            if self.bound_holds(t, Named("Displayable")) is False:
+                self.rec("E-TYP-040", f"a snapshot compares a String, a List[String] or a Displayable value; `{source_text(e)}` has type {t.show()} (14)", "LANG-14-07", tk,
+                         {"expected_type": "String, List[String] or Displayable", "actual_type": t.show(), "primary_span": source_text(e)})
+                kind = "invalid"
+            else:
+                kind = "display"
+                display = self.operation_summary(t, "display", tk)
+                self.eff.imports(display, tk)
+                self.instantiate_terms(display, {}, tk)
+        self.snapshot_kinds[(tokens(inner)[0].line, tokens(inner)[0].col)] = kind or "display"
 
     def temporaries_escape(self, st):
         """A future that keeps a loan of a temporary argument may not outlive it (12.3): the temporary ends with its
@@ -6571,9 +7995,40 @@ class Typer:
             return
         t = self.infer(e, env)
         if self.is_linear(t) and self.path_of_expr(e) is None:
+            self.hand_on(e)                          # reported here, as the statement's own result (R28)
             self.obl_err("E-OBL-001", f"the {strip(t).show()} produced here is dropped at the end of the statement; consume it (or fail, or recover, catch, match, bind it)", tokens(e)[0], f"{tokens(e)[0].line}:{tokens(e)[0].col}", "statement result")
         elif known(strip(t)) and strip(t) not in (VOID, NEVER) and not self.is_linear(t) and find(e, "matchExpr") is None and not self.ignorable_call(e):
             self.typ("E-TYP-140", f"the value of this statement ({strip(t).show()}) is unused: write `discard` to drop it (5.5)", tokens(e)[0], "Void or `discard`", strip(t).show(), "expression statement", "LANG-05-08")
+
+    def expect_failure(self, node, env):
+        """An outcome assertion consumes the outer outcome before implied propagation (14, X-771)."""
+        expr = tree_mod.child(node, "expr")
+        self.mark_consumed(expr)
+        ops = region_operators(expr)
+        if ops: self.regions.append({"ops": ops, "checked": []})
+        try:
+            t = strip(self.infer(expr, env))
+            self.hand_on(expr)                      # the failure expectation consumes the outcome (14; R28)
+        finally:
+            region = self.regions.pop() if ops else None
+        if region is not None and region["checked"]: t = Named("Outcome", (t,))
+        tok = tokens(expr)[0]
+        if not (isinstance(t, Named) and not t.package and t.name == "Outcome" and t.args):
+            self.typ("E-TYP-040", "`expect ... fails` requires a resolved Outcome", tok, "Outcome", t.show(), "failure expectation", "LANG-14-02")
+        else:
+            # A success must be droppable too: an assertion must not silently lose a linear success value.
+            if self.is_linear(t.args[0]):
+                self.typ("E-TYP-040", "a failure expectation cannot discard a linear success value; match the outcome", tok, "Outcome with a non-linear success", t.show(), "failure expectation", "LANG-14-02")
+            path = self.path_of_expr(expr)
+            self.consume(path)
+            if path is not None:
+                self.use_place(path, tok, "move", env)
+                self.own.move(path)
+        tr = tree_mod.child(node, "typeRef")
+        if tr is not None:
+            error = self.dc.resolve_type(self.dc.type_of_ref(tr))
+            if error is not None and (error.kind != "error" or tree_mod.child(tr, "typeArgs") is not None or tree_mod.child(tr, "refinement") is not None):
+                self.typ("E-TYP-040", "a failure expectation names an error declaration", tokens(tr)[0], "error declaration", error.kind, "failure expectation", "LANG-14-02")
 
     def test_region(self, node) -> set:
         """The operators of a checked region that a test body's arithmetic starts here (14, 6.4; X-345): integer
@@ -6617,7 +8072,7 @@ class Typer:
         if sig is not None and "try" not in sig.modifiers:
             return t                                  # a function that returns an Outcome it built is not a failing call
         self.consume(path)
-        self.eff.add("fail", "proved", tok)
+        self.eff.fails_with(failure_set(s), tok)
         self.unwind_point(tok, "or fail", env)
         if self.defer_depth:
             self.def_err("E-DEF-001", "a failing call inside a deferred block: there is no outcome to propagate to (12.1)", tok, "or fail")
@@ -6634,6 +8089,8 @@ class Typer:
         if level.text not in LOG_LEVELS:
             return True                             # the names layer reports the level (E-NAM-001)
         self.eff.add("io", "proved", level)           # the diagnostic plane, as `report` (10.6, 11.6)
+        if fx.lowering_allocates("diagnostic_log"):
+            self.eff.add("alloc", "proved", level)
         args = self.arg_nodes(al)
         if len(args) != 1 or any(t.text in (":", "...") for t in direct_tokens(args[0])):
             self.typ("E-TYP-040", f"`log.{level.text}` takes one message", level, "one StringView argument", f"{len(args)} arguments", f"log.{level.text}")
@@ -6696,6 +8153,8 @@ class Typer:
                     else:
                         self.use_place(local, tokens(e)[0], "read", env)
                 self.consume(self.path_of_expr(e))
+                self.hand_on(e)                          # the caller takes the value (R28)
+                self.note_future_return(t)
                 if self.ret_type is not None:
                     self.expect_return(t, self.ret_type, tokens(e)[0], "returned value")
                     self.loan_into_owned(t, self.ret_type, tokens(e)[0], "the returned value")
@@ -6706,12 +8165,14 @@ class Typer:
             elif self.ret_type is not None and known(self.ret_type) and self.ret_type != VOID:
                 display_0, display_1 = diagnostic_types(self.ret_type, Named("Void"))
                 self.typ("E-TYP-040", f"bare `return` in a function returning {display_0}", ts[0], display_0, display_1, "return", "LANG-05-05")
+            self.leave_flight(ts[0], "return", env)      # the operands in flight in every statement it leaves (D-935)
             self.linear_loop_exit(0, ts[0], "return")
             self.report_open(0, "at this return")
             return
         if word == "give":
             self.pending = None
             t = self.branch_infer(e, env)
+            self.hand_on(e)                               # the expression takes the value (R28)
             handed = self.handed_on(e, t)                 # the loans the value carries out of the branch (7.3; D-355)
             owned = self.owns_value(e, t, env) or self.has_owned_part(e)
             self.branch_value(e, t, "give")
@@ -6731,6 +8192,7 @@ class Typer:
         if word == "recover":
             self.pending = None
             t = self.branch_infer(e, env)
+            self.hand_on(e)                               # the catch expression takes the value (R28)
             handed = self.handed_on(e, t)
             owned = self.owns_value(e, t, env) or self.has_owned_part(e)
             self.branch_value(e, t, "recover")
@@ -6761,6 +8223,7 @@ class Typer:
                 target = ts[1].text if len(ts) > 1 else None
                 frame = next((f for f in reversed(self.break_frames) if target is None or f[0] == target), None)
                 if frame is not None:
+                    self.leave_flight(ts[0], word, env, depth=frame[1])   # the operands in flight inside the loop (D-935)
                     self.linear_loop_exit(frame[1] + (word == "continue"), ts[0], word)
                     self.report_open(frame[1] + 1, f"at this {word}")
                 if frame is not None and word == "break":
@@ -6771,7 +8234,10 @@ class Typer:
             return
         if word == "report":
             self.eff.add("io", "proved", ts[0])              # report has the io effect (10.6)
+            if fx.lowering_allocates("diagnostic_report"):
+                self.eff.add("alloc", "proved", ts[0])
             t = strip(self.infer(e, env))
+            self.hand_on(e)                          # `report` consumes the failure (10.6; R28)
             rp = self.path_of_expr(e)
             if rp is not None:
                 self.use_place(rp, tokens(e)[0], "move", env)
@@ -6788,10 +8254,19 @@ class Typer:
             return
         if word == "discard":
             t = self.infer(e, env)
-            if isinstance(strip(t), Named) and strip(t).name == "Future" and self.path_of_expr(e) is None and not [m for m in find_all(e, "markerExpr") if tokens(m)[0].text in ("editable", "move")]:
+            self.hand_on(e)                          # `discard` destroys the value itself, charged below (5.5; R28)
+            if self.path_of_expr(e) is None and self.cold_future(e, strip(t)):
+                self.charge_drop(t, ts[0])
                 return                              # a never-polled future: the one linear value that may be discarded (12.3)
             if self.is_linear(t):
-                self.obl_err("E-OBL-001", f"`discard` of a linear value ({strip(t).show()}): a linear value is consumed, never discarded (5.5)", ts[0], f"{ts[0].line}:{ts[0].col}", self.path_of_expr(e) or "discarded value", "LANG-05-08")
+                # a failure has its own consumers (10.4, 10.6, D-908)
+                f = self.path_of_expr(e) or "f"
+                # `recover` belongs to a `catch` block: a match arm's failure binding is offered the other consumers (D-927)
+                recover = ", or `recover` in its `catch`" if f in self.catch_bound else ""
+                ways = f": consume the failure instead, `report {f}`, `fail {f}`{',' if recover else ' or'} `fail annotate(move {f}, \"...\")`{recover}" if core_name(strip(t)) == "Failure" else ""
+                if core_name(strip(t)) == "Future" and self.path_of_expr(e) is None:
+                    ways = ": a never-polled future may be discarded only when it comes straight from an async call that took no linear value (12.3): await it, or consume that value before the call"
+                self.obl_err("E-OBL-001", f"`discard` of a linear value ({strip(t).show()}): a linear value is consumed, never discarded (5.5){ways}", ts[0], f"{ts[0].line}:{ts[0].col}", self.path_of_expr(e) or "discarded value", "LANG-05-08")
             if self.path_of_expr(e) is None or find(e, "markerExpr") is not None:
                 self.charge_drop(t, ts[0])          # a discarded value of the statement's own is destroyed here (7.9, 11.3; D-393)
             return
@@ -6863,16 +8338,31 @@ class Typer:
     def let(self, inner, env: Env):
         ts = direct_tokens(inner)
         words = [t.text for t in ts]
-        pat = next((c for c in children(inner) if name(c) == "pattern"), None)
+        pat = next((c for c in children(inner) if name(c) in ("pattern", "destructurePattern")), None)
         if pat is not None:
             pl = next((c for c in children(inner) if name(c) == "place"), None)
-            pt = strip(self.place_type(pl, env)) if pl is not None else Unknown()
             if pl is not None:
+                pt = strip(self.place_type(pl, env))
                 pp = self.path_of_place(pl)
                 self.use_place(pp, tokens(pl)[0], "move", env)
                 if self.use_ok:
                     self.own.move(pp)
+            else:
+                expr = next((c for c in children(inner) if name(c) == "expr"), None)
+                value = self.infer(expr, env)
+                pt = strip(value)
+                self.loan_into_owned(value, pt, tokens(expr)[0], "destructure")
+                pp = self.path_of_expr(expr)
+                if pp is not None and self.is_bearing(value) and find(expr, "markerExpr") is None:
+                    self.own_err("E-OWN-001", "destructuring an existing place needs move or copy", tokens(expr)[0], pp, "marker required", "LANG-07-01")
+                if pp is None:
+                    self.hand_on(expr)                   # the pattern takes the value apart (R28)
+                    self.charge_fresh(value, tokens(expr)[0])
+                self.coalesced_marker(expr, value, "destructure")
+                self.settle_element()
+            saved_owner, self.pattern_owner = self.pattern_owner, ("let", None)
             self.pattern(pat, pt, env, moving=True)
+            self.pattern_owner = saved_owner
             bad = self.let_refutable(pat, pt) if known(pt) else None
             if bad is not None:
                 # a `let` destructures a class, tuple or record: its pattern matches every value (5.1; D-243)
@@ -6911,6 +8401,8 @@ class Typer:
             if t == OptionalT(NEVER):
                 self.typ("E-TYP-040", f"`let {nm.text} = null` needs a type annotation", nm, "T?", "null", nm.text, "LANG-06-08")
             self.set_fact(nm.text, have)
+        self.hand_on(e)                                  # the binding takes the value (R28)
+        t = carry_failures(t, have, erase=mutable, inferred=ann is None)
         if self.borrows_value(have):
             self.check_temporary_borrows(e)
         self.own.reinit(nm.text)
@@ -6923,7 +8415,7 @@ class Typer:
         if self.has_owned_part(e) and (isinstance(have, LoanT) or self.holds_loan(have)):
             self.part_owners.add(nm.text)
         if self.lent(have) is None or nm.text in self.part_owners:
-            self.charge_drop(t if ann is not None else have, nm)   # dropping what the binding owns runs its cleanup (11.3; D-393, D-400)
+            self.defer_drop(nm.text, t if ann is not None else have, nm, self.depth)   # dropping what the binding owns runs its cleanup (11.3; D-393, D-400; X-822)
         if isinstance(strip(t), Named) and strip(t).name == "MutexGuard":
             self.guards.append((nm.text, self.depth, nm))
         if find(e, "markerExpr") is None and not isinstance(have, LoanT) and not (isinstance(strip(have), Named) and strip(have).name in ("StringView", "BytesView", "ListView", "ListCursor")):
@@ -6946,6 +8438,8 @@ class Typer:
             self.closures[binding] = self.last_closure
             if self.last_closure.get("linear"):
                 self.own.obligations[binding] = (tokens(e)[0], self.depth)   # a linear closure is called exactly once (8.3)
+        if find(e, "lambda") is None:
+            self.closures.pop(binding, None)          # a binding that is not a lambda shadows an earlier closure (D-903)
         self.last_closure = None
         self.keep_nested(binding, self.depth, t, e)   # a loan inside an optional, a tuple or a record (7.3; D-348)
         for l in self.carried:                       # a `from` result or view: the kept loan is held by the binding (7.6)
@@ -6979,6 +8473,16 @@ class Typer:
             return self.infer(e, env, expected=target)
         finally:
             self.branch_target = was
+
+    def check_element_marker(self, e, have: Type, want: Optional[Type], env: Env):
+        """An aggregate does not take an existing owner implicitly (7.5, X-754)."""
+        path = self.path_of_expr(e)
+        function_name = path is not None and env.lookup(root_of(path)) is None and (decl := self.table.get(path)) is not None and decl.kind == "func"
+        if function_name or path is None or not self.is_bearing(have) or find(e, "markerExpr") is not None:
+            self.owned_into_lent(have, want, e, env)
+            return
+        choice = f"`move {path}`" + (f" or `copy {path}`" if self.dc.is_copyable(strip(have)) else "")
+        self.own_err("E-OWN-001", f"aggregate element `{path}` is an existing ownership-bearing place: write {choice} to transfer an owned value, or `alias {path}` to keep a loan", tokens(e)[0], path, "marker required", "LANG-07-01")
 
     def settle_element(self):
         """An aggregate element has finished. A `move` is consumed now, so the next element cannot drop the marker
@@ -7071,6 +8575,11 @@ class Typer:
         path = self.path_of_place(pl)
         self.pending = None
         rt = self.infer(e, env, expected=target_t)
+        self.hand_on(e)                                   # the place takes the value (R28)
+        if op.text == "=" and not self.own.is_moved(path):
+            # the value the place held is dropped (5.1), through whatever place it is: a field or an element reached
+            # through an `editable` parameter as much as a local (11.3; D-957)
+            self.charge_drop(self.declared_type(pl, env), op)
         if self.borrows_value(rt):
             self.check_temporary_borrows(e)
         if len(ts) == 1 and self.has_owned_part(e) and (isinstance(rt, LoanT) or self.holds_loan(rt)):
@@ -7218,7 +8727,11 @@ class Typer:
                 if li[0] <= top:
                     elem = Refined(INT, li[0], top)      # the index has the interval of the range (5.3, 6.3)
         else:
-            st = strip(self.infer(src, env) if name(src) != "place" else self.place_type(src, env))
+            src_type = self.infer(src, env) if name(src) != "place" else self.place_type(src, env)
+            st = strip(src_type)
+            if name(src) != "place" and self.path_of_expr(src) is None:
+                self.hand_on(src)                       # the loop walks the value and owns it (R28)
+                self.charge_fresh(src_type, tokens(src)[0])
             forwarded = self.collection_representation(st)
             if forwarded is not None:
                 nd, st = forwarded
@@ -7364,9 +8877,15 @@ class Typer:
                     self.obs_exit("success", head_tok, "the end of the body")
         else:
             e = find(body, "expr")
+            if not self.inert_tokens(tokens(e)):
+                self.drop_risk(None)
             self.carried_temps = []
             recording = self.lends_result(ret)                   # the parts of a `from` result are judged by their types (D-381)
+            outer_tag = self.begin_statement()                   # an expression body is the statement `return e` (R28)
             t = self.infer(e, env, expected=ret)
+            self.hand_on(e)
+            self.end_statement(outer_tag)
+            self.note_future_return(t)
             # the body's value is returned: a future in it that borrows a temporary outlives it (12.3; D-31)
             temps, self.carried_temps = self.carried_temps, []
             self.temporaries_kept(temps)
@@ -7387,24 +8906,67 @@ class Typer:
     def params_env(self, sig: Sig, env: Env) -> Env:
         e = Env(env)
         for pn, pt, mode in sig.params:
-            e.set(pn, pt, mutable=False, kind={"editable": "editable", "owned": "owned"}.get(mode.lstrip("."), "param"))
+            kind = {"editable": "editable", "owned": "owned"}.get(mode.lstrip("."), "param")
+            if mode == "" and isinstance(strip(pt), FnT) and strip(pt).kind == "fn mut":
+                kind = "editable"
+            e.set(pn, futures.parameter_type(pt, pn), mutable=False, kind=kind)
         return e
 
     # ---- module ------------------------------------------------------------------------
+    def effect_declarations(self, mtree):
+        key = id(mtree)
+        if key not in self.module_declarations:
+            self.module_declarations[key] = tree_mod.declarations(mtree)
+        return self.module_declarations[key]
+
+    def effect_units(self, mtree):
+        return ([('decl', d.name) for d in self.table.decls.values() if d.module == self.module]
+                + [('implement', i) for i, b in enumerate(self.table.implement_blocks) if b[2] == self.module]
+                + [('test', i) for i, d in enumerate(self.effect_declarations(mtree)) if d['kind'] in ('test', 'property')])
+
     def run(self, mtree):
-        """Two passes over the module: the first computes every body's summary with callees at their
-        written claims, the second re-types with the computed summaries and reports (the fixed point of
-        11.3 for the finite effect set converges in two rounds for non-recursive modules; recursion keeps
-        the written claims)."""
-        del iv.LOG[:]                       # the invalidation log is per module check (D-74)
-        saved_records = list(self.records)
+        """Resolve reads once, then close only changed callers in SCC dependency order."""
+        del iv.LOG[:]
+        saved = len(self.records)
         self.final_pass = False
-        self.run_once(mtree)
-        del self.records[len(saved_records):]
+        self.summaries.clear()
+        work = Worklist()
+        root = (id(self.dc.lib), self.module)
+        self.effect_modules[root] = (self.dc, self.summaries)
+        self.effect_required.add(root)
+        contexts, jobs = {}, []
+        while True:
+            for key in sorted(self.effect_required - contexts.keys()):
+                home, summaries = self.effect_modules[key]
+                typer = self if key == root else Typer(home)
+                tree = mtree if key == root else home.lib.modules[home.module_name].tree
+                typer.effect_modules = self.effect_modules
+                typer.effect_required = self.effect_required
+                typer.effect_worklist = work
+                typer.summaries = summaries
+                typer.final_pass = False
+                contexts[key] = (typer, tree)
+                for unit in typer.effect_units(tree):
+                    assert work.add() == len(jobs)
+                    jobs.append((key, unit))
+            job = work.next()
+            if job is None:
+                break
+            key, unit = jobs[job]
+            typer, tree = contexts[key]
+            saved_records = len(typer.records)
+            work.begin(job)
+            typer.run_once(tree, unit=unit)
+            work.finish()
+            del typer.records[saved_records:]
+        self.summary_evaluations = {(key[1], unit): count for (key, unit), count in zip(jobs, work.evaluations)}
+        for typer, _ in contexts.values():
+            typer.effect_worklist = None
+        del self.records[saved:]
         self.final_pass = True
         return self.run_once(mtree)
 
-    def run_once(self, mtree, check_mixins=True):
+    def run_once(self, mtree, check_mixins=True, unit=None):
         self.elaborations = []
         for imp in tree_mod.imports(mtree):
             path = ".".join(imp["path"])
@@ -7415,7 +8977,7 @@ class Typer:
                     d = self.table.get(m)
                     if d is not None and d.module == path and not d.exported and d.kind != "unknown":
                         self.rec("E-NAM-004", f"{path} does not export `{m}`", "LANG-04-05", imp["token"], {"name": m, "candidates": sorted(k for k, v in self.table.decls.items() if v.module == path and v.exported)})
-        for d in [d for d in self.table.decls.values() if d.module == self.module]:
+        for d in [d for d in self.table.decls.values() if d.module == self.module and (unit is None or unit == ("decl", d.name))]:
             self.check_storage_decl(d)
             if d.kind == "func" and d.sig is not None:
                 if d.exported:
@@ -7435,6 +8997,8 @@ class Typer:
                     self.check_defaults([c for c in children(ap) if name(c) == "param"], {pn: pt for pn, pt, _ in d.aspect["params"]}, f"aspect {d.name}")
             elif d.kind in ("class", "enum"):
                 self_t = d.as_named(tuple(TypeParam(p) for p in d.type_params))
+                if not d.type_params:
+                    self.check_interface_terms(d, self_t, self.dc.tok_of(d))
                 if d.lifetime is not None:
                     self.own_err("E-OWN-053", f"{d.name} declares the lifetime parameter `{d.lifetime}`: stored loans are not in Language 1.0 (7.7, X-137); own the value, copy it, hold a Shared, or pass it to each call", self.dc.tok_of(d), d.name, "stored loan", "LANG-07-06")
                 for fname, (ft, exp, _) in d.fields.items():
@@ -7501,7 +9065,7 @@ class Typer:
                             # cleanup is a method: the authority it uses is one its class holds in a field (11.6, X-270; D-173)
                             self.eff_err("E-EFF-010", f"cleanup {d.name} performs I/O, but {d.name} holds no Authority in a field: a cleanup uses the authority its class holds (11.6)",
                                          self.eff.sites.get("io", tokens(cl)[0]), "an Authority field", "io", f"cleanup {d.name}", "LANG-11-07")
-                        self.summaries[f"cleanup {d.name}"] = self.eff      # contributes to every function that may drop the type (11.3)
+                        self.publish_summary(f"cleanup {d.name}", self.eff)      # contributes to every function that may drop the type (11.3)
                         self.self_type, self.ret_type, self.ctx = None, None, []
                 for mname, sig in d.methods.items():
                     if d.exported and sig.exported:
@@ -7559,7 +9123,9 @@ class Typer:
                         self.check_exported_sig(sig, f"{d.name}.{mname}", self.dc.tok_of(d))
                     self.check_param_defaults(sig, f"{d.name}.{mname}")
                     self.param_default_tparams(sig, list(d.type_params) + list(sig.type_params))
-        for blk in self.table.implement_blocks:
+        for i, blk in enumerate(self.table.implement_blocks):
+            if unit is not None and unit != ("implement", i):
+                continue
             iface, target, module, node = blk
             if module != self.module:
                 continue
@@ -7572,8 +9138,8 @@ class Typer:
                     self.param_default_tparams(sig, list(getattr(tdecl, "type_params", []) or []) + list(sig.type_params))
                     if sig.body is not None:
                         self.run_body(sig, target, sig.receiver or "self", tokens(head)[0], f"method {target.name}.{sig.name}")
-        for d in tree_mod.declarations(mtree):
-            if d["kind"] in ("test", "property"):
+        for i, d in enumerate(self.effect_declarations(mtree)):
+            if (unit is None or unit == ("test", i)) and d["kind"] in ("test", "property"):
                 self.run_test_body(d["node"], d["kind"], d["token"])       # 14: test bodies are typed like try bodies
         return self.records
 
@@ -7587,16 +9153,66 @@ class Typer:
         words = [t.text for t in ts]
         rows = [c for c in children(node) if name(c) == "caseRow"]
         self.row_name, self.row_uses = None, {}
+        self.row_source_types = {}
+        for row in rows:
+            lit = tree_mod.child(row, "recordLit")
+            fields = [c for c in children(lit) if name(c) == "ident"]
+            values = [c for c in children(lit) if name(c) == "expr"]
+            for field, value in zip(fields, values):
+                ts_ = tokens(value)
+                if len(ts_) != 1 or ts_[0].kind not in ("STR", "RAW", "INT", "FLOAT", "DEC", "BYTES") and ts_[0].text not in ("true", "false"):
+                    continue
+                hint = concrete(literal_type(ts_[0]))
+                if isinstance(hint, Refined): hint = hint.base
+                nm = tokens(field)[0].text
+                if nm in self.row_source_types and self.row_source_types[nm] != hint:
+                    hint = Unknown("mixed row sources")
+                self.row_source_types[nm] = hint
         if kind == "test" and "as" in words:
             self.row_name = words[words.index("as") + 1]
             env.set(self.row_name, Unknown("test row"), mutable=False, kind="let")
+        self.authority_scope = set()
+        if kind == "test":
+            from checker.testing import test_capability
+            seen = set()
+            names = {self.row_name} if self.row_name is not None else set()
+            pl = tree_mod.child(node, "paramList")
+            for param in children(pl) if pl is not None else []:
+                if name(param) != "param": continue
+                pts = direct_tokens(param)
+                pt = find(param, "paramType")
+                t = self.dc.type_of(find(pt, "type")) if pt is not None else Unknown("test parameter")
+                cap = test_capability(self.dc, t)
+                plain = pt is not None and not direct_tokens(pt) and pts and pts[0].kind == "LOWER" and not any(x.text in ("=", "...") for x in pts)
+                if cap is None or cap in seen or not plain or pts[0].text in names:
+                    reason = f"test parameter {t.show()} must have a distinct name and supported capability type, without a mode or default (14)"
+                    self.dc.rec("E-TST-002", reason, "LANG-14-06", pts[0] if pts else tok, {"type": t.show(), "reason": reason})
+                if cap is not None:
+                    seen.add(cap)
+                    self.eff.authorities.add(cap)
+                    self.authority_scope.add(t.interface_key())
+                if pts and pts[0].kind == "LOWER":
+                    pn = pts[0].text
+                    names.add(pn)
+                    env.set(pn, t, mutable=False, kind="param")
+                    if cap is not None:
+                        self.own.holders[pn] = self.own.add_loan(pn, "alias", pn, 0, pts[0].line)
         if kind == "property":
+            minimum_input = 1
             pl = find(node, "paramList")
             for p in ([c for c in children(pl) if name(c) == "param"] if pl is not None else []):
                 pts = direct_tokens(p)
                 pt = find(p, "paramType")
                 if pt is not None and pts and pts[0].kind == "LOWER":
-                    env.set(pts[0].text, self.dc.type_of(find(pt, "type")), mutable=False, kind="param")
+                    parameter_type = self.dc.type_of(find(pt, "type"))
+                    from checker.testing import checked_domain, minimum_size, MAX_SIZE
+                    try:
+                        minimum_input += minimum_size(checked_domain(self.dc, parameter_type))
+                        if minimum_input > MAX_SIZE:
+                            raise ValueError(f"minimum input size exceeds generation bound {MAX_SIZE}")
+                    except ValueError as error:
+                        self.dc.rec("E-TST-001", str(error), "LANG-14-05", pts[0], {"type": parameter_type.show(), "reason": str(error)})
+                    env.set(pts[0].text, parameter_type, mutable=False, kind="param")
         self.self_type, self.self_mode = None, "self"
         self.ret_type, self.in_try, self.ctx, self.loop_labels = VOID, True, ["function"], []
         blk = [c for c in children(node) if name(c) == "block"][-1]
@@ -7612,7 +9228,7 @@ class Typer:
             self.test_body = False
             self.in_test_code = False
             self.row_name, self.row_uses = None, {}
-        self.summaries[self.current_label] = self.eff         # a test's effects, as a body's (the IR and its validator read it)
+        self.publish_summary(self.current_label, self.eff)         # a test's effects, as a body's (the IR and its validator read it)
         self.self_type, self.ret_type, self.ctx = None, None, []
 
     def note_row_use(self, prim, pfs, expected) -> None:
@@ -7661,6 +9277,11 @@ class Typer:
 
     def run_mixin_body(self, mixin: Decl, owner: Decl, sig: Sig, self_t: Named):
         """Keep lexical names and source locations in the mixin's module, and self in the application's (9.6)."""
+        saved_publish = self.effect_publish_enabled
+        if mixin.module != self.module:
+            # Reads keep their lexical identities. Only the applied method's final
+            # summary is published under the applying module, after restoring it.
+            self.effect_publish_enabled = False
         saved = self.dc, self.table, self.module, self.aliases, self.records, self.summaries
         dc = self.dc
         # The applying module need not be imported anywhere. Make its identity-resolved declarations
@@ -7682,15 +9303,12 @@ class Typer:
                               if label.startswith(("function ", "method ", "cleanup ")) and "::" not in label else label: summary
                               for label, summary in self.summaries.items()}
             summary_key = (id(dc.lib), mixin.module)
-            if summary_key not in self.mixin_summaries:
-                # A helper in the body's own module keeps ordinary local effect inference. Do not recurse
-                # into that module's mixin applications while seeding its ordinary function/method summaries.
-                seed = Typer(dc)
-                seed.final_pass = False
-                seed.run_once(lm.tree, check_mixins=False)
-                seed.run_once(lm.tree, check_mixins=False)
-                self.mixin_summaries[summary_key] = dict(seed.summaries)
-            self.summaries.update(self.mixin_summaries[summary_key])
+            # Lexical helpers share the ordinary worklist. Reads below subscribe this
+            # application to their summaries, including a dependency discovered later.
+            if summary_key not in self.effect_modules:
+                self.effect_modules[summary_key] = (dc, {})
+            self.effect_required.add(summary_key)
+            self.summaries.update(self.effect_modules[summary_key][1])
         saved_copy_refused, self.copy_refused = self.copy_refused, set()
         saved_conversions, self.conversions = self.conversions, {}
         saved_positions = None
@@ -7722,13 +9340,17 @@ class Typer:
                 dc.session.loaded.pop(app_key, None)
             else:
                 dc.session.loaded[app_key] = saved_app
-        self.summaries[label] = summary
+        self.effect_publish_enabled = saved_publish
+        self.publish_summary(label, summary)
         for record in records:
             record["message"] += f" (mixin {mixin.name} applied to {owner.module}.{owner.name})"
             self.records.append(record)
 
     def run_body(self, sig: Sig, self_t: Optional[Named], mode: str, head_tok: Token, label: str):
         """Type one body; the owner's and the method's `where` bounds are in force while it is typed (6.10)."""
+        if sig.node is not None and sig.contracts:
+            at = tokens(sig.node)[0]
+            self.function_modifiers[(at.line, at.col)] = sig.modifiers
         saved_bounds = self.dc.tparam_bounds
         bounds: Dict[str, Set[str]] = {}
         owner = self.decl_of(self_t) if self_t is not None else None
@@ -7751,35 +9373,47 @@ class Typer:
             self.tparams_in_scope, self.where_in_scope = saved_scope
 
     def _run_body(self, sig: Sig, self_t: Optional[Named], mode: str, head_tok: Token, label: str):
+        self.drops = {"pending": {}, "hit": set(), "runs": set(), "stack": []}
+        self.in_flight, self.handing, self.temps_reported = [], [], set()   # each body's temporaries are its own (R28)
+        self.linear_futures, self.call_sites = set(), {}
         self.facts = Facts()
         self.own = Owners()
         self.depth = 0
         self.eff = Summary()
         self.fresh = set()
+        # a closure binding is known by name only within the body that binds it: a parameter of another function
+        # with the same name is a different callable, whose effects are its declared type's (11.3, D-903)
+        self.closures = {}
         self.discharges = []
         self.reported = set()
         self.current_label = label
+        self.current_pure = "pure" in self.expanded_mods(sig)
         self.editable_params = {pn for pn, pt, pmode in sig.params if pmode.lstrip(".") == "editable"}
         for pn, pt, pmode in sig.params:
             if pmode in ("", "editable") and self.is_bearing(pt):
-                self.own.holders[pn] = self.own.add_loan(pn, "editable" if pmode == "editable" else "alias", pn, 0, head_tok.line)   # a parameter is a path to its caller's owner (7.3)
+                self.own.holders[pn] = self.own.add_loan(pn, "editable" if pmode == "editable" or (isinstance(strip(pt), FnT) and strip(pt).kind == "fn mut") else "alias", pn, 0, head_tok.line)   # a parameter is a path to its caller's owner (7.3)
             elif pmode.lstrip(".") == "owned" and self.is_linear(pt):
                 self.own.obligations[pn] = (head_tok, 0)       # an owned linear parameter is owed by the callee (10.2)
         self.self_type, self.self_mode = self_t, mode
         self.ret_type, self.in_try, self.ctx, self.loop_labels = sig.ret, "try" in self.expanded_mods(sig), ["function"], []
         self.eff.authorities = self.authority_params(sig)
+        self.authority_scope = self.authority_keys(sig) | (self.receiver_authority_keys(self_t) if self_t is not None and sig.receiver is not None else set())
+        if self.is_entry_main(label):
+            self.authority_scope |= fx.AUTHORITIES
         self.schema, self.caps_calls, self.schema_unknown = None, 0, False
-        self.apply_aspects(sig, head_tok, label)
+        aspect_chain = self.prepare_aspects(sig, label)
         self.facts, self.own, self.depth = Facts(), Owners(), 0
         self.temporary_values, self.temporary_borrows = set(), []
         self.part_owners, self.owned_parts, self.coalesced_places = set(), set(), {}
         for pn, pt, pmode in sig.params:
             if pmode in ("", "editable") and self.is_bearing(pt):
-                self.own.holders[pn] = self.own.add_loan(pn, "editable" if pmode == "editable" else "alias", pn, 0, head_tok.line)
+                self.own.holders[pn] = self.own.add_loan(pn, "editable" if pmode == "editable" or (isinstance(strip(pt), FnT) and strip(pt).kind == "fn mut") else "alias", pn, 0, head_tok.line)
             elif pmode.lstrip(".") == "owned" and self.is_linear(pt):
                 self.own.obligations[pn] = (head_tok, 0)
             if pmode.lstrip(".") == "owned":
-                self.charge_drop(pt, head_tok)   # the function owns the argument and may drop it (7.9, 11.3; D-393)
+                self.defer_drop(pn, futures.parameter_type(pt, pn), head_tok, 0)   # the function owns the argument and may drop it (7.9, 11.3; D-393; X-822)
+        if self.current_aspects:
+            self.drop_risk(None)              # an aspect's code runs around the body while the parameters are owned
         if mode == "owned self" and self_t is not None:
             self.charge_drop(self_t, head_tok)
             owner = self.decl_of(self_t)
@@ -7791,7 +9425,10 @@ class Typer:
             elif self.is_linear(self_t):
                 self.obligate("self", head_tok)
         self.body(sig.body, self.params_env(sig, Env()), sig.ret, head_tok, label)
-        self.summaries[label] = self.eff
+        self.settle_drops()
+        self.apply_aspects(sig, head_tok, label, aspect_chain)
+        self.eff.constrain(self.claim_constraints(sig))
+        self.publish_summary(label, self.eff)
         if self.final_pass:
             self.check_claims(sig, head_tok, label)
         self.self_type, self.ret_type, self.ctx = None, None, []

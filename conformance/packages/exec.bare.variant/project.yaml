@@ -1,0 +1,9 @@
+schema: fortis.project/v1
+name: exec.bare.variant
+version: 0.1.0
+entry: main
+exports: []
+lint:
+  level: strict
+dependencies:
+  fortis: "1.0"

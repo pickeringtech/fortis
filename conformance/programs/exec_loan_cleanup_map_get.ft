@@ -46,7 +46,7 @@ func main(out: Console) {
   let console = Shared.create(move out)
   let mut m: Map[String, Token] = Map.default()
   m.set("k" as String, Token(label: "mapped" as String, console: console.retain()))
-  let d = Token(label: "spare" as String, console: console.retain())
+  let d = Token(label: "spare", console: console.retain())
   lookUp(console, m, d)
   sameBlock(console)
   console.print("end")

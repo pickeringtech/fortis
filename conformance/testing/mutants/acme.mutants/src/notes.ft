@@ -1,0 +1,8 @@
+import fortis.host { Console }
+
+export func announce(console: Console, n: Int) {
+  console.print("start")
+  if n > 0 {
+    console.print("positive")
+  }
+}

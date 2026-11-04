@@ -1,0 +1,78 @@
+// accept
+// requires: runtime
+// execute: cleanup tmp|cleanup own|cleanup local|-- call|cleanup tmp|cleanup own|cleanup local|-- constructor|cleanup own|cleanup tmp|cleanup local|-- temporary first|cleanup tmp|cleanup own|cleanup local|-- tuple|cleanup tmp|cleanup own|cleanup local|-- same level|end
+// execute-trace: drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|loans-end|drop Resource
+// D-918: when a statement unwinds, the values it made and has not handed on (its temporaries and the operands of a
+// call, a constructor or a tuple already evaluated) are destroyed newest first, from one creation order, before the
+// block's locals. A temporary made inside a later operand dies before an earlier operand, and an earlier temporary
+// after a later operand, on every backend (7.9, 11.3).
+// covers: LANG-11-01, LANG-11-03
+import fortis.host { Console }
+
+export error Bad {
+    code: "demo.bad"
+}
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Pair {
+    r: Resource
+    n: Int
+}
+
+try func risky() Int {
+    fail Bad()
+}
+
+func take(r: owned Resource, n: Int) Int => n
+func two(r: Resource, n: Int) Int => n
+func take2(n: Int, r: owned Resource, m: Int) Int => m
+func take3(r: owned Resource, s: Resource, n: Int) Int => n
+
+try func call(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    let k = take(Resource(label: "own", console: c.retain()), two(Resource(label: "tmp", console: c.retain()), risky() or fail))
+    return k
+}
+
+try func constructor(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    let p = Pair(r: Resource(label: "own", console: c.retain()), n: two(Resource(label: "tmp", console: c.retain()), risky() or fail))
+    return p.n
+}
+
+try func temporaryFirst(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    let k = take2(two(Resource(label: "tmp", console: c.retain()), 1), Resource(label: "own", console: c.retain()), risky() or fail)
+    return k
+}
+
+try func tuple(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    let t = (Resource(label: "own", console: c.retain()), two(Resource(label: "tmp", console: c.retain()), risky() or fail))
+    return t.1
+}
+
+try func sameLevel(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    return take3(Resource(label: "own", console: c.retain()), Resource(label: "tmp", console: c.retain()), risky() or fail)
+}
+
+recovers func main(out: Console) {
+    let console = Shared.create(move out)
+    let a = call(console.retain()) or recover 0
+    console.print("-- call")
+    let b = constructor(console.retain()) or recover 0
+    console.print("-- constructor")
+    let d = temporaryFirst(console.retain()) or recover 0
+    console.print("-- temporary first")
+    let e = tuple(console.retain()) or recover 0
+    console.print("-- tuple")
+    let f = sameLevel(console.retain()) or recover 0
+    console.print("-- same level")
+    console.print("end")
+}

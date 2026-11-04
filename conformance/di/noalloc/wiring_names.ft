@@ -1,8 +1,8 @@
 // execute: 23|23
 // SP-08 provenance under noalloc, the variant whose events also carry the consumer's name as a bounded String: the
 // elaborated wiring of wiring_provenance.ft (`fortisc elaborate conformance/di/noalloc/wiring_provenance.ft`) with
-// that one change, written by hand. The experiment records what the checkers, the plan step and the allocator
-// probe say about the noalloc handler whose wiring records it.
+// that one change, written by hand. Its records queue their own bytes (X-814), so `handle` allocates and is not
+// `noalloc` (D-902); the di check confirms that both checkers refuse that claim.
 import fortis.host { Host, Clock, Supervisor, Capabilities }
 
 export class Rates {
@@ -31,7 +31,7 @@ export class Calculator {
 
 
 
-noalloc async func handle(app: owned ProductionApplication, clock: owned Shared[Clock], n: Int<0..1000>) Int {
+async func handle(app: owned ProductionApplication, clock: owned Shared[Clock], n: Int<0..1000>) Int {
   let c = app.calculator()
   await clock.sleep(1ms)
   return c.apply(n)

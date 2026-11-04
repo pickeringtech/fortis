@@ -1,0 +1,21 @@
+// accept
+// requires: runtime
+// execute: 1
+// execute-trace: drop Token
+// reports: log:message=drop 1
+// covers: LANG-06-08, LANG-07-04
+import fortis.host { Console }
+class Token {
+  n: Int
+  cleanup(editable self) { log.info("drop ${self.n}") }
+}
+func main(console: Console) {
+  let x: (Token?)? = present(present(Token(n: 1)))
+  match move x {
+    present(y) => { match move y {
+      present(t) => { console.print("${t.n}") }
+      null => { console.print("inner absent") }
+    } }
+    null => { console.print("outer absent") }
+  }
+}

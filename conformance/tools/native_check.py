@@ -68,6 +68,31 @@ def src_of(p):
     return open(os.path.join(ROOT, p), encoding="utf-8").read()
 
 
+def optional_layer_cases(root, table, runner=run_split):
+    """Compile and execute the shared LR layer oracle, independently of interpreter output."""
+    from pathlib import Path
+    folder = Path(root) / "build/shared-runtime/optional_layers"
+    folder.mkdir(parents=True, exist_ok=True)
+    cases = json.loads(Path(table).read_text(encoding="utf-8"))
+    expected = {}
+    for case in cases:
+        path = folder / (case["name"] + ".ft")
+        path.write_text(case["input"]["source"], encoding="utf-8")
+        expected[str(path)] = "|".join(case["expect"])
+    observed = parse(runner("native", list(expected), timeout=300))
+    rows = []
+    for path, want in expected.items():
+        result = observed.get(path, {})
+        actual = result.get("observed")
+        evidence = result.get("evidence", "")
+        problems = [] if actual == want else [f"expected {want!r}, observed {actual!r}"]
+        if "rustc=generated_checked" not in evidence:
+            problems.append("missing compiled native execution evidence")
+        rows.append({"path": path, "kind": "shared", "agree": not problems,
+                     "problems": problems, "audit": result.get("audit", ""), "evidence": evidence})
+    return rows
+
+
 def main(argv):
     only = argv[argv.index("--only") + 1] if "--only" in argv else None
     interp = {r["path"]: r for r in json.load(open(os.path.join(ROOT, "conformance", "execution", "results.json"), encoding="utf-8"))["results"]}
@@ -139,6 +164,13 @@ def main(argv):
         ev = acc.get(p, {}).get("evidence", "")
         problems = [o] if bad else ([] if "rustc=generated_checked" in ev and "proved" not in ev else [f"evidence: {ev!r}"])
         rows.append({"path": p, "kind": "accept", "agree": not problems, "problems": problems, "audit": acc.get(p, {}).get("audit", ""), "evidence": ev})
+    if only is None or "optional" in only or "d815" in only:
+        shared = optional_layer_cases(ROOT, os.path.join(ROOT, "tests/cases/runtime/optional_layers.json"))
+        rows.extend(shared)
+        print(f"shared optional layers: {len(shared)} cases, {sum(x['agree'] for x in shared)} match the LR oracle")
+    if only is None or "output" in only:
+        from output_check import check as check_output
+        rows.extend(check_output())
     for x in rows:
         if not x["agree"] and ("-v" in argv or True):
             print(f"DISAGREE {x['kind']} {x['path']}")

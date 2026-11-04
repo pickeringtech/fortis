@@ -1,0 +1,20 @@
+[
+  {"name":"integer_singleton","input":{"op":"generate","seed":42,"domain":{"kind":"int","lo":"7","hi":"7"}},"expect":7},
+  {"name":"unsigned_singleton","input":{"op":"generate","seed":1,"domain":{"kind":"int","lo":"18446744073709551615","hi":"18446744073709551615"}},"expect":"18446744073709551615"},
+  {"name":"empty_text","input":{"op":"generate","seed":0,"domain":{"kind":"string","lo":0,"hi":0}},"expect":""},
+  {"name":"refined_integer_shrinks","input":{"op":"shrink","value":77,"domain":{"kind":"int","lo":"10","hi":"100"}},"expect":[10,44,61,69,73,75,76]},
+  {"name":"negative_integer_shrinks","input":{"op":"shrink","value":-7,"domain":{"kind":"int","lo":"-10","hi":"-2"}},"expect":[-2,-5,-6]},
+  {"name":"minimum_integer_stops","input":{"op":"shrink","value":10,"domain":{"kind":"int","lo":"10","hi":"100"}},"expect":[]},
+  {"name":"text_keeps_length","input":{"op":"shrink","value":"bc","domain":{"kind":"string","lo":2,"hi":4}},"expect":["ac","ba"]},
+  {"name":"list_keeps_length","input":{"op":"shrink","value":[true,true],"domain":{"kind":"list","lo":2,"hi":4,"item":{"kind":"bool"}}},"expect":[[false,true],[true,false]]},
+  {"name":"tuple_exact_arity","input":{"op":"valid","value":{"tuple":[true,false]},"domain":{"kind":"tuple","items":[{"kind":"bool"}]}},"expect":false},
+  {"name":"boolean_is_not_integer","input":{"op":"valid","value":true,"domain":{"kind":"int","lo":"0","hi":"10"}},"expect":false},
+  {"name":"text_out_of_domain","input":{"op":"valid","value":"","domain":{"kind":"string","lo":1,"hi":4}},"expect":false},
+  {"name":"malformed_bytes","input":{"op":"valid","value":{"bytes":"0"},"domain":{"kind":"bytes","lo":0,"hi":4}},"expect":false},
+  {"name":"record_exact_fields","input":{"op":"valid","value":{"a":true,"b":false},"domain":{"kind":"record","fields":[["a",{"kind":"bool"}]]}},"expect":false},
+  {"name":"newtype_shrinks_representation","input":{"op":"shrink","value":3,"domain":{"kind":"newtype","name":"Count","value":{"kind":"int","lo":"1","hi":"3"}}},"expect":[1,2]},
+  {"name":"class_shrinks_fields","input":{"op":"shrink","value":{"size":3},"domain":{"kind":"class","name":"Drink","fields":[["size",{"kind":"int","lo":"1","hi":"3"}]]}},"expect":[{"size":1},{"size":2}]},
+  {"name":"optional_empty_domain","input":{"op":"generate","seed":123,"domain":{"kind":"optional","item":{"kind":"empty"}}},"expect":null},
+  {"name":"enum_terminating_variant","input":{"op":"generate","seed":123,"domain":{"kind":"enum","name":"Tree","variants":[["Leaf",{"kind":"record","fields":[]}],["Branch",{"kind":"empty"}]]}},"expect":{"variant":"Leaf","fields":{}}},
+  {"name":"enum_rejects_unknown_variant","input":{"op":"valid","value":{"variant":"Unknown","fields":{}},"domain":{"kind":"enum","name":"Choice","variants":[["Yes",{"kind":"record","fields":[]}]]}},"expect":false}
+]

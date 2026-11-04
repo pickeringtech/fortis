@@ -1,5 +1,5 @@
 // Recursive calls: fib(36) with wrapping arithmetic.
-import fortis.host { Host }
+import fortis.host { Console }
 
 pure func fib(n: Int) Int {
   if n < 2 {
@@ -8,7 +8,6 @@ pure func fib(n: Int) Int {
   return Int.wrappingAdd(fib(Int.wrappingSub(n, 1)), fib(Int.wrappingSub(n, 2)))
 }
 
-export func main(args: List[String]) Void {
-  let caps = Host.capabilities()
-  caps.console.print("${fib(36)}")
+func main(console: Console) {
+  console.print("${fib(36)}")
 }

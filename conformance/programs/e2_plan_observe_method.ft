@@ -1,0 +1,7 @@
+// reject: E-EFF-030
+// covers: LANG-11-03
+observation Trace {}
+class Worker {
+  @observe(Trace)
+  noalloc func work(self) {}
+}

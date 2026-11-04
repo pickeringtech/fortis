@@ -25,7 +25,8 @@ import pilot.ledger.date { Date, DateSyntax, DateRange }
 import pilot.ledger.account { AccountClass, AccountName, AccountProblem, BadAccountName }
 import pilot.ledger.amount { Amount, AmountSyntax, BadCommodityCode, Commodities, CommodityCode, TooPrecise, parseAmount, parseCommodityCode }
 import pilot.ledger.journal { Flag, PostingDraft, TransactionDraft }
-import pilot.ledger.diagnostic { Diagnostic, Diagnostics, Problem, settle }
+import pilot.ledger.diagnostic { Diagnostics, Problem }
+import pilot.ledger.tests.fixtures { parsedForTest, parserSample, rendered }
 
 // The header of the transaction being read.
 class Header {
@@ -412,40 +413,8 @@ pure func unexpectedRefusal(f: Failure, text: StringView) Refusal {
   return Refusal(problem: Unexpected, detail: "\"${text}\" could not be read (${f.code})")
 }
 
-// Parses a journal for a test: the failures in the sink are settled before anything else can fail, so that no
-// failure is left behind on a failing path.
-pure try recovers func parsedForTest(text: StringView) ParsedJournal {
-  let mut sink: List[Failure] = List.default()
-  let parsed = parseJournal(text, editable sink)
-  discard settle(move sink)
-  return parsed or fail
-}
-
-// A small, well-formed journal used by the tests below.
-const sample = """commodity GBP 2
-commodity JPY 0
-account assets:bank
-account assets:cash
-account expenses:food
-account income:salary
-
-; salary arrives
-2026-01-01 * Salary for January #work
-  assets:bank        2,000.00 GBP
-  income:salary     -2,000.00 GBP
-
-2026-01-02 Lunch #food #weekday
-  expenses:food         12.50 GBP
-  assets:cash
-"""
-
-// The diagnostics of a parse, rendered, in line order.
-pure func rendered(parsed: ParsedJournal) List[String] {
-  return parsed.diagnostics.inLineOrder().map(fn(d: Diagnostic) String => d.render())
-}
-
 test "a well-formed journal parses without problems" {
-  let parsed = parsedForTest(sample)
+  let parsed = parsedForTest(parserSample)
   expect parsed.diagnostics.count() == 0
   expect parsed.commodities.count() == 2
   expect parsed.accounts.count() == 4
@@ -487,7 +456,7 @@ test "one malformed line, one problem" cases {
   "account again":   { line: "account assets:cash", code: "account.duplicate" }
   "stray posting":   { line: "  assets:cash  1.00 GBP", code: "posting.outside_transaction" }
 } as row {
-  let text: String = "${sample}\n${row.line}\n"
+  let text: String = "${parserSample}\n${row.line}\n"
   let parsed = parsedForTest(text)
   let problems = rendered(parsed)
   expect problems.count() == 1
@@ -507,7 +476,7 @@ test "malformed postings remove their transaction and nothing else" cases {
   "account":         { posting: "expenses::food  12.00 GBP", code: "account.bad_name" }
   "overflow":        { posting: "expenses:food  99999999999999999999 GBP", code: "amount.overflow" }
 } as row {
-  let text: String = "${sample}\n2026-01-03 Dinner\n  ${row.posting}\n  assets:cash\n"
+  let text: String = "${parserSample}\n2026-01-03 Dinner\n  ${row.posting}\n  assets:cash\n"
   let parsed = parsedForTest(text)
   let problems = rendered(parsed)
   expect problems.count() == 1
@@ -518,7 +487,7 @@ test "malformed postings remove their transaction and nothing else" cases {
 }
 
 test "every malformed line is reported once and parsing goes on" {
-  let text: String = "${sample}\n2026-02-30 Bad date\n  expenses:food  1.00 GBP\n  assets:cash\n\n2026-01-05 Fine\n  expenses:food  x GBP\n  assets:cash  y GBP\n\n2026-01-06 Also fine\n  expenses:food  3.00 GBP\n  assets:cash\n"
+  let text: String = "${parserSample}\n2026-02-30 Bad date\n  expenses:food  1.00 GBP\n  assets:cash\n\n2026-01-05 Fine\n  expenses:food  x GBP\n  assets:cash  y GBP\n\n2026-01-06 Also fine\n  expenses:food  3.00 GBP\n  assets:cash\n"
   let parsed = parsedForTest(text)
   let problems = rendered(parsed)
   expect problems.count() == 3
@@ -531,7 +500,7 @@ test "every malformed line is reported once and parsing goes on" {
 }
 
 test "comments are ignored everywhere" {
-  let text: String = "// header comment\n# another\n${sample}\n2026-01-07 Snack\n  ; a note inside\n  expenses:food  1.00 GBP ; trailing\n  assets:cash\n"
+  let text: String = "// header comment\n# another\n${parserSample}\n2026-01-07 Snack\n  ; a note inside\n  expenses:food  1.00 GBP ; trailing\n  assets:cash\n"
   let parsed = parsedForTest(text)
   expect parsed.diagnostics.count() == 0
   expect parsed.drafts.count() == 3
@@ -550,7 +519,7 @@ test "pending flag and windows line ends" {
 
 property "blank lines between transactions change nothing" forall (gap: Int<1..4>) {
   let separator = repeat("\n", gap)
-  let text: String = "${sample}${separator}2026-01-09 Tea\n  expenses:food  1.00 GBP\n  assets:cash\n"
+  let text: String = "${parserSample}${separator}2026-01-09 Tea\n  expenses:food  1.00 GBP\n  assets:cash\n"
   let parsed = parsedForTest(text)
   expect parsed.diagnostics.count() == 0
   expect parsed.drafts.count() == 3

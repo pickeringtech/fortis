@@ -3,7 +3,7 @@ use fortis_testkit::Json;
 use fortis_types::types::{Type, named, named_args};
 
 fn callable(modifiers: Vec<String>, ret: Type, params: Vec<Type>) -> Type {
-    Type::Fn { params, ret: Box::new(ret), kind: "fn".into(), modifiers,
+    Type::Fn { deferred: Default::default(), failures: None, params, ret: Box::new(ret), kind: "fn".into(), modifiers,
         origin: String::new(), dynamic: false, identity: String::new(),
         param_modes: vec![], capture_origins: vec![] }
 }

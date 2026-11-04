@@ -1,0 +1,2 @@
+order total 12
+order total 30

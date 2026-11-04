@@ -1,0 +1,71 @@
+// The execution budget's unit (LR 14, X-870): one step per call of a function, method, closure or cleanup written
+// in the program, and one per pass of a loop written in it (each test of a `while` condition, each iteration of
+// `for` and `loop`); the test's own body and the library take none. Steps per test: while 12, recursion 6, ranges
+// and lists 7, methods and closures 5 (the library's `map` counts only its lambda's three calls), cleanup 4: 34.
+// tests/cases/testing/step_budget.json runs it on all three runners with FORTIS_TEST_STEPS near those counts.
+func spin(n: Int<0..1000000>) Int {
+    let mut i = 0
+    while i < n {
+        i = i + 1
+    }
+    return i
+}
+
+func depth(n: Int<0..100>) Int {
+    if n == 0 {
+        return 0
+    }
+    return Int.wrappingAdd(depth(n - 1), 1)
+}
+
+class Box {
+    label: String
+    func size(self) Int {
+        return self.label.byteCount()
+    }
+}
+
+class Guard {
+    name: String
+    cleanup(editable self) {
+        let mut k = 0
+        loop {
+            k = Int.wrappingAdd(k, 1)
+            if k == 3 {
+                break
+            }
+        }
+    }
+}
+
+test "while" {
+    expect spin(10) == 10
+}
+
+test "recursion" {
+    expect depth(5) == 5
+}
+
+test "ranges and lists" {
+    let mut total = 0
+    for i in 1..4 {
+        total = total + i
+    }
+    for x in List.of(1, 2, 3) {
+        total = total + x
+    }
+    expect total == 16
+}
+
+test "methods and closures" {
+    let b = Box(label: "abc")
+    let add = fn[alias b](n: Int) Int => Int.wrappingAdd(n, b.size())
+    expect add(1) == 4
+    let nums = List.of(1, 2, 3)
+    expect nums.map(fn(x: Int) Int => Int.wrappingAdd(x, x)) == List.of(2, 4, 6)
+}
+
+test "cleanup" {
+    let g = Guard(name: "g")
+    expect g.name == "g"
+}

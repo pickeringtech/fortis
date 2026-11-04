@@ -1,0 +1,43 @@
+// reject: E-EFF-001 (at the marked lines)
+// covers: LANG-11-03
+// D-956: destroying a `dynamic Getter` value is charged as a foreign cleanup (possible alloc, io, mutate and nondet;
+// not block, which X-875 keeps out of a dynamic value), whether it is bound, discarded or a temporary receiver, so
+// each `pure` function is E-EFF-001 (LR 11.3).
+import fortis.host { Console }
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+interface Getter {
+    pure func get(self) Int
+}
+
+implement Getter for Resource {
+    export pure func get(self) Int => 2
+}
+
+pure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())
+pure func mkD(src: Resource, label: String) dynamic Getter => mk(src, label)
+
+pure func bound(src: Resource) Int {
+    let d = mkD(src, "bound")  // reject: E-EFF-001
+    return 3
+}
+
+pure func discarded(src: Resource) Int {
+    discard mkD(src, "discarded")  // reject: E-EFF-001
+    return 3
+}
+
+pure func temporary(src: Resource) Int => mkD(src, "temporary").get()  // reject: E-EFF-001
+
+func main(out: Console) {
+    let console = Shared.create(move out)
+    let src = Resource(label: "src", console: console.retain())
+    console.print("-- bound ${bound(src)}")
+    console.print("-- discarded ${discarded(src)}")
+    console.print("-- temporary ${temporary(src)}")
+}

@@ -1,0 +1,26 @@
+// accept
+// execute: ok
+// requires: runtime
+// covers: LANG-14-01, LANG-14-02, LANG-14-05, PROG-TST-01
+import fortis.host { Console }
+error SoldOut { code: "coverage.sold-out"
+}
+error Closed { code: "coverage.closed"
+}
+func price(member: Bool) Int {
+  if member {
+    return 8
+  } else {
+    return 10
+  }
+}
+try func reserve(open: Bool) Int fails SoldOut, Closed {
+  if open { fail SoldOut() }
+  fail Closed()
+}
+func unused() Int { return 20 }
+test "one failure" { expect reserve(true) fails SoldOut }
+property "prices" forall (member: Bool) {
+  expect price(member) >= 8
+}
+func main(console: Console) { console.print("ok") }

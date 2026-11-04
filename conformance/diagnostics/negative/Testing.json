@@ -1,0 +1,14 @@
+{
+  "class": "Testing",
+  "code": "E-TST-001",
+  "column": 1,
+  "fields": {
+    "reason": "<reason>"
+  },
+  "file": "x.ft",
+  "line": 1,
+  "message": "negative record",
+  "rule": "-",
+  "severity": "error",
+  "status": "violated"
+}

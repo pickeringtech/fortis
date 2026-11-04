@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: acme.mutants
+version: 1.0.0
+exports: [prices, notes]
+dependencies:
+  fortis: "1.0"

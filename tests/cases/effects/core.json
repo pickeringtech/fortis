@@ -1,0 +1,297 @@
+[
+  {
+    "name": "forward_chain",
+    "input": {
+      "source": "pure func first() Int => second()\nfunc second() Int => third()\nfunc third() Int => fourth()\nfunc fourth() Int => 1"
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "function first": [],
+        "function second": [],
+        "function third": [],
+        "function fourth": []
+      }
+    }
+  },
+  {
+    "name": "reverse_chain",
+    "input": {
+      "source": "func fourth() Int => 1\nfunc third() Int => fourth()\nfunc second() Int => third()\npure func first() Int => second()"
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "function first": [],
+        "function second": [],
+        "function third": [],
+        "function fourth": []
+      }
+    }
+  },
+  {
+    "name": "mutual_recursion",
+    "input": {
+      "source": "pure func first() Int => second()\nfunc second() Int => first()"
+    },
+    "expect": {
+      "codes": [],
+      "summaries": {
+        "function first": [],
+        "function second": []
+      }
+    }
+  },
+  {
+    "name": "long_allocation",
+    "input": {
+      "source": "noalloc func first() String => second()\nfunc second() String => third()\nfunc third() String => fourth()\nfunc fourth() String => String.from(\"x\")"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "interface_unclaimed",
+    "input": {
+      "source": "interface Work { func work(self) Void }\npure func call(w: dynamic Work) Void { w.work() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "interface_pure",
+    "input": {
+      "source": "interface Work { pure noalloc func work(self) Void }\npure noalloc func call(w: dynamic Work) Void { w.work() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "callback_pure_allocates",
+    "input": {
+      "source": "noalloc func call(f: pure fn() Void) Void { f() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "callback_claimed",
+    "input": {
+      "source": "pure noalloc func call(f: pure noalloc fn() Void) Void { f() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "plain_mut_callback",
+    "input": {
+      "source": "func call(f: fn mut() Void) Void { f() }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "cleanup_nested",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { let text = String.from(\"drop\") } }\nclass Box { export value: Resource }\nnoalloc func drop(value: owned Box) Void {}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "cleanup_list",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { let text = String.from(\"drop\") } }\nnoalloc func drop(value: owned List[Resource]) Void {}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "cleanup_generic",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { let text = String.from(\"drop\") } }\nclass Box[T] { export value: T }\nnoalloc func drop(value: owned Box[Resource]) Void {}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "cleanup_loan",
+    "input": {
+      "source": "class Resource { cleanup(editable self) { let text = String.from(\"drop\") } }\nnoalloc func borrow(value: Resource) Void {}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "cleanup_unbounded",
+    "input": {
+      "source": "noalloc func drop[T](value: owned T) Void {}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic_drop_instantiated",
+    "input": {
+      "source": "func drop[T](value: owned T) Void {}\npure noalloc func use() Void { drop(1) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "mut_callback_shared_argument",
+    "input": {
+      "source": "func both(a: fn mut() Void, b: fn mut() Void) Void { a()\n b() }\nfunc use() Void { let mut f = fn mut() Void {}\n both(f, f) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-012"
+      ]
+    }
+  },
+  {
+    "name": "mut_callback_immutable_argument",
+    "input": {
+      "source": "func call(f: fn mut() Void) Void { f() }\nfunc use() Void { let f = fn mut() Void {}\n call(f) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ]
+    }
+  },
+  {
+    "name": "nested_cleanup_authority",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"drop\") } }\nclass Slot { item: Resource }\nfunc consume(value: owned Slot) Void {}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "claimed_fallback",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, Identity, PublicProblem }\nexport enum Lookup { Found(value: Int)\n Missing\n Unavailable(problem: PublicProblem) }\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404, Unavailable: 503 }, fallback: Unavailable)\nexport PublicApi async try func getItem(who: Identity, id: Int) Lookup { return Missing }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "record_field_call_io",
+    "input": {
+      "source": "pure func use(h: { work: fn() Void }) {\n h.work()\n}\nfunc main() {\n}\n",
+      "why": "D-932: `h.work()` charges the field's effects as `(h.work)()` does"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "record_field_call_pure",
+    "input": {
+      "source": "pure func use(h: { work: pure fn() Void }) {\n h.work()\n}\nfunc main() {\n}\n",
+      "why": "D-932 control: a pure field is callable from a pure function"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "record_field_call_try",
+    "input": {
+      "source": "func use(h: { work: try fn(Int) Int }) Int {\n let n = h.work(1)\n return n\n}\nfunc main() {\n}\n",
+      "why": "D-932: the field's `try` call has an outcome, which a non-try function returns as an Int"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "record_field_call_try_handled",
+    "input": {
+      "source": "try func use(h: { work: try fn(Int) Int }) Int {\n let n = h.work(1) or fail\n return n\n}\nfunc main() {\n}\n",
+      "why": "D-932 control: the outcome handled on the line"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "record_field_call_recovers",
+    "input": {
+      "source": "pure func use(h: { work: recovers fn(Int) Int }) Int => h.work(1)\nfunc main() {\n}\n",
+      "why": "D-932: the field's `recovers` is charged to the caller"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "record_field_call_result",
+    "input": {
+      "source": "pure func use(h: { work: pure fn() Int }) String => h.work()\nfunc main() {\n}\n",
+      "why": "D-932: the call has the field's result type"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "record_field_call_missing",
+    "input": {
+      "source": "pure func use(h: { work: pure fn() Int }) Int => h.other()\nfunc main() {\n}\n",
+      "why": "D-932: a record has no methods: a member that is not a field"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "record_field_call_not_function",
+    "input": {
+      "source": "pure func use(h: { n: Int }) Int => h.n()\nfunc main() {\n}\n",
+      "why": "D-932: a field that is not a function is not callable"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  }
+]

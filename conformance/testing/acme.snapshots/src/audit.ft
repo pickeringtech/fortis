@@ -1,0 +1,9 @@
+// The same snapshot name in a second module is a second file: tests/snapshots/audit.summary.txt (14, X-860).
+export class Entry derive Displayable {
+  who: String
+  amount: Int
+}
+
+test "summary entry" {
+  expect Entry(who: "Ann", amount: 12) matches snapshot "summary"
+}

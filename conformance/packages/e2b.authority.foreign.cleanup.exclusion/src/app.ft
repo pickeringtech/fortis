@@ -1,0 +1,6 @@
+import fortis.host { Console }
+import e2b.authority.foreign.cleanup.exclusion.remote { Resource }
+contract NoConsole { excludes capability Console }
+NoConsole func consume(r: owned Resource) {}
+
+func main() {}

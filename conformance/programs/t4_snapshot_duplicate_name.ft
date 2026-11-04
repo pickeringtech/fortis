@@ -1,0 +1,10 @@
+// reject: E-TST-003
+// covers: LANG-14-07
+// A snapshot name appears once in a module: two assertions would share one file (14, X-858).
+test "first" {
+  expect "a" matches snapshot "report"
+}
+
+test "second" {
+  expect "b" matches snapshot "report"     // reject: E-TST-003
+}

@@ -1,0 +1,35 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-05-02
+// D-881: `or fail` may unwind while an operand already evaluated (here a constructor field) has not been handed
+// on; the unwind destroys it, so its cleanup is charged to the function, which is then not pure.
+import fortis.host { Console }
+export error Bad {
+  code: "demo.bad"
+}
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+class Pair {
+  r: Resource
+  n: Int
+}
+pure try func risky(flag: Bool) Int {
+  if flag {
+    fail Bad()
+  }
+  return 1
+}
+pure try func build(src: Resource, flag: Bool) Pair {
+  return Pair(r: Resource(label: "t", console: src.console.retain()), n: risky(flag) or fail)
+}
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let src = Resource(label: "src", console: console.retain())
+  let p = build(src, false) catch e {
+    report e
+    recover Pair(r: Resource(label: "r", console: console.retain()), n: 0)
+  }
+  console.print("after ${p.n}")
+}

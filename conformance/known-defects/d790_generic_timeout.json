@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "revision": "ef5a538129e2ecfc747fc4fe4f613dae4fa5ba95",
+  "reduced": {
+    "seed": 775,
+    "index": 184,
+    "family": "generics",
+    "expr": {
+      "rule": "-",
+      "value": -9,
+      "low": -9,
+      "high": -9,
+      "children": [
+        {
+          "rule": "*",
+          "value": 0,
+          "low": 0,
+          "high": 0,
+          "children": [
+            {
+              "rule": "-",
+              "value": -4,
+              "low": -4,
+              "high": -4,
+              "children": [
+                {
+                  "rule": "literal",
+                  "value": 5,
+                  "low": 5,
+                  "high": 5,
+                  "children": [],
+                  "type": "Int"
+                },
+                {
+                  "rule": "literal",
+                  "value": 9,
+                  "low": 9,
+                  "high": 9,
+                  "children": [],
+                  "type": "Int"
+                }
+              ],
+              "type": "Int"
+            },
+            {
+              "rule": "*",
+              "value": 0,
+              "low": 0,
+              "high": 0,
+              "children": [
+                {
+                  "rule": "literal",
+                  "value": 0,
+                  "low": 0,
+                  "high": 0,
+                  "children": [],
+                  "type": "Int"
+                },
+                {
+                  "rule": "literal",
+                  "value": 0,
+                  "low": 0,
+                  "high": 0,
+                  "children": [],
+                  "type": "Int"
+                }
+              ],
+              "type": "Int"
+            }
+          ],
+          "type": "Int"
+        },
+        {
+          "rule": "literal",
+          "value": 9,
+          "low": 9,
+          "high": 9,
+          "children": [],
+          "type": "Int"
+        }
+      ],
+      "type": "Int"
+    },
+    "present": false,
+    "failure": false,
+    "depth": 4,
+    "violation": null
+  },
+  "reduced_source": "// D-790: the interpreter exceeded 20 seconds in the generated campaign; replay later agreed.\n// Reduction exhausted its deadline without reproducing a smaller timeout.\nimport fortis.host { Console }\nfunc identity[T](x: owned T) T { return move x }\nfunc main(console: Console) {\n  let text: String = \"value -9\"\n  let result = identity(move text)\n  console.print(\"${result}\")\n}\n",
+  "original_signature": {
+    "findings": [
+      "backend-error",
+      "backend-disagreement"
+    ],
+    "checks": {
+      "python": [
+        true,
+        [],
+        null
+      ],
+      "rust": [
+        true,
+        [],
+        null
+      ]
+    },
+    "backends": {
+      "interpreter": [
+        -9,
+        "timeout"
+      ],
+      "vm": [
+        0,
+        null
+      ],
+      "native": [
+        0,
+        null
+      ]
+    },
+    "agreement": [
+      [
+        "interpreter",
+        "vm",
+        false
+      ],
+      [
+        "interpreter",
+        "native",
+        false
+      ],
+      [
+        "vm",
+        "native",
+        true
+      ]
+    ]
+  },
+  "reduction": {
+    "attempts": 0,
+    "exhausted": true
+  }
+}

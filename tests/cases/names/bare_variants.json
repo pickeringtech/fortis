@@ -1,0 +1,218 @@
+[
+  {
+    "name": "compared_enum_not_imported",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Channel derive Equatable {\n  Retail\n  Delivery\n}\n\nexport enum Light derive Equatable {\n  Red\n  Green\n}\n\nexport enum Paint derive Equatable {\n  Red\n  Blue\n}\n\nexport class Order {\n  export id: Int\n  export channel: Channel\n}\n\nexport func sample() Order => Order(id: 1, channel: Delivery)\n\nexport func paint() Paint => Blue\n\nexport func ship(channel: Channel) Int => 1\n",
+        "src/app.ft": "import shop.model { Order, sample }\n\nenum Fault {\n  Defect\n}\n\nfunc delivered(order: Order) Bool => order.channel == Delivery\n\nfunc retail(order: Order) Bool => Retail == order.channel\n\nfunc notRetail(order: Order) Bool => order.channel != (Retail)\n\nfunc shown() String => \"${sample().channel == Delivery} ${Retail != sample().channel}\"\n\nfunc fault() Fault => Defect\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "compared_enum_import_is_used",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Channel derive Equatable {\n  Retail\n  Delivery\n}\n\nexport enum Light derive Equatable {\n  Red\n  Green\n}\n\nexport enum Paint derive Equatable {\n  Red\n  Blue\n}\n\nexport class Order {\n  export id: Int\n  export channel: Channel\n}\n\nexport func sample() Order => Order(id: 1, channel: Delivery)\n\nexport func paint() Paint => Blue\n\nexport func ship(channel: Channel) Int => 1\n",
+        "src/app.ft": "import shop.model { Channel, sample }\n\nfunc delivered() Bool => sample().channel == Delivery\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "compared_unknown_variant",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Channel derive Equatable {\n  Retail\n  Delivery\n}\n\nexport enum Light derive Equatable {\n  Red\n  Green\n}\n\nexport enum Paint derive Equatable {\n  Red\n  Blue\n}\n\nexport class Order {\n  export id: Int\n  export channel: Channel\n}\n\nexport func sample() Order => Order(id: 1, channel: Delivery)\n\nexport func paint() Paint => Blue\n\nexport func ship(channel: Channel) Int => 1\n",
+        "src/app.ft": "import shop.model { sample }\n\nfunc delivered() Bool => sample().channel == Posted\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "compared_member_of_undeclared",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Channel derive Equatable {\n  Retail\n  Delivery\n}\n\nexport enum Light derive Equatable {\n  Red\n  Green\n}\n\nexport enum Paint derive Equatable {\n  Red\n  Blue\n}\n\nexport class Order {\n  export id: Int\n  export channel: Channel\n}\n\nexport func sample() Order => Order(id: 1, channel: Delivery)\n\nexport func paint() Paint => Blue\n\nexport func ship(channel: Channel) Int => 1\n",
+        "src/app.ft": "import shop.model { sample }\n\nfunc delivered() Bool => sample().channel == Channel.Delivery\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "argument_enum_not_imported",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Channel derive Equatable {\n  Retail\n  Delivery\n}\n\nexport enum Light derive Equatable {\n  Red\n  Green\n}\n\nexport enum Paint derive Equatable {\n  Red\n  Blue\n}\n\nexport class Order {\n  export id: Int\n  export channel: Channel\n}\n\nexport func sample() Order => Order(id: 1, channel: Delivery)\n\nexport func paint() Paint => Blue\n\nexport func ship(channel: Channel) Int => 1\n",
+        "src/app.ft": "import shop.model { ship }\n\nfunc shipped() Int => ship(Delivery)\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "field_enum_not_imported",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Channel derive Equatable {\n  Retail\n  Delivery\n}\n\nexport enum Light derive Equatable {\n  Red\n  Green\n}\n\nexport enum Paint derive Equatable {\n  Red\n  Blue\n}\n\nexport class Order {\n  export id: Int\n  export channel: Channel\n}\n\nexport func sample() Order => Order(id: 1, channel: Delivery)\n\nexport func paint() Paint => Blue\n\nexport func ship(channel: Channel) Int => 1\n",
+        "src/app.ft": "import shop.model { Order }\n\nfunc make() Order => Order(id: 1, channel: Delivery)\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "argument_enum_import_is_used",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Channel derive Equatable {\n  Retail\n  Delivery\n}\n\nexport enum Light derive Equatable {\n  Red\n  Green\n}\n\nexport enum Paint derive Equatable {\n  Red\n  Blue\n}\n\nexport class Order {\n  export id: Int\n  export channel: Channel\n}\n\nexport func sample() Order => Order(id: 1, channel: Delivery)\n\nexport func paint() Paint => Blue\n\nexport func ship(channel: Channel) Int => 1\n",
+        "src/app.ft": "import shop.model { Channel, Order }\n\nfunc make() Order => Order(id: 1, channel: Delivery)\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "unused_enum_import_still_reported",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Channel derive Equatable {\n  Retail\n  Delivery\n}\n\nexport enum Light derive Equatable {\n  Red\n  Green\n}\n\nexport enum Paint derive Equatable {\n  Red\n  Blue\n}\n\nexport class Order {\n  export id: Int\n  export channel: Channel\n}\n\nexport func sample() Order => Order(id: 1, channel: Delivery)\n\nexport func paint() Paint => Blue\n\nexport func ship(channel: Channel) Int => 1\n",
+        "src/app.ft": "import shop.model { Channel, sample }\n\nfunc first() Bool => sample().id == 1\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-007"
+      ]
+    }
+  },
+  {
+    "name": "same_spelling_other_enum_is_not_a_use",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Channel derive Equatable {\n  Retail\n  Delivery\n}\n\nexport enum Light derive Equatable {\n  Red\n  Green\n}\n\nexport enum Paint derive Equatable {\n  Red\n  Blue\n}\n\nexport class Order {\n  export id: Int\n  export channel: Channel\n}\n\nexport func sample() Order => Order(id: 1, channel: Delivery)\n\nexport func paint() Paint => Blue\n\nexport func ship(channel: Channel) Int => 1\n",
+        "src/app.ft": "import shop.model { Light, paint }\n\nfunc red() Bool => paint() == Red\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-007"
+      ]
+    }
+  },
+  {
+    "name": "same_spelling_both_imported",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Channel derive Equatable {\n  Retail\n  Delivery\n}\n\nexport enum Light derive Equatable {\n  Red\n  Green\n}\n\nexport enum Paint derive Equatable {\n  Red\n  Blue\n}\n\nexport class Order {\n  export id: Int\n  export channel: Channel\n}\n\nexport func sample() Order => Order(id: 1, channel: Delivery)\n\nexport func paint() Paint => Blue\n\nexport func ship(channel: Channel) Int => 1\n",
+        "src/app.ft": "import shop.model { Light, Paint, paint }\n\nfunc red() Bool => paint() == Red\n\nfunc green(l: Light) Bool => l == Green\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "ambiguous_enum_not_imported",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Colour derive Equatable {\n  Red\n  Blue\n}\n\nexport func favourite() Colour => Colour.Blue\n",
+        "src/app.ft": "import shop.model { favourite }\n\nerror Blue {\n  code: \"shop.blue\"\n}\n\nfunc isBlue() Bool => favourite() == Blue\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "import `Colour` from shop.model and write `Colour.Blue`"
+    }
+  },
+  {
+    "name": "ambiguous_enum_imported",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Colour derive Equatable {\n  Red\n  Blue\n}\n\nexport func favourite() Colour => Colour.Blue\n",
+        "src/app.ft": "import shop.model { Colour, favourite }\n\nerror Blue {\n  code: \"shop.blue\"\n}\n\nfunc isBlue() Bool => favourite() == Blue\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "declares `Blue` as a variant; write `Colour.Blue`"
+    }
+  },
+  {
+    "name": "ambiguous_enum_alias_imported",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Colour derive Equatable {\n  Red\n  Blue\n}\n\nexport func favourite() Colour => Colour.Blue\n",
+        "src/app.ft": "import shop.model as m\n\nerror Blue {\n  code: \"shop.blue\"\n}\n\nfunc isBlue() Bool => m.favourite() == Blue\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "write `m.Colour.Blue`"
+    }
+  },
+  {
+    "name": "ambiguous_import_repair_checks",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Colour derive Equatable {\n  Red\n  Blue\n}\n\nexport func favourite() Colour => Colour.Blue\n",
+        "src/app.ft": "import shop.model { Colour, favourite }\n\nerror Blue {\n  code: \"shop.blue\"\n}\n\nfunc isBlue() Bool => favourite() == Colour.Blue\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "ambiguous_alias_repair_checks",
+    "input": {
+      "files": {
+        "src/model.ft": "export enum Colour derive Equatable {\n  Red\n  Blue\n}\n\nexport func favourite() Colour => Colour.Blue\n",
+        "src/app.ft": "import shop.model as m\n\nerror Blue {\n  code: \"shop.blue\"\n}\n\nfunc isBlue() Bool => m.favourite() == m.Colour.Blue\n"
+      },
+      "lint": true
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

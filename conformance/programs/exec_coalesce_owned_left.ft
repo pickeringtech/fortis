@@ -37,10 +37,10 @@ func main(out: Console) {
     let p = move some ?? move d
     console.print("bound ${p.token.label}")
   }
-  let s: String? = "s" as String
-  let copied = copy s ?? "none" as String
+  let s: String? = "s"
+  let copied = copy s ?? "none"
   console.print("copied ${copied}")
-  let last = move s ?? "gone" as String
+  let last = move s ?? "gone"
   console.print("last ${last}")
   console.print("end")
 }

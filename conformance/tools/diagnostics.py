@@ -2,40 +2,32 @@
 
 A record is a dict with the common fields and a `fields` object carrying its class's mandatory
 fields; the text rendering is derived from the record and carries nothing the record does not.
-`validate` implements reference/schemas/diagnostic.schema.json by hand (the conformance tools
-have no third-party dependencies); the schema file is the published contract.
+`validate` reads reference/schemas/diagnostic.schema.json, the same contract embedded by Rust.
+The small schema evaluator uses no third-party dependencies.
 """
 from __future__ import annotations
 
 import json
 import sys
+import re
+from pathlib import Path
 from typing import Dict, List, Optional
 
-# Programme 7.1, by identity: (class name, code prefixes, mandatory fields, correction kind)
-CLASSES: List[dict] = [
-    {"name": "Type", "prefixes": ["E-TYP", "E-MIX-001"], "fields": ["expected_type", "actual_type", "primary_span"], "correction": "behaviour-preserving or behaviour-changing fix"},
-    {"name": "Ownership", "prefixes": ["E-OWN"], "fields": ["place", "conflict", "spans", "loan_region"], "correction": "fix (marker, block restructuring, copy)"},
-    {"name": "Obligation", "prefixes": ["E-OBL", "E-ERR-001"], "fields": ["obligation_origin", "unconsumed_path"], "correction": "fix (or fail, or recover, report, match)"},
-    {"name": "Effect", "prefixes": ["E-EFF"], "fields": ["required_contract", "violating_effect", "witness_path"], "correction": "contract-weakening or behaviour-changing fix"},
-    {"name": "Refinement unproved", "prefixes": ["E-REF"], "fields": ["required_range", "proved_interval", "widening_point"], "correction": "explicit checked alternative"},
-    {"name": "Unsupported shape", "prefixes": ["E-OWN-090"], "fields": ["lowering_row"], "correction": None},
-    {"name": "Resource limit", "prefixes": ["E-LIM"], "fields": ["budget", "operation"], "correction": None},
-    {"name": "Internal defect", "prefixes": ["E-INT"], "fields": ["reproduction"], "correction": None},
-    {"name": "Syntax", "prefixes": ["E-SYN"], "fields": ["expected_tokens", "found_token"], "correction": "fix where the grammar allows one"},
-    {"name": "Names and modules", "prefixes": ["E-NAM"], "fields": ["name", "candidates"], "correction": "fix (import, rename)"},
-    {"name": "Patterns", "prefixes": ["E-MAT"], "fields": ["missing_variants", "arm_set"], "correction": "fix (add arms)"},
-    {"name": "Closures", "prefixes": ["E-FUN"], "fields": ["violation", "capture_span", "use_span"], "correction": "fix (capture entry, stronger kind)"},
-    {"name": "Defer and async", "prefixes": ["E-DEF", "E-ASY"], "fields": ["offending_statement", "rule_reference"], "correction": "fix (move statement out of defer, add await site)"},
-    {"name": "Observation", "prefixes": ["E-OBS"], "fields": ["frame_field", "exit_path"], "correction": "fix (add or remove capture)"},
-    {"name": "Dependency injection", "prefixes": ["E-DI"], "fields": ["consumer", "slot", "candidates"], "correction": "fix (target, replaces, lifetime)"},
-    {"name": "Telemetry", "prefixes": ["E-TEL"], "fields": ["plan_line", "projection", "field"], "correction": "fix (bind_at, a new metric name, a new schema version)"},
-]
-COMMON = ["class", "code", "message", "rule", "file", "line", "column", "severity", "status", "fields"]
-SEVERITIES = {"error", "warning"}
-STATUSES = {"violated", "unproved", "unknown"}   # PROG-DIA-02: a proved violation, an inability to prove, an unknown trust boundary
+# One published contract, shared with fortis-diag's embedded schema (X-810).
+SCHEMA = json.loads((Path(__file__).resolve().parents[2] / 'reference/schemas/diagnostic.schema.json').read_text())
+CLASSES: List[dict] = [dict(name=name, **metadata, fields=next(
+    branch['then']['properties']['fields']['required'] for branch in SCHEMA['allOf']
+    if branch.get('if', {}).get('properties', {}).get('class', {}).get('const') == name
+    and 'properties' in branch.get('then', {})))
+    for name, metadata in SCHEMA['x-fortis-classes'].items()]
+COMMON = SCHEMA['required']
+SEVERITIES = set(SCHEMA['properties']['severity']['enum'])
+STATUSES = set(SCHEMA['properties']['status']['enum'])
 
 
 def class_of(code: str) -> Optional[dict]:
+    if not isinstance(code, str):
+        return None
     exact = [c for c in CLASSES if code in c["prefixes"]]
     if exact:
         return exact[0]
@@ -55,41 +47,51 @@ def make(code: str, message: str, rule: str, file: str, line: int, column: int, 
     return rec
 
 
+def schema_errors(value, schema, path='$'):
+    """The JSON Schema vocabulary used by the published record contract, without coercion."""
+    errors = []
+    kind = schema.get('type')
+    types = {'object': dict, 'array': list, 'string': str, 'integer': int, 'boolean': bool}
+    if kind and type(value) is not types[kind]:
+        return [f'{path}: expected {kind}']
+    if 'const' in schema and value != schema['const']:
+        errors.append(f'{path}: wrong constant')
+    if 'enum' in schema and value not in schema['enum']:
+        errors.append(f'{path}: value outside enum')
+    if type(value) is int and value < schema.get('minimum', value):
+        errors.append(f'{path}: below minimum')
+    if isinstance(value, str) and 'pattern' in schema and re.fullmatch(schema['pattern'], value) is None:
+        errors.append(f'{path}: pattern mismatch')
+    if isinstance(value, dict):
+        errors.extend(f'{path}: missing {key}' for key in schema.get('required', []) if key not in value)
+        for key, child in schema.get('properties', {}).items():
+            if key in value:
+                errors.extend(schema_errors(value[key], child, path + '.' + key))
+    if isinstance(value, list):
+        if len(value) < schema.get('minItems', 0):
+            errors.append(f'{path}: too few items')
+        if 'items' in schema:
+            for i, item in enumerate(value):
+                errors.extend(schema_errors(item, schema['items'], f'{path}[{i}]'))
+    for child in schema.get('allOf', []):
+        errors.extend(schema_errors(value, child, path))
+    if 'if' in schema and not schema_errors(value, schema['if'], path):
+        errors.extend(schema_errors(value, schema.get('then', {}), path))
+    if 'not' in schema and not schema_errors(value, schema['not'], path):
+        errors.append(f'{path}: forbidden field combination')
+    return errors
+
+
 def validate(rec: dict) -> List[str]:
-    """Errors against the schema: common fields, class by identity, class mandatory fields, correction shape."""
-    errs = []
-    for f in COMMON:
-        if f not in rec:
-            errs.append(f"missing {f}")
-    if errs:
-        return errs
-    cls = next((c for c in CLASSES if c["name"] == rec["class"]), None)
-    if cls is None:
-        errs.append(f"unknown class {rec['class']!r}")
-        return errs
-    if class_of(rec["code"]) is not cls:
-        errs.append(f"code {rec['code']} does not belong to class {cls['name']}")
-    for f in cls["fields"]:
-        if f not in rec["fields"]:
-            errs.append(f"class {cls['name']} requires field {f}")
-    if rec["severity"] not in SEVERITIES:
-        errs.append("severity must be error or warning")
-    if rec["status"] not in STATUSES:
-        errs.append("status must be violated, unproved or unknown")
-    if not isinstance(rec["line"], int) or not isinstance(rec["column"], int) or rec["line"] < 1 or rec["column"] < 1:
-        errs.append("line and column are 1-based integers")
-    if "correction" in rec:
-        if cls["correction"] is None:
-            errs.append(f"class {cls['name']} defines no correction")
-        c = rec["correction"]
-        if not isinstance(c, dict) or "edits" not in c or not c["edits"]:
-            errs.append("correction needs a non-empty edits list")
-        else:
-            for e in c["edits"]:
-                for f in ("file", "line", "column", "end_line", "end_column", "replacement"):
-                    if f not in e:
-                        errs.append(f"edit lacks {f}")
-    return errs
+    if isinstance(rec, dict) and rec.get("kind") == "coverage":
+        return validate_coverage(rec)
+    """Reject malformed input against the published schema and its code/class identity table."""
+    errors = schema_errors(rec, SCHEMA)
+    if isinstance(rec, dict):
+        cls = class_of(rec.get('code'))
+        if cls is None or rec.get('class') != cls['name']:
+            errors.append('code does not belong to the written class')
+    return errors
 
 
 def render_text(rec: dict) -> str:
@@ -117,3 +119,14 @@ def emit(records: List[dict], stream=None, fmt: Optional[str] = None) -> None:
         fmt = "text" if stream.isatty() else "json"
     for r in records:
         stream.write((render_text(r) if fmt == "text" else to_json_line(r)) + "\n")
+
+
+def validate_coverage(rec):
+    from pathlib import Path
+    schema = json.loads((Path(__file__).resolve().parents[2] / 'reference/schemas/coverage.schema.json').read_text())
+    errors = schema_errors(rec, schema)
+    for key in ('lines', 'branches', 'failures'):
+        c = rec.get(key)
+        if type(c) is dict and type(c.get('hit')) is int and type(c.get('total')) is int and c['hit'] > c['total']:
+            errors.append(f'{key}: hits exceed total')
+    return errors

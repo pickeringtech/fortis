@@ -1,0 +1,8 @@
+{
+  "old": "../e3-selected-modules/root/src/quiet.ft",
+  "new": "../e3-selected-modules/root/src/quiet.ft",
+  "args": [
+    "--lint",
+    "no-local-mutation"
+  ]
+}

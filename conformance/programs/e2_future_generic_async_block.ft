@@ -1,0 +1,8 @@
+// reject: E-EFF-020
+// covers: LANG-11-03, LANG-12-01
+interface Work { func work(self) }
+class Worker implements Work { callback: fn() Void
+  export func work(self) { let callback = alias self.callback
+    callback() } }
+async func run[T](value: T) where T implements Work { value.work() }
+func use(value: Worker) { discard run(value) }

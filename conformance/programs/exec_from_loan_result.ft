@@ -60,7 +60,7 @@ func main(out: Console) {
   console.print("number ${number(ints, 9)}")
   let notes: List[Note] = List.default()
   {
-    let n = note(notes, Note(label: "n1" as String))
+    let n = note(notes, Note(label: "n1"))
     console.print("note ${n.label}")
   }
   console.print("end")

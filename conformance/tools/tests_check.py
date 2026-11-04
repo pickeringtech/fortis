@@ -108,6 +108,8 @@ def main(argv):
         problems += not ok
         print(f"{'PASS' if ok else 'FAIL'} {name}" + ("" if ok else f": {str(detail)[:400]}"))
 
+    from conformance.tools import test_modules_check
+    test_modules_check.check(expect)
     code, recs = test(MODES)
     res = {(r["test"], r["case"]): r for r in results(recs)}
     fails = {r["test"]: r for r in results(recs, "property-failure")}
@@ -194,6 +196,8 @@ def main(argv):
     nat = statuses(nres)
     expect("native --tests runs the same module's tests with its package imports resolved, and all three agree",
            ncode == 0 and obs == ["3 passed, 0 failed"] and nat == want, (ncode, obs, nat))
+    origins = [[r['origin']['function'] for r in rs if r.get('kind') == 'runtime-failure' and r.get('code') == 'refinement.out_of_range'] for rs in (ires, vrecs, nres)]
+    expect("D-508: refinement failures name the running test on all three backends", origins[0] == origins[1] == origins[2] == ['test "a test calls the sibling\'s functions"', 'test "a table test calls the sibling\'s functions"'], origins)
     alone = []
     for f, one in (("numbers.ft", {("the sibling's own test", ""): "pass"}),
                    ("app.ft", {("the entry's test calls the module under test", ""): "pass"}),
@@ -242,8 +246,8 @@ def main(argv):
     ncode, nobs, _ = native_tests(app)
     same = (ocode == 1 and vcode == 1 and len(orecs) == 1 and len(vhits) == 1
             and (orecs[0]["line"], orecs[0]["column"]) == (vhits[0]["line"], vhits[0]["column"])
-            and "label: Label" in orecs[0]["message"] and "label: Label" in vhits[0]["message"]
-            and ncode == 0 and nobs == ["refused:E-EFF-030"])
+            and "observation frame" in orecs[0]["message"] and "observation frame" in vhits[0]["message"]
+            and ncode == 1 and nobs == ["refused:E-EFF-030"])   # a refusal exits 1 (D-985)
     expect("an imported alias of String is still E-EFF-030, on both runners and native, at the same site",
            same, (ocode, orecs, vcode, vhits, ncode, nobs))
     dot = os.path.join(DOT, "src", "..calc.ft")
@@ -281,6 +285,12 @@ def main(argv):
            logged(ilog) == want and logged(vlog) == want and logged(nlog) == want and lobs == ["2 passed, 1 failed"]
            and len(reports(ilog)) == 1 and reports(vlog) == reports(ilog) and reports(nlog) == reports(ilog),
            (logged(ilog), logged(vlog), logged(nlog), lobs, reports(ilog), reports(vlog), reports(nlog)))
+    # v0.2's checked property domains and portable replay, from the shared runner cases.
+    from conformance.tools.property_check import check as property_check
+    property_check(expect)
+    # v0.2's snapshot assertions (14, X-858 to X-861): the package fixture's files on every runner.
+    from conformance.tools.snapshots_check import check as snapshots_check
+    snapshots_check(expect, test, fortis_test, native_tests)
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
         json.dump({"rules": ["PROG-TST-01", "PROG-TST-02"], "checks": rows, "records": recs}, open(os.path.join(ROOT, "build", "tests.json"), "w"), indent=1)

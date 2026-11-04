@@ -1,0 +1,8 @@
+// execute: capture
+// requires: runtime
+// covers: LANG-11-03, LANG-11-06
+import fortis.host { Console }
+interface Run { func run(self, cb: fn() Void) }
+class Runner implements Run { export func run(self, cb: fn() Void) { cb() } }
+func wrap[T](runner: T, cb: fn() Void) where T implements Run { runner.run(cb) }
+func main(c: Console) { wrap(Runner(), fn[alias c]() { c.print("capture") }) }

@@ -1,0 +1,27 @@
+// execute: 6 passed, 0 failed
+// tests: run
+// requires: runtime
+// covers: LANG-14-02, LANG-14-05
+import fortis.time { Duration, Timestamp }
+property "integers" forall (a: UInt8, b: UInt64<18446744073709551615..18446744073709551615>, c: Int8) {
+  expect a == a
+  expect b == b
+  expect c == c
+}
+property "numeric" forall (x: Float, y: Float32, z: Decimal, d: Duration, t: Timestamp) {
+  expect x == x
+  expect y == y
+  expect z == z
+  expect d == d
+  expect t == t
+}
+property "bytes" forall (b: Bytes<length: 2..4>) { expect b == b }
+property "maps and sets" forall (m: Map[Int, String], s: Set[Int]) {
+  expect m.count() >= 0
+  expect s.count() >= 0
+}
+property "fixed array" forall (a: Array[Int, 3]) { expect a.count() == 3 }
+property "optionals" forall (a: Int?, b: List[String]?) {
+  expect a == a
+  expect b == b
+}

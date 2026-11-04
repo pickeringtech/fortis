@@ -11,11 +11,11 @@
       "'async'",
       "'dynamic'",
       "'editable'",
+      "'examples'",
+      "'fails'",
       "'fn'",
       "'noalloc'",
-      "'pure'",
-      "'recovers'",
-      "'trusted'"
+      "'pure'"
     ],
     "found_token": ":"
   },

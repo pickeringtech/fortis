@@ -1,0 +1,1432 @@
+{
+  "schema": "fortis.parametric-effects/v1",
+  "sources": {
+    "library/fortis/prelude.ft": "c06cacf27b89485508b31fd0c13cf8c790c1bd9322cbfb1dd12c0997d4151f14",
+    "library/fortis/text.ft": "a1f38fd99aba693c89e2be786dba12bbdce3ecf6724f8030a52d682baa9017c5",
+    "library/fortis/collections.ft": "893616c575430ce6a6b0d6afa00aa34e06d70d1fadea7267d3867bbb66fcd5ea",
+    "library/fortis/numeric.ft": "424551b3caa9c9f8af3d23a268b95596575bb56f0794a7ac8cedaafb000e9bcc",
+    "library/fortis/time.ft": "1b3b31179ea033326ac0d2a5e3d71517e235d686ad89b9e77868ba45c50b4024",
+    "library/fortis/money.ft": "3bab6fac383123cc718f182b5edcd7562893d4bd6bd7ad4688a34c1835f6925b",
+    "library/fortis/host.ft": "c09e6856f080989c83fae18406b156a06344f82ee9130f3672db2278a1f1fef0"
+  },
+  "operations": [
+    [
+      "fortis.prelude",
+      "List",
+      "chunked",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "concat",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "contains",
+      "T",
+      "equals",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "enumerate",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "filter",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "flatMap",
+      "U",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "fold",
+      "A",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "groupBy",
+      "K",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "groupBy",
+      "K",
+      "equals",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "groupBy",
+      "K",
+      "hash",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "groupBy",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "map",
+      "U",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "maxBy",
+      "K",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "maxBy",
+      "K",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "maxBy",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "minBy",
+      "K",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "minBy",
+      "K",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "minBy",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "reversed",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "skip",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "sortedBy",
+      "K",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "sortedBy",
+      "K",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "sortedBy",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "take",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "toSet",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "toSet",
+      "T",
+      "equals",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "toSet",
+      "T",
+      "hash",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "tryFold",
+      "A",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "tryMap",
+      "U",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "zip",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "List",
+      "zip",
+      "U",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "chunked",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "concat",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "contains",
+      "T",
+      "equals",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "enumerate",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "filter",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "flatMap",
+      "U",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "fold",
+      "A",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "groupBy",
+      "K",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "groupBy",
+      "K",
+      "equals",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "groupBy",
+      "K",
+      "hash",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "groupBy",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "map",
+      "U",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "maxBy",
+      "K",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "maxBy",
+      "K",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "maxBy",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "minBy",
+      "K",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "minBy",
+      "K",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "minBy",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "reversed",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "skip",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "sortedBy",
+      "K",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "sortedBy",
+      "K",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "sortedBy",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "take",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "toSet",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "toSet",
+      "T",
+      "equals",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "toSet",
+      "T",
+      "hash",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "tryFold",
+      "A",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "tryMap",
+      "U",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "zip",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "ListView",
+      "zip",
+      "U",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Map",
+      "each",
+      "K",
+      "cleanup",
+      {}
+    ],
+    [
+      "fortis.prelude",
+      "Map",
+      "each",
+      "V",
+      "cleanup",
+      {}
+    ],
+    [
+      "fortis.prelude",
+      "Map",
+      "keys",
+      "K",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Map",
+      "values",
+      "V",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Outcome",
+      "map",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Set",
+      "difference",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Set",
+      "difference",
+      "T",
+      "equals",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Set",
+      "difference",
+      "T",
+      "hash",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Set",
+      "intersection",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Set",
+      "intersection",
+      "T",
+      "equals",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Set",
+      "intersection",
+      "T",
+      "hash",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Set",
+      "union",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Set",
+      "union",
+      "T",
+      "equals",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.prelude",
+      "Set",
+      "union",
+      "T",
+      "hash",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "contains",
+      "T",
+      "equals",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "filter",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "fold",
+      "A",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "fromList",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "map",
+      "U",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "popBack",
+      "T",
+      "cleanup",
+      {}
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "popFront",
+      "T",
+      "cleanup",
+      {}
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "pushBack",
+      "T",
+      "cleanup",
+      {}
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "pushFront",
+      "T",
+      "cleanup",
+      {}
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "toList",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "tryFold",
+      "A",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "Deque",
+      "tryMap",
+      "U",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "add",
+      "T",
+      "cleanup",
+      {}
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "add",
+      "T",
+      "compare",
+      {}
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "between",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "between",
+      "T",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "contains",
+      "T",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "difference",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "difference",
+      "T",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "fold",
+      "A",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "fromList",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "fromList",
+      "T",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "intersection",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "intersection",
+      "T",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "lowerBound",
+      "T",
+      "compare",
+      {}
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "remove",
+      "T",
+      "cleanup",
+      {}
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "remove",
+      "T",
+      "compare",
+      {}
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "toList",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "union",
+      "T",
+      "cleanup",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ],
+    [
+      "fortis.collections",
+      "SortedSet",
+      "union",
+      "T",
+      "compare",
+      {
+        "block": "pure",
+        "io": "pure",
+        "mutate": "pure",
+        "nondet": "pure",
+        "suspend": "pure"
+      }
+    ]
+  ]
+}

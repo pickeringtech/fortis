@@ -1,0 +1,11 @@
+// accept
+// execute: 3
+// covers: LANG-11-03, LANG-12-04
+import fortis.host { Console }
+async func main(console: Console) {
+  scope tasks {
+    let work = tasks.launchBlocking(fn once() Int => 3)
+    let result = await work
+    console.print("${result}")
+  }
+}

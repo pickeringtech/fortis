@@ -1,0 +1,35 @@
+// accept
+// requires: runtime
+// execute: 5|6|6
+// covers: LANG-12-07, LANG-07-06
+import fortis.host { Console }
+try func lock(m: Mutex[Int], label: String) MutexGuard[Int] from m {
+  return m.lockBlocking() or fail
+}
+try func forward(m: Mutex[Int]) MutexGuard[Int] from m {
+  let guard = lock(alias m, "forward") or fail
+  return guard
+}
+class Store {
+  mutex: Mutex[Int]
+  try func lock(self) MutexGuard[Int] from self {
+    return self.mutex.lockBlocking() or fail
+  }
+}
+try func main(console: Console) {
+  let mutex = Mutex.create(5)
+  {
+    let guard = forward(alias mutex) or fail
+    console.print("${guard.get()}")
+    guard.set(6)
+  }
+  {
+    let guard = lock(alias mutex, "again") or fail
+    console.print("${guard.get()}")
+  }
+  let store = Store(mutex: Mutex.create(6))
+  {
+    let guard = store.lock() or fail
+    console.print("${guard.get()}")
+  }
+}

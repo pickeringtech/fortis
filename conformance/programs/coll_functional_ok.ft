@@ -13,7 +13,7 @@ class Handle {
 type Pence = Int<0..>
 
 try func addPence(a: Pence, b: Pence) Pence {
-  let sum = Int.add(a as Int, b as Int) or fail
+  let sum = a as Int + b as Int or fail
   return sum as Pence
 }
 

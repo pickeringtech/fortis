@@ -23,17 +23,20 @@ fn leak_str(s: String) -> &'static str {
 
 // ---- Console ----------------------------------------------------------------------------------------------------
 
-/// Writes lines to standard output (effect `io`; no failure; no allocation: the text is written as it is).
+/// Writes ordered lines outside the executor (effects `io`, `alloc`; no failure).
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Console(());
+pub struct Console(bool);
 
 impl Console {
+    pub(crate) fn recording() -> Self { Self(true) }
+    pub fn printed(&self) -> Vec<String> {
+        if !self.0 { crate::dynamic("Console.printed needs a test console"); }
+        crate::test_capabilities::printed()
+    }
     #[inline]
     pub fn print<T: AsRef<str> + ?Sized>(&self, text: &T) {
-        use std::io::Write;
-        let mut out = std::io::stdout().lock();
-        let _ = out.write_all(text.as_ref().as_bytes());
-        let _ = out.write_all(b"\n");
+        if self.0 { crate::test_capabilities::print(text.as_ref()); return; }
+        fortis_runtime::output::line(fortis_runtime::output::Stream::Stdout, text.as_ref());
     }
 }
 
@@ -43,16 +46,25 @@ impl Console {
 #[derive(Clone, Copy, Debug)]
 pub struct Clock {
     frozen: Option<Timestamp>,
+    test: Option<usize>,
 }
 
 impl Clock {
+    pub(crate) fn testing(i: usize) -> Self { Self { frozen: None, test: Some(i) } }
+    pub fn sleep(self, duration: Duration) -> impl std::future::Future<Output = crate::task::Async<()>> {
+        async move {
+            if let Some(i) = self.test { crate::task::sleep(0).await?; crate::test_capabilities::advance(i, duration.0); Ok(()) }
+            else { crate::task::sleep(duration.0).await }
+        }
+    }
     #[inline]
     pub fn now(&self) -> Timestamp {
+        if let Some(i) = self.test { return Timestamp(crate::test_capabilities::now(i)); }
         self.frozen.unwrap_or_else(|| Timestamp(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as i64).unwrap_or(0)))
     }
     #[inline]
     pub fn frozen(&self, at: Timestamp) -> Clock {
-        Clock { frozen: Some(at) }
+        Clock { frozen: Some(at), test: None }
     }
     #[inline]
     pub fn elapsed_since(&self, t: Timestamp) -> Outcome<Duration> {
@@ -60,7 +72,7 @@ impl Clock {
         if t.0 > n.0 {
             return Err(fail("clock.future"));
         }
-        Duration::of(n.0 - t.0, 1)
+        Duration::sub(Duration(n.0), Duration(t.0))
     }
 }
 
@@ -69,13 +81,17 @@ impl Clock {
 /// A splitmix64 stream seeded by `FORTIS_DEV_SEED` (or `seeded(n)`); `below` is uniform without modulo bias.
 #[derive(Clone, Copy, Debug)]
 pub struct Random {
-    seed: &'static Cell<u64>,
+    seed: Option<&'static Cell<u64>>,
+    test: Option<usize>,
 }
 
 impl Random {
+    pub(crate) fn testing(i: usize) -> Self { Self { seed: None, test: Some(i) } }
     fn step(&self) -> u64 {
-        let state = self.seed.get().wrapping_add(0x9E37_79B9_7F4A_7C15);
-        self.seed.set(state);
+        let seed = self.test.map(crate::test_capabilities::seed).unwrap_or_else(|| self.seed.unwrap().get());
+        let state = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        if let Some(i) = self.test { crate::test_capabilities::set_seed(i, state); }
+        else { self.seed.unwrap().set(state); }
         let mut z = state;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -98,7 +114,8 @@ impl Random {
     }
     #[inline]
     pub fn seeded(&self, seed: i64) -> Random {
-        Random { seed: Box::leak(Box::new(Cell::new(seed as u64))) }
+        if self.test.is_some() { return Random::testing(crate::test_capabilities::random(seed as u64)); }
+        Random { seed: Some(Box::leak(Box::new(Cell::new(seed as u64)))), test: None }
     }
 }
 
@@ -164,12 +181,14 @@ impl<T: Show> Show for Secret<T> {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Environment(());
+pub struct Environment(bool);
 
 impl Environment {
+    pub(crate) fn empty() -> Self { Self(true) }
     /// A variable's value as a secret, or null for an absent or malformed name.
     #[inline]
     pub fn get(&self, name: &str) -> Option<Secret<String>> {
+        if self.0 { return None; }
         if name.is_empty() || name.contains('=') {
             return None;
         }
@@ -224,6 +243,7 @@ pub struct FileSystem {
 enum Root {
     Dev,
     Dir(&'static str),
+    Test(usize),
     Nothing,
 }
 
@@ -265,34 +285,20 @@ fn os_defect<T>(_e: std::io::Error) -> T {
     crate::defect("runtime_invariant")
 }
 
-fn normalise(t: &str) -> Option<String> {
-    let mut parts: Vec<&str> = vec![];
-    for c in t.split('/') {
-        match c {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            x => parts.push(x),
-        }
-    }
-    Some(parts.join("/"))
-}
 
 impl FileSystem {
+    pub(crate) fn testing(i: usize) -> Self { Self { root: Root::Test(i) } }
     fn resolve(&self, path: &Path) -> Outcome<String> {
         let outside = || Err(fail("fs.outside_root").with("path", Dyn::Str(path.0.clone())));
+        let test_root;
         let root = match self.root {
             Root::Dev => dev_root(),
             Root::Dir(r) => r,
             Root::Nothing => return outside(),
+            Root::Test(i) => { test_root = crate::test_capabilities::root(i); &test_root },
         };
-        if path.0.starts_with('/') {
-            return outside();
-        }
-        match normalise(&path.0) {
-            Some(n) if n.is_empty() => Ok(root.to_string()),
-            Some(n) => Ok(format!("{root}/{n}")),
+        match fortis_runtime::test_capabilities::confined(std::path::Path::new(root), &path.0) {
+            Some(p) => Ok(p.to_string_lossy().into_owned()),
             None => outside(),
         }
     }
@@ -358,7 +364,7 @@ impl FileSystem {
         match self.resolve(path) {
             Ok(full) => {
                 let _ = std::fs::create_dir_all(&full);
-                FileSystem { root: Root::Dir(leak_str(full)) }
+                FileSystem { root: if matches!(self.root, Root::Test(_)) { Root::Test(crate::test_capabilities::subtree(full)) } else { Root::Dir(leak_str(full)) } }
             }
             Err(_) => FileSystem { root: Root::Nothing },
         }
@@ -429,12 +435,12 @@ pub fn capabilities() -> Capabilities {
     }
     let seed: u64 = std::env::var("FORTIS_DEV_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
     Capabilities {
-        console: Console(()),
-        clock: Clock { frozen: None },
-        random: Random { seed: Box::leak(Box::new(Cell::new(seed))) },
+        console: Console(false),
+        clock: Clock { frozen: None, test: None },
+        random: Random { seed: Some(Box::leak(Box::new(Cell::new(seed)))), test: None },
         network: Network(()),
         process: Process(()),
-        environment: Environment(()),
+        environment: Environment(false),
         supervisor: Supervisor(()),
         secretAccess: SecretAccess(()),
         rawSql: RawSql(()),
@@ -458,10 +464,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn supplied_test_capabilities_are_deterministic() {
+        let supplied = crate::test_capabilities::Supplied::new(&["Clock", "Random", "Console", "Environment", "FileSystem"], 42).unwrap();
+        let clock = supplied.clock();
+        assert_eq!(clock.now().0, 0);
+        crate::task::block_on(clock.sleep(Duration(123))).unwrap();
+        assert_eq!(clock.now().0, 123);
+        let console = supplied.console();
+        console.print("hello Ann");
+        let before = console.printed();
+        console.print("again");
+        assert_eq!(before, vec!["hello Ann"]);
+        assert_eq!(console.printed(), vec!["hello Ann", "again"]);
+        let random = supplied.random();
+        let replay = random.seeded(42);
+        for _ in 0..10 { assert_eq!(random.below(1000000), replay.below(1000000)); }
+        assert!(supplied.environment().get("PATH").is_none());
+        let fs = supplied.file_system();
+        assert_eq!(fs.read_text(&Path("note".into())).unwrap_err().code, "fs.not_found");
+        fs.write_all(&Path("note".into()), "stored").unwrap();
+        let path = fs.resolve(&Path("note".into())).unwrap();
+        assert!(std::path::Path::new(&path).exists());
+        drop(supplied);
+        assert!(!std::path::Path::new(&path).exists());
+    }
+
+    #[test]
+    fn elapsed_duration_overflow_is_a_failure() {
+        let clock = Clock { frozen: Some(Timestamp(5_000_000_000_000_000_000)), test: None };
+        assert_eq!(clock.elapsed_since(Timestamp(-5_000_000_000_000_000_000)).unwrap_err().code, "numeric.overflow");
+    }
+
+    #[test]
     fn paths_stay_inside_the_root() {
-        let fs = FileSystem { root: Root::Dir("/tmp/x") };
-        assert_eq!(fs.resolve(&Path("a/b".into())).ok().as_deref(), Some("/tmp/x/a/b"));
-        assert_eq!(fs.resolve(&Path("a/../b".into())).ok().as_deref(), Some("/tmp/x/b"));
+        let folder = fortis_runtime::test_capabilities::Folder::new().unwrap();
+        let root = folder.path().display().to_string();
+        let fs = FileSystem { root: Root::Dir(leak_str(root.clone())) };
+        assert_eq!(fs.resolve(&Path("a/b".into())).unwrap(), format!("{root}/a/b"));
+        assert_eq!(fs.resolve(&Path("a/../b".into())).unwrap(), format!("{root}/b"));
         assert_eq!(fs.resolve(&Path("../b".into())).err().map(|f| f.code), Some("fs.outside_root"));
         assert_eq!(fs.resolve(&Path("/etc".into())).err().map(|f| f.code), Some("fs.outside_root"));
         assert_eq!(FileSystem { root: Root::Nothing }.resolve(&Path("a".into())).err().map(|f| f.code), Some("fs.outside_root"));

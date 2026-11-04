@@ -1,0 +1,4 @@
+// reject: E-TYP-040
+// covers: LANG-06-12, LANG-09-03
+func identity[T](x: owned T) T => move x
+func main() { let n: Int = identity(true) }

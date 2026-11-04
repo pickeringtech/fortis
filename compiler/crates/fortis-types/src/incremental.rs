@@ -176,6 +176,8 @@ pub fn interface(parsed: &Parsed, file: &str, module: &str) -> Interface {
 /// The declaration checker's records, the final pass's import checks and the units, with a checker already loaded
 /// for the module.
 pub fn interface_of<'b>(ty: &mut Typer<'b>, mtree: N<'b>) -> (Vec<Record>, Vec<Record>, Vec<Unit>) {
+    // the module's snapshot names and places, which the batch run checks first (`Typer::run`; 14, X-858)
+    crate::snapshots::records(&mut ty.dc, mtree);
     let declarations = ty.dc.records.clone();
     let n = ty.nrecords();
     ty.final_pass = true;

@@ -148,7 +148,9 @@ class Plans(unittest.TestCase):
                 path.write_text(json.dumps(report))
                 paths.append(str(path))
             with redirect_stdout(io.StringIO()):
-                return gate.combine(paths, plan)[0]
+                unit = {"tier": "quick", "commit": "same", "verdict": "PASS",
+                        "steps": [{"step": "unit", "status": "pass", "seconds": 1}]} if "unit" in plan["steps"] else None
+                return gate.combine(paths, plan, unit)[0]
 
     def test_every_class_combines_and_full_split_is_unchanged(self):
         for path in ("AGENTS.md", "README.md", "tests/new.py", "compiler/new.rs"):

@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-11-01, LANG-11-03
+// X-757, D-771: instantiate dependent operations and their claims.
+pure noalloc func consume[T](value: owned T) {}

@@ -1,0 +1,4 @@
+// reject: E-TYP-040
+// covers: LANG-06-12, LANG-09-03
+func pick[T](x: owned T, y: owned T) T => move x
+func main() { let n = pick(3, true) }

@@ -1,0 +1,298 @@
+[
+  {
+    "name": "tuple_hashable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Hashable => 1\nfunc use() { discard accepts((1, 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "record_hashable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Hashable => 1\nfunc use() { discard accepts({ a: 1, b: 2 }) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "tuple_equatable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Equatable => 1\nfunc use() { discard accepts((1, 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "record_equatable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Equatable => 1\nfunc use() { discard accepts({ a: 1, b: 2 }) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "tuple_comparable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Comparable => 1\nfunc use() { discard accepts((1, 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "record_comparable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Comparable => 1\nfunc use() { discard accepts({ a: 1, b: 2 }) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "tuple_copyable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Copyable => 1\nfunc use() { discard accepts((1, 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "record_copyable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Copyable => 1\nfunc use() { discard accepts({ a: 1, b: 2 }) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "tuple_shareable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Shareable => 1\nfunc use() { discard accepts((1, 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "record_shareable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Shareable => 1\nfunc use() { discard accepts({ a: 1, b: 2 }) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "tuple_encodable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Encodable => 1\nfunc use() { discard accepts((1, 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "record_encodable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Encodable => 1\nfunc use() { discard accepts({ a: 1, b: 2 }) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "tuple_decodable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Decodable => 1\nfunc use() { discard accepts((1, 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "record_decodable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Decodable => 1\nfunc use() { discard accepts({ a: 1, b: 2 }) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "tuple_displayable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Displayable => 1\nfunc use() { discard accepts((1, 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "record_displayable",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Displayable => 1\nfunc use() { discard accepts({ a: 1, b: 2 }) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "tuple_default",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Default => 1\nfunc use() { discard accepts((1, 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "record_default",
+    "input": {
+      "source": "func accepts[T](value: T) Int where T implements Default => 1\nfunc use() { discard accepts({ a: 1, b: 2 }) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "custom_interface",
+    "input": {
+      "source": "interface Tag {}\nfunc accepts[T](v: T) Int where T implements Tag => 1\nfunc use() { discard accepts((1, 2)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "nominal_derived",
+    "input": {
+      "source": "class Key derive Equatable, Hashable { a: Int\n b: Int }\nfunc accepts[T](v: T) Int where T implements Hashable => 1\nfunc use() { discard accepts(Key(a: 1, b: 2)) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nominal_newtype",
+    "input": {
+      "source": "type Key = Int\nfunc accepts[T](v: T) Int where T implements Hashable => 1\nfunc use() { discard accepts(Key(1)) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "scalar_bound",
+    "input": {
+      "source": "func accepts[T](v: T) Int where T implements Hashable => 1\nfunc use() { discard accepts(1) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "rigid_granted",
+    "input": {
+      "source": "func accepts[T](v: T) Int where T implements Hashable => 1\nfunc forward[T](v: T) Int where T implements Hashable => accepts(v)"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "key_tuple",
+    "input": {
+      "source": "func use() { let s: Set[(Int, Int)] = Set.default() }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "key_record",
+    "input": {
+      "source": "func use() { let s: Set[{ a: Int }] = Set.default() }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "direct_structural_copy",
+    "input": {
+      "source": "func use() { let pair = (String.from(\"x\"), 1)\n let other = copy pair\n let rec = { a: String.from(\"x\") }\n let again = copy rec }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic_class_copy",
+    "input": {
+      "source": "class Bin[T] { values: List[T] }\nfunc use() { let b = Bin(values: List.of(1))\n let c = copy b }"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-002"
+      ]
+    }
+  },
+  {
+    "name": "concrete_class_copy",
+    "input": {
+      "source": "class Bin { values: List[Int] }\nfunc use() { let b = Bin(values: List.of(1))\n let c = copy b }"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

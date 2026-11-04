@@ -1,0 +1,46 @@
+// execute: after early|after final|after wrap|after some|cleanup temporary|after discard|cleanup present|cleanup held|cleanup final|cleanup early
+// execute-trace: drop Resource|loans-end|drop Resource|drop Resource|drop Resource
+// requires: runtime
+// covers: LANG-11-03, LANG-07-07
+// R5, X-822: a pure function that moves its owned resource out on every exit, before any code runs, does not
+// destroy it, so its cleanup is not part of the function's effects. The caller that owns the result destroys it,
+// in reverse initialisation order, or at the end of the statement that discards it.
+import fortis.host { Console }
+
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+class Holder {
+  r: Resource
+}
+
+pure func choose(r: owned Resource, flag: Bool) Resource {
+  if flag {
+    return move r
+  }
+  let x = move r
+  return x
+}
+
+pure func wrap(r: owned Resource) Holder => Holder(r: move r)
+
+pure func some(r: owned Resource) Resource? => present(move r)
+
+pure func pass(r: owned Resource) Resource => move r
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let a = choose(Resource(label: "early", console: console.retain()), true)
+  console.print("after early")
+  let b = choose(Resource(label: "final", console: console.retain()), false)
+  console.print("after final")
+  let h = wrap(Resource(label: "held", console: console.retain()))
+  console.print("after wrap")
+  let o = some(Resource(label: "present", console: console.retain()))
+  console.print("after some")
+  discard pass(Resource(label: "temporary", console: console.retain()))
+  console.print("after discard")
+}

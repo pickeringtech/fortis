@@ -22,7 +22,9 @@
 
 mod old_forms;
 mod conversions;
+mod grouping;
 pub mod migrate;
+pub mod claims;
 
 use fortis_syntax::lexer::{lex, Kind, Token};
 use fortis_types::facts::{self, Insertion};
@@ -178,7 +180,7 @@ pub fn format_migrating_in(src: &str, unit: Unit) -> Result<(String, Vec<Inserti
     format_migrating_options_in(src, unit, true)
 }
 
-/// As `format_migrating_in`, with the conversion retirements disabled by the CLI's `--no-migrate` switch.
+/// As `format_migrating_in`, with conversion retirements and v0.2 reading rewrites disabled by `--no-migrate`.
 pub fn format_migrating_options_in(src: &str, unit: Unit, retire_conversions: bool) -> Result<(String, Vec<Insertion>, usize), FormatError> {
     let file = match unit {
         Unit::Alone(file) => file.to_string(),
@@ -193,7 +195,10 @@ pub fn format_migrating_options_in(src: &str, unit: Unit, retire_conversions: bo
     // a rewrite that overlaps another waits for the next round, so the result is a fixed point
     for _ in 0..4 {
         let Ok(parsed) = fortis_syntax::parse_module(&text) else { break };
-        let (records, edits) = fortis_types::migrate::rewrites_in(&parsed, &text, unit);
+        let (records, mut edits) = fortis_types::migrate::rewrites_in(&parsed, &text, unit);
+        if !retire_conversions {
+            edits.retain(|edit| !matches!(edit.rule, "R15-text" | "R18" | "R19"));
+        }
         if !records.is_empty() {
             if rewritten > 0 {
                 return Err(FormatError::Changed(format!("the rewritten module is rejected: {}", records[0].code)));
@@ -203,6 +208,8 @@ pub fn format_migrating_options_in(src: &str, unit: Unit, retire_conversions: bo
         if edits.is_empty() {
             break;
         }
+        let root = fortis_syntax::view::N::new(&parsed.root, &parsed.toks);
+        for edit in &mut edits { grouping::minimal_reading_edit(&text, root, edit); }
         let (next, n) = fortis_types::migrate::apply(&text, &edits);
         if fortis_syntax::parse_module(&next).is_err() {
             return Err(FormatError::Changed("a rewrite does not parse".into()));

@@ -1,0 +1,11 @@
+// execute: 7
+// requires: runtime
+// covers: LANG-11-03
+import fortis.host { Console }
+class Key derive Equatable implements Hashable { value: Int
+  export pure func hash(self, into: editable Hasher) { discard "hash" as String } }
+func find(values: Map[Key, Int], key: Key) Int? => values.get(key)
+func main(console: Console) { let mut values: Map[Key, Int] = Map.default()
+  values.set(Key(value: 1), 7)
+  let result = find(values, Key(value: 1)) ?? 0
+  console.print("${result}") }

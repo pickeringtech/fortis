@@ -11,14 +11,13 @@
 // A newtype over a refined String (`type Code = String<scalars: 3..3>`) validates on both.
 // Docs: agent/06-types.md, "Facts": refinement forms include `String<scalars: 1..120>`; "`T.validate(x)` and
 // `Int<0..100>.validate(x)` are pure, return `Outcome[T]`"; newtypes "values only from `Name.validate(raw)`".
-import fortis.host { Host }
+import fortis.host { Console }
 
 type Plain = String
 
-export try func main(args: List[String]) Void {
-  let caps = Host.capabilities()
-  let short = String<scalars: 0..40>.validate(String.from("abc")) or fail
-  caps.console.print("${short.scalarCount()}")
-  let plain = Plain.validate(String.from("abc")) or fail
-  caps.console.print("${plain}")
+try func main(console: Console) {
+  let short = "abc" as String as String<scalars: 0..40> or fail
+  console.print("${short.scalarCount()}")
+  let plain = "abc" as String as Plain
+  console.print("${plain}")
 }

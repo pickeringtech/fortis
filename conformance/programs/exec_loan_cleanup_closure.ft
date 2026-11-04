@@ -18,7 +18,7 @@ class Token {
 }
 
 func capturesOwner(console: Shared[Console]) {
-  let own = Token(label: "captured" as String, console: console.retain())
+  let own = Token(label: "captured", console: console.retain())
   {
     let f = fn[alias own, alias console]() Void {
       console.print("closure ${own.label}")

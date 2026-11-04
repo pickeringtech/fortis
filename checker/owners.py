@@ -43,9 +43,13 @@ class Owners:
     obligations: Dict[str, Tuple[object, int]] = field(default_factory=dict)   # linear place -> (origin token, block depth) (10.1)
     half: List[Tuple[str, object]] = field(default_factory=list)       # obligations consumed on one incoming path only (filled by join)
     captured: Dict[str, str] = field(default_factory=dict)             # observation frame field -> "all" (every path) | "some" (13)
+    # owned bindings whose cleanup is charged only at the exits where they may still be owned (R5, X-822):
+    # binding -> (registration key, block depth); a binding is here when it is owned on some path
+    cleanups: Dict[str, Tuple[object, int]] = field(default_factory=dict)
 
     def copy(self) -> "Owners":
-        return Owners(set(self.moved), list(self.loans), dict(self.holders), list(self.reservations), dict(self.obligations), [], dict(self.captured))
+        return Owners(set(self.moved), list(self.loans), dict(self.holders), list(self.reservations), dict(self.obligations), [], dict(self.captured),
+                      cleanups=dict(self.cleanups))
 
     def join(self, other: "Owners") -> "Owners":
         """A place is initialised only when it is on every path; a loan is live when live on any path; an
@@ -68,7 +72,9 @@ class Owners:
         for f in set(self.captured) | set(other.captured):
             a, b = self.captured.get(f), other.captured.get(f)
             captured[f] = "all" if a == "all" and b == "all" else "some"
-        return Owners(self.moved | other.moved, loans, holders, [], obligations, half, captured)
+        cleanups = dict(other.cleanups)
+        cleanups.update(self.cleanups)                # still owned when owned on either incoming path (X-822)
+        return Owners(self.moved | other.moved, loans, holders, [], obligations, half, captured, cleanups=cleanups)
 
     # ---- queries -------------------------------------------------------------------------
     def owner_path(self, path: str) -> str:
@@ -112,6 +118,7 @@ class Owners:
 
     def move(self, path: str):
         self.moved.add(path)
+        self.cleanups.pop(path, None)                 # a whole binding moved out no longer owns its cleanup (X-822)
         for p in list(self.obligations):
             if p == path or p.startswith(path + "."):
                 self.obligations.pop(p, None)             # moving an owner transfers every field obligation (10.2)

@@ -53,6 +53,33 @@ FAILED_BUILD = ("unlowered", "build-error", "unbuilt", "refused", "missing", "ru
 KINDS = ("runtime-failure", "defect", "observation-frame", "observation-event", "test-result", "log")
 
 
+TEST_SYNTAX = re.compile(r"^\s*(test|property|examples)\b", re.M)
+
+
+def reject_problems(want, has_tests, outputs):
+    """The problems with a reject fixture's (backend, observed) outputs. Each backend refuses it with a code it
+    expects. A program command judges a single file without its test syntax, as a package is (D-893), so a fixture
+    with test, property or examples blocks may be refused by `check` for a fault only they hold and then run; if any
+    backend runs it, every backend must run it and print the same output, so a disagreement still fails."""
+    problems = []
+    ran = [(name, o) for name, o in outputs if not o.startswith("refused")]
+    if has_tests and ran:
+        for name, o in ran:
+            if o.startswith(FAILED_BUILD):
+                problems.append(f"{name}: the program without its test syntax did not run: {o!r}")
+        if len(ran) < len(outputs):
+            problems.append("backends disagree on running the program without its test syntax: "
+                            + ", ".join(f"{name} {o!r}" for name, o in outputs))
+        elif len({o for _, o in ran}) > 1:
+            problems.append("outputs differ without the test syntax: " + ", ".join(f"{name} {o!r}" for name, o in ran))
+        return problems
+    for name, o in outputs:
+        code = o[len("refused:"):] if o.startswith("refused:") else None
+        if code not in want:
+            problems.append(f"{name}: expected a refusal with one of {sorted(want)}, observed {o!r}")
+    return problems
+
+
 def sha(path):
     return hashlib.sha256(open(os.path.join(ROOT, path), "rb").read()).hexdigest()
 
@@ -126,11 +153,8 @@ def main(argv):
                     problems.append(f"{name}: expected the plan step's refusal with one of {sorted(want)}, observed {o!r}")
             ref = f"no checker code; refused by the plan step with {','.join(r['codes'])}"
         elif r["verdict"] == "reject":
-            want = set(r["codes"])
-            for name, o in (("vm", vo), ("native", no)):
-                code = o[len("refused:"):] if o.startswith("refused:") else None
-                if code not in want:
-                    problems.append(f"{name}: expected a refusal with one of {sorted(want)}, observed {o!r}")
+            has_tests = bool(TEST_SYNTAX.search(open(os.path.join(ROOT, p), encoding="utf-8").read()))
+            problems += reject_problems(set(r["codes"]), has_tests, (("vm", vo), ("native", no)))
             ref = f"reject:{','.join(r['codes'])}"
         elif r["verdict"] == "accept":
             if vo.startswith(("refused", "unbuilt")):

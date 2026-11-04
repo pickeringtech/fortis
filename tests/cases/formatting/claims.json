@@ -1,0 +1,110 @@
+[
+  {
+    "name": "private_only_by_default",
+    "input": {
+      "source": "func total(a: Int, b: Int) Int => Int.wrappingAdd(a, b)\n\nexport func twice(x: Int) Int => Int.wrappingMul(x, 2)\n",
+      "all": false
+    },
+    "expect": {
+      "output": "pure noalloc func total(a: Int, b: Int) Int => Int.wrappingAdd(a, b)\n\nexport func twice(x: Int) Int => Int.wrappingMul(x, 2)\n",
+      "added": ["total"],
+      "left": []
+    }
+  },
+  {
+    "name": "all_includes_exported",
+    "input": {
+      "source": "func total(a: Int, b: Int) Int => Int.wrappingAdd(a, b)\n\nexport func twice(x: Int) Int => Int.wrappingMul(x, 2)\n",
+      "all": true
+    },
+    "expect": {
+      "output": "pure noalloc func total(a: Int, b: Int) Int => Int.wrappingAdd(a, b)\n\nexport pure noalloc func twice(x: Int) Int => Int.wrappingMul(x, 2)\n",
+      "added": ["total", "twice"],
+      "left": []
+    }
+  },
+  {
+    "name": "canonical_order",
+    "input": {
+      "source": "export error BadLine {\n  code: \"demo.bad_line\"\n  payload { value: Int }\n}\n\ntry func parseLine(n: Int) Int {\n  if n < 0 {\n    fail BadLine(value: n)\n  }\n  return n\n}\n\nrecovers func safe(n: Int) Int => parseLine(n) or recover 0\n\nasync func later(x: Int) Int => x\n",
+      "all": false
+    },
+    "expect": {
+      "output": "export error BadLine {\n  code: \"demo.bad_line\"\n  payload { value: Int }\n}\n\npure try func parseLine(n: Int) Int {\n  if n < 0 {\n    fail BadLine(value: n)\n  }\n  return n\n}\n\npure recovers func safe(n: Int) Int => parseLine(n) or recover 0\n\npure noalloc async func later(x: Int) Int => x\n",
+      "added": ["parseLine", "safe", "later"],
+      "left": []
+    }
+  },
+  {
+    "name": "after_a_contract",
+    "input": {
+      "source": "contract Fast {\n  pure\n}\n\nFast func f(x: Int) Int => x\n",
+      "all": false
+    },
+    "expect": {
+      "output": "contract Fast {\n  pure\n}\n\nFast noalloc func f(x: Int) Int => x\n",
+      "added": ["f"],
+      "left": []
+    }
+  },
+  {
+    "name": "never_an_implementation",
+    "input": {
+      "source": "interface Shape {\n  func area(self) Int\n}\n\nclass Square implements Shape {\n  export side: Int\n  func area(self) Int => Int.wrappingMul(self.side, self.side)\n  func half(self) Int => self.side / 2\n}\n",
+      "all": true
+    },
+    "expect": {
+      "output": "interface Shape {\n  func area(self) Int\n}\n\nclass Square implements Shape {\n  export side: Int\n  func area(self) Int => Int.wrappingMul(self.side, self.side)\n  pure noalloc func half(self) Int => self.side / 2\n}\n",
+      "added": ["Square.half"],
+      "left": []
+    }
+  },
+  {
+    "name": "a_use_that_cannot_take_the_claim",
+    "input": {
+      "source": "func inc(x: Int) Int => Int.wrappingAdd(x, 1)\n\nfunc call(g: fn(Int) Int, x: Int) Int => g(x)\n\nfunc viaCallback(x: Int) Int => call(inc, x)\n\nfunc pick(flag: Bool) fn(Int) Int {\n  let mut f = inc\n  if flag {\n    f = move viaCallback\n  }\n  return f\n}\n",
+      "all": false
+    },
+    "expect": {
+      "output": "func inc(x: Int) Int => Int.wrappingAdd(x, 1)\n\nfunc call(g: fn(Int) Int, x: Int) Int => g(x)\n\nfunc viaCallback(x: Int) Int => call(inc, x)\n\npure noalloc func pick(flag: Bool) fn(Int) Int {\n  let mut f = inc\n  if flag {\n    f = move viaCallback\n  }\n  return f\n}\n",
+      "added": ["pick"],
+      "left": ["inc"]
+    }
+  },
+  {
+    "name": "observed_gets_pure_only",
+    "input": {
+      "source": "observation Trace {}\n\n@observe(Trace)\nfunc work(x: Int) Int => x\n",
+      "all": false
+    },
+    "expect": {
+      "output": "observation Trace {}\n\n@observe(Trace)\npure func work(x: Int) Int => x\n",
+      "added": ["work"],
+      "left": []
+    }
+  },
+  {
+    "name": "nothing_to_add",
+    "input": {
+      "source": "pure noalloc func f(x: Int) Int => x\n\npure func show(x: Int) String => \"${x}\"\n",
+      "all": true
+    },
+    "expect": {
+      "output": "pure noalloc func f(x: Int) Int => x\n\npure func show(x: Int) String => \"${x}\"\n",
+      "added": [],
+      "left": []
+    }
+  },
+  {
+    "name": "an_exported_method",
+    "input": {
+      "source": "export class Box {\n  export n: Int\n  export func get(self) Int => self.n\n  func peek(self) Int => self.n\n}\n",
+      "all": false
+    },
+    "expect": {
+      "output": "export class Box {\n  export n: Int\n  export func get(self) Int => self.n\n  pure noalloc func peek(self) Int => self.n\n}\n",
+      "added": ["Box.peek"],
+      "left": []
+    }
+  }
+]

@@ -1,0 +1,12 @@
+// accept
+// requires: runtime
+// execute: 0
+// B5 verified D-55.8 on both checkers and all three backends.
+import fortis.host { Console }
+func run() Int {
+  let ys: List[dynamic fn(Int) Int] = List.of(pure noalloc fn(x: Int) Int => x, pure noalloc fn(x: Int) Int => Int.saturatingAdd(x, 1))
+  discard ys
+  return 0
+}
+
+func main(console: Console) { console.print("${run()}") }

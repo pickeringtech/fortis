@@ -1,0 +1,5 @@
+// accept
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+interface Run { NoConsole func run(self) }
+NoConsole func allowed[T](runner: T) where T implements Run { runner.run() }

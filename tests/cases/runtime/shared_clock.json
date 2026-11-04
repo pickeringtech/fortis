@@ -1,0 +1,11 @@
+[
+  {
+    "name": "shared_clock_sleep",
+    "input": {
+      "source": "import fortis.host { Clock, Console }\nasync func nap(clock: owned Shared[Clock]) Int {\n  await clock.sleep(1ms)\n  return 1\n}\nasync func main(console: Console, clock: Clock) {\n  let shared = Shared.create(move clock)\n  let n = await nap(shared.retain())\n  console.print(\"slept ${n}\")\n}\n"
+    },
+    "expect": [
+      "slept 1"
+    ]
+  }
+]

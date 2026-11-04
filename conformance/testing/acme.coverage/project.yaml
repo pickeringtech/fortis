@@ -1,0 +1,8 @@
+schema: fortis.project/v1
+name: acme.coverage
+version: 0.1.0
+entry: app
+root: stock
+exports: [stock]
+dependencies:
+  fortis: "1.0"

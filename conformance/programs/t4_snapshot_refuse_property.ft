@@ -1,0 +1,6 @@
+// reject: E-TST-003
+// covers: LANG-14-07
+// Every generated input would compare its text with the one file (14, X-858).
+property "numbers" forall (n: Int<0..9>) {
+  expect "${n}" matches snapshot "number"     // reject: E-TST-003
+}

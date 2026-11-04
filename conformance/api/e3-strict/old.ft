@@ -1,0 +1,1 @@
+export func value() Int => 1

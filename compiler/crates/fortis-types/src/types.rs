@@ -2,19 +2,51 @@
 //! `i128`; interval arithmetic saturates far beyond every integer type, which keeps every containment decision.
 
 use std::fmt;
+use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 
 pub type Int = i128;
 
+/// Escaping error identities, joined by the existing summary worklist (X-805).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct FailureSet {
+    pub identities: BTreeSet<String>,
+    pub open: bool,
+}
+impl FailureSet {
+    pub fn open() -> Self { Self { identities: BTreeSet::new(), open: true } }
+    pub fn singleton(identity: String) -> Self { Self { identities: [identity].into_iter().collect(), open: false } }
+    pub fn join(&self, other: &Self) -> Self {
+        Self { identities: self.identities.union(&other.identities).cloned().collect(), open: self.open || other.open }
+    }
+    pub fn subset(&self, bound: &Self) -> bool { bound.open || !self.open && self.identities.is_subset(&bound.identities) }
+    pub fn show(&self) -> String {
+        let mut names: Vec<_> = self.identities.iter().cloned().collect();
+        if self.open { names.push("...".into()); }
+        format!("{{{}}}", names.join(", "))
+    }
+}
+
 /// `origin` is the declaring module of a core type whose package identity is empty (`fortis.host`).
 /// It is not part of equality: nominal identity stays `package` (LANG-04-04). Prelude types leave it empty.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct NamedT {
     pub name: String,
     pub args: Vec<Type>,
     /// nominal identity includes the declaring package@version (LANG-04-04)
     pub package: String,
     pub origin: String,
+    pub failures: Option<FailureSet>,
+    pub deferred: Option<Box<crate::effects::Deferred>>,
+}
+
+impl fmt::Debug for NamedT {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Value-carried effects are analysis facts, not nominal representation.
+        // In particular, native record names encode this existing type shape.
+        f.debug_struct("NamedT").field("name", &self.name).field("args", &self.args)
+            .field("package", &self.package).field("origin", &self.origin).field("failures", &self.failures).finish()
+    }
 }
 
 impl PartialEq for NamedT {
@@ -31,31 +63,64 @@ impl Hash for NamedT {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// Carried value facts do not participate in type identity or representation.
+#[derive(Clone, Default)]
+pub struct ValueEffects(pub Option<Box<crate::effects::Deferred>>);
+impl PartialEq for ValueEffects { fn eq(&self, _: &Self) -> bool { true } }
+impl Eq for ValueEffects {}
+impl Hash for ValueEffects { fn hash<H: Hasher>(&self, _: &mut H) {} }
+
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Type {
     Named(NamedT),
     Refined { base: NamedT, lo: Option<Int>, hi: Option<Int>, kind: String },
     Optional(Box<Type>),
     Tuple(Vec<Type>),
     Record(Vec<(String, Type)>),
-    Fn { params: Vec<Type>, ret: Box<Type>, kind: String, modifiers: Vec<String>, origin: String, dynamic: bool, identity: String, capture_origins: Vec<(String, String)>, param_modes: Vec<String> },
+    Fn { params: Vec<Type>, ret: Box<Type>, kind: String, modifiers: Vec<String>, origin: String, dynamic: bool, identity: String, capture_origins: Vec<(String, String)>, param_modes: Vec<String>, failures: Option<FailureSet>, deferred: ValueEffects },
     Loan { inner: Box<Type>, mode: String, origin: String },
     Dynamic(NamedT),
     TypeParam(String),
     Unknown(String),
 }
 
+impl fmt::Debug for Type {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Named(n) => f.debug_tuple("Named").field(n).finish(),
+            Self::Refined { base, lo, hi, kind } => f.debug_struct("Refined").field("base", base).field("lo", lo).field("hi", hi).field("kind", kind).finish(),
+            Self::Optional(t) => f.debug_tuple("Optional").field(t).finish(),
+            Self::Tuple(t) => f.debug_tuple("Tuple").field(t).finish(),
+            Self::Record(t) => f.debug_tuple("Record").field(t).finish(),
+            Self::Fn { params, ret, kind, modifiers, origin, dynamic, identity, capture_origins, param_modes, failures, .. } => f.debug_struct("Fn").field("params", params).field("ret", ret).field("kind", kind).field("modifiers", modifiers).field("origin", origin).field("dynamic", dynamic).field("identity", identity).field("capture_origins", capture_origins).field("param_modes", param_modes).field("failures", failures).finish(),
+            Self::Loan { inner, mode, origin } => f.debug_struct("Loan").field("inner", inner).field("mode", mode).field("origin", origin).finish(),
+            Self::Dynamic(t) => f.debug_tuple("Dynamic").field(t).finish(),
+            Self::TypeParam(t) => f.debug_tuple("TypeParam").field(t).finish(),
+            Self::Unknown(t) => f.debug_tuple("Unknown").field(t).finish(),
+        }
+    }
+}
+
+impl Type {
+    pub fn deferred(&self) -> Option<&crate::effects::Deferred> {
+        match self { Self::Named(n) => n.deferred.as_deref(), Self::Fn { deferred, .. } => deferred.0.as_deref(), _ => None }
+    }
+    pub fn set_deferred(&mut self, facts: Option<Box<crate::effects::Deferred>>) {
+        match self { Self::Named(n) => n.deferred = facts, Self::Fn { deferred, .. } => deferred.0 = facts, _ => () }
+    }
+}
+
 pub fn named(name: &str) -> Type {
-    Type::Named(NamedT { name: name.to_string(), args: vec![], package: String::new(), origin: String::new() })
+    Type::Named(NamedT { deferred: None, failures: None, name: name.to_string(), args: vec![], package: String::new(), origin: String::new() })
 }
 pub fn named_args(name: &str, args: Vec<Type>) -> Type {
-    Type::Named(NamedT { name: name.to_string(), args, package: String::new(), origin: String::new() })
+    Type::Named(NamedT { deferred: None, failures: None, name: name.to_string(), args, package: String::new(), origin: String::new() })
 }
 pub fn named_pkg(name: &str, args: Vec<Type>, package: &str) -> Type {
-    Type::Named(NamedT { name: name.to_string(), args, package: package.to_string(), origin: String::new() })
+    Type::Named(NamedT { deferred: None, failures: None, name: name.to_string(), args, package: package.to_string(), origin: String::new() })
 }
 pub fn nt(name: &str) -> NamedT {
-    NamedT { name: name.to_string(), args: vec![], package: String::new(), origin: String::new() }
+    NamedT { deferred: None, failures: None, name: name.to_string(), args: vec![], package: String::new(), origin: String::new() }
 }
 pub fn unknown(why: &str) -> Type {
     Type::Unknown(why.to_string())
@@ -105,11 +170,12 @@ impl Type {
             Type::Optional(i) => format!("{}?", i.show()),
             Type::Tuple(items) => format!("({})", items.iter().map(|t| t.show()).collect::<Vec<_>>().join(", ")),
             Type::Record(fields) => format!("{{ {} }}", fields.iter().map(|(k, t)| format!("{k}: {}", t.show())).collect::<Vec<_>>().join(", ")),
-            Type::Fn { params, ret, kind, modifiers, origin, dynamic, param_modes, .. } => {
+            Type::Fn { params, ret, kind, modifiers, origin, dynamic, param_modes, failures, .. } => {
                 let m = if modifiers.is_empty() { String::new() } else { format!("{} ", modifiers.join(" ")) };
                 let o = if origin.is_empty() { String::new() } else { format!(" from {origin}") };
                 let d = if *dynamic { "dynamic " } else { "" };
-                format!("{d}{m}{kind}({}) {}{o}", params.iter().enumerate().map(|(i, p)| { let mode = param_modes.get(i).map(String::as_str).unwrap_or(""); if mode.is_empty() { p.show() } else { format!("{mode} {}", p.show()) } }).collect::<Vec<_>>().join(", "), ret.show())
+                let fs = failures.as_ref().filter(|s| !s.open && !s.identities.is_empty()).map_or(String::new(), |s| format!(" fails {}", s.identities.iter().cloned().collect::<Vec<_>>().join(", ")));
+                format!("{d}{m}{kind}({}) {}{o}{fs}", params.iter().enumerate().map(|(i, p)| { let mode = param_modes.get(i).map(String::as_str).unwrap_or(""); if mode.is_empty() { p.show() } else { format!("{mode} {}", p.show()) } }).collect::<Vec<_>>().join(", "), ret.show())
             }
             Type::Loan { inner, mode, origin } => format!("{mode} {} from {origin}", inner.show()),
             Type::Dynamic(i) => format!("dynamic {}", i.show()),
@@ -173,6 +239,8 @@ pub fn is_trivial_builtin(name: &str) -> bool {
 pub const COPYABLE_HEAP: &[&str] = &["String", "Bytes", "BigInt"];
 pub const COPYABLE_CONTAINERS: &[&str] = &["List", "Array", "Map", "OrderedMap", "Set", "FixedList", "FixedMap"];
 pub const NOT_COPYABLE: &[&str] = &["Shared", "Weak", "Mutex", "MutexGuard", "AtomicInt", "AtomicBool", "Future", "Task", "Outcome", "Failure", "Must", "StringView", "BytesView", "ListView"];
+/// The sharing types: they never hand their value back to be consumed, so they cannot hold a linear one (X-868).
+pub const SHARING_TYPES: &[&str] = &["Shared", "Weak", "Mutex", "MutexGuard"];
 pub const LINEAR_BUILTINS: &[&str] = &["Outcome", "Failure", "Future", "Task", "Must"];
 
 pub fn base_name(t: &Type) -> Option<&str> {
@@ -223,7 +291,7 @@ pub fn strip_owned(t: &Type) -> Type {
 }
 
 pub fn known(t: &Type) -> bool {
-    !matches!(t, Type::Unknown(_) | Type::TypeParam(_))
+    !matches!(t, Type::Unknown(_))
 }
 
 pub fn base_type(t: &Type) -> Type {
@@ -338,4 +406,46 @@ pub fn diagnostic_types(types: &[&Type]) -> Vec<String> {
             n.name = format!("{label}.{}", n.name);
         }
     }).show()).collect()
+}
+
+
+pub fn failure_set(t: &Type) -> FailureSet {
+    match strip(t) {
+        Type::Named(n) => n.failures.clone().unwrap_or_else(FailureSet::open),
+        Type::Fn { failures: Some(fs), .. } => fs.clone(),
+        Type::Fn { modifiers, .. } if !modifiers.iter().any(|m| m == "try") => FailureSet::default(),
+        _ => FailureSet::open(),
+    }
+}
+pub fn with_failures(mut t: Type, fs: FailureSet) -> Type {
+    match &mut t {
+        Type::Named(n) => n.failures = Some(fs),
+        Type::Fn { failures, .. } => *failures = Some(fs),
+        _ => (),
+    }
+    t
+}
+/// Preserve immutable value provenance, join alternatives, or erase mutable data provenance.
+pub fn carry_failures(want: &Type, have: &Type, join: bool, erase: bool, inferred: bool) -> Type {
+    let hs = strip(have);
+    match (want, hs) {
+        (Type::Loan { inner, mode, origin }, _) => Type::Loan { inner: Box::new(carry_failures(inner, hs, join, erase, inferred)), mode: mode.clone(), origin: origin.clone() },
+        (Type::Named(w), Type::Named(h)) if w.name == h.name && w.package == h.package => {
+            let mut n = w.clone();
+            n.failures = if erase { None } else if join { Some(failure_set(want).join(&failure_set(hs))) } else { h.failures.clone() };
+            n.args = w.args.iter().zip(&h.args).map(|(a,b)| carry_failures(a,b,join,erase,inferred)).collect();
+            Type::Named(n)
+        }
+        (Type::Optional(w), Type::Optional(h)) => optional(carry_failures(w,h,join,erase,inferred)),
+        (Type::Optional(w), h) => optional(carry_failures(w,h,join,erase,inferred)),
+        (Type::Tuple(w), Type::Tuple(h)) => Type::Tuple(w.iter().zip(h).map(|(a,b)| carry_failures(a,b,join,erase,inferred)).collect()),
+        (Type::Record(w), Type::Record(h)) => Type::Record(w.iter().map(|(k,v)| (k.clone(), carry_failures(v, h.iter().find(|(q,_)|q==k).map_or(v,|(_,t)|t), join, erase, inferred))).collect()),
+        (Type::Fn { .. }, _) if erase && inferred => {
+            let mut out = want.clone();
+            if let Type::Fn { failures, .. } = &mut out { *failures = None; }
+            out
+        }
+        (Type::Fn { .. }, Type::Fn { .. }) if join => with_failures(want.clone(), failure_set(want).join(&failure_set(hs))),
+        _ => want.clone(),
+    }
 }

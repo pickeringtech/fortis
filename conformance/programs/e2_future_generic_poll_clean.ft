@@ -1,0 +1,5 @@
+// accept
+// covers: LANG-11-03, LANG-12-01
+noalloc async func work() Int => 7
+noalloc async func poll[T](value: owned Future[T]) T where T: linear => await move value
+noalloc async func use() Int => await poll(work())

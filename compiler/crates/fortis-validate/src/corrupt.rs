@@ -255,7 +255,7 @@ pub fn corrupt(id: &str, p: &mut Program) -> bool {
                         },
                         _ => return false,
                     };
-                    body.stmts.insert(i + 1, Stmt { line, temps: vec![], kind: StmtKind::Discard(line_expr(ExprKind::Place(owner, Use::Read), ty, line)) });
+                    body.stmts.insert(i + 1, Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Discard(line_expr(ExprKind::Place(owner, Use::Read), ty, line)) });
                     true
                 }
                 None => false,
@@ -272,7 +272,7 @@ pub fn corrupt(id: &str, p: &mut Program) -> bool {
             });
             match moved {
                 Some((pl, ty, line)) => {
-                    body.stmts.push(Stmt { line, temps: vec![], kind: StmtKind::Discard(line_expr(ExprKind::Place(pl, Use::Read), ty, line)) });
+                    body.stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Discard(line_expr(ExprKind::Place(pl, Use::Read), ty, line)) });
                     true
                 }
                 None => false,
@@ -520,7 +520,7 @@ pub fn corrupt(id: &str, p: &mut Program) -> bool {
                     }
                     if let Some(i) = blk.stmts.iter().position(|s| matches!(&s.kind, StmtKind::Let { local, .. } if guards.contains(local))) {
                         let line = blk.stmts[i].line;
-                        blk.stmts.insert(i + 1, Stmt { line, temps: vec![], kind: StmtKind::Expr(Expr::new(ExprKind::Await(Box::new(Expr::void(line))), fortis_types::types::void(), line)) });
+                        blk.stmts.insert(i + 1, Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Expr(Expr::new(ExprKind::Await(Box::new(Expr::void(line))), fortis_types::types::void(), line)) });
                         done = true;
                     }
                 });
@@ -549,7 +549,7 @@ pub fn corrupt(id: &str, p: &mut Program) -> bool {
                             _ => None,
                         }) {
                             let line = body.line;
-                            body.stmts.push(Stmt { line, temps: vec![], kind: StmtKind::Return(Some(Expr::new(ExprKind::Place(Place { local: t, proj: vec![] }, Use::Move), named("Task"), line))) });
+                            body.stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Return(Some(Expr::new(ExprKind::Place(Place { local: t, proj: vec![] }, Use::Move), named("Task"), line))) });
                             done = true;
                         }
                     }
@@ -599,7 +599,7 @@ pub fn corrupt(id: &str, p: &mut Program) -> bool {
                     }
                     if let Some(d) = blk.defers.first_mut() {
                         let line = d.line;
-                        d.stmts.push(Stmt { line, temps: vec![], kind: StmtKind::Discard(Expr::new(ExprKind::Interpolate(vec![Part::Lit("grows".into())]), named("String"), line)) });
+                        d.stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Discard(Expr::new(ExprKind::Interpolate(vec![Part::Lit("grows".into())]), named("String"), line)) });
                         done = true;
                     }
                 });

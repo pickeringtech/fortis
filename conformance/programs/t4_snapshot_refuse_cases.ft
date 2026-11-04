@@ -1,0 +1,9 @@
+// reject: E-TST-003
+// covers: LANG-14-07
+// Every row of a table would compare its text with the one file (14, X-858).
+test "rows" cases {
+  "one": { n: 1 }
+  "two": { n: 2 }
+} as row {
+  expect "${row.n}" matches snapshot "row"     // reject: E-TST-003
+}

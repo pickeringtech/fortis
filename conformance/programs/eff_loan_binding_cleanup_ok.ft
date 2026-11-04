@@ -29,6 +29,6 @@ func through(b: Box) alias Token from b {
 
 func main(out: Console) {
   let console = Shared.create(move out)
-  let b = Box(t: Token(label: "bt" as String, console: console.retain()))
+  let b = Box(t: Token(label: "bt", console: console.retain()))
   console.print("b ${through(alias b).label}")
 }

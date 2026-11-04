@@ -1,0 +1,22 @@
+// accept
+// requires: runtime
+// execute: loan 14|drop 14|14
+// B5 verified D-790 on both checkers and all three backends.
+// execute-trace: drop Cell
+import fortis.host { Console }
+class Cell {
+  export value: Int
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("drop ${self.value}") }
+}
+func take(x: owned Cell) Int { return x.value }
+func main(console: Console) {
+  let shared = Shared.create(move console)
+  let mut cell = Cell(value: ((0 * 0) + (2 * 7)), console: shared.retain())
+  {
+    let loan = alias cell
+    shared.print("loan ${loan.value}")
+  }
+  let result = take(move cell)
+  shared.print("${result}")
+}

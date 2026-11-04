@@ -300,12 +300,15 @@ pub fn outcome_lets<'a>(block: N<'a>) -> Vec<N<'a>> {
                     consumed.push(b);
                 }
             }
+            "expectStmt" if n.direct_tokens().iter().any(|t| t.text == "fails") => {
+                if let Some(b) = n.child_node("expr").and_then(bare_name) { consumed.push(b); }
+            }
             "matchExpr" => {
                 if let Some(b) = k.iter().filter_map(|c| c.node()).find(|c| c.name() == "expr" || c.name() == "place").and_then(bare_name) {
                     consumed.push(b);
                 }
             }
-            "letStmt" if !k.iter().any(|c| c.is("pattern")) => {
+            "letStmt" if !k.iter().any(|c| c.is("pattern") || c.is("destructurePattern")) => {
                 let nm = n.direct_tokens().into_iter().find(|t| t.kind == Kind::Lower);
                 let init = n.child_node("expr");
                 let annot = n.child_node("type");

@@ -27,8 +27,10 @@ build/native-prod, where a program's crate is named after its file, so they run 
 their own (NATIVE_LANE). The report keeps the step order. `--jobs 1` runs every step in order, one at a time.
 
 `--shard I/N` runs the I-th of N shards of a tier, for CI, where the shards run on separate machines at once
-(`--combine REPORT...` then checks that the shards' reports cover the tier and all passed). The build steps are
-left to CI's own build jobs. The steps are dealt out longest first, by the durations in gate-timings.json (CI's
+(`--combine REPORT... --unit-report UNIT` checks coverage and passing results). CI runs `--only unit --json UNIT`
+once before starting the build jobs and shards, under the same three-minute deadline as the local gate. The
+combiner requires that passing unit report from the same commit and tier whenever units are selected. The build
+steps are left to CI's own build jobs. The steps are dealt out longest first, by the durations in gate-timings.json (CI's
 own, refreshed with `--timings-from REPORT...`; a step the table lacks counts DEFAULT_SECONDS), to the shard with
 the least work so far; a step longer than half a shard's share is split where it can be (SPLITS: docset by page,
 the pilot's tests by module, parity by fixture). Each shard first runs the steps whose results its own steps read (syntax always,
@@ -57,7 +59,12 @@ import time
 # (name, command, deadline in minutes). The order is the runner order of the delivery plan: the reference toolchain,
 # then the Rust frontend and its harnesses, the backends, the tooling, acceptance, and the plan itself.
 STEPS = [
-    ("unit", "python3 -I conformance/tools/unit_check.py --json", 1),
+    # X-778, X-808: the suite reached 60 seconds on CI; keep a finite allowance
+    # for runner variation without changing the generator's own campaign budget.
+    # At 6,000 tests (175 seconds serially on CI) the runner spreads modules across
+    # worker processes. The private repository's CI runners have two vCPUs, where
+    # the parallel suite took 146 seconds, so the allowance is five minutes (X-827).
+    ("unit", "python3 -I conformance/tools/unit_check.py --json", 5),
     ("hygiene", "python3 -I conformance/tools/hygiene_check.py --json", 10),
     ("cargo-build-release", "cd compiler && cargo build --release && cargo build --release -p fortisc --features qdb-faults --target-dir target/faults", 60),
     ("cargo-build-debug", "cd compiler && cargo build", 60),
@@ -75,6 +82,7 @@ STEPS = [
     ("library", "python3 -I conformance/tools/library_check.py --json", 30),
     ("codec", "python3 -I conformance/tools/codec_check.py", 30),
     ("frontend", "python3 -I conformance/tools/frontend_check.py --binary compiler/target/debug/fortisc", 90),
+    ("soundness", "python3 -I conformance/tools/soundness_check.py --seconds 1800", 31),
     ("ir", "python3 -I conformance/tools/ir_check.py --json", 60),
     ("corrections", "python3 -I conformance/tools/corrections_check.py --json", 30),
     ("vm", "python3 -I conformance/tools/vm_check.py --json", 60),
@@ -86,10 +94,12 @@ STEPS = [
     ("di", "python3 -I conformance/tools/di_check.py --json", 60),
     ("querydb", "python3 -I conformance/tools/querydb_check.py --json", 60),
     ("fmt", "python3 -I conformance/tools/fmt_check.py --json", 30),
+    ("migration", "python3 -I conformance/tools/migration_check.py", 30),
     ("view", "python3 -I conformance/tools/view_check.py --json", 30),
     ("lock", "python3 -I conformance/tools/lock_check.py --json", 30),
     ("batch", "python3 -I conformance/tools/batch_check.py --json", 30),
     ("tests", "python3 -I conformance/tools/tests_check.py --json", 60),
+    ("test-coverage", "python3 -I conformance/tools/coverage_check.py", 11),
     ("docs", "python3 -I conformance/tools/docs_check.py --json", 30),
     ("website", "python3 -I website/build.py --check", 30),
     ("docset", "python3 -I conformance/tools/docset_check.py --json", 90),
@@ -115,6 +125,7 @@ TIERS = ("quick", "full")
 # and the VM (docset), both acceptance applications on every backend, and the pilot's tests. It leaves out these
 # compile-side and records-side steps, which the full tier runs at every release tag.
 QUICK_SKIPS = {
+    "migration": "the release migration before/after proof belongs in the full release gate, not each PR",
     "cargo-build-debug": "the debug build (the full tier builds it, and compares it with the release build)",
     "genparser": "the generated parser against the recogniser, and its timing run (syntax and names still parse every fixture)",
     "codec": "the codec's golden files and round trips",
@@ -129,6 +140,8 @@ QUICK_SKIPS = {
 }
 # The quick tier runs these in a lighter or split form: (command, what is left out or how it differs).
 QUICK_FORMS = {
+    "soundness": ("python3 -I conformance/tools/soundness_check.py --seconds 270",
+                  "the tag campaign's thirty-minute budget (quick uses at most five minutes including reduction)"),
     "cargo-build-release": ("cd compiler && cargo build --release",
                             "the build with the query database's fault switches (qdb-faults)"),
     "docset": (f"python3 -I conformance/tools/docset_check.py --json --backends interpreter,vm -j {max(2, os.cpu_count() or 2)}",
@@ -161,21 +174,24 @@ PHASE_OF = {
 ALONE = {-1, 0, 1, 4, 5}
 INDEPENDENT = 2
 # the steps that build programs natively (build/native-build, build/native-prod), run one after another
-NATIVE_LANE = {"packages", "codec", "di", "adapters", "tests", "batch", "docset", "showcase", "pilot", "build", "limits", "fmt",
+NATIVE_LANE = {"packages", "codec", "di", "adapters", "tests", "batch", "docset", "showcase", "migration", "pilot", "build", "limits", "fmt",
                "acceptance-a", "acceptance-a2"}
 
 
 # `--shard`: the steps CI's build jobs run instead (compiler/target comes from the build job's artifact)
 BUILD_STEPS = ("cargo-build-release", "cargo-build-debug", "cargo-test")
-# what a step reads that another step writes, so the shard that runs it runs those first; every shard runs unit
-# before any other work, then syntax, whose results (conformance/results.json) most checks read
+# Unit results are not inputs to other steps. CI runs them once before fan-out, and
+# combine requires their report (X-808). Only data-producing prerequisites repeat.
+CI_STEPS = ("unit",) + BUILD_STEPS
+# Where syntax is selected, shards repeat it because most checks read its results.
 PREREQS = {"vm": ["execute"], "native": ["execute"], "shapes": ["checker"], "parity": ["checker", "execute"],
            "matrix": ["execute"]}
 # steps that can be split across shards: (the tool in the step's command that takes the option, the option)
 SPLITS = {"docset": ("docset_check.py", "--shard {j}/{k}"), "pilot": ("pilot_tests.py", "--shard {j}/{k}"),
-          "parity": ("parity_check.py", "--shard {j}/{k}")}
+          "parity": ("parity_check.py", "--shard {j}/{k}"),
+          "migration": ("migration_check.py", "--shard {j}/{k}")}
 # at most this many parts: each part of parity brings the checker's and the interpreter's whole runs as prerequisites
-SPLIT_MAX = {"parity": 2}
+SPLIT_MAX = {"parity": 2, "migration": 8}
 
 
 def splittable(name, cmd):
@@ -231,7 +247,7 @@ def plan_shards(tier, n, py=0, build=0, selected=None):
     added, grow least, so a shard with long prerequisites takes less of the rest. Deterministic for a given table
     of timings."""
     timings = load_timings(tier)
-    steps = [st for st in tier_steps(tier) if st[0] not in BUILD_STEPS and (selected is None or st[0] in selected)]
+    steps = [st for st in tier_steps(tier) if st[0] not in CI_STEPS and (selected is None or st[0] in selected)]
     cost = {name: float(timings.get(name, DEFAULT_SECONDS)) for name, _, _ in steps}
     share = sum(cost.values()) / n
     order = {name: i for i, (name, _, _) in enumerate(steps)}
@@ -251,9 +267,7 @@ def plan_shards(tier, n, py=0, build=0, selected=None):
 
     def needs(name):
         base = name.split("[")[0]
-        if base == "unit":
-            return []
-        return [p for p in ["unit"] + (["syntax"] + PREREQS.get(base, []) if base != "syntax" else []) if p in by_name]
+        return [p for p in (["syntax"] + PREREQS.get(base, []) if base != "syntax" else []) if p in by_name]
 
     def adds(k, part):
         """(python seconds, toolchain seconds) that `part` adds to shard k, with the prerequisites it brings (all of
@@ -287,8 +301,8 @@ def plan_shards(tier, n, py=0, build=0, selected=None):
     return shards
 
 
-def combine(paths, change_plan=None):
-    """Check that the shards' reports cover their tier, each step once, and that every step passed."""
+def combine(paths, change_plan=None, unit_report=None):
+    """Check shard coverage and the separate, single unit result before accepting a tier."""
     reports = [json.load(open(x, encoding="utf-8")) for x in paths]
     tiers = {r.get("tier") for r in reports}
     shards = sorted(r.get("shard", "") for r in reports)
@@ -319,12 +333,31 @@ def combine(paths, change_plan=None):
     if len(tiers) != 1:
         problems.append(f"the reports are of different tiers: {sorted(map(str, tiers))}")
     tier = reports[0].get("tier") if reports else "quick"
+    unit_required = change_plan is None or "unit" in change_plan["steps"]
+    if unit_required:
+        if unit_report is None:
+            problems.append("unit result is missing")
+        else:
+            if unit_report.get("tier") != tier:
+                problems.append("the unit report is from a different tier")
+            commit = unit_report.get("commit")
+            if not commit or commit == "(not a git checkout)" or any(r.get("commit") != commit for r in reports):
+                problems.append("the unit report and shards are not from the same commit")
+            units = unit_report.get("steps", [])
+            if (unit_report.get("verdict") != "PASS" or unit_report.get("shard") is not None
+                    or len(units) != 1 or units[0].get("step") != "unit"
+                    or units[0].get("status") != "pass" or units[0].get("role") not in (None, "own")):
+                problems.append("the unit report must contain exactly one passing unit step")
+    elif unit_report is not None:
+        problems.append("unit ran but is outside the change plan")
     n = len(reports)
     if shards != sorted(f"{i}/{n}" for i in range(1, n + 1)):
         problems.append(f"the reports are shards {shards}, not 1/{n} to {n}/{n}")
     owners, rows = {}, []
     for r in reports:
         for st in r.get("steps", []):
+            if st["step"] == "unit":
+                problems.append(f"unit ran in shard {r.get('shard')} instead of once before the shards")
             if st.get("role") == "prerequisite":
                 if st["status"] not in ("pass", "skipped"):
                     problems.append(f"{st['step']} (a prerequisite in shard {r.get('shard')}) {st['status']}")
@@ -334,7 +367,7 @@ def combine(paths, change_plan=None):
             rows.append((st["step"], r.get("shard"), st["status"], st["seconds"]))
             if st["status"] not in ("pass", "skipped"):
                 problems.append(f"{st['step']} (shard {r.get('shard')}) {st['status']}")
-    want = [name for name, _, _ in tier_steps(tier) if name not in BUILD_STEPS
+    want = [name for name, _, _ in tier_steps(tier) if name not in CI_STEPS
             and (change_plan is None or name in change_plan["steps"])]
     for name in want:
         if name not in owners:
@@ -350,6 +383,9 @@ def combine(paths, change_plan=None):
         elif len(parts) != 1:
             problems.append(f"{name} ran {len(parts)} times")
     order = {nm: i for i, (nm, _, _) in enumerate(STEPS)}
+    if unit_report is not None:
+        for st in unit_report.get("steps", []):
+            print(f"{st.get('status', 'missing'):<22} {st.get('seconds', 0):>6} s  {st.get('step')}  (before shards)")
     for step, shard, status, seconds in sorted(rows, key=lambda x: order.get(x[0].split("[")[0], len(order))):
         print(f"{status:<22} {seconds:>6} s  {step}  (shard {shard})")
     left = [f"{x}: quick tier: {QUICK_SKIPS[x]}" for x in QUICK_SKIPS] if tier == "quick" else []
@@ -478,6 +514,7 @@ def main(argv):
     ap.add_argument("--build-seconds", type=float, default=0, metavar="S", help="with --shard or --plan-shards: the toolchain shards' first S seconds go to "
                                                                               "CI's build, while their steps that need no toolchain run (--toolchain); every shard of a run must be given the same S")
     ap.add_argument("--combine", nargs="+", metavar="REPORT", help="check that shard reports cover the tier and passed")
+    ap.add_argument("--unit-report", metavar="REPORT", help="with --combine: the single pre-shard --only unit report")
     ap.add_argument("--toolchain", metavar="CMD", help="with --shard: a command that makes the compiled toolchain available (CI's fetches the build "
                                                        "job's artifact); the steps that need no toolchain run first, and CMD runs, under its own "
                                                        f"{TOOLCHAIN_MINUTES}-minute deadline, before the first step that needs it")
@@ -502,13 +539,27 @@ def main(argv):
     if a.timings_from:
         timings_from(a.timings_from)
         return 0
+    if a.unit_report and not a.combine:
+        ap.error("--unit-report goes with --combine")
     if a.combine:
-        verdict, tier, problems = combine(a.combine, change_plan)
+        unit_report = None
+        if a.unit_report:
+            try:
+                with open(a.unit_report, encoding="utf-8") as source:
+                    unit_report = json.load(source)
+                if not isinstance(unit_report, dict):
+                    raise ValueError("expected a unit report object")
+            except (OSError, ValueError) as e:
+                print(f"gate: FAIL: cannot read unit report {a.unit_report}: {e}")
+                return 1
+        verdict, tier, problems = combine(a.combine, change_plan, unit_report)
         if a.json:
             os.makedirs(os.path.dirname(os.path.abspath(a.json)), exist_ok=True)
             report = {"tier": tier, "verdict": verdict, "problems": problems, "shards": a.combine}
             if change_plan:
                 report["plan"] = change_plan
+            if unit_report is not None:
+                report["unit"] = unit_report
             json.dump(report, open(a.json, "w"), indent=1)
         return 0 if verdict == "PASS" else 1
     if a.plan_shards:

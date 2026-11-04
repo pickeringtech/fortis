@@ -1,0 +1,16 @@
+// accept
+// requires: runtime
+// execute: 7
+// D-832: an inferred null payload widens without removing its outer presence.
+// covers: LANG-06-08, LANG-06-11
+import fortis.host { Console }
+func classify(x: (Int?)?) Int {
+  return match x { present(y) => match y { present(n) => n
+    null => 7 }
+    null => 9 }
+}
+func main(console: Console) {
+  let x: Int? = 1
+  let y = x.map(fn(n) => null)
+  console.print("${classify(y)}")
+}

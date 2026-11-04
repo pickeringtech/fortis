@@ -1,0 +1,10 @@
+// execute: 6
+// requires: runtime
+// covers: LANG-08-04
+import fortis.host { Console }
+func wrap[T](x: owned T) { value: T } => { value: move x }
+func main(console: Console) {
+  let wrapped = wrap(6)
+  let { value: n } = move wrapped
+  console.print("${n}")
+}

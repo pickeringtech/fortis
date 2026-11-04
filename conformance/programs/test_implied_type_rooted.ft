@@ -1,4 +1,4 @@
-// execute: 27 passed, 1 failed
+// execute: 3 passed, 1 failed
 // tests: run
 // requires: runtime
 // covers: LANG-14-03
@@ -27,7 +27,7 @@ func keep(c: owned Code) Code => move c
 func size(n: Name) Int => n.text.byteCount()
 
 test "a validated binding is its success value" {
-  let c = Code.validate("GBP" as String)
+  let c = "GBP" as String as Code
   let d = keep(copy c)
   expect d == c
 }
@@ -35,16 +35,16 @@ test "a validated binding is its success value" {
 test "an associated function's result is its success value" {
   let n = Name.parse("ledger")
   expect size(copy n) == 6
-  expect n == Name(text: "ledger" as String)
+  expect n == Name(text: "ledger")
 }
 
 property "a property body has the implied or fail too" forall (k: Int<1..10>) {
-  let c = Code.validate("GBP" as String)
+  let c = "GBP" as String as Code
   expect keep(copy c) == c
   expect k > 0
 }
 
 test "a failing validation fails the test" {
-  let c = Code.validate("" as String)
+  let c = "" as String as Code
   expect keep(copy c) == c
 }

@@ -40,6 +40,7 @@ fn check(d: &Json, expect: &Json) {
         lent: Default::default(),
         owned: Default::default(),
         ret_lent: true,
+        live: Vec::new(),
     };
     fn value(j: &Json) -> Value {
         match j {

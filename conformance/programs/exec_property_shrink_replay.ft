@@ -1,0 +1,7 @@
+// execute: 0 passed, 1 failed
+// tests: run
+// requires: runtime
+// covers: LANG-14-02, LANG-14-05, PROG-TST-02
+// The runner contract checks the original input, reduced Drink(size: 10) and printed replay on every backend.
+class Drink { export size: Int<1..100> }
+property "domain" forall (d: Drink) { expect d.size < 10 }

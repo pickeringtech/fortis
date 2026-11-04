@@ -1,0 +1,658 @@
+[
+ {
+  "name": "expression_body_move",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func pass(r: owned Resource) Resource => move r\nfunc main() {\n}\n",
+   "why": "moved by the expression body: no exit owns it"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "every_return_moves",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func pass(r: owned Resource, flag: Bool) Resource {\n if flag {\n  return move r\n }\n return move r\n}\nfunc main() {\n}\n",
+   "why": "each early and final return moves it"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "local_then_returned",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func pass(r: owned Resource, flag: Bool) Resource {\n let x = move r\n if flag {\n  return move x\n }\n return move x\n}\nfunc main() {\n}\n",
+   "why": "a local takes it; every return moves the local"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "constructor_field",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func wrap(r: owned Resource) Holder => Holder(r: move r)\nfunc main() {\n}\n",
+   "why": "moved into a constructed value that is returned"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "present_optional",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func some(r: owned Resource) Resource? => present(move r)\nfunc main() {\n}\n",
+   "why": "moved into a present optional that is returned"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "null_exit_owns",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func maybe(r: owned Resource, flag: Bool) Resource? {\n if flag {\n  return present(move r)\n }\n return null\n}\nfunc main() {\n}\n",
+   "why": "the null return still owns the parameter"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "end_of_body_owns",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func keep(r: owned Resource) {\n let x = move r\n}\nfunc main() {\n}\n",
+   "why": "the end of the body drops the local"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "call_before_move",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func pass(r: owned Resource) Resource {\n let n = helper()\n return move r\n}\nfunc main() {\n}\n",
+   "why": "a call may reach checkpoint() and unwind while the parameter is owned"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "checkpoint_before_move",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func pass(r: owned Resource) Resource {\n checkpoint()\n return move r\n}\nfunc main() {\n}\n",
+   "why": "a cancellation point on a pool unwinds and drops the parameter"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "call_in_same_statement",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func pair(r: owned Resource) (Resource, Int) => (move r, helper())\nfunc main() {\n}\n",
+   "why": "the moved value is still a temporary of the statement when the call may unwind"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fail_exit_owns",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure try func check(r: owned Resource, flag: Bool) Resource {\n if flag {\n  fail Bad()\n }\n return move r\n}\nfunc main() {\n}\n",
+   "why": "fail unwinds while the parameter is owned"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "or_fail_unwind",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\ntry func risky() Int => 1\npure try func check(r: owned Resource) Resource {\n let n = risky() or fail\n return move r\n}\nfunc main() {\n}\n",
+   "why": "or fail may unwind while the parameter is owned"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "break_exit_owns",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func spin(r: owned Resource) Resource? {\n let x = move r\n loop {\n  break\n }\n return present(move x)\n}\nfunc main() {\n}\n",
+   "why": "a loop runs while the local is owned"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "continue_exit_owns",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func spin(r: owned Resource, flag: Bool) Resource? {\n let x = move r\n while flag {\n  continue\n }\n return present(move x)\n}\nfunc main() {\n}\n",
+   "why": "a loop with continue runs while the local is owned"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "assignment_overwrites",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func swap(r: owned Resource, s: owned Resource) Resource {\n let mut x = move r\n x = move s\n return move x\n}\nfunc main() {\n}\n",
+   "why": "the assignment drops the value it overwrites"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "pattern_binding",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func open(h: owned Holder) Resource {\n let Holder(r: x) = move h\n return move x\n}\nfunc main() {\n}\n",
+   "why": "a pattern binds parts whose cleanup its owner carried"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "match_binding",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func open(o: owned Resource?) Resource? {\n return match move o {\n  present(x) => present(move x)\n  null => null\n }\n}\nfunc main() {\n}\n",
+   "why": "a match binds parts whose cleanup its scrutinee carried"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "discarded_temporary",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func drop(r: owned Resource) {\n discard move r\n}\nfunc main() {\n}\n",
+   "why": "the discarded value is destroyed"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "lambda_capture",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func hold(r: owned Resource) pure fn() Void => pure fn[move r]() {}\nfunc main() {\n}\n",
+   "why": "a capture is not a return of the value"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "interpolation_runs_code",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func show(r: owned Resource, n: Int) Resource {\n let s = \"${n}\"\n return move r\n}\nfunc main() {\n}\n",
+   "why": "an interpolation may run user display code"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "trivial_local_at_return",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\npure func pass(r: owned Resource) Resource {\n let n = 2\n return move r\n}\nfunc main() {\n}\n",
+   "why": "dropping an Int at the return runs no code"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "cleanup_at_return_unwinds",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\nclass Temp {\n cleanup(editable self) { checkpoint() }\n}\npure func pass(r: owned Resource) Resource {\n let t = Temp()\n return move r\n}\nfunc main() {\n}\n",
+   "why": "the local's cleanup runs at the return and may unwind while the returned value is in flight"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "cleanup_at_inner_block_end",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\npure func helper() Int => 1\nclass Temp {\n cleanup(editable self) { checkpoint() }\n}\npure func pass(r: owned Resource, flag: Bool) Resource {\n let x = move r\n if flag {\n  let t = Temp()\n }\n return move x\n}\nfunc main() {\n}\n",
+   "why": "an inner block's cleanup may unwind while an outer binding is owned"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_let_tuple",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func split(r: Resource) Int {\n let (a, b) = (Resource(console: r.console.retain()), 1)\n return b\n}\nfunc main() {\n}\n",
+   "why": "a destructuring let destroys the fresh tuple's resource (D-879)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_let_call",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func split(r: Resource) Int {\n let (a, b) = mk(r)\n return b\n}\nfunc main() {\n}\n",
+   "why": "a destructuring let of a call result (D-879)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_let_constructor",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func split(r: Resource) Int {\n let Holder(r: a) = Holder(r: Resource(console: r.console.retain()))\n return 1\n}\nfunc main() {\n}\n",
+   "why": "a destructuring let of a constructor (D-879)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_match_tuple",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func pick(r: Resource) Int {\n return match mk(r) {\n  (a, b) => b\n }\n}\nfunc main() {\n}\n",
+   "why": "a match on a fresh tuple destroys its resource (D-880)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_match_optional",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func pick(r: Resource) Int {\n return match mkOpt(r) {\n  present(x) => 1\n  null => 0\n }\n}\nfunc main() {\n}\n",
+   "why": "a match on a fresh optional (D-880)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_match_enum",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func pick(r: Resource) Int {\n return match mkBox(r) {\n  Full(r: x) => 1\n  Empty => 0\n }\n}\nfunc main() {\n}\n",
+   "why": "a match on a fresh enum (D-880)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_for_iterable",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func walk(r: Resource) Int {\n let mut n = 0\n for x in mkList(r) {\n  n = 1\n }\n return n\n}\nfunc main() {\n}\n",
+   "why": "a for loop destroys the fresh list it walks (D-880)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_field_at_unwind",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure try func build(r: Resource, flag: Bool) Pair {\n return Pair(r: Resource(console: r.console.retain()), n: risky(flag) or fail)\n}\nfunc main() {\n}\n",
+   "why": "or fail unwinds while an evaluated field is not handed on (D-881)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_argument_at_unwind",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure try func build(r: Resource, flag: Bool) Resource {\n return keep(Resource(console: r.console.retain()), risky(flag) or fail)\n}\nfunc main() {\n}\n",
+   "why": "or fail unwinds while an evaluated argument is not handed on (D-881)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_item_at_unwind",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure try func build(r: Resource, flag: Bool) (Resource, Int) {\n return (Resource(console: r.console.retain()), risky(flag) or fail)\n}\nfunc main() {\n}\n",
+   "why": "or fail unwinds while an evaluated tuple item is not handed on (D-881)"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_unwind_before_value",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure try func build(r: Resource, flag: Bool) Pair {\n return Pair(n: risky(flag) or fail, r: Resource(console: r.console.retain()))\n}\nfunc main() {\n}\n",
+   "why": "the unwind comes before the fresh value exists: nothing is destroyed (D-881)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "fresh_parts_without_cleanup",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") } }\nclass Holder { r: Resource }\nclass Pair { r: Resource\n n: Int }\nenum Box {\n Full(r: Resource)\n Empty\n}\npure func mk(r: Resource) (Resource, Int) => (Resource(console: r.console.retain()), 1)\npure func mkOpt(r: Resource) Resource? => present(Resource(console: r.console.retain()))\npure func mkBox(r: Resource) Box => Full(r: Resource(console: r.console.retain()))\npure func mkList(r: Resource) List[Resource] => List.of(Resource(console: r.console.retain()))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func split(n: Int) Int {\n let (a, b) = (n, 2)\n let mut t = 0\n for x in List.of(a, b) {\n  t = x\n }\n return match (a, t) {\n  (x, y) => y\n }\n}\nfunc main() {\n}\n",
+   "why": "fresh values whose types have no cleanup charge nothing (D-879, D-880)"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "fresh_record_field_at_unwind",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure try func build(r: Resource, flag: Bool) { r: Resource, n: Int } {\n return { r: mk(r), n: risky(flag) or fail }\n}\nfunc main() {\n}\n",
+   "why": "D-934: a record literal's field is in flight until the record is made; the `or fail` destroys it"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_record_generic_at_unwind",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure try func genRec[T](make: pure fn() T, flag: Bool) { v: T, n: Int } {\n return { v: make(), n: risky(flag) or fail }\n}\npure try func build(r: Resource, flag: Bool) { v: Resource, n: Int } {\n let c = r.console.retain()\n return genRec(pure fn[move c]() Resource => Resource(console: c.retain(), n: 1), flag) or fail\n}\nfunc main() {\n}\n",
+   "why": "D-934: the generic record's field is in flight; the instantiation charges Resource's cleanup"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_record_without_exit",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func build(r: Resource) { r: Resource, n: Int } => { r: mk(r), n: 1 }\nfunc main() {\n}\n",
+   "why": "D-934 control: the record takes its field and is returned; nothing is destroyed"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "fresh_argument_at_return",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure recovers func build(r: Resource, flag: Bool) Pair {\n return Pair(r: mk(r), n: risky(flag) catch e {\n  return Pair(r: mk(r), n: 0)\n })\n}\nfunc main() {\n}\n",
+   "why": "D-935: a `return` out of an operand destroys the operand in flight before it"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_argument_at_break",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func build(r: Resource, keepers: editable List[Pair]) Int {\n let mut k = 0\n while k < 1 {\n  k = 1\n  keepers.push(Pair(r: mk(r), n: match k {\n   1 => {\n    break\n   }\n   otherwise => 2\n  }))\n }\n return k\n}\nfunc main() {\n}\n",
+   "why": "D-935: a `break` out of an operand destroys the operand in flight inside the loop"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_argument_at_continue",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func build(r: Resource, keepers: editable List[Pair]) Int {\n let mut k = 0\n while k < 1 {\n  k = 1\n  keepers.push(Pair(r: mk(r), n: match k {\n   1 => {\n    continue\n   }\n   otherwise => 2\n  }))\n }\n return k\n}\nfunc main() {\n}\n",
+   "why": "D-935: a `continue` out of an operand destroys the operand in flight inside the loop"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_argument_inner_loop_break",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func build(r: Resource, flag: Bool) Resource {\n return keep(mk(r), if flag {\n  let mut k = 0\n  while k < 1 {\n   k = 1\n   break\n  }\n  give k\n } else {\n  give 0\n })\n}\nfunc main() {\n}\n",
+   "why": "D-935 control: a `break` of a loop inside the operand leaves that loop only, not the statement"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "fresh_match_field",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func probe(r: Resource) Int {\n return match mkPair(r).n {\n  1 => 1\n  otherwise => 2\n }\n}\nfunc main() {\n}\n",
+   "why": "D-936: a match over a field of a fresh value destroys the whole value"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_for_field",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func probe(r: Resource) Int {\n let mut k = 0\n for i in mkListPair(r).n {\n  k = i\n }\n return k\n}\nfunc main() {\n}\n",
+   "why": "D-936: a loop over a field of a fresh value destroys the whole value"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_field_read",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func probe(r: Resource) Int => mkPair(r).n\nfunc main() {\n}\n",
+   "why": "D-937: a field read of a fresh value destroys the rest of it"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_field_compare",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func probe(r: Resource) Bool => mk(r).n == 1\nfunc main() {\n}\n",
+   "why": "D-937: a field of a fresh value compared with `==`"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_editable_receiver",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func probe(r: Resource) Int => mk(r).bump()\nfunc main() {\n}\n",
+   "why": "D-937: an `editable self` method on a fresh receiver destroys it after the call"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_null_compare",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func probe(r: Resource) Bool => mkOpt(r) == null\nfunc main() {\n}\n",
+   "why": "D-937: a fresh operand of `== null` is destroyed"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_not_equal",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func probe(r: Resource) Bool => mkOpt(r) != null\nfunc main() {\n}\n",
+   "why": "D-937: a fresh operand of `!=` is destroyed"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "fresh_field_argument",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func probe(r: Resource) Int => id(mkPair(r).n)\nfunc main() {\n}\n",
+   "why": "D-937: a field of a fresh value passed on destroys the rest of it"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "place_field_read",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func probe(r: Resource, p: Pair) Bool => r.n == p.n\nfunc main() {\n}\n",
+   "why": "D-937 control: a field of a place destroys nothing"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "fresh_field_moved_out",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func probe(r: Resource) Resource => mkPair(r).r\nfunc main() {\n}\n",
+   "why": "D-937 control: the projected field is the value; the rest of a Pair has no cleanup"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "place_element_receiver",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error Bad {\n code: \"demo.bad\"\n}\nclass Resource { console: Shared[Console]\n n: Int\n cleanup(editable self) { self.console.print(\"cleanup\") }\n pure func bump(editable self) Int {\n  self.n = 5\n  return self.n\n }\n export pure func getN(self) Int => self.n\n}\nclass Pair { r: Resource\n n: Int }\nclass ListPair { r: Resource\n n: List[Int] }\npure func mk(r: Resource) Resource => Resource(console: r.console.retain(), n: 1)\npure func mkPair(r: Resource) Pair => Pair(r: mk(r), n: 1)\npure func mkListPair(r: Resource) ListPair => ListPair(r: mk(r), n: List.of(1, 2))\npure func mkOpt(r: Resource) Resource? => present(mk(r))\npure func keep(r: owned Resource, n: Int) Resource => move r\npure func id(n: Int) Int => n\npure try func risky(flag: Bool) Int {\n if flag {\n  fail Bad()\n }\n return 1\n}\npure func probe(xs: List[Resource]) Int {\n let i = 0\n if i < xs.count() {\n  if xs[i].getN() == xs[i].n {\n   return 1\n  }\n }\n return 0\n}\nfunc main() {\n}\n",
+   "why": "D-937 control: an element of a place is not a temporary, whatever its receiver mode"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "inflight_outcome_at_or_fail",
+  "input": {
+   "source": "export error A {\n code: \"rv.a\"\n}\nexport error B {\n code: \"rv.b\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\npure try func riskyB(x: Int) Int {\n if x > 0 {\n  fail B()\n }\n return x\n}\ntry func both(a: owned Outcome[Int], n: Int) Int {\n let v = move a or fail\n return v\n}\ntry func via(x: Int) Int {\n return both(riskyA(x), riskyB(x) or fail) or fail\n}\nfunc main() {\n}\n",
+   "why": "D-933: an Outcome operand in flight at `or fail` would be lost"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-005"
+   ]
+  }
+ },
+ {
+  "name": "inflight_outcome_tuple_at_or_fail",
+  "input": {
+   "source": "export error A {\n code: \"rv.a\"\n}\nexport error B {\n code: \"rv.b\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\npure try func riskyB(x: Int) Int {\n if x > 0 {\n  fail B()\n }\n return x\n}\ntry func both(a: owned Outcome[Int], n: Int) Int {\n let v = move a or fail\n return v\n}\ntry func via(x: Int) Int {\n let (o, n) = (riskyA(x), riskyB(x) or fail)\n let v = move o or fail\n return v\n}\nfunc main() {\n}\n",
+   "why": "D-933: an Outcome tuple item in flight at `or fail` would be lost"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-005"
+   ]
+  }
+ },
+ {
+  "name": "inflight_outcome_at_return",
+  "input": {
+   "source": "export error A {\n code: \"rv.a\"\n}\nexport error B {\n code: \"rv.b\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\npure try func riskyB(x: Int) Int {\n if x > 0 {\n  fail B()\n }\n return x\n}\ntry func both(a: owned Outcome[Int], n: Int) Int {\n let v = move a or fail\n return v\n}\ntry func via(x: Int, k: Int) Int {\n return both(riskyA(x), match k {\n  1 => {\n   return 0\n  }\n  otherwise => 2\n }) or fail\n}\nfunc main() {\n}\n",
+   "why": "D-933, D-935: an Outcome operand in flight at a `return` is dropped unconsumed"
+  },
+  "expect": {
+   "codes": [
+    "E-OBL-001"
+   ]
+  }
+ },
+ {
+  "name": "inflight_outcome_handed_on",
+  "input": {
+   "source": "export error A {\n code: \"rv.a\"\n}\nexport error B {\n code: \"rv.b\"\n}\npure try func riskyA(x: Int) Int {\n if x > 0 {\n  fail A()\n }\n return x\n}\npure try func riskyB(x: Int) Int {\n if x > 0 {\n  fail B()\n }\n return x\n}\ntry func both(a: owned Outcome[Int], n: Int) Int {\n let v = move a or fail\n return v\n}\ntry func via(x: Int) Int {\n let n = riskyB(x) or fail\n return both(riskyA(x), n) or fail\n}\nfunc main() {\n}\n",
+   "why": "D-933 control: the call takes the Outcome; nothing unwinds while it is in flight"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

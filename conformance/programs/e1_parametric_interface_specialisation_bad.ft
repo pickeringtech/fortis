@@ -1,0 +1,7 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-11-03
+// X-757, D-771: instantiate dependent operations and their claims.
+class Resource { cleanup(editable self) { log.info("drop") } }
+interface Sink[T] { pure func take(self, value: owned T) }
+class Box[U] implements Sink[U] { export pure func take(self, value: owned U) {} }
+func use() { let box = Box[Resource]() }

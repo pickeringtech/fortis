@@ -1,0 +1,4 @@
+// reject: E-EFF-001
+// covers: LANG-08-04, LANG-11-03
+// X-761: creating the dynamic callable box contributes alloc.
+noalloc func make() { let f: dynamic fn(Int) Int = fn(x: Int) Int => x }

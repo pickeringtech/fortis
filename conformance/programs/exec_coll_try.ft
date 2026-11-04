@@ -12,7 +12,7 @@ type Pence = Int<0..>
 
 class Store {
   export saved: Int
-  export try func save(editable self, row: StringView) Void {
+  export try func save(editable self, row: StringView) {
     if row.byteCount() > 3 {
       fail Failures.aggregate(List.default())
     }
@@ -21,16 +21,16 @@ class Store {
 }
 
 try func addPence(a: Pence, b: Pence) Pence {
-  let sum = Int.add(a as Int, b as Int) or fail
+  let sum = a as Int + b as Int or fail
   return sum as Pence
 }
 
 try func parseAll(lines: List[String]) List[Int] {
   let numbers = lines.tryMap(fn(line) => line as Int) or fail
-  return move numbers
+  return numbers
 }
 
-try func saveAll(rows: List[String], store: editable Store) Void {
+try func saveAll(rows: List[String], store: editable Store) {
   rows.tryEach(fn mut[editable store](row) => store.save(row)) or fail
 }
 

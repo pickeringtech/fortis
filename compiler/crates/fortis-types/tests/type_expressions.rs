@@ -6,7 +6,7 @@ use fortis_names::{Library, library::Libraries};
 use fortis_syntax::{parse_from, parse_module, view::N};
 use fortis_types::{decls::{DeclChecker, Session}, typer::{Typer, env_new, env_set}};
 fn check(input: &Json, expect: &Json) {
-    let libs = Libraries { libs: vec![Library { modules: BTreeMap::new() }] };
+    let libs = Libraries { libs: vec![Library { modules: BTreeMap::new(), test_modules: Default::default(), test_files: Default::default() }] };
     let session = Session::new(&libs);
     let head = parse_module(input.get("head").and_then(Json::as_str).unwrap_or("")).unwrap();
     let op = input.get("op").unwrap().as_str().unwrap();

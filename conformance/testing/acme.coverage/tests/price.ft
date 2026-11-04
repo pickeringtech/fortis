@@ -1,0 +1,6 @@
+// accept
+import acme.coverage.stock { price }
+export func testPrice() Int {
+  return price(7)
+}
+test "black box" { expect testPrice() == 17 }

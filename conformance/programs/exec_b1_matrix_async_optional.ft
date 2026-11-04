@@ -1,0 +1,12 @@
+// execute: 3
+// requires: runtime
+// covers: LANG-08-04
+import fortis.host { Console }
+async func main(console: Console) {
+  let initial: async fn(Int) Int = async fn(x: Int) Int => Int.saturatingAdd(x, 2)
+  let holder: (async fn(Int) Int)? = present(move initial)
+  let n = match move holder { present(first) => { let mut f = move first
+    give await f(1) }
+    null => 0 }
+  console.print("${n}")
+}

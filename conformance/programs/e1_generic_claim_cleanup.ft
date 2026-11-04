@@ -1,0 +1,13 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-11-03
+// D-771: the unbounded type may destroy an effectful resource, even when the source claim says pure.
+import fortis.host { Console }
+class Resource {
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup") }
+}
+pure func consume[T](value: owned T) Int => 1
+func main(out: Console) {
+  let console = Shared.create(move out)
+  console.print("${consume(Resource(console: console.retain()))}")
+}

@@ -1,0 +1,12 @@
+// execute: 3 99
+// requires: runtime
+// covers: LANG-08-04
+import fortis.host { Console }
+async try func parse(s: String) Int => s as Int or fail
+func make() async try fn(String) Int => move parse
+async recovers func main(console: Console) {
+  let f = make()
+  let good = await f("3") or recover 99
+  let bad = await f("bad") or recover 99
+  console.print("${good} ${bad}")
+}

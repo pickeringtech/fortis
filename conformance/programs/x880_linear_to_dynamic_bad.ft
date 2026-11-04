@@ -1,0 +1,47 @@
+// reject: E-OBL-003 (at the marked lines)
+// covers: LANG-10-02, LANG-09-07
+// X-880 (D-970, LR 6.12, 9.5): a `dynamic I` is not linear, so a linear value never becomes one, at any position: a
+// return, a binding, inside an optional, a tuple element, a record field. It is E-OBL-003, as `Shared` or `Mutex` over a
+// linear type is (X-868). Before K4 both checkers accepted these and every backend lost the failure `riskyA` returned
+// (`v 5`, and `rv.a` never reported).
+import fortis.host { Console }
+
+export error A {
+    code: "rv.a"
+}
+
+pure try func riskyA(x: Int) Int {
+    if x > 0 {
+        fail A()
+    }
+    return x
+}
+
+interface Getter {
+    pure func get(self) Int
+}
+
+class LinG {
+    o: Outcome[Int]
+    n: Int
+}
+
+implement Getter for LinG {
+    export pure func get(self) Int => self.n
+}
+
+func mk(x: Int) dynamic Getter => LinG(o: riskyA(x), n: 5)                       // reject: E-OBL-003 — a return
+
+func mkO(x: Int) dynamic Getter? {
+    let d: dynamic Getter? = LinG(o: riskyA(x), n: 5)     // reject: E-OBL-003 — inside an optional
+    return move d
+}
+
+func mkT(x: Int) (dynamic Getter, Int) => (LinG(o: riskyA(x), n: 5), 1)         // reject: E-OBL-003 — a tuple element
+
+func mkR(x: Int) { g: dynamic Getter, n: Int } => { g: LinG(o: riskyA(x), n: 5), n: 1 }   // reject: E-OBL-003 — a record field
+
+func main(out: Console) {
+    let d = mk(1)
+    out.print("v ${d.get()}")
+}

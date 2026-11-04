@@ -104,6 +104,8 @@ pub struct Import {
     pub path: Vec<String>,
     pub members: Vec<String>,
     pub alias: Option<String>,
+    /// the line of the `import` keyword
+    pub line: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -346,7 +348,7 @@ pub fn module(file: &str, text: &str) -> Module {
             } else if k + 1 < b && is(&toks[k], "as") {
                 alias = Some(toks[k + 1].text.clone());
             }
-            m.imports.push(Import { path, members, alias });
+            m.imports.push(Import { path, members, alias, line: t.line });
         } else if is(t, "context") && t.kind == Kind::Kw {
             let name = toks[s + 1].text.clone();
             let mut k = s + 2;

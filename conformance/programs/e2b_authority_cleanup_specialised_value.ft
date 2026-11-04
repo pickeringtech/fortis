@@ -1,0 +1,8 @@
+// reject: E-EFF-001
+// covers: LANG-11-03, LANG-11-06
+import fortis.host { Console }
+contract NoConsole { excludes capability Console }
+class Resource { console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup") } }
+NoConsole func consume[T](value: owned T) {}
+func use() { let f: fn(owned Resource) Void = consume }

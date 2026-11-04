@@ -1,0 +1,9 @@
+import tests.worklist.leaf { allocate }
+import tests.worklist.middle { wrapped, other }
+
+func main() {
+  let item = wrapped()
+  discard item.text()
+  discard allocate()
+  discard other()
+}

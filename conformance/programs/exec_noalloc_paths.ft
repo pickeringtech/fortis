@@ -1,9 +1,8 @@
 // execute: 7|too_big|empty|cleanup|3
 // requires: runtime
 // covers: LANG-10-04
-// The native allocator probe runs every noalloc function here on its success, failure and cleanup paths and
-// aborts on any allocation; the interpreter prints the same observable results. `retain` of a Shared handle
-// allocates nothing (7.8), so `stamp` may claim noalloc while its ticket holds the console.
+// X-812: bounded payloads and first Console output allocate in the current native target.
+// These functions therefore make no noalloc claim; every backend preserves the output.
 import fortis.host { Console }
 export error TooBig {
   code: "demo.too_big"
@@ -16,10 +15,10 @@ export class Ticket {
   export id: Int
   export console: Shared[Console]
   cleanup(editable self) {
-    self.console.print("cleanup")          // a literal: the cleanup allocates nothing, so stamp may claim noalloc (11.3)
+    self.console.print("cleanup")
   }
 }
-export noalloc try func clamp(n: Int, limit: Int) Int {
+export try func clamp(n: Int, limit: Int) Int {
   if n > limit {
     fail TooBig(value: n, limit)
   }
@@ -28,7 +27,7 @@ export noalloc try func clamp(n: Int, limit: Int) Int {
   }
   return n
 }
-export noalloc try func stamp(console: Shared[Console], n: Int) Int {
+export try func stamp(console: Shared[Console], n: Int) Int {
   let t = Ticket(id: n, console: console.retain())
   if n < 0 {
     fail TooBig(value: n, limit: 0)

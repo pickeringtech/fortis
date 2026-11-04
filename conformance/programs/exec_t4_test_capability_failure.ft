@@ -1,0 +1,12 @@
+// accept
+// covers: LANG-14-06, LANG-14-04
+// tests: run
+// execute: 0 passed, 1 failed
+import fortis.host { Console, Random, FileSystem, Path }
+
+test "record and replay" (console: Console, random: Random, fs: FileSystem) {
+  fs.writeAll(Path.parse("removed-after-failure"), "test")
+  console.print("draw ${random.below(1000000)}")
+  console.print("failure follows")
+  expect false
+}

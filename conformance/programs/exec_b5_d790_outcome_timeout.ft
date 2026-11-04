@@ -1,0 +1,17 @@
+// accept
+// requires: runtime
+// execute: 30
+// B5 verified D-790 on both checkers and all three backends.
+import fortis.host { Console }
+error Broken {
+  code: "generated.broken"
+}
+try func attempt(n: Int, broken: Bool) Int {
+  if broken { fail Broken() }
+  return n
+}
+recovers func main(console: Console) {
+  let pending = attempt((5 * 6), false)
+  let result = pending or recover 0
+  console.print("${result}")
+}

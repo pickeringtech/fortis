@@ -193,7 +193,7 @@ try recovers func main(console: Console) {
   queue.pushBack("Ann" as String)
   queue.pushBack("Bo" as String)
   queue.pushFront("Cy" as String)
-  let served = queue.popFront() ?? ("nobody" as String)
+  let served = queue.popFront() ?? ("nobody")
   console.print("served ${served}, next ${queue.peekFront() ?? "nobody"}, waiting ${queue.count()}")
   let sizes = SortedSet.fromList(basket.map(fn(d) => d.size))
   console.print("sizes from ${sizes.first() ?? Small} to ${sizes.last() ?? Large}")
@@ -240,7 +240,7 @@ test "lines that are not orders fail" cases {
     report e
     recover Drink(size: Small, quantity: 1)
   }
-  expect ok.size == Size.Small
+  expect ok.size == Small
 }
 
 property "every quantity in range prices above zero" forall (n: Int<1..20>) {

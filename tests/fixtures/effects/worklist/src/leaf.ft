@@ -1,0 +1,11 @@
+// A local forward call needs a changed-input visit; imported concrete bodies do not.
+export class Item {
+  export value: Int
+  export func text(self) String => "item"
+}
+
+export func allocate() String => seed()
+
+func seed() String => "seed"
+
+export pure func make() Item => Item(value: 1)

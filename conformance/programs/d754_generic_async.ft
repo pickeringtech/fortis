@@ -1,0 +1,15 @@
+// reject: E-TYP-040
+// covers: LANG-06-12, LANG-09-03, LANG-11-06
+import fortis.host { Console }
+func work(console: Console) Int {
+  console.print("body")
+  return 3
+}
+func cast[F](value: owned F) async fn(Console) Int => move value
+async func main(console: Console) {
+  let f = cast(move work)
+  let pending = f(console)
+  console.print("before")
+  let n = await pending
+  console.print("${n}")
+}

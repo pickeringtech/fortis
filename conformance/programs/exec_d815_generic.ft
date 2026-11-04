@@ -1,0 +1,59 @@
+// accept
+// requires: runtime
+// execute: 7|7|7:9|7|7:3:9|7:9|7:9
+// covers: LANG-06-08, LANG-06-11
+
+import fortis.host { Console }
+func classify(x: (Int?)?) Int {
+  return match x { present(y) => match y { present(n) => n
+    null => 7 }
+    null => 9 }
+}
+func first[T](xs: List[T]) T? where T implements Copyable { let found = xs.get(0)
+  return copy found }
+func wrap[T](x: owned T) T? { return move x }
+func mapOptional[T, U](value: T?, f: pure fn(T) U) U? where U: linear {
+  return match value { present(x) => f(x)
+    null => null }
+}
+func main(console: Console) {
+  // generic_first
+  {
+    let xs: List[Int?] = List.of(null)
+    console.print("${classify(first(xs))}")
+  }
+  // generic_wrap
+  {
+    let inner: Int? = null
+    console.print("${classify(wrap(copy inner))}")
+  }
+  // map_get
+  {
+    let mut xs: Map[Int, Int?] = Map.default()
+    xs.set(1, null)
+    console.print("${classify(xs.get(1))}:${classify(xs.get(2))}")
+  }
+  // optional_map
+  {
+    let x: Int? = 1
+    let y = x.map(fn(n) Int? => null)
+    console.print("${classify(y)}")
+  }
+  // cursor
+  {
+    let xs: List[Int?] = List.of(null, 3)
+    let mut cursor = alias xs.iterate()
+    console.print("${classify(cursor.next())}:${classify(cursor.next())}:${classify(cursor.next())}")
+  }
+  // pop
+  {
+    let mut xs: List[Int?] = List.of(null)
+    console.print("${classify(xs.pop())}:${classify(xs.pop())}")
+  }
+  // map_remove
+  {
+    let mut xs: Map[Int, Int?] = Map.default()
+    xs.set(1, null)
+    console.print("${classify(xs.remove(1))}:${classify(xs.remove(1))}")
+  }
+}

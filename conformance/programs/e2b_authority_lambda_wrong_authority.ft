@@ -1,0 +1,4 @@
+// reject: E-EFF-010
+import fortis.host { Capabilities, Clock }
+func denied(c: Clock, caps: Capabilities) { let f = fn[alias caps]() { caps.console.print("bad") }
+  f() }

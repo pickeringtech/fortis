@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: plan.app
+version: 0.1.0
+entry: app
+exports: []
+dependencies:
+  trace.lib: "0.1.0"

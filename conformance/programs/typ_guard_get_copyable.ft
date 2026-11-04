@@ -1,14 +1,14 @@
-// reject: E-TYP-090 (at the marked lines)
+// reject: E-TYP-090, E-OBL-003 (at the marked lines)
 // covers: LANG-06-10, LANG-12-06
 // D-23 (review): `MutexGuard[T].get` copies the value, so it needs `T implements Copyable` (6.10); a future, a shared handle
 // or a capability is not Copyable, and copying one out of a mutex would duplicate it. A callee's `where` bounds hold at
-// every call.
+// every call. Since X-868 (D-977) a Mutex or MutexGuard of a future is itself E-OBL-003: it never hands it back.
 import fortis.host { Console }
 
 async func work() Int => 1
 
-try func future(m: Mutex[Future[Int]]) Future[Int] {
-  let g = m.lockBlocking() or fail
+try func future(m: Mutex[Future[Int]]) Future[Int] {  // reject: E-OBL-003 — a Mutex of a future
+  let g = m.lockBlocking() or fail                    // reject: E-OBL-003 — its guard
   return g.get()                                      // reject: E-TYP-090 — a Future is not Copyable
 }
 

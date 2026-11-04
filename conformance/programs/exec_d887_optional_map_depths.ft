@@ -1,0 +1,91 @@
+// accept
+// requires: runtime
+// execute: d1 p(null) null|d2 p(null) p(null) null|d3 p(null) null true|d4 p(null) null|stored p(null) null|field p(null) null|returned p(null) null|generic p(null) null
+// D-887: an inferred null payload widens to a deeper optional without adding a present layer.
+// A present receiver maps to present inner absence and an absent receiver stays absent, at every depth.
+// covers: LANG-06-08
+import fortis.host { Console }
+
+func show1(x: Int?) String {
+  return match x {
+    present(n) => "p(${n})"
+    null => "null"
+  }
+}
+
+func show2(x: (Int?)?) String {
+  return match x {
+    present(y) => "p(${show1(y)})"
+    null => "null"
+  }
+}
+
+func show3(x: ((Int?)?)?) String {
+  return match x {
+    present(y) => "p(${show2(y)})"
+    null => "null"
+  }
+}
+
+func show4(x: (((Int?)?)?)?) String {
+  return match x {
+    present(y) => "p(${show3(y)})"
+    null => "null"
+  }
+}
+
+pure func none(n: (Int?)?) (Int?)? {
+  return null
+}
+
+func stored(x: Int?) ((Int?)?)? {
+  let first = x.map(fn(n) => null)
+  let twice = first.map(fn(n) => null)
+  return twice
+}
+
+func returned(x: (Int?)?) ((Int?)?)? {
+  return x.map(fn(n) => null)
+}
+
+func mapped[T](x: T?) ((Int?)?)? {
+  return x.map(fn(value) => null)
+}
+
+class Holder {
+  value: ((Int?)?)?
+}
+
+func main(console: Console) {
+  let one: Int? = 1
+  let noOne: Int? = null
+  let r1: (Int?)? = one.map(fn(n) => null)
+  let a1: (Int?)? = noOne.map(fn(n) => null)
+  console.print("d1 ${show2(r1)} ${show2(a1)}")
+
+  let two: (Int?)? = present(present(2))
+  let twoInner: (Int?)? = present(null)
+  let noTwo: (Int?)? = null
+  let r2: ((Int?)?)? = two.map(fn(n) => null)
+  let i2: ((Int?)?)? = twoInner.map(fn(n) => null)
+  let a2: ((Int?)?)? = noTwo.map(fn(n) => null)
+  console.print("d2 ${show3(r2)} ${show3(i2)} ${show3(a2)}")
+
+  let three: ((Int?)?)? = present(present(present(3)))
+  let noThree: ((Int?)?)? = null
+  let r3: ((Int?)?)? = three.map(fn(n) => null)
+  let a3: ((Int?)?)? = noThree.map(fn(n) => null)
+  let explicit: ((Int?)?)? = three.map(none)
+  console.print("d3 ${show3(r3)} ${show3(a3)} ${r3 == explicit}")
+
+  let r4: (((Int?)?)?)? = three.map(fn(n) => null)
+  let a4: (((Int?)?)?)? = noThree.map(fn(n) => null)
+  console.print("d4 ${show4(r4)} ${show4(a4)}")
+
+  console.print("stored ${show3(stored(one))} ${show3(stored(noOne))}")
+  let held = Holder(value: two.map(fn(n) => null))
+  let gone = Holder(value: noTwo.map(fn(n) => null))
+  console.print("field ${show3(held.value)} ${show3(gone.value)}")
+  console.print("returned ${show3(returned(two))} ${show3(returned(noTwo))}")
+  console.print("generic ${show3(mapped(one))} ${show3(mapped(noOne))}")
+}

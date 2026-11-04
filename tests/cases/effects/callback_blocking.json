@@ -1,0 +1,217 @@
+[
+  {
+    "name": "direct",
+    "input": {
+      "source": "async func caller(f: fn() Void) { f() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "wrapper",
+    "input": {
+      "source": "func invoke(f: fn() Void) { f() }\nasync func caller(f: fn() Void) { invoke(f) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "chain",
+    "input": {
+      "source": "func outer(f: fn() Void) { inner(f) }\nfunc inner(f: fn() Void) { f() }\nasync func caller(f: fn() Void) { outer(f) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "particular_argument",
+    "input": {
+      "source": "func invoke(f: fn() Void) { f() }\nasync func caller() { invoke(pure noalloc fn() {}) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "noalloc_does_not_exclude_block",
+    "input": {
+      "source": "async func caller(f: noalloc fn() Void) { f() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "pure_excludes_block",
+    "input": {
+      "source": "async func caller(f: pure fn() Void) { f() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "async_excludes_block",
+    "input": {
+      "source": "async func caller(f: async fn() Void) { await f() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "synchronous_allowed",
+    "input": {
+      "source": "func caller(f: fn() Void) { f() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "capture_wrapper",
+    "input": {
+      "source": "async func caller(f: fn() Void) { let wrapper = fn[alias f]() { f() }\n wrapper() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "method_wrapper",
+    "input": {
+      "source": "class Worker { export func invoke(self, f: fn() Void) { f() } }\nasync func caller(w: Worker, f: fn() Void) { w.invoke(f) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "interface_wrapper",
+    "input": {
+      "source": "interface Worker { func invoke(self, f: fn() Void) }\nasync func caller(w: dynamic Worker, f: fn() Void) { w.invoke(f) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "pool_callback",
+    "input": {
+      "source": "async func caller() { scope tasks { let work = tasks.launchBlocking(fn once() Int => 3)\n discard await work } }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aspect_claimed",
+    "input": {
+      "source": "aspect start(cb: fn() Void) { before { cb() } }\npure noalloc func work() {}\n@start(work)\nasync func caller() {}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aspect_unclaimed",
+    "input": {
+      "source": "aspect start(cb: fn() Void) { before { cb() } }\nfunc work() {}\n@start(work)\nasync func caller() {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "aspect_wrong_callback",
+    "input": {
+      "source": "aspect start(cb: fn(Int) Int) { before { discard cb(1) } }\npure noalloc func work() {}\n@start(work)\nfunc caller() {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "aspect_absent_default",
+    "input": {
+      "source": "aspect start(cb: (fn() Void)? = null) { before { if cb != null { cb() } } }\n@start\nasync func caller() {}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aspect_absent_argument",
+    "input": {
+      "source": "aspect start(cb: (fn() Void)? = null) { before { if cb != null { cb() } } }\n@start(null)\nasync func caller() {}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "closure_name_in_other_function",
+    "input": {
+      "source": "async func twice(note: editable fn mut() Void) Int {\n  note()\n  return 1\n}\nasync func caller() {\n  let mut note = fn mut() Void {\n  }\n  let n = await twice(editable note)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "closure_name_in_unrelated_function",
+    "input": {
+      "source": "noalloc func run(note: editable fn mut() Void) {\n  note()\n}\nfunc other() {\n  let mut note = noalloc fn mut() Void {\n  }\n  note()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "closure_name_shadowed_by_lambda_parameter",
+    "input": {
+      "source": "func caller() {\n  let mut note = fn mut() Void {\n  }\n  let run = async fn(note: editable fn mut() Void) Void {\n    note()\n  }\n  note()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "closure_called_in_its_own_body",
+    "input": {
+      "source": "async func caller() {\n  let mut count = 0\n  let mut note = fn mut[editable count]() Void {\n    count = 1\n  }\n  note()\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

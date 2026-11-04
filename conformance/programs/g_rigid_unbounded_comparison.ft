@@ -1,0 +1,3 @@
+// reject: E-TYP-040
+// covers: LANG-06-12, LANG-09-03
+func same[T](x: T, y: T) Bool => x == y

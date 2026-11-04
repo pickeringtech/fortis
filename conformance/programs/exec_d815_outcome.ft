@@ -1,0 +1,32 @@
+// accept
+// requires: runtime
+// execute: 7|9|3
+// reports: runtime-failure:d815.absent
+// covers: LANG-06-08, LANG-10-01
+import fortis.host { Console }
+error Absent {
+  code: "d815.absent"
+}
+try func relay(x: (Int?)?) (Int?)? => x
+try func require(x: (Int?)?) Int? {
+  return x or fail Absent()
+}
+try func show(x: (Int?)?) Int {
+  let wrapped = relay(x) or fail
+  let inner = require(wrapped) or fail
+  return inner ?? 7
+}
+func main(console: Console) {
+  let a: (Int?)? = present(null)
+  let b: (Int?)? = null
+  let c: (Int?)? = present(present(3))
+  let av = show(a) catch e { report e
+    recover -1 }
+  console.print("${av}")
+  let bv = show(b) catch e { report e
+    recover 9 }
+  console.print("${bv}")
+  let cv = show(c) catch e { report e
+    recover -1 }
+  console.print("${cv}")
+}

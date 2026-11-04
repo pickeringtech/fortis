@@ -46,7 +46,7 @@ pub const CHECKS: &[Check] = &[
     Check { id: "C3.access", row: "field and array access", property: "whitelisted", subset: "G1" },
     Check { id: "C3.inline-construct", row: "construction of trivial or inline types", property: "whitelisted only for trivial or inline types", subset: "G1" },
     Check { id: "C3.loans", row: "read and exclusive loans", property: "whitelisted", subset: "G1" },
-    Check { id: "C3.call", row: "calls to functions whose summary lacks `alloc`", property: "whitelisted only for such callees", subset: "G1" },
+    Check { id: "C3.call", row: "synchronous calls and future polls whose summary lacks `alloc`", property: "static future construction is inline; arguments still count", subset: "G1" },
     Check { id: "C3.match", row: "`match`", property: "whitelisted", subset: "G1" },
     Check { id: "C3.defer", row: "`defer` lowering", property: "whitelisted", subset: "G3" },
     Check { id: "C3.launch", row: "cooperative `launch` beyond the host's inline task storage (v1: none, X-125)", property: "alloc", subset: "G3" },

@@ -4,9 +4,9 @@
   "normative": "Language Reference 11.6, 15",
   "adapter": "compiler/crates/fortis-native/src/host.rs",
   "handle": {
-    "representation": "a Copy struct holding an optional frozen instant (16 bytes)",
+    "representation": "a Copy handle holding a frozen instant or selecting the supplied virtual test clock",
     "ownership": "a copy is an equal clock; `frozen` returns a new handle and never changes this one",
-    "created_by": "Host.capabilities(), called once by main (11.6); every other handle of this type is derived from that one"
+    "created_by": "Runtime entry parameters or one Host.capabilities() call in main (11.6); deterministic test parameters are the other creation point (14, X-817)."
   },
   "operations": {
     "now": {
@@ -47,7 +47,8 @@
         "nondet"
       ],
       "failures": [
-        "clock.future"
+        "clock.future",
+        "numeric.overflow"
       ],
       "allocation": "none on success; the failure value when `earlier` is after now()",
       "cancellation": "not a cancellation point: the operation completes; a cancellation of the task is observed at its next await (12.4)"

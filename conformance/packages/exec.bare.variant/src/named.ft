@@ -1,0 +1,6 @@
+// accept
+// The enum is imported and its only use is a bare variant: the variant names the enum by identity, so the
+// import is used under `lint: level: strict` (9.7, D-905).
+import exec.bare.variant.colour { Colour, favourite }
+
+export pure noalloc func isBlue() Bool => favourite() == Blue

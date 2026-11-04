@@ -28,7 +28,7 @@ from tree import children, name, direct_tokens, find, find_all, tokens  # noqa: 
 from checker import conversions as conv_table  # noqa: E402
 from checker.effects import AUTHORITIES, PURE_FORBIDS, ROOT, contract_contradictions, standard_packages  # noqa: E402
 from checker.literals import assignable, is_strlit, known, strip, origin_clash  # noqa: E402
-from checker.types import (BOOL, COPYABLE_CONTAINERS, COPYABLE_HEAP, FLOAT_TYPES, INT, INT_TYPES, LINEAR_BUILTINS,  # noqa: E402
+from checker.types import (FailureSet, BOOL, COPYABLE_CONTAINERS, COPYABLE_HEAP, FLOAT_TYPES, INT, INT_TYPES, LINEAR_BUILTINS,  # noqa: E402
                            NOT_COPYABLE, STRING, STRING_VIEW, TRIVIAL_BUILTINS, VOID, DynamicT, FnT, LoanT, Named, OptionalT, RecordT,
                            Refined, TupleT, Type, TypeParam, Unknown, base_name, diagnostic_types)
 
@@ -86,6 +86,8 @@ class Sig:
     where: Tuple[Tuple[str, "Named"], ...] = ()     # method-level `where T implements I` bounds (6.10)
     linear: Tuple[str, ...] = ()                    # its own type parameters the signature declares `T: linear` (6.12, 10.7)
     ignorable: Optional[Token] = None               # the `@ignorable` application on the declaration, if any (5.5, X-345)
+
+    failures: Optional[FailureSet] = None
 
     def show(self, types=None) -> str:
         types = types or [t.show() for _, t, _ in self.params] + [self.ret.show()]
@@ -199,6 +201,9 @@ def ignorable_use(member) -> Optional[Token]:
     return None
 
 
+SHARING_TYPES = {"Shared", "Weak", "Mutex", "MutexGuard"}   # never hand their value back to be consumed (X-868)
+
+
 class DeclChecker:
     def __init__(self, library: names.Library, file: str, module_name: str = "main", package: str = "", session: Optional["Session"] = None, entry: Optional[str] = "main"):
         self.lib = library
@@ -223,6 +228,7 @@ class DeclChecker:
         # the module whose declarations are being parsed, so a core signature can name a core type that is not in
         # the table yet (`Scope.detach`'s `Supervisor`, written in the prelude and declared in fortis.host)
         self.loading_module = ""
+        self.loading_contracts: Dict[str, Decl] = {}
 
     def rec(self, code, msg, rule, tok, fields=None, status="violated"):
         f = fields or {}
@@ -291,11 +297,15 @@ class DeclChecker:
             self.loading_module = saved_loading
 
     def load_module_tree(self, mtree, module: str, package: str, library: bool, only: Optional[Set[str]] = None, alias: Optional[str] = None):
+        all_decls = tree.declarations(mtree)
+        saved_contracts = self.loading_contracts
+        self.loading_contracts = {d["name"]: self.load_decl(d, module, package)
+                                  for d in all_decls if d["kind"] == "contract"}
         if only is not None:
             # an imported declaration brings the declarations it reaches through its types (fields, parameters,
             # results, bases) into the table, so a Console reached through Capabilities is known without being
             # visible by name (names.py still rejects the bare name when it is not imported)
-            by_name = {d["name"]: d for d in tree.declarations(mtree) if d["name"] is not None}
+            by_name = {d["name"]: d for d in all_decls if d["name"] is not None}
             want = set(only)
             frontier = list(want)
             while frontier:
@@ -308,7 +318,7 @@ class DeclChecker:
                         frontier.append(t.text)
             only = want
         local_aspects: Dict[str, Decl] = {}
-        for d in tree.declarations(mtree):
+        for d in all_decls:
             if d["kind"] == "aspect" and d["name"] is not None:
                 local_aspects[d["name"]] = self.load_decl(d, module, package)
         for a in local_aspects.values():
@@ -318,7 +328,7 @@ class DeclChecker:
         # imports an aspect `ignorable` applies its own, which exempts no result (5.5, 11.8; D-314)
         core_ignorable = module == "fortis.prelude" or ("ignorable" not in local_aspects and not any(
             ".".join(imp["path"]) != "fortis.prelude" and "ignorable" in (imp["members"] or []) for imp in tree.imports(mtree)))
-        for d in tree.declarations(mtree):
+        for d in all_decls:
             if d["kind"] in ("head", "test", "property", "implement"):
                 if d["kind"] == "implement":
                     # a package module loaded as a library keeps its blocks too, so its importers see them (D-132)
@@ -341,6 +351,7 @@ class DeclChecker:
             self.table.decls[key] = decl
             if alias is None and d["name"] != key:
                 pass
+        self.loading_contracts = saved_contracts
 
     def load_decl(self, d, module, package) -> Decl:
         node, kind, nm = d["node"], d["kind"], d["name"]
@@ -614,7 +625,11 @@ class DeclChecker:
         wc = find(sig, "whereClause")
         where = tuple(self.where_of(wc)) if wc is not None else ()
         linear = tuple(self.linear_of(wc)) if wc is not None else ()
-        return Sig(fname, params, ret, receiver, modifiers, contracts, exported, head, body, tparams, where, linear)
+        result = Sig(fname, params, ret, receiver, modifiers, contracts, exported, head, body, tparams, where, linear, failures=self.failure_clause(tree.child(sig, "failureClause")))
+        if contracts:
+            expanded = self.claims(result, self.loading_module or self.module_name)[0]
+            result.modifiers += tuple(sorted(expanded - set(modifiers)))
+        return result
 
     def convert_of(self, node, exported, decl) -> Convert:
         """A `convert` member as the method signature its body is checked with (6.13, X-551): `convert to T` has the
@@ -932,6 +947,21 @@ class DeclChecker:
             bases.add(tts[0].text if tts else "Int")
         return v
 
+    def failure_clause(self, clause):
+        if clause is None:
+            return None
+        identities = set()
+        for tr in children(clause):
+            if name(tr) != "typeRef": continue
+            t = self.type_of_ref(tr)
+            d = self.resolve_type(t)
+            if d is None or d.kind != "error" or tree.child(tr, "typeArgs") is not None or tree.child(tr, "refinement") is not None:
+                self.rec("E-TYP-040", "a `fails` clause names error declarations", "LANG-10-01", tokens(tr)[0],
+                         {"expected_type": "error declaration", "actual_type": t.show(), "primary_span": "fails"})
+            else:
+                identities.add(d.as_named().interface_key())
+        return FailureSet(frozenset(identities))
+
     def fn_type(self, ft) -> Type:
         kids = children(ft)
         words = [k.text for k in kids if isinstance(k, Token)]
@@ -946,7 +976,7 @@ class DeclChecker:
             origin = kids[-1].text
         elif isinstance(ret, LoanT) and not self.loan_carrying_inner(ret.inner):
             origin, ret = ret.origin, ret.inner        # `fn(Line) Bool from threshold`: the region is the closure's (8.3)
-        return FnT(params, ret, kind, modifiers, origin, "dynamic" in words, modes=tuple(next((t.text for t in direct_tokens(pt) if t.text in ("editable", "owned")), "") for pt in kids if name(pt) == "paramType"))
+        return FnT(params, ret, kind, modifiers, origin, "dynamic" in words, failures=self.failure_clause(tree.child(ft, "failureClause")), modes=tuple(next((t.text for t in direct_tokens(pt) if t.text in ("editable", "owned")), "") for pt in kids if name(pt) == "paramType"))
 
     _TYPE_KINDS = ("class", "enum", "error", "interface", "mixin", "observation", "type")
 
@@ -1188,6 +1218,7 @@ class DeclChecker:
             d = self.resolve_type(t, home)
             key = self._fact_key(t, d)
             if d is None or key in seen: return False
+            if self.implements_core_authority(d): return False
             nxt, seen2 = self._next_home(d, home), seen + (key,)
             if d.kind == "type": return self._trivial(d.alias, seen2, nxt)
             if d.kind == "enum": return all(self._trivial(ft, seen2, nxt) for v in d.variants.values() for _, ft in v)
@@ -1250,7 +1281,9 @@ class DeclChecker:
         """Invalid user generic type arguments, including nested and inferred instantiations (6.12)."""
         if isinstance(t, Named):
             d = self.resolve_type(t, None)
-            intrinsic = d is not None and self.std_module_name(d.module) and t.name in (COPYABLE_CONTAINERS | NOT_COPYABLE | LINEAR_BUILTINS | {"Iterator", "Consumer", "ListCursor", "MapCursor", "SetCursor"})
+            # the sharing types hold their value for several owners or under a lock and never hand it back to be
+            # consumed, so their `T` is not `T: linear` (6.12, 12.7; X-868, D-977)
+            intrinsic = d is not None and self.std_module_name(d.module) and t.name in (COPYABLE_CONTAINERS | NOT_COPYABLE | LINEAR_BUILTINS | {"Iterator", "Consumer", "ListCursor", "MapCursor", "SetCursor"}) and t.name not in SHARING_TYPES
             if d is not None and d.kind in ("class", "enum", "type") and not intrinsic:
                 for tp, arg in zip(d.type_params, t.args):
                     if tp not in d.linear and self.is_linear(arg):
@@ -1270,7 +1303,9 @@ class DeclChecker:
 
     def check_linear_instantiation(self, t: Type, tok):
         for instance, tp, arg in self.linear_instantiations(t):
-            self.rec("E-OBL-003", f"{instance.show()} cannot be instantiated with the linear type {arg.show()} for `{tp}` without declaring `{tp}: linear` (6.12)", "LANG-10-02", tok,
+            msg = f"{instance.show()} cannot hold the linear type {arg.show()}: a shared or mutex-held value is never handed back to be consumed, so a linear one would be lost; consume it first, or share a value that is not linear (6.12, 12.7; X-868)" if instance.name in SHARING_TYPES and not instance.package else \
+                f"{instance.show()} cannot be instantiated with the linear type {arg.show()} for `{tp}` without declaring `{tp}: linear` (6.12)"
+            self.rec("E-OBL-003", msg, "LANG-10-02", tok,
                      {"obligation_origin": f"{tok.line}:{tok.col}", "unconsumed_path": tp})
 
     def is_linear_apart_from_params(self, t: Type) -> bool:
@@ -1351,6 +1386,44 @@ class DeclChecker:
         """Does type t implement interface iface (declared, derived, built-in, bundle or structural)?"""
         return self._implements(t, iface, seen, None)
 
+    def proves_interface(self, t: Type, iface: str, seen=(), home=None) -> bool:
+        """Prove a use in a generic body, including conditional container and derived implementations (X-750).
+
+        Declaration checking may defer a derivation's parameter obligations to its instantiation. A body cannot.
+        """
+        if isinstance(t, TypeParam):
+            def grants(have, path=()):
+                if have == iface: return True
+                if have in path: return False
+                d = self.interface_decl(have)
+                needs = [r.interface_key() for r in d.requires] if d is not None else IFACE_REQUIRES.get(have, [])
+                return any(grants(r, path + (have,)) for r in needs)
+            return any(grants(b) for b in self.tparam_bounds.get(t.name, ()))
+        if not self._implements(t, iface, (), home):
+            return False
+        if isinstance(t, Refined):
+            return self.proves_interface(t.base, iface, seen, home)
+        if isinstance(t, OptionalT):
+            return iface == "Default" or self.proves_interface(t.inner, iface, seen, home)
+        if isinstance(t, (TupleT, RecordT)):
+            items = t.items if isinstance(t, TupleT) else [v for _, v in t.fields]
+            return all(self.proves_interface(v, iface, seen, home) for v in items)
+        if isinstance(t, Named):
+            d = self.resolve_type(t, home)
+            if (d is None or standard(d.module)) and t.name in COPYABLE_CONTAINERS:
+                return iface == "Default" or all(self.proves_interface(a, iface, seen, home) for a in t.args if not (isinstance(a, Named) and a.name.startswith("#")))
+            if d is not None:
+                key = (d.module, t.show(), iface)
+                if key in seen: return True
+                nxt = self._next_home(d, home)
+                if d.kind == "type":
+                    return self.proves_interface(d.alias, iface, seen + (key,), nxt)
+                if iface != "Default" and any(n == iface or (n == "Codec" and iface in ("Encodable", "Decodable")) for n, _ in d.derives):
+                    sub = dict(zip(d.type_params, t.args))
+                    fields = [f for f, _, _ in d.fields.values()] + [f for v in d.variants.values() for _, f in v]
+                    return all(self.proves_interface(self.subst(f, sub), iface, seen + (key,), nxt) for f in fields)
+        return True
+
     def _block_implements(self, t: Type, iface: str) -> bool:
         """An `implement` block in this module applies to `t` only when it names that same declaration.
 
@@ -1398,6 +1471,7 @@ class DeclChecker:
         nxt = self._next_home(d, home)
         # the interface name is the one the question was asked with: a name of the module doing the checking
         idecl = self.interface_decl(iface)
+        if iface in ("Encodable", "Decodable", "Codec", "Default") and self.implements_core_authority(d): return False
         if d.kind == "type":
             if iface in ("Encodable", "Decodable", "Codec", "Equatable", "Hashable", "Comparable", "Displayable", "Default"):
                 return self._implements(d.alias, iface, seen, nxt)
@@ -1483,34 +1557,6 @@ class DeclChecker:
         std = tuple(os.path.join(ROOT, d) + os.sep for d in ("library", os.path.join("reference", "library")))
         return self.std_module_name(self.module_name) and os.path.realpath(os.path.join(ROOT, self.file)).startswith(std)
 
-    def authority_qualifiers(self, d: Decl) -> List[Optional[str]]:
-        """How d's own declaration names each `Authority` it implements: None for the bare name, else the module alias
-        that qualifies it (`implements pre.Authority`), in its `implements` list or an implementation block (D-172)."""
-        def qual(tr) -> Optional[Tuple[Optional[str]]]:
-            ts = direct_tokens(tr)
-            if len(ts) >= 3 and ts[0].kind == "LOWER" and ts[1].text == "." and ts[2].text == "Authority":
-                return (ts[0].text,)
-            return (None,) if ts and ts[0].text == "Authority" else None
-        out: List[Optional[str]] = []
-        after = False
-        for k in (children(d.node) if d.node is not None else []):
-            if isinstance(k, Token):
-                after = k.text == "implements"
-            elif name(k) == "typeList" and after:
-                for ty in [c for c in children(k) if name(c) == "type"]:
-                    tr = find(ty, "typeRef")
-                    q = qual(tr) if tr is not None else None
-                    if q is not None:
-                        out.append(q[0])
-                after = False
-        for i, tt, _, n in self.table.implement_blocks:
-            if i.name == "Authority" and tt.name == d.name:
-                tr = find(n, "typeRef")
-                q = qual(tr) if tr is not None else None
-                if q is not None:
-                    out.append(q[0])
-        return out
-
     def check_trusted_blocks(self):
         """An implementation block's members are functions too: none may be `trusted` outside the standard packages
         (D-146)."""
@@ -1530,20 +1576,43 @@ class DeclChecker:
                              {"required_contract": "a standard package", "violating_effect": "trusted", "witness_path": label})
 
     def implements_core_authority(self, d: Decl) -> bool:
-        """Does declaration d implement the core marker `Authority` (fortis.prelude), resolved as d's own module names
-        it: a program's own `interface Authority` is not the marker (D-172)."""
-        if not (any(i.name == "Authority" for i in d.implements) or any(i.name == "Authority" and tt.name == d.name for i, tt, _, _ in self.table.implement_blocks)):
-            return False
-        if self.std_module_name(d.module):
+        """The resolved prelude marker, never a same-spelt marker in another module (X-803)."""
+        if any(i.interface_key() == "Authority" for i in d.implements):
             return True
-        table = self.table if d.module == self.module_name else next((sub for (_, path), sub in list(self.session.loaded.items()) if path == d.module), None)
-        if table is None:
-            return True                      # a module whose names are not loaded here: the marker by its name
-        for q in self.authority_qualifiers(d):
-            a = table.decls.get(f"{q}.Authority") if q else table.get("Authority")
-            if a is not None and self.std_module_name(a.module):
-                return True
-        return False
+        target = d.as_named()
+        return any(i.interface_key() == "Authority" and self.same_type(tt, target) and tt.origin == target.origin
+                   for i, tt, _, _ in self.table.implement_blocks)
+
+    def contains_authority(self, t: Type, seen=frozenset()) -> bool:
+        """Authority survives structural and owning wrappers; recursive shapes terminate by identity."""
+        if isinstance(t, (OptionalT, LoanT)): return self.contains_authority(t.inner, seen)
+        if isinstance(t, Refined): return self.contains_authority(t.base, seen)
+        if isinstance(t, TupleT): return any(self.contains_authority(x, seen) for x in t.items)
+        if isinstance(t, RecordT): return any(self.contains_authority(x, seen) for _, x in t.fields)
+        if not isinstance(t, Named): return False
+        if t in seen: return False
+        seen = seen | {t}
+        if any(self.contains_authority(x, seen) for x in t.args): return True
+        d = self.resolve_type(t)
+        if d is None: return False
+        if self.implements_core_authority(d): return True
+        parts = [ft for ft, _, _ in d.fields.values()] + [ft for fields in d.variants.values() for _, ft in fields]
+        if d.alias is not None: parts.append(d.alias)
+        sub = self.type_substitution(d, t)
+        return any(self.contains_authority(self.subst(ft, sub), seen) for ft in parts)
+
+    def authority_sources(self, d: Decl) -> Set[str]:
+        """A source adapter names its minting capability in a private owning field (X-803)."""
+        out = set()
+        for ft, exported, default in d.fields.values():
+            if exported or default:
+                continue
+            if isinstance(ft, Named) and not ft.package and ft.name == "Shared" and len(ft.args) == 1:
+                ft = ft.args[0]
+            source = self.resolve_type(ft)
+            if source is not None and source.name in AUTHORITIES and source.module == "fortis.host" and self.std_module_name(source.module):
+                out.add(source.as_named().interface_key())
+        return out
 
     def check_trusted(self, d: Decl):
         """`trusted` declares effects the checker does not prove, so only the standard library and its audited first-party
@@ -1845,6 +1914,13 @@ class DeclChecker:
         tok = self.tok_of(d)
         self_t = d.as_named(tuple(TypeParam(p) for p in d.type_params))
         field_types = [ft for ft, _, _ in d.fields.values()] if d.kind == "class" else [ft for v in d.variants.values() for _, ft in v]
+        # Authority is never a structural, serialisable or default-constructible value (X-803).
+        if self.implements_core_authority(d):
+            forbidden = {"Copyable", "Encodable", "Decodable", "Codec", "Default"}
+            traits = {i.interface_key() for i in d.implements} | {n for n, _ in d.derives}
+            if d.kind != "class" or d.trivial or traits & forbidden:
+                self.rec("E-EFF-010", f"authority {d.name} must be a non-trivial class without Copyable, serialisation or Default (11.6)", "LANG-11-07", tok,
+                         {"required_contract": "a non-copyable, non-serialisable authority", "violating_effect": "io", "witness_path": d.name})
         # trivial opt-in
         if d.trivial:
             for fname, (ft, _, _) in d.fields.items():
@@ -2088,6 +2164,9 @@ class DeclChecker:
     def contract_decl(self, c: str, module: Optional[str]) -> Optional[Decl]:
         """A contract named in a signature, as its declaring module names it, whatever this module imports (review of
         D-61): this table, then the declaring package module's own table."""
+        pending = self.loading_contracts.get(c)
+        if pending is not None and (module is None or pending.module == module):
+            return pending
         d = self.table.get(c)
         if d is not None and d.kind == "contract" and (module is None or d.module == module):
             return d
@@ -2126,12 +2205,16 @@ class DeclChecker:
         method binds it (11.2), written or through a contract: a caller through the interface or `dynamic` relies on
         exactly those (D-61)."""
         problems = []
+        if isig.failures is not None and have.failures is not None and not have.failures.subset(isig.failures):
+            problems.append("failure bound exceeds the interface bound (10.1)")
         if (isig.receiver or "") != (have.receiver or ""):
             problems.append(f"receiver `{have.receiver}` differs from `{isig.receiver}`")
         idecl0 = self.resolve_type(iface)
         imods, iforbids, iexcludes = self.claims(isig, idecl0.module if idecl0 is not None else None)
         hmods, hforbids, hexcludes = self.claims(have, d.module)
         explained: Set[str] = set()
+        if "async" in imods and "async" not in hmods:
+            problems.append("drops `async`: declare the implementation `async` to match the member (11.2)")
         for claim, effects in (("pure", PURE_FORBIDS), ("noalloc", ("alloc",))):
             if claim in imods and claim not in hmods:
                 problems.append(f"drops `{claim}`")
@@ -2168,12 +2251,12 @@ class DeclChecker:
     def subst(self, t: Type, m: Dict[str, Type]) -> Type:
         if isinstance(t, Named):
             if t.name in m and not t.args: return m[t.name]
-            return Named(t.name, tuple(self.subst(a, m) for a in t.args), t.package, t.origin)
+            return Named(t.name, tuple(self.subst(a, m) for a in t.args), t.package, t.origin, t.failures, t.deferred)
         if isinstance(t, TypeParam) and t.name in m: return m[t.name]
         if isinstance(t, OptionalT): return OptionalT(self.subst(t.inner, m))
         if isinstance(t, LoanT): return LoanT(self.subst(t.inner, m), t.mode, t.origin)
         if isinstance(t, TupleT): return TupleT(tuple(self.subst(x, m) for x in t.items))
-        if isinstance(t, FnT): return FnT(tuple(self.subst(x, m) for x in t.params), self.subst(t.ret, m), t.kind, t.modifiers, t.origin, t.dynamic, t.identity, t.modes, t.capture_origins)
+        if isinstance(t, FnT): return FnT(tuple(self.subst(x, m) for x in t.params), self.subst(t.ret, m), t.kind, t.modifiers, t.origin, t.dynamic, t.identity, t.modes, t.capture_origins, t.failures, t.deferred)
         if isinstance(t, RecordT): return RecordT(tuple((k, self.subst(x, m)) for k, x in t.fields))
         return t
 

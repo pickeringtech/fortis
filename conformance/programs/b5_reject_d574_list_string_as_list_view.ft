@@ -1,0 +1,12 @@
+// reject: E-OWN-053
+// B5 verified D-574 on both checkers and all three backends.
+import fortis.host { Console }
+
+func mk() List[String] {
+  return List.default()
+}
+
+func main(console: Console) {
+  let b: List[StringView] = mk()
+  console.print("${b.count()}")
+}

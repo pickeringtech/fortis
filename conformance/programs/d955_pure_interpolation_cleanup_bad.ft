@@ -1,0 +1,60 @@
+// reject: E-EFF-001 (at the marked lines)
+// covers: LANG-11-03
+// D-955: a fresh value read by an interpolation hole (also in a `defer`, a guard, a generic function) or by a
+// borrowed `as` is a statement temporary, destroyed at the statement's end: its cleanup's `io` is charged, so
+// each `pure` function is E-EFF-001 (R28, X-862; LR 7.9, 11.3).
+import fortis.host { Console }
+import fortis.text { Builder }
+
+class Label {
+    text: String
+}
+
+class Resource implements Displayable {
+    label: String
+    console: Shared[Console]
+    export pure func display(self, into: editable Builder) {
+        into.append(self.label)
+    }
+    export convert to Label {
+        return Label(text: copy self.label)
+    }
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+
+pure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())
+
+pure func viaInterpolation(src: Resource) String => "v=${mk(src, "interp")}"  // reject: E-EFF-001
+
+pure func viaAs(src: Resource) String {
+    let l = mk(src, "as") as Label  // reject: E-EFF-001
+    return copy l.text
+}
+
+pure func gen[T](f: pure fn() T) String where T implements Displayable => "g=${f()}"
+pure func viaGeneric(src: Resource) String => gen(fn() => mk(src, "gen"))  // reject: E-EFF-001
+
+pure func inDefer(src: Resource) Int {
+    defer {
+        let s = "${mk(src, "defer")}"  // reject: E-EFF-001
+    }
+    return 1
+}
+
+pure func inGuard(src: Resource) Int {
+    let k = 1
+    return match k {
+        1 when "${mk(src, "guard")}" == "guard" => 10  // reject: E-EFF-001
+        otherwise => 20
+    }
+}
+
+func main(out: Console) {
+    let console = Shared.create(move out)
+    let src = Resource(label: "src", console: console.retain())
+    console.print("-- ${viaInterpolation(src)}")
+    console.print("-- ${viaAs(src)}")
+    console.print("-- ${viaGeneric(src)}")
+    console.print("-- defer ${inDefer(src)}")
+    console.print("-- guard ${inGuard(src)}")
+}

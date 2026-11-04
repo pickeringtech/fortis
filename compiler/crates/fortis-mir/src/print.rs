@@ -215,9 +215,13 @@ fn stmt(out: &mut String, f: Option<&Function>, s: &Stmt, depth: usize) {
         StmtKind::Report { value, bind } => {
             let _ = writeln!(out, "report {}{}", e(value), bind.map_or(String::new(), |b| format!(" as _{b}")));
         }
-        StmtKind::Expect { cond, evidence } => {
+        StmtKind::Expect { cond, evidence, failure, snapshot, .. } => {
             let ev = evidence.as_ref().map_or(String::new(), |(a, op, b)| format!("  // evidence {} {op} {}", e(a), e(b)));
-            let _ = writeln!(out, "expect {}{ev}", e(cond));
+            let mut suffix = failure.as_ref().map_or(String::new(), |code| if code.is_empty() { " fails".into() } else { format!(" fails {code}") });
+            if let Some(name) = snapshot {
+                suffix = format!(" matches snapshot {name:?}");
+            }
+            let _ = writeln!(out, "expect {}{suffix}{ev}", e(cond));
         }
         StmtKind::Defer(i) => {
             let _ = writeln!(out, "defer #{i}");

@@ -173,7 +173,7 @@ pub fn report() {
                 )
             })
             .collect();
-        eprintln!("{{\"functions\": [{}], \"kind\": \"alloc-probe\", \"rule\": \"PROG-CMP-08\"}}", items.join(", "));
+        fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &format!("{{\"functions\": [{}], \"kind\": \"alloc-probe\", \"rule\": \"PROG-CMP-08\"}}", items.join(", ")));
     });
 }
 
@@ -259,5 +259,35 @@ mod calibration {
         let (c, p, done_n, da, db, polls) = row("calibration_quiet");
         assert_eq!((c, p, done_n, da, db), (0, 0, 0, 0, 0));
         assert!(polls >= 1);
+        audited_intrinsic_allocations();
+    }
+
+    /// X-812: these real native operations must remain represented as allocating in the checker audit.
+    /// Keep this in the calibration test: the counting allocator is process-wide, so independent tests
+    /// must not run concurrently with a measured region.
+    fn audited_intrinsic_allocations() {
+        fn allocating<R>(name: &str, operation: impl FnOnce() -> R) {
+            let before = count();
+            let result = std::hint::black_box(operation());
+            let allocations = count() - before;
+            std::hint::black_box(result);
+            assert!(allocations > 0, "{name}: update the audit if its target becomes inline");
+        }
+        let a = crate::Decimal::new(false, 125, 2).unwrap();
+        let b = crate::Decimal::new(false, 13, 1).unwrap();
+        allocating("decimal literal", || crate::Decimal::parse("1.25d"));
+        allocating("decimal comparison", || a < b);
+        allocating("decimal addition", || a.add(&b));
+        allocating("decimal rounding", || a.round(1, fortis_runtime::Rounding::HalfEven));
+        allocating("integer failure", || crate::numeric::int_add(i64::MAX, 1));
+        allocating("bounded failure payload", || crate::Failure::new("audit.failed", "").with("n", crate::failure::Dyn::Int(1)));
+        allocating("observation event", || crate::records::event_with("Audit", 1, &[("n", &1i64)]));
+        let executor = fortis_runtime::output::Executor::enter();
+        allocating("queued console", || crate::host::Console::default().print("probe"));
+        allocating("queued observation event", || crate::records::event_with("Audit", 1, &[("n", &1i64)]));
+        drop(executor);
+        fortis_runtime::output::flush();
+        allocating("array storage", || vec![1i64; std::hint::black_box(4)]);
+        allocating("text parsing failure", || crate::convert::parse_int::<i64>("bad", i64::MIN as i128, i64::MAX as i128, "audit"));
     }
 }

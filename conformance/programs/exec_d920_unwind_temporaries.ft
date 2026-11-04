@@ -1,0 +1,142 @@
+// accept
+// requires: runtime
+// execute: cleanup binary|cleanup local|-- binary|cleanup lent|cleanup local|-- lent|cleanup receiver|cleanup local|-- receiver|cleanup chain|cleanup local|-- chain|cleanup handler|cleanup local|-- return 3|cleanup tmp0|cleanup inner0|cleanup tmp1|cleanup inner1|after continue|cleanup local|-- continue 1|cleanup tmp|cleanup own|cleanup local|-- absent 0|cleanup own|cleanup tmp|cleanup local|-- present 4|cleanup walked|cleanup local|-- for 2|cleanup scrutinee0|cleanup scrutinee1|cleanup local|-- match 0
+// execute-trace: drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|loans-end|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|drop Resource|drop Resource|loans-end|drop Resource|loans-end|drop Resource|loans-end|drop Resource
+// D-920: a statement that unwinds or leaves early destroys its temporaries first, newest first and each with its
+// `drop` event, then the locals of the blocks it leaves: through `or fail` in a binary operand, a lent argument, a
+// receiver and a chain, through a `return` or a `continue` in a `catch` handler, through `or fail` on an optional,
+// through a `return` inside a `for` over a temporary's field and a `break` from a `match` over one (7.9).
+// covers: LANG-11-01, LANG-11-03
+import fortis.host { Console }
+
+export error Bad {
+    code: "demo.bad"
+}
+
+class Resource {
+    label: String
+    console: Shared[Console]
+    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+    func size(self) Int => 1
+    func with(self, n: Int) Int => n
+}
+
+class Pair {
+    r: Resource
+    n: Int
+}
+
+class ListPair {
+    r: Resource
+    n: List[Int]
+}
+
+try func risky() Int {
+    fail Bad()
+}
+
+func size(r: Resource) Int => 1
+func two(r: Resource, n: Int) Int => n
+func mk(c: Shared[Console], label: owned String) Resource => Resource(label: move label, console: c.retain())
+
+try func binary(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    let same = size(Resource(label: "binary", console: c.retain())) == (risky() or fail)
+    return 1
+}
+
+try func lent(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    let k = two(Resource(label: "lent", console: c.retain()), risky() or fail)
+    return k
+}
+
+try func receiver(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    let k = Resource(label: "receiver", console: c.retain()).with(risky() or fail)
+    return k
+}
+
+try func chain(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    let k = mk(c.retain(), "chain").size() == (risky() or fail)
+    return 1
+}
+
+try func catchReturn(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    let k = two(Resource(label: "handler", console: c.retain()), risky() catch e {
+        report e
+        return 3
+    })
+    return k
+}
+
+try func catchContinue(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    for i in 0..<2 {
+        let inner = Resource(label: "inner${i}", console: c.retain())
+        let k = two(Resource(label: "tmp${i}", console: c.retain()), risky() catch e {
+            report e
+            continue
+        })
+    }
+    c.print("after continue")
+    return 1
+}
+
+func take3(r: owned Resource, s: Resource, n: Int) Int => n
+
+try func optional(c: Shared[Console], o: Int?) Int {
+    let local = Resource(label: "local", console: c.retain())
+    let n = take3(Resource(label: "own", console: c.retain()), Resource(label: "tmp", console: c.retain()), o or fail Bad())
+    return n
+}
+
+func forReturn(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    for i in ListPair(r: Resource(label: "walked", console: c.retain()), n: List.of(1, 2)).n {
+        if i == 2 {
+            return i
+        }
+    }
+    return 0
+}
+
+func matchBreak(c: Shared[Console]) Int {
+    let local = Resource(label: "local", console: c.retain())
+    let mut n = 0
+    for i in 0..3 {
+        match Pair(r: Resource(label: "scrutinee${i}", console: c.retain()), n: i).n {
+            1 => {
+                break
+            }
+            otherwise => {
+                n = i
+            }
+        }
+    }
+    return n
+}
+
+recovers func main(out: Console) {
+    let console = Shared.create(move out)
+    let a = binary(console.retain()) or recover 0
+    console.print("-- binary")
+    let b = lent(console.retain()) or recover 0
+    console.print("-- lent")
+    let d = receiver(console.retain()) or recover 0
+    console.print("-- receiver")
+    let e = chain(console.retain()) or recover 0
+    console.print("-- chain")
+    let f = catchReturn(console.retain()) or recover 0
+    console.print("-- return ${f}")
+    let g = catchContinue(console.retain()) or recover 0
+    console.print("-- continue ${g}")
+    let h = optional(console.retain(), null) or recover 0
+    console.print("-- absent ${h}")
+    let i = optional(console.retain(), 4) or recover 0
+    console.print("-- present ${i}")
+    console.print("-- for ${forReturn(console.retain())}")
+    console.print("-- match ${matchBreak(console.retain())}")
+}

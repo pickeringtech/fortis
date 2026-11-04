@@ -1,0 +1,83 @@
+[
+  {
+    "name": "default",
+    "input": [
+      "a.ft"
+    ],
+    "expect": [
+      null,
+      false,
+      false,
+      [
+        "a.ft"
+      ]
+    ]
+  },
+  {
+    "name": "all",
+    "input": [
+      "--api-baseline",
+      "old.ft",
+      "a.ft",
+      "--lint-level",
+      "strict",
+      "--lint",
+      "no-local-mutation"
+    ],
+    "expect": [
+      "old.ft",
+      true,
+      true,
+      [
+        "a.ft"
+      ]
+    ]
+  },
+  {
+    "name": "baseline",
+    "input": [
+      "a.ft",
+      "--lint-level",
+      "baseline"
+    ],
+    "expect": [
+      null,
+      false,
+      false,
+      [
+        "a.ft"
+      ]
+    ]
+  },
+  {
+    "name": "missing",
+    "input": [
+      "--lint"
+    ],
+    "expect": "--lint needs a value"
+  },
+  {
+    "name": "missing_next_flag",
+    "input": [
+      "--api-baseline",
+      "--lint"
+    ],
+    "expect": "--api-baseline needs a value"
+  },
+  {
+    "name": "bad_level",
+    "input": [
+      "--lint-level",
+      "strong"
+    ],
+    "expect": "--lint-level must be baseline or strict"
+  },
+  {
+    "name": "bad_lint",
+    "input": [
+      "--lint",
+      "mutate"
+    ],
+    "expect": "--lint supports no-local-mutation"
+  }
+]

@@ -1,0 +1,143 @@
+[
+ {
+  "name": "passed_to_callback_unwritten",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\npure func apply(f: pure fn(Int) Int) Int => f(1)\npure func via() Int => apply(fn(x: Int) Int => risky(x) or recover 7)\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ],
+   "message": "lambda discharges a failure without reporting it"
+  }
+ },
+ {
+  "name": "given_to_map_unwritten",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\npure func via(xs: List[Int]) Int {\n  let ys = xs.map(fn(x: Int) Int => risky(x) or recover 7)\n  return ys.count()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ],
+   "message": "lambda discharges a failure without reporting it"
+  }
+ },
+ {
+  "name": "bound_and_called_unwritten",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\npure func via() Int {\n  let f = fn(x: Int) Int => risky(x) or recover 7\n  return f(1)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ],
+   "message": "lambda discharges a failure without reporting it"
+  }
+ },
+ {
+  "name": "block_catch_unwritten",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\npure func via() Int {\n  let f = fn(x: Int) Int {\n    let v = risky(x) catch e {\n      recover 8\n    }\n    return v\n  }\n  return f(1)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ],
+   "message": "lambda discharges a failure without reporting it"
+  }
+ },
+ {
+  "name": "calls_recovers_function_unwritten",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\nrecovers func settle(o: owned Outcome[Int]) Int => move o or recover 0\nrecovers func via(n: Int) Int {\n  let o = risky(n)\n  let later = fn once[move o]() Int => settle(move o)\n  return move later()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ],
+   "message": "lambda discharges a failure without reporting it"
+  }
+ },
+ {
+  "name": "written_enclosing_unwritten",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\npure func via() Int {\n  let f = recovers fn(x: Int) Int => risky(x) or recover 9\n  return f(1)\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ],
+   "message": "function via discharges a failure without reporting it"
+  }
+ },
+ {
+  "name": "written_both",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\npure recovers func via() Int {\n  let f = recovers fn(x: Int) Int => risky(x) or recover 9\n  return f(1)\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "written_once_both",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\nrecovers func settle(o: owned Outcome[Int]) Int => move o or recover 0\nrecovers func via(n: Int) Int {\n  let o = risky(n)\n  let later = recovers fn once[move o]() Int => settle(move o)\n  return move later()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "written_to_plain_parameter",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\npure func apply(f: pure fn(Int) Int) Int => f(1)\npure recovers func via() Int => apply(recovers fn(x: Int) Int => risky(x) or recover 7)\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "the closure is `recovers` but the position is not"
+  }
+ },
+ {
+  "name": "written_to_recovers_parameter",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\npure recovers func apply(f: pure recovers fn(Int) Int) Int => f(1)\npure recovers func via() Int => apply(recovers fn(x: Int) Int => risky(x) or recover 7)\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "written_to_recovers_parameter_caller_unwritten",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\npure recovers func apply(f: pure recovers fn(Int) Int) Int => f(1)\npure func via() Int => apply(recovers fn(x: Int) Int => risky(x) or recover 7)\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ],
+   "message": "function via discharges a failure without reporting it"
+  }
+ },
+ {
+  "name": "reported_then_recovered",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\nfunc via() Int {\n  let f = fn(x: Int) Int {\n    let v = risky(x) catch e {\n      report e\n      recover 0\n    }\n    return v\n  }\n  return f(1)\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "propagated_try_lambda",
+  "input": {
+   "source": "export error A {\n  code: \"rv.a\"\n}\npure try func risky(x: Int) Int {\n  if x > 0 {\n    fail A()\n  }\n  return x\n}\npure try func via() Int {\n  let f = try fn(x: Int) Int => risky(x) or fail\n  return f(1) or fail\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ }
+]

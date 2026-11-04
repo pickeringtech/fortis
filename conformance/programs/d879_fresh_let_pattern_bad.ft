@@ -1,0 +1,19 @@
+// reject: E-EFF-001
+// covers: LANG-11-01, LANG-09-06
+// D-879: a destructuring `let` of a fresh value (a tuple, a call result, a constructor) destroys the parts its
+// bindings own when they end; their cleanup is charged to the function, which is then not pure.
+import fortis.host { Console }
+class Resource {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+}
+pure func split(src: Resource) Int {
+  let (a, b) = (Resource(label: "tuple", console: src.console.retain()), 1)
+  return b
+}
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let src = Resource(label: "src", console: console.retain())
+  console.print("after ${split(src)}")
+}

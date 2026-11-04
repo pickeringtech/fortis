@@ -1,0 +1,5 @@
+// reject: E-EFF-001
+// covers: LANG-11-03, LANG-12-01
+class Resource { cleanup(editable self) { discard String.from("cleanup") } }
+async func consume(value: owned Resource) {}
+noalloc func use() { discard consume(Resource()) }

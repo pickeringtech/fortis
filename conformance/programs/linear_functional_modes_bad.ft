@@ -6,5 +6,10 @@ recovers func map(xs: owned List[Outcome[Int]]) {
 }
 recovers func filter(xs: owned List[Outcome[Int]]) {
   let result = move xs.filter(fn(item) => true)
-  move result.consumeEach(fn(item) { discard item or recover 0 })
+  move result.consumeEach(fn(item) {
+    discard item catch e {
+      report e
+      recover 0
+    }
+  })
 }

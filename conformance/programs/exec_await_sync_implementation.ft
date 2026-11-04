@@ -1,9 +1,7 @@
 // execute: 5|5|8
 // requires: runtime
 // covers: LANG-09-03, LANG-06-12
-// An interface's async member with a synchronous implementation (9.5: an implementation may do less), awaited through
-// a `where` bound and through a `dynamic` value: the implementation's result is the awaited value on every backend,
-// beside an implementation that is itself async (D-89 (a)).
+// An async interface is implemented by async methods, through bounds and dynamic dispatch (X-751).
 import fortis.host { Console }
 
 export interface Fetcher {
@@ -12,7 +10,7 @@ export interface Fetcher {
 
 export class Plain implements Fetcher {
   export v: Int
-  func fetch(self) Int => self.v
+  async func fetch(self) Int => self.v
 }
 
 export class Slow implements Fetcher {

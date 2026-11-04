@@ -1,22 +1,39 @@
 //! Plan compatibility (Language Reference 11.4; PROG-VM-04; LANG-11-03): a build-time step, separate from type
 //! checking, whose records name the policy site.
 //!
-//! `noalloc` is a claim under a plan. The core's plan is the observation a function carries: a `noalloc` function
-//! with `@observe(Schema)` emits that schema's record at every exit, and a schema field whose type allocates (it is
-//! not trivial: a `String`, a collection, a class holding one) makes the record allocate. That conflict is
-//! `E-EFF-030` at the `@observe` site. Type checking never varies with the plan, so `check` does not run this step;
-//! `build`, `vm`, `native` and `test` run it before producing or running anything.
+//! The current native observation plan builds a heap-backed completion frame for
+//! every core `@observe`, including empty and all-trivial schemas. It conflicts
+//! with `noalloc` at that policy site (E-EFF-030). `check` remains plan-independent;
+//! `build`, `vm`, `native` and `test` check this before producing or running code.
 
 use fortis_diag::{Json, Record};
 use fortis_syntax::Parsed;
 
 use crate::typer::Typer;
-use crate::types::strip;
 
 /// The plan-compatibility records of one typed module context: the module's declarations as its context loaded
 /// them, so a package module sees the packages visible to it and an imported type (a sibling's alias of `Int`)
 /// resolves exactly as the checker resolves it.
-fn plan_records(ty: &Typer) -> Vec<Record> {
+pub fn plan_records(ty: &Typer) -> Vec<Record> {
+    let mut out = Vec::new();
+    for (label, sig, (line, col), schema) in observations(ty) {
+        if !ty.expanded_mods(sig).contains("noalloc") { continue; }
+        // The actual native completion plan uses Vec/String even for
+        // an empty frame. Field triviality cannot prove this noalloc.
+        out.push(Record::new(
+            "E-EFF-030",
+            format!("`{label}` is declared `noalloc`, but its observation frame ({schema}) uses allocating storage in the native plan: the plan conflicts with the claim at this policy site; remove the observation policy, or drop `noalloc`"),
+            "LANG-11-03", &ty.dc.file, line, col,
+            Json::obj([("required_contract", Json::str("noalloc")), ("violating_effect", Json::str("alloc")), ("witness_path", Json::str(&format!("@observe({schema}) -> native observation frame")))]),
+        ));
+    }
+    out
+}
+
+/// (label, signature, the `@` token's line and column, schema) of every core `@observe(Schema)` application in the
+/// module, whatever the function claims: the plan check rejects the `noalloc` ones, and the effect report never
+/// proposes `noalloc` for any of them (R30, D-964). checker/plans.py `observations` lists the same.
+pub fn observations<'t, 'a>(ty: &'t Typer<'a>) -> Vec<(String, &'t crate::decls::Sig<'a>, (usize, usize), String)> {
     let mut out = Vec::new();
     // `@observe` is the prelude's aspect only where this module's table resolves the name to it: an aspect the
     // module declares or imports under that name attaches no core observation, and the IR builder records none
@@ -25,51 +42,28 @@ fn plan_records(ty: &Typer) -> Vec<Record> {
         return out;
     }
     for (_, d) in ty.dc.table.decls.iter() {
-        if d.kind != "func" || d.module != ty.dc.module_name {
-            continue;
+        if d.module != ty.dc.module_name { continue; }
+        let mut applications = Vec::new();
+        if d.kind == "func" {
+            if let Some(sig) = d.sig.as_ref() { applications.push((d.name.clone(), sig, d.aspects.clone())); }
         }
-        let Some(sig) = d.sig.as_ref() else { continue };
-        if !ty.expanded_mods(sig).contains("noalloc") {
-            continue;
-        }
-        for a in &d.aspects {
-            let ts = a.direct_tokens();
-            if ts.get(1).map(|t| t.text.as_str()) != Some("observe") {
-                continue;
-            }
-            let schema = a.find("argList").and_then(|al| al.tokens().into_iter().find(|t| t.text.starts_with(|c: char| c.is_uppercase()))).map(|t| t.text.clone());
-            let Some(schema) = schema else { continue };
-            let Some(sd) = ty.dc.table.get(&schema) else { continue };
-            // the schema's field types were written in the module that declares it: an imported observation's
-            // names (an alias of Int) are in that module's table, not in the caller's
-            let module = sd.module.clone();
-            let foreign = if module == ty.dc.module_name {
-                None
-            } else {
-                let loaded = ty.dc.sess.loaded.borrow();
-                loaded.iter().find(|((_, p), _)| p == &module).map(|(_, t)| std::rc::Rc::clone(t))
-            };
-            let allocating: Vec<String> = sd.obs_fields.iter().filter(|(_, (ft, _))| {
-                let ft = strip(ft);
-                match &foreign {
-                    Some(table) => !ty.dc.is_trivial_in(ft, table),
-                    None => !ty.dc.is_trivial(ft),
+        if let Some(node) = d.node {
+            for member in node.kids().into_iter().filter_map(|c| c.node()) {
+                if !matches!(member.name(), "classMember" | "enumMember" | "mixinMember") { continue; }
+                let Some(head) = member.find("methodHead") else { continue };
+                if let Some(sig) = d.methods.values().find(|sig| sig.node.is_some_and(|n| n.id() == head.id())) {
+                    applications.push((format!("{}.{}", d.name, sig.name), sig, member.child_nodes("aspectUse")));
                 }
-            }).map(|(f, (ft, _))| format!("{f}: {}", strip(ft).show())).collect();
-            if let Some(first) = allocating.first() {
-                let at = ts[0];
-                out.push(Record::new(
-                    "E-EFF-030",
-                    format!(
-                        "`{}` is declared `noalloc`, but the observation it carries ({schema}) records an allocating field ({first}): the plan conflicts with the claim at this policy site; record a trivial field, or drop `noalloc`",
-                        d.name
-                    ),
-                    "LANG-11-03",
-                    &ty.dc.file,
-                    at.line,
-                    at.col,
-                    Json::obj([("required_contract", Json::str("noalloc")), ("violating_effect", Json::str("alloc")), ("witness_path", Json::str(&format!("@observe({schema}) -> {first}")))]),
-                ));
+            }
+        }
+        for (label, sig, aspects) in applications {
+            for a in aspects {
+                let ts = a.direct_tokens();
+                if ts.get(1).map(|t| t.text.as_str()) != Some("observe") { continue; }
+                let schema = a.find("argList").and_then(|al| al.tokens().into_iter().find(|t| t.text.starts_with(|c: char| c.is_uppercase()))).map(|t| t.text.clone());
+                let Some(schema) = schema else { continue };
+                if !ty.dc.table.get(&schema).is_some_and(|sd| sd.kind == "observation") { continue; }
+                out.push((label.clone(), sig, (ts[0].line, ts[0].col), schema));
             }
         }
     }
@@ -87,18 +81,12 @@ pub fn check_path(p: &std::path::Path) -> Vec<Record> {
     if p.is_dir() {
         // each module of the package sees exactly the packages visible to it, as `check` gives them: a standalone
         // module's context cannot see a sibling's types (an alias of `Int`) and would wrongly hold its fields
-        // allocating. The root package's modules are the step's scope, as this directory's own src/ is. A package
+        // allocating. All loaded packages use the application's plan. A package
         // that does not load falls to the per-file walk below (its manifest's records belong to `check`).
         let search = p.parent().unwrap_or(std::path::Path::new("."));
         if let Ok(ps) = fortis_names::resolve::PackageSet::load(p, search) {
-            let root = ps.root().identity();
-            let (_, planned) = crate::check::check_package_set_typed(&ps, |ty, _, _, pkg| {
-                if pkg.identity() == root {
-                    plan_records(ty)
-                } else {
-                    Vec::new()
-                }
-            });
+            // Every dependency is lowered under this application's plan too.
+            let (_, planned) = crate::check::check_package_set_typed(&ps, |ty, _, _, _| plan_records(ty));
             return planned.into_iter().flat_map(|(_, r)| r).collect();
         }
     }

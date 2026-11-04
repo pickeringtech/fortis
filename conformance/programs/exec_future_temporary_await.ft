@@ -58,7 +58,7 @@ async func main(out: Console) {
     console.print("pair ${qn}")
     let mut counter = Counter(n: 1)
     scope edits {
-      let e = edits.launch(bump(editable counter, "abc" as String, counter.n))
+      let e = edits.launch(bump(editable counter, "abc", counter.n))
       let en = await e
       console.print("edited ${en}")
     }

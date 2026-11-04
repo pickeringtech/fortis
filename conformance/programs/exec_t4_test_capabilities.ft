@@ -1,0 +1,43 @@
+// accept
+// covers: LANG-14-06, LANG-14-04, LANG-11-07
+// tests: run
+// execute: 4 passed, 0 failed
+import fortis.host { Clock, Console, Random, FileSystem, Environment, Path }
+
+func isLate(clock: Clock, deadline: Timestamp) Bool => Timestamp.after(clock.now(), deadline)
+examples {
+  test "not late at the deadline" (clock: Clock) {
+    expect !isLate(clock, clock.now())
+    expect clock.now() == Timestamp.epoch()
+    await clock.sleep(Duration.seconds(2))
+    expect clock.elapsedSince(Timestamp.epoch()).nanoseconds() == 2000000000
+  }
+}
+
+func greet(console: Console, name: StringView) { console.print("hello ${name}") }
+
+test "greets by name" (console: Console, random: Random, env: Environment) {
+  greet(console, "Ann")
+  let first = console.printed()
+  console.print("again")
+  expect first == List.of("hello Ann")
+  expect console.printed() == List.of("hello Ann", "again")
+  expect env.get("PATH") == null
+  let a = random.seeded(42)
+  let b = random.seeded(42)
+  expect a.below(1000000) == b.below(1000000)
+}
+
+test "fresh file row" (fs: FileSystem, clock: Clock) cases {
+  "first": { n: 1 }
+  "second": { n: 2 }
+} as row {
+  expect row.n > 0
+  let path = Path.parse("note.txt")
+  expect fs.readText(path) fails
+  fs.writeAll(path, "hello")
+  expect fs.readText(path) == "hello"
+  expect fs.readText(Path.parse("../outside")) fails
+  expect clock.now() == Timestamp.epoch()
+  await clock.sleep(Duration.seconds(row.n))
+}

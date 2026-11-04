@@ -1,0 +1,30 @@
+[
+  {
+    "name": "clear_cleanup",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Resource { console: Shared[Console]\ncleanup(editable self) { self.console.print(\"cleanup\") } }\nfunc clear(xs: editable List[Resource]) { editable xs.clear() }\nfunc main(out: Console) { let console = Shared.create(move out)\nlet mut values = List.of(Resource(console: console.retain()))\nclear(editable values)\nconsole.print(\"after\") }\n"
+    },
+    "expect": [
+      "cleanup",
+      "after"
+    ]
+  },
+  {
+    "name": "generated_equality",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Value derive Equatable { value: Decimal }\nfunc equal(a: Value, b: Value) Bool => a == b\nfunc main(console: Console) { let a = Value(value: 1.25d)\nlet b = Value(value: 1.250d)\nlet result = equal(a, b)\nconsole.print(\"${result}\") }\n"
+    },
+    "expect": [
+      "true"
+    ]
+  },
+  {
+    "name": "key_operation",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Key derive Equatable implements Hashable { value: Int\nexport pure func hash(self, into: editable Hasher) { discard String.from(\"hash\") } }\nfunc find(values: Map[Key, Int], key: Key) Int? => values.get(key)\nfunc main(console: Console) { let mut values: Map[Key, Int] = Map.default()\neditable values.set(Key(value: 1), 7)\nlet result = find(values, Key(value: 1)) ?? 0\nconsole.print(\"${result}\") }\n"
+    },
+    "expect": [
+      "7"
+    ]
+  }
+]

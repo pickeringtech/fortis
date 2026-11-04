@@ -1,0 +1,3 @@
+observation Trace {}
+@observe(Trace)
+export noalloc func work() {}

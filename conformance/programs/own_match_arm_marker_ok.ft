@@ -17,14 +17,14 @@ export enum Slot {
 func pickName(user: User, flag: Bool) String {
   return match flag {
     true => copy user.name
-    false => "anonymous" as String
+    false => "anonymous"
   }
 }
 
 func nameOf(opt: User?) String {
   return match opt {
     present(u) => copy u.name
-    null => "anonymous" as String
+    null => "anonymous"
   }
 }
 
@@ -32,7 +32,7 @@ func takeLabel(slot: owned Slot) String {
   return match move slot {
     Full(label: l) => move l
     Size(count: c) => "size ${c}"
-    Empty => "none" as String
+    Empty => "none"
   }
 }
 

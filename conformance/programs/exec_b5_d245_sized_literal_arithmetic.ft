@@ -1,0 +1,11 @@
+// accept
+// requires: runtime
+// execute: -2147483648 5
+// B5 verified D-245 on both checkers and all three backends.
+import fortis.host { Console }
+
+func main(console: Console) {
+  let x: Int32 = -2147483647 - 1
+  let y: Int32 = 2 + 3
+  console.print("${x} ${y}")
+}

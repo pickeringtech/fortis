@@ -284,7 +284,7 @@ pure try func risky(n: Int) Int {
 
 pure recovers func later(n: Int) Int {
   let pending = risky(n)
-  let run = fn once[move pending]() Int {
+  let run = recovers fn once[move pending]() Int {
     return move pending or recover 0
   }
   return move run()
@@ -357,6 +357,12 @@ test "run" {
 ```
 
 ## Async function values (LR 8.4, E-TYP-040)
+
+Callables retain `try`/`async` through arguments, returns and storage. An anonymous record field calls
+directly; a class field calls as `(holder.callback)(argument)`. Ordinary callable fields keep concrete
+environments; different return paths use an inline choice. Explicit `dynamic fn` fields and list elements
+box an owned value. None of these routes discards an outcome, runs an async body early or makes the callable
+copyable (LR 8.1, LR 8.4, X-790, X-791).
 
 An async function type promises that a call defers the body. A synchronous function or lambda cannot satisfy
 that type, including `async try fn`. Declare the function `async`, or wrap its call in an async lambda.
