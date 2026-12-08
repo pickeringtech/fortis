@@ -9,7 +9,6 @@ toolchain gives the same rows (compiler/crates/fortis-types/src/effect_report.rs
 compares them on the corpus and the pilot."""
 from __future__ import annotations
 
-import json
 from typing import List, Optional
 
 from checker.effects import EFFECTS, PURE_FORBIDS
@@ -141,10 +140,6 @@ def text(rows: List[dict]) -> str:
             out.append(("" if i == 0 else "\n") + r["file"])
         out.append("   ".join(c[j].ljust(widths[j]) for j in range(3)) + "   " + c[3])
     return "\n".join(out) + "\n"
-
-
-def line(row: dict) -> str:
-    return json.dumps(row, sort_keys=True)
 
 
 def error_records(records) -> Optional[list]:

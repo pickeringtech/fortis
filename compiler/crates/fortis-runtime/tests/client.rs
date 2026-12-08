@@ -9,6 +9,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 
 use fortis_diag::Json;
 use fortis_runtime::client::{self, Settings};
+use fortis_runtime::egress::Hosts;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap()
@@ -61,8 +62,13 @@ fn fill(text: &str, server: &Scripted, closed: u16) -> String {
     }
     t.replace("{httpsLocalhost}", &format!("https://localhost:{}", server.port("https")))
         .replace("{httpLocalhost}", &format!("http://localhost:{}", server.port("http")))
+        .replace("{other}", &format!("http://127.0.0.1:{}", server.port("other")))
+        .replace("{otherLocalhost}", &format!("http://localhost:{}", server.port("other")))
         .replace("{httpPort}", &server.port("http").to_string())
         .replace("{httpsPort}", &server.port("https").to_string())
+        .replace("{wrongNamePort}", &server.port("wrongName").to_string())
+        .replace("{untrustedPort}", &server.port("untrusted").to_string())
+        .replace("{otherPort}", &server.port("other").to_string())
         .replace("{closed}", &closed.to_string())
 }
 
@@ -70,8 +76,27 @@ fn authority() -> String {
     std::fs::read_to_string(root().join("tests/fixtures/tls/authority.pem")).unwrap()
 }
 
+fn failure(code: &str) -> Json {
+    let mut o = std::collections::BTreeMap::new();
+    o.insert("failure".to_string(), Json::str(code));
+    Json::Obj(o.into_iter().collect())
+}
+
 /// The row's call, in the expectation's form.
 fn call(input: &Json, server: &Scripted) -> Json {
+    match outcome(input, server) {
+        Ok(r) => {
+            let mut o = Vec::new();
+            o.push(("status".to_string(), Json::Int(r.status as i64)));
+            o.push(("headers".to_string(), Json::Arr(r.headers.iter().map(|(k, v)| Json::Arr(vec![Json::str(k), Json::str(v)])).collect())));
+            o.push(("body".to_string(), Json::str(&r.body)));
+            Json::Obj(o.into_iter().collect())
+        }
+        Err(r) => failure(r.code),
+    }
+}
+
+fn outcome(input: &Json, server: &Scripted) -> Result<client::Response, client::Refused> {
     let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let none = Json::Obj(Default::default());
     let c = input.get("client").unwrap_or(&none);
@@ -83,12 +108,12 @@ fn call(input: &Json, server: &Scripted) -> Json {
         max_body: int("maxBody").map_or(client::DEFAULT_MAX_BODY, |n| n as u64),
         max_redirects: int("maxRedirects").map_or(client::DEFAULT_MAX_REDIRECTS, |n| n as u32),
         trust: Vec::new(),
+        hosts: None,
     };
-    let failure = |code: &str| {
-        let mut o = std::collections::BTreeMap::new();
-        o.insert("failure".to_string(), Json::str(code));
-        Json::Obj(o.into_iter().collect())
-    };
+    for list in c.get("hosts").and_then(Json::as_arr).into_iter().flatten() {
+        let texts: Vec<&str> = list.as_arr().unwrap().iter().map(|t| t.as_str().unwrap()).collect();
+        settings.hosts = Some(Hosts::narrow(settings.hosts.as_ref(), &texts).unwrap());
+    }
     let mut pems = Vec::new();
     if c.get("trust").and_then(Json::as_bool) == Some(true) {
         pems.push(authority());
@@ -97,9 +122,7 @@ fn call(input: &Json, server: &Scripted) -> Json {
         pems.push(t.to_string());
     }
     for pem in pems {
-        if let Err(r) = client::check_trust(&pem) {
-            return failure(r.code);
-        }
+        client::check_trust(&pem)?;
         settings.trust.push(pem);
     }
     let headers: Vec<(String, String)> = input
@@ -107,16 +130,7 @@ fn call(input: &Json, server: &Scripted) -> Json {
         .and_then(Json::as_arr)
         .map(|hs| hs.iter().map(|h| (h.as_arr().unwrap()[0].as_str().unwrap().to_string(), h.as_arr().unwrap()[1].as_str().unwrap().to_string())).collect())
         .unwrap_or_default();
-    match client::request(&settings, s(input, "method"), &fill(s(input, "target"), server, closed), &headers, s(input, "body")) {
-        Ok(r) => {
-            let mut o = Vec::new();
-            o.push(("status".to_string(), Json::Int(r.status as i64)));
-            o.push(("headers".to_string(), Json::Arr(r.headers.iter().map(|(k, v)| Json::Arr(vec![Json::str(k), Json::str(v)])).collect())));
-            o.push(("body".to_string(), Json::str(&r.body)));
-            Json::Obj(o.into_iter().collect())
-        }
-        Err(r) => failure(r.code),
-    }
+    client::request(&settings, s(input, "method"), &fill(s(input, "target"), server, closed), &headers, s(input, "body"))
 }
 
 #[test]
@@ -129,6 +143,37 @@ fn the_client_answers_the_table() {
         let want = row.get("expect").unwrap();
         if got.to_line() != want.to_line() {
             wrong.push(format!("{}:\n  got  {}\n  want {}", s(row, "name"), got.to_line(), want.to_line()));
+        }
+    }
+    assert!(wrong.is_empty(), "{} rows differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// D-1061, X-1359: the calls of a client whose `Network` was narrowed (tests/python/http_kit/test_client.py says what a
+/// row expects). A host that is refused, a redirect's too, gets no connection.
+#[test]
+fn a_narrowed_client_answers_the_table() {
+    let server = Scripted::start();
+    let seen = || -> i64 {
+        let target = format!("http://127.0.0.1:{}/seen-by-other", server.port("http"));
+        client::request(&Settings::default(), "GET", &target, &[], "").unwrap().body.parse().unwrap()
+    };
+    let mut wrong = Vec::new();
+    let rows = fortis_testkit::read_cases("http/client_hosts.json");
+    assert!(rows.len() > 40);
+    for row in rows {
+        let before = seen();
+        let got = outcome(&row.input, &server);
+        let other = seen() - before;
+        let want = |k: &str| row.expect.get(k).and_then(Json::as_str).map(|t| fill(t, &server, 0));
+        let right = other == row.expect.get("other").and_then(Json::as_i64).unwrap() && match &got {
+            Ok(r) => row.expect.get("status").and_then(Json::as_i64) == Some(r.status as i64) && want("body").is_none_or(|b| b == r.body),
+            Err(r) => want("failure").as_deref() == Some(r.code) && match want("host") {
+                Some(host) => r.payload == [("host", host)],
+                None => r.payload.iter().all(|(k, _)| *k != "host"),
+            },
+        };
+        if !right {
+            wrong.push(format!("{}: {got:?}, with {other} connections to the other server", row.name));
         }
     }
     assert!(wrong.is_empty(), "{} rows differ:\n{}", wrong.len(), wrong.join("\n"));

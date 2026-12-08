@@ -1,24 +1,25 @@
-"""The documentation pilot's tests (pilot/ledger), in parts that can run at once.
+"""The documentation pilot's tests (examples/apps/ledger), in parts that can run at once.
 
     python3 -I conformance/tools/pilot_tests.py [--shard J/K] [--jobs N]
     python3 -I conformance/tools/pilot_tests.py --full
 
-The gate's pilot step runs `bin/fortis test pilot/ledger` (every module's tests on the definitional interpreter)
-and `fortisc test pilot/ledger` (the VM). On the interpreter most of the time goes into setting up each module's
-interpreter, one module after another, so this runs the same tests as `bin/fortis test pilot/ledger MODULE...`,
-which checks the package and then runs the named modules' tests. With `--shard J/K` the modules are dealt out by
-size, largest first, and part J runs; part 1 also runs the VM's tests. Every part must pass: exit 0, a summary
-with no failure, and every test result a pass. Without `--shard` it runs every module, which is the gate's step.
+The gate's pilot step runs `bin/fortis test examples/apps/ledger` (every module's tests on the definitional
+interpreter) and `fortisc test examples/apps/ledger` (the VM). On the interpreter most of the time goes into setting up
+each module's interpreter, one module after another, so this runs the same tests as `bin/fortis test
+examples/apps/ledger MODULE...`, which checks the package and then runs the named modules' tests. With `--shard J/K`
+the modules are dealt out by size, largest first, and part J runs; part 1 also runs the VM's tests. Every part must
+pass: exit 0, a summary with no failure, and every test result a pass. Without `--shard` it runs every module, which is
+the gate's step.
 
 The two runs are independent, so the VM's runs beside the interpreter's (conformance/tools/parallel.py; `--jobs N`, or
 the gate's FORTIS_JOBS, two or more); each line is printed in the order of the runs. The interpreter's modules are not
-dealt into more runs here: each run of `bin/fortis test pilot/ledger MODULE...` pays most of a whole run's cost
+dealt into more runs here: each run of `bin/fortis test examples/apps/ledger MODULE...` pays most of a whole run's cost
 whatever modules it names (eleven runs of one or two modules took 4,930 s of CPU on 3 December, one run of all
 thirteen 602 s), so parts are for CI's machines (`--shard`), not for one machine's cores.
 
-`--full` is the full tier's form, the shell's `bin/fortis test pilot/ledger --format json && fortisc test --format
-json pilot/ledger`, with the two whole-package runs at once: each run's output is written as the shell would have
-let it write it, in that order, the VM's only when the interpreter's passed, and the status is the shell's.
+`--full` is the full tier's form, the shell's `bin/fortis test examples/apps/ledger --format json && fortisc test
+--format json examples/apps/ledger`, with the two whole-package runs at once: each run's output is written as the shell
+would have let it write it, in that order, the VM's only when the interpreter's passed, and the status is the shell's.
 """
 import json
 import os
@@ -31,7 +32,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 import parallel  # noqa: E402
 
-PILOT = "pilot/ledger"
+PILOT = "examples/apps/ledger"
 FORTIS = os.path.join(ROOT, "bin", "fortis")
 FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
 
@@ -92,10 +93,10 @@ FULL = (["bin/fortis", "test", PILOT, "--format", "json"], ["compiler/target/rel
 
 
 def full(commands=FULL, run=None, write=None):
-    """`bin/fortis test pilot/ledger --format json && fortisc test --format json pilot/ledger` with the two commands
-    run at once. Each command's output (standard output and standard error, captured) is then written to this
-    process's own streams as the command would have written it, in the order of the commands, the second's only when
-    the first passed; the status is the shell's for `A && B`: the first non-zero status, else the last."""
+    """`bin/fortis test examples/apps/ledger --format json && fortisc test --format json examples/apps/ledger` with the
+    two commands run at once. Each command's output (standard output and standard error, captured) is then written to
+    this process's own streams as the command would have written it, in the order of the commands, the second's only
+    when the first passed; the status is the shell's for `A && B`: the first non-zero status, else the last."""
     import chains
     import hostcmd
     run = run or (lambda cmd: subprocess.run(cmd, cwd=ROOT, capture_output=True, timeout=1800))

@@ -1,0 +1,47 @@
+// reject: E-TYP-090, E-TYP-040, E-ERR-001 (at the marked lines)
+// covers: LANG-10-01, LANG-13-04
+// D-1921: only `fail` itself, of type `Never`, stands for a log field. A field after it is still judged, a name is
+// still given once, a program's own type named `Never` is judged as what it declares, and `fail` still needs `try`.
+import fortis.host { Secret }
+import fortis.http.server { Logger }
+
+error Bad {
+  code: "run.bad"
+  payload { n: Int }
+  message: "bad ${n}"
+}
+
+class Never {
+  f: fn() Int
+}
+
+try func secret(key: Secret[String]) Int {
+  log.info("x", n: fail Bad(n: 1), k: key)     // reject: E-TYP-090
+  return 0
+}
+
+try func twice() Int {
+  log.info("x", n: 1, n: fail Bad(n: 1))       // reject: E-TYP-040
+  return 0
+}
+
+func named(value: Never) {
+  log.info("x", n: value)                      // reject: E-TYP-090
+}
+
+try func request(log: Logger, key: Secret[String]) Int {
+  log.info("x", n: fail Bad(n: 1), k: key)     // reject: E-TYP-090
+  return 0
+}
+
+func plain() Int {
+  log.info("x", n: fail Bad(n: 1))             // reject: E-ERR-001
+  return 0
+}
+
+try func future() Int {
+  log.info("x", n: waited())                   // reject: E-TYP-090
+  return 0
+}
+
+async func waited() Int => 1

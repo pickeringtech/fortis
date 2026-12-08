@@ -1,0 +1,879 @@
+[
+ {
+  "name": "colour_a_diagnostic_its_fields_and_its_correction",
+  "input": {
+   "text": "basket.ft:6:11: error E-OWN-020 [LANG-07-04] (Ownership, violated): `items` was moved and is used again (read)\n    conflict: \"use after move\"\n    loan_region: \"\"\n    expected_tokens: [\"':'\", 3]\n    correction: insert-marker\n      basket.ft:6:11-6:16 -> \"copy items\""
+  },
+  "expect": {
+   "spans": [
+    [
+     "place",
+     "basket.ft:6:11"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "error",
+     "error"
+    ],
+    [
+     null,
+     " "
+    ],
+    [
+     "code",
+     "E-OWN-020"
+    ],
+    [
+     "quiet",
+     " [LANG-07-04] (Ownership, violated):"
+    ],
+    [
+     null,
+     " "
+    ],
+    [
+     "name",
+     "`items`"
+    ],
+    [
+     null,
+     " was moved and is used again (read)\n    "
+    ],
+    [
+     "label",
+     "conflict"
+    ],
+    [
+     "quiet",
+     ":"
+    ],
+    [
+     "value",
+     " \"use after move\""
+    ],
+    [
+     null,
+     "\n    "
+    ],
+    [
+     "label",
+     "loan_region"
+    ],
+    [
+     "quiet",
+     ":"
+    ],
+    [
+     "value",
+     " \"\""
+    ],
+    [
+     null,
+     "\n    "
+    ],
+    [
+     "label",
+     "expected_tokens"
+    ],
+    [
+     "quiet",
+     ":"
+    ],
+    [
+     "value",
+     " [\"':'\", 3]"
+    ],
+    [
+     null,
+     "\n    "
+    ],
+    [
+     "label",
+     "correction"
+    ],
+    [
+     "quiet",
+     ":"
+    ],
+    [
+     "value",
+     " insert-marker"
+    ],
+    [
+     null,
+     "\n      "
+    ],
+    [
+     "place",
+     "basket.ft:6:11-6:16"
+    ],
+    [
+     "quiet",
+     " -> "
+    ],
+    [
+     "value",
+     "\"copy items\""
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_warning",
+  "input": {
+   "text": "src/a b.ft:1:1: warning W-HTTP-001 [PLAT-04-01] (HTTP, unproved): the route `/a` has no `auth:`"
+  },
+  "expect": {
+   "spans": [
+    [
+     "place",
+     "src/a b.ft:1:1"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "warning",
+     "warning"
+    ],
+    [
+     null,
+     " "
+    ],
+    [
+     "code",
+     "W-HTTP-001"
+    ],
+    [
+     "quiet",
+     " [PLAT-04-01] (HTTP, unproved):"
+    ],
+    [
+     null,
+     " the route "
+    ],
+    [
+     "name",
+     "`/a`"
+    ],
+    [
+     null,
+     " has no "
+    ],
+    [
+     "name",
+     "`auth:`"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_windows_path",
+  "input": {
+   "text": "C:/x/y.ft:12:3: error E-SYN-000 [LANG-03-02] (Syntax, violated): unexpected KW 'else'"
+  },
+  "expect": {
+   "spans": [
+    [
+     "place",
+     "C:/x/y.ft:12:3"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "error",
+     "error"
+    ],
+    [
+     null,
+     " "
+    ],
+    [
+     "code",
+     "E-SYN-000"
+    ],
+    [
+     "quiet",
+     " [LANG-03-02] (Syntax, violated):"
+    ],
+    [
+     null,
+     " unexpected KW 'else'"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_log",
+  "input": {
+   "text": "info: charged (order: 41, pence: 1250)"
+  },
+  "expect": {
+   "spans": [
+    [
+     "info",
+     "info"
+    ],
+    [
+     "quiet",
+     ":"
+    ],
+    [
+     null,
+     " charged"
+    ],
+    [
+     "quiet",
+     " ("
+    ],
+    [
+     "label",
+     "order"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "value",
+     "41"
+    ],
+    [
+     "quiet",
+     ", "
+    ],
+    [
+     "label",
+     "pence"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "value",
+     "1250"
+    ],
+    [
+     "quiet",
+     ")"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_log_without_fields",
+  "input": {
+   "text": "warn: could not take 9 nuts"
+  },
+  "expect": {
+   "spans": [
+    [
+     "warning",
+     "warn"
+    ],
+    [
+     "quiet",
+     ":"
+    ],
+    [
+     null,
+     " could not take 9 nuts"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_an_error_log_of_a_request",
+  "input": {
+   "text": "error: lost [request r-1 /orders/{id}]"
+  },
+  "expect": {
+   "spans": [
+    [
+     "error",
+     "error"
+    ],
+    [
+     "quiet",
+     ":"
+    ],
+    [
+     null,
+     " lost [request r-1 /orders/{id}]"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_log_with_fields_of_a_request",
+  "input": {
+   "text": "info: order placed (id: 7, large: false) [request r-1 /orders]"
+  },
+  "expect": {
+   "spans": [
+    [
+     "info",
+     "info"
+    ],
+    [
+     "quiet",
+     ":"
+    ],
+    [
+     null,
+     " order placed"
+    ],
+    [
+     "quiet",
+     " ("
+    ],
+    [
+     "label",
+     "id"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "value",
+     "7"
+    ],
+    [
+     "quiet",
+     ", "
+    ],
+    [
+     "label",
+     "large"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "value",
+     "false"
+    ],
+    [
+     "quiet",
+     ")"
+    ],
+    [
+     null,
+     " [request r-1 /orders]"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_log_that_quotes",
+  "input": {
+   "text": "info: took `a` (and left b)"
+  },
+  "expect": {
+   "spans": [
+    [
+     "info",
+     "info"
+    ],
+    [
+     "quiet",
+     ":"
+    ],
+    [
+     null,
+     " took "
+    ],
+    [
+     "name",
+     "`a`"
+    ],
+    [
+     null,
+     " (and left b)"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_failure",
+  "input": {
+   "text": "failure payment.declined in charge at pay.ft:8 (order: 42, reason: over the limit)"
+  },
+  "expect": {
+   "spans": [
+    [
+     "error",
+     "failure"
+    ],
+    [
+     null,
+     " "
+    ],
+    [
+     "code",
+     "payment.declined"
+    ],
+    [
+     "quiet",
+     " in "
+    ],
+    [
+     null,
+     "charge"
+    ],
+    [
+     "quiet",
+     " at "
+    ],
+    [
+     "place",
+     "pay.ft:8"
+    ],
+    [
+     "quiet",
+     " ("
+    ],
+    [
+     "label",
+     "order"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "value",
+     "42"
+    ],
+    [
+     "quiet",
+     ", "
+    ],
+    [
+     "label",
+     "reason"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "value",
+     "over the limit"
+    ],
+    [
+     "quiet",
+     ")"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_failure_with_a_message_and_notes",
+  "input": {
+   "text": "failure r.bad in go at r1.ft:11 (who: a \"q\"\\nline2, n: 5): bad a \"q\"\\nline2\n  note: first\n  note: second\\tnote"
+  },
+  "expect": {
+   "spans": [
+    [
+     "error",
+     "failure"
+    ],
+    [
+     null,
+     " "
+    ],
+    [
+     "code",
+     "r.bad"
+    ],
+    [
+     "quiet",
+     " in "
+    ],
+    [
+     null,
+     "go"
+    ],
+    [
+     "quiet",
+     " at "
+    ],
+    [
+     "place",
+     "r1.ft:11"
+    ],
+    [
+     "quiet",
+     " ("
+    ],
+    [
+     "label",
+     "who"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "value",
+     "a \"q\"\\nline2"
+    ],
+    [
+     "quiet",
+     ", "
+    ],
+    [
+     "label",
+     "n"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "value",
+     "5"
+    ],
+    [
+     "quiet",
+     ")"
+    ],
+    [
+     null,
+     ": bad a \"q\"\\nline2\n"
+    ],
+    [
+     "quiet",
+     "  note:"
+    ],
+    [
+     null,
+     " first\n"
+    ],
+    [
+     "quiet",
+     "  note:"
+    ],
+    [
+     null,
+     " second\\tnote"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_failure_without_a_place",
+  "input": {
+   "text": "failure numeric.overflow in main"
+  },
+  "expect": {
+   "spans": [
+    [
+     "error",
+     "failure"
+    ],
+    [
+     null,
+     " "
+    ],
+    [
+     "code",
+     "numeric.overflow"
+    ],
+    [
+     "quiet",
+     " in "
+    ],
+    [
+     null,
+     "main"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_an_access_that_succeeded",
+  "input": {
+   "text": "access: GET /a 200 in 0.012s [request id]"
+  },
+  "expect": {
+   "spans": [
+    [
+     "quiet",
+     "access:"
+    ],
+    [
+     null,
+     " GET /a "
+    ],
+    [
+     "pass",
+     "200"
+    ],
+    [
+     "quiet",
+     " in 0.012s [request id]"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_an_access_that_was_refused",
+  "input": {
+   "text": "access: POST /orders 422 in 0.5s failed orders.too_many [request r-2]"
+  },
+  "expect": {
+   "spans": [
+    [
+     "quiet",
+     "access:"
+    ],
+    [
+     null,
+     " POST /orders "
+    ],
+    [
+     "warning",
+     "422"
+    ],
+    [
+     "quiet",
+     " in 0.5s failed "
+    ],
+    [
+     "code",
+     "orders.too_many"
+    ],
+    [
+     "quiet",
+     " [request r-2]"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_an_access_that_failed",
+  "input": {
+   "text": "access: GET /b 503 in 2s [request x]"
+  },
+  "expect": {
+   "spans": [
+    [
+     "quiet",
+     "access:"
+    ],
+    [
+     null,
+     " GET /b "
+    ],
+    [
+     "error",
+     "503"
+    ],
+    [
+     "quiet",
+     " in 2s [request x]"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_test_that_passed",
+  "input": {
+   "text": "PASS ok"
+  },
+  "expect": {
+   "spans": [
+    [
+     "pass",
+     "PASS"
+    ],
+    [
+     null,
+     " ok"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_test_that_failed",
+  "input": {
+   "text": "FAIL sums / row 2: expected == 4, actual 3 (line 7)"
+  },
+  "expect": {
+   "spans": [
+    [
+     "error",
+     "FAIL"
+    ],
+    [
+     null,
+     " sums / row 2: expected == 4, actual 3 (line 7)"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_test_that_stopped",
+  "input": {
+   "text": "ERROR deep: expected no defect, actual defect stack_exhaustion (line 0)"
+  },
+  "expect": {
+   "spans": [
+    [
+     "error",
+     "ERROR"
+    ],
+    [
+     null,
+     " deep: expected no defect, actual defect stack_exhaustion (line 0)"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_defect",
+  "input": {
+   "text": "defect stack_exhaustion terminated task main"
+  },
+  "expect": {
+   "spans": [
+    [
+     "error",
+     "defect"
+    ],
+    [
+     null,
+     " stack_exhaustion terminated task main"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_a_propertys_input",
+  "input": {
+   "text": "  minimal failing input (random seed 5, 2 shrinks from {\"n\": 7}): {\"n\": 0}\n  replay: fortis test p.ft --seed 5"
+  },
+  "expect": {
+   "spans": [
+    [
+     null,
+     "  minimal failing input (random seed 5, 2 shrinks from {\"n\": 7}): {\"n\": 0}\n"
+    ],
+    [
+     "quiet",
+     "  replay:"
+    ],
+    [
+     null,
+     " fortis test p.ft --seed 5"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_text_of_another_kind",
+  "input": {
+   "text": "basket.ft: no findings"
+  },
+  "expect": {
+   "spans": [
+    [
+     null,
+     "basket.ft: no findings"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_nothing",
+  "input": {
+   "text": ""
+  },
+  "expect": {
+   "spans": []
+  }
+ },
+ {
+  "name": "colour_text_past_ascii",
+  "input": {
+   "text": "é.ft:1:2: error E-NAM-001 [LANG-04-08] (Names and modules, violated): `naïve` is not declared\n    name: \"naïve\""
+  },
+  "expect": {
+   "spans": [
+    [
+     "place",
+     "é.ft:1:2"
+    ],
+    [
+     "quiet",
+     ": "
+    ],
+    [
+     "error",
+     "error"
+    ],
+    [
+     null,
+     " "
+    ],
+    [
+     "code",
+     "E-NAM-001"
+    ],
+    [
+     "quiet",
+     " [LANG-04-08] (Names and modules, violated):"
+    ],
+    [
+     null,
+     " "
+    ],
+    [
+     "name",
+     "`naïve`"
+    ],
+    [
+     null,
+     " is not declared\n    "
+    ],
+    [
+     "label",
+     "name"
+    ],
+    [
+     "quiet",
+     ":"
+    ],
+    [
+     "value",
+     " \"naïve\""
+    ]
+   ]
+  }
+ },
+ {
+  "name": "colour_words_that_only_look_like_a_record",
+  "input": {
+   "text": "informal: yes\nfailures: 3\nPASSED"
+  },
+  "expect": {
+   "spans": [
+    [
+     null,
+     "informal: yes\nfailures: 3\nPASSED"
+    ]
+   ]
+  }
+ }
+]

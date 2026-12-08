@@ -1,0 +1,142 @@
+// execute: 1 2 7|1 2 5|2 10 1|1 1 4|1 2 2 1|1 33 1 44|2 8|50 -1 -2 3
+// requires: runtime
+// covers: LANG-12-03
+// execute-trace: suspend main|time 1ms|suspend main|time 3ms|suspend main|time 6ms|suspend main|time 7ms|suspend main|time 9ms|suspend main|time 12ms|suspend main|time 14ms|suspend main|time 17ms|suspend main|time 18ms|suspend main|time 19ms|suspend main|time 20ms|suspend main|time 23ms|launch a#1|launch b#2|suspend main|start a#1|suspend a#1|start b#2|suspend b#2|time 24ms|resume a#1|complete a#1|resume main|join a#1|suspend main|time 25ms|resume b#2|complete b#2|resume main|join b#2|launch b#3|launch a#4|suspend main|start b#3|suspend b#3|start a#4|suspend a#4|time 26ms|complete a#4|time 27ms|resume b#3|complete b#3|resume main|join b#3|join a#4|suspend main|time 28ms|suspend main|time 31ms|suspend main|time 32ms|suspend main|time 35ms|launch b#5|launch c#6|suspend main|start b#5|suspend b#5|start c#6|suspend c#6|time 37ms|resume b#5|complete b#5|resume main|join b#5|suspend main|time 38ms|resume c#6|complete c#6|resume main|join c#6|loans-end|suspend main|time 39ms|suspend main|time 40ms|suspend main|time 41ms
+// D-1852: a future chosen by an `if` or a `match` expression whose branches make different futures is, natively, its place
+// in the nest of inline choices a future returned from several `return`s has (D-1617): returned, bound, awaited where it
+// is made, launched, and joined, with a nested choice, a block that gives from several places and a branch that fails.
+import fortis.host { Console, Clock }
+
+error Bad {
+  code: "bad"
+}
+
+async func a(clock: owned Clock) Int {
+  await clock.sleep(1ms)
+  return 1
+}
+async func b(clock: owned Clock) Int {
+  await clock.sleep(2ms)
+  return 2
+}
+async func c(clock: owned Clock, n: Int) Int {
+  await clock.sleep(3ms)
+  return n
+}
+async try func d(clock: owned Clock, n: Int) Int {
+  await clock.sleep(1ms)
+  if n < 0 {
+    fail Bad()
+  }
+  return n
+}
+async try func e(clock: owned Clock) Int {
+  await clock.sleep(1ms)
+  return 50
+}
+
+enum Which {
+  First
+  Second
+  Third(n: Int)
+}
+
+func byMatch(clock: Clock, w: Which) Future[Int] {
+  return match w {
+    First => a(clock.frozen(clock.now()))
+    Second => b(clock.frozen(clock.now()))
+    Third(n: n) => c(clock.frozen(clock.now()), n)
+  }
+}
+
+func byIf(clock: Clock, n: Int) Future[Int] {
+  return if n == 0 { give a(clock.frozen(clock.now())) } else { give if n == 1 { give b(clock.frozen(clock.now())) } else { give c(clock.frozen(clock.now()), n) } }
+}
+
+func blocks(clock: Clock, n: Int) Future[Int] {
+  return if 0 < n {
+    let k = if n == 1 { give 10 } else { give 20 }
+    if k == 10 {
+      give c(clock.frozen(clock.now()), k)
+    }
+    give a(clock.frozen(clock.now()))
+  } else {
+    give b(clock.frozen(clock.now()))
+  }
+}
+
+func mixed(clock: Clock, n: Int) Future[Int] {
+  if n == 9 {
+    return a(clock.frozen(clock.now()))
+  }
+  return match n {
+    0 => a(clock.frozen(clock.now()))
+    _ => c(clock.frozen(clock.now()), n)
+  }
+}
+
+func joined(clock: Clock, flag: Bool) Future[(Int, Int)] {
+  return if flag {
+    give join(a(clock.frozen(clock.now())), b(clock.frozen(clock.now())))
+  } else {
+    give join(b(clock.frozen(clock.now())), a(clock.frozen(clock.now())))
+  }
+}
+
+async func local(clock: Clock, flag: Bool) Int {
+  let f = if flag { give a(clock.frozen(clock.now())) } else { give c(clock.frozen(clock.now()), 33) }
+  return await f
+}
+
+async func direct(clock: Clock, flag: Bool) Int {
+  return await (if flag { give a(clock.frozen(clock.now())) } else { give c(clock.frozen(clock.now()), 44) })
+}
+
+async try func failing(clock: Clock, n: Int) Int {
+  let f = match n {
+    0 => e(clock.frozen(clock.now()))
+    7 => fail Bad()
+    _ => d(clock.frozen(clock.now()), n)
+  }
+  let v = await f or fail
+  return v
+}
+
+async recovers func main(console: Console, clock: Clock) {
+  let x = await byMatch(clock, First)
+  let y = await byMatch(clock, Second)
+  let z = await byMatch(clock, Third(n: 7))
+  console.print("${x} ${y} ${z}")
+  let p = await byIf(clock, 0)
+  let q = await byIf(clock, 1)
+  let r = await byIf(clock, 5)
+  console.print("${p} ${q} ${r}")
+  let s = await blocks(clock, 0)
+  let t = await blocks(clock, 1)
+  let u = await blocks(clock, 2)
+  console.print("${s} ${t} ${u}")
+  let m = await mixed(clock, 9)
+  let n = await mixed(clock, 0)
+  let o = await mixed(clock, 4)
+  console.print("${m} ${n} ${o}")
+  let (j, k) = await joined(clock, true)
+  let (l, i) = await joined(clock, false)
+  console.print("${j} ${k} ${l} ${i}")
+  let g = await local(clock, true)
+  let h = await local(clock, false)
+  let v = await direct(clock, true)
+  let w = await direct(clock, false)
+  console.print("${g} ${h} ${v} ${w}")
+  scope tasks {
+    let t1 = tasks.launch(byMatch(clock, Second))
+    let t2 = tasks.launch(byIf(clock, 8))
+    let a1 = await t1
+    let a2 = await t2
+    console.print("${a1} ${a2}")
+  }
+  let f1 = await failing(clock, 0) or recover -1
+  let f2 = await failing(clock, 7) or recover -1
+  let f3 = await failing(clock, -3) or recover -2
+  let f4 = await failing(clock, 3) or recover -2
+  console.print("${f1} ${f2} ${f3} ${f4}")
+}

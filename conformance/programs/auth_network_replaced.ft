@@ -1,0 +1,22 @@
+// reject: E-EFF-010, E-TYP-040, E-TYP-050, E-NAM-001 (at the marked lines)
+// covers: LANG-11-07
+// X-1359: a client is made from the `Network` the program was given and from no other value. A program cannot construct
+// a `Network`, make the capabilities again outside the entry `main`, leave the `Network` out, give none, give another
+// authority, or name one that a type can make from nothing (11.6). A class of its own called `Network` is another type
+// (auth_network_lookalike.ft).
+import fortis.host { FileSystem, Host, Network }
+import fortis.http.client { Client }
+
+func constructed() Client => Client.create(Network())                        // reject: E-EFF-010 — no source constructor
+
+func madeAgain() Client => Client.create(Host.capabilities().network)        // reject: E-EFF-010 — outside the entry main
+
+func leftOut() Client => Client.create()                                     // reject: E-TYP-050 — needs `network`
+
+func none() Client => Client.create(null)                                    // reject: E-TYP-040 — a Network is not optional
+
+func another(files: FileSystem) Client => Client.create(files)               // reject: E-TYP-040 — FileSystem is not Network
+
+func fromNothing() Client => Client.create(Network.default())                // reject: E-NAM-001 — no such member
+
+func byDefault(network: Network = Network()) Client => Client.create(network) // reject: E-EFF-010 — no source constructor

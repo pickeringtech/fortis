@@ -1,0 +1,72 @@
+// accept
+// execute: field -1|later -2|first|order -3|only -4|annotated -5|branch -6|logged 0
+// reports: log:message=written,n=1
+// requires: runtime
+// covers: LANG-10-01, LANG-13-04
+// D-1921, LR 5.4, 13: `fail` has type `Never`, which stands where any type is expected, so it may be a log statement's
+// named field, as it may be any other argument (D-1919). The message and the fields before it are evaluated, in order,
+// and the statement writes no record.
+import fortis.host { Console }
+
+error Bad {
+  code: "run.bad"
+  payload { n: Int }
+  message: "bad ${n}"
+}
+
+try func field() Int {
+  log.info("never written", n: fail Bad(n: 1))
+  return 0
+}
+
+try func later() Int {
+  log.warn("never written", a: 1, b: "two", c: fail Bad(n: 2), d: 4)
+  return 0
+}
+
+func noted(console: Console) Int {
+  console.print("first")
+  return 1
+}
+
+try func ordered(console: Console) Int {
+  log.error("never written", a: noted(console), b: fail Bad(n: 3))
+  return 0
+}
+
+try func only() Int {
+  log.info("never written ${1}", n: fail Bad(n: 4), text: "x")
+  return 0
+}
+
+try func inner() Int => fail Bad(n: 5)
+
+try recovers func annotated() Int {
+  let v = inner() catch e {
+    log.info("never written", n: fail annotate(move e, "again"))
+    recover 0
+  }
+  return v
+}
+
+try func branch(c: Bool) Int {
+  log.info("written", n: if c { give 1 } else { fail Bad(n: 6) })
+  return 0
+}
+
+recovers func main(console: Console) {
+  let a = field() or recover -1
+  console.print("field ${a}")
+  let b = later() or recover -2
+  console.print("later ${b}")
+  let c = ordered(console) or recover -3
+  console.print("order ${c}")
+  let d = only() or recover -4
+  console.print("only ${d}")
+  let e = annotated() or recover -5
+  console.print("annotated ${e}")
+  let f = branch(false) or recover -6
+  console.print("branch ${f}")
+  let g = branch(true) or recover -7
+  console.print("logged ${g}")
+}

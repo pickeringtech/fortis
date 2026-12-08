@@ -1,0 +1,57 @@
+// The kits' `Client`, `Header` and `Conflict`, beside another module's types of the same names (LR 4.3; D-2345).
+import exec.kitnames.rival
+import fortis.data { Conflict }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem, Network }
+import fortis.http.client { Client, Header }
+
+model Item {
+  table: "items"
+  key id: Int<1..>
+  name: String
+}
+
+recovers func asked(client: Client) String {
+  let sent = List.of(Header.of("X-Test", "1"))
+  let answer = client.send("GET", "http://127.0.0.2:9/", sent, "") catch e {
+    return "${e.code}"
+  }
+  return "${answer.status}"
+}
+
+try recovers func raised(console: Console) {
+  discard rival.clash() catch e {
+    match move e {
+      is Conflict(message: detail) => console.print("the kit's conflict ${detail}")
+      is rival.Conflict => console.print("the rival's conflict")
+      otherwise(other) => fail move other
+    }
+    return
+  }
+}
+
+try recovers func saved(files: FileSystem, console: Console) {
+  let database = Sqlite.open(files, "kitnames.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  let item = Item.create(editable db, id: 1, name: "tea") or fail
+  let gone = copy item
+  move item.delete(editable db) or fail
+  gone.save(editable db) catch e {
+    match move e {
+      is rival.Conflict => console.print("the rival's conflict")
+      is Conflict(message: detail) => console.print("the kit's conflict: ${detail}")
+      otherwise(other) => fail move other
+    }
+    return
+  }
+}
+
+try recovers func main(network: Network, files: FileSystem, console: Console) {
+  console.print(rival.made())
+  let few = Client.create(network.allowHosts(List.of("127.0.0.1")) or fail)
+  console.print(asked(few))
+  console.print(asked(few.withMaxBody(10)))
+  raised(console) or fail
+  saved(files, console) or fail
+}

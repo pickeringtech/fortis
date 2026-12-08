@@ -5,8 +5,8 @@ corrections, its formatting is `fortis fmt`'s and its outline `fortis view --dec
 with a client written here over the server's standard input and output (UTF-16 positions), and compares each answer
 with the batch command that defines it:
 
-1. **Packages at open**: one module of every package of conformance/packages, the showcases, examples/apps, the
-   acceptance applications and the pilot is opened. The records the server then publishes over every file (each
+1. **Packages at open**: one module of every package of conformance/packages, the showcases, examples/apps and the
+   acceptance applications is opened. The records the server then publishes over every file (each
    diagnostic carries its record as `data`) are `fortisc check --format json DIR`'s, as a multiset, except that the
    open module shows `fortisc check --format json FILE`'s (`shown_for`, D-1742); closing the module clears them all.
 2. **Files at open**: each .ft file of conformance/corpus, conformance/corrections, examples and examples/showcase,
@@ -310,7 +310,7 @@ def packages():
             if "project.yaml" in files:
                 out.append(dirpath)
                 dirs[:] = []
-    out += [os.path.join(ROOT, p) for p in ("acceptance/a", "acceptance/a2", "pilot/ledger")]
+    out += [os.path.join(ROOT, p) for p in ("acceptance/a", "acceptance/a2")]
     return out
 
 

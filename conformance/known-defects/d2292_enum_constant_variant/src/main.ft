@@ -1,0 +1,15 @@
+// D-2292, open since v1.0.0: the interpreter stops; the VM and native code print `door shop true`.
+import fortis.host { Console }
+import d2292.doors { Door }
+
+enum Shop derive Equatable {
+  Open
+  Closed
+
+  func label(self) String => "shop"
+}
+
+func main(console: Console) {
+  let s: Shop = Closed
+  console.print("${Door.usual.label()} ${s.label()} ${Door.usual == Door.Closed}")
+}

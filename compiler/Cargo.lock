@@ -130,7 +130,7 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 
 [[package]]
 name = "fortis-di"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-diag",
  "fortis-syntax",
@@ -139,14 +139,14 @@ dependencies = [
 
 [[package]]
 name = "fortis-diag"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-testkit",
 ]
 
 [[package]]
 name = "fortis-fmt"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-diag",
  "fortis-names",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-ir"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-diag",
  "fortis-names",
@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-lower"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-di",
  "fortis-diag",
@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-lsp"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-diag",
  "fortis-names",
@@ -191,7 +191,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-mcp"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-diag",
  "fortis-names",
@@ -200,7 +200,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-mir"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-di",
  "fortis-diag",
@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-names"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-di",
  "fortis-diag",
@@ -222,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-native"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-pin-project",
  "fortis-runtime",
@@ -231,11 +231,11 @@ dependencies = [
 
 [[package]]
 name = "fortis-pin-project"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "fortis-query-db"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-di",
  "fortis-diag",
@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-runtime"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-diag",
  "fortis-testkit",
@@ -263,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-syntax"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-diag",
  "fortis-testkit",
@@ -271,14 +271,14 @@ dependencies = [
 
 [[package]]
 name = "fortis-testkit"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-diag",
 ]
 
 [[package]]
 name = "fortis-trace"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-diag",
  "fortis-names",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-types"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-di",
  "fortis-diag",
@@ -301,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-validate"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-diag",
  "fortis-mir",
@@ -311,7 +311,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-view"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-diag",
  "fortis-fmt",
@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "fortis-vm"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-di",
  "fortis-diag",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "fortisc"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "fortis-di",
  "fortis-diag",

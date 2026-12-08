@@ -40,8 +40,8 @@ PATH_RULES = (
     (r"(?:tests/(?:README|cases/README)|acceptance/README|benchmarks/(?:README|PREREGISTRATION-DEL-(?:40|43))|"
      r"compiler/experimental-lowering/README|conformance/(?:README|ambiguity/README|api/README|codec/FORMAT|"
      r"differential/TEMPLATE-decision-record|doc-contexts/README|doc-packages/README|generated/lookahead)|"
-     r"examples/(?:README|showcase/README)|interpreter/(?:ARCHITECTURE|INTRINSICS)|pilot/(?:README|FRICTION)|"
-     r"website/README|spikes/.+)\.md",
+     r"examples/(?:(?:apps|showcase)/)?README|interpreter/(?:ARCHITECTURE|INTRINSICS)|"
+     r"(?:bin|checker|compiler|docs|interpreter|library|reference|skills|telemetry|website)/README|spikes/.+)\.md",
      "process", "other named Markdown outside the checked/rendered documentation inventories"),
     (r"(?:tests/.+|compiler/crates/[^/]+/tests/.+|compiler/crates/fortis-testkit/.+)",
      "tests", "Python/shared cases or Rust test sources"),

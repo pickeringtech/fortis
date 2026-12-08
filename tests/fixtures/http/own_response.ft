@@ -1,0 +1,25 @@
+// A file's own `Response` beside the HTTP client's: its tests run as any file's do (D-2345).
+import fortis.http.client { Client }
+
+class Response {
+  export n: Int
+}
+
+error Empty {
+  code: "own.empty"
+}
+
+try func first(r: Response) Int {
+  if r.n == 0 {
+    fail Empty()
+  }
+  return r.n
+}
+
+func unused(c: Client) Int => 1
+
+func main() {}
+
+test "an empty one fails" {
+  expect first(Response(n: 0)) fails
+}

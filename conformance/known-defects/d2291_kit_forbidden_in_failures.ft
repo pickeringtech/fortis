@@ -1,0 +1,26 @@
+// D-2291, open since v1.0.0: the interpreter stops at start; the VM and native code answer 403.
+import fortis.host { Console, Network }
+import fortis.http.server { Forbidden, PublicApi, get, operations }
+
+export class Desk {
+  n: Int
+
+  @get("/kit", failures: { Forbidden: 403 })
+  export PublicApi try func kit(self) Int {
+    if self.n > 0 {
+      fail Forbidden()
+    }
+    return 1
+  }
+}
+
+application Office {
+  state: Desk
+  routes: [Desk.kit, operations]
+}
+
+try func main(network: Network, console: Console) {
+  let server = Office.start(network, state: Desk(n: 3)) or fail
+  let r = server.client().get("/kit") or fail
+  console.print("${r.status}")
+}

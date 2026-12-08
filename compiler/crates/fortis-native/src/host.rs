@@ -9,6 +9,8 @@
 
 use std::cell::Cell;
 
+use fortis_runtime::egress::{self, BadHost, Hosts};
+
 use crate::failure::{Dyn, Failure, Outcome};
 use crate::numeric::{Duration, Timestamp};
 use crate::show::Show;
@@ -121,23 +123,54 @@ impl Random {
 
 // ---- Network, Process, RawSql (development adapters: a closed world) ----------------------------------------------
 
+/// The authority to reach other hosts: every one, or those of the lists it was narrowed to (`allowHosts`, X-1359).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Network {
     loopback: bool,
+    hosts: Option<&'static Hosts>,
+}
+
+/// The list, kept for the program, as a narrowed `FileSystem`'s root is, so that a `Network` stays a value that
+/// copies; equal lists are kept once, so narrowing to one list for every request takes its room once.
+fn kept(hosts: Hosts) -> &'static Hosts {
+    static KEPT: std::sync::Mutex<std::collections::BTreeSet<&'static Hosts>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let mut all = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(same) = all.get(&hosts) {
+        return same;
+    }
+    let one: &'static Hosts = Box::leak(Box::new(hosts));
+    all.insert(one);
+    one
 }
 
 impl Network {
     /// A test's `Network` (LR 14; R13, X-932): it serves and connects on loopback only.
     pub fn loopback() -> Network {
-        Network { loopback: true }
+        Network { loopback: true, hosts: None }
     }
     /// Whether this network is limited to loopback, so a host started with it binds 127.0.0.1 only.
     pub fn is_loopback(&self) -> bool {
         self.loopback
     }
-    /// Resolves `localhost` only; anything else fails `network.unreachable`.
+    /// The hosts this network was narrowed to, which a client made from it keeps; None for one that was not.
+    pub fn hosts(&self) -> Option<Hosts> {
+        self.hosts.cloned()
+    }
+    /// This network, reaching only those of its hosts that are in the list (D-1061, X-1359); an entry that is no host
+    /// fails `network.bad_host`.
+    pub fn allow_hosts(&self, hosts: &[String]) -> Outcome<Network> {
+        match Hosts::narrow(self.hosts, hosts) {
+            Ok(narrowed) => Ok(Network { loopback: self.loopback, hosts: Some(kept(narrowed)) }),
+            Err(BadHost(i)) => Err(fail("network.bad_host").with("index", Dyn::Int(i as i128))),
+        }
+    }
+    /// Resolves `localhost` only; anything else fails `network.unreachable`, and a host outside the list this network
+    /// was narrowed to `network.not_allowed`.
     #[inline]
     pub fn resolve(&self, host: &str) -> Outcome<String> {
+        if !egress::permits(self.hosts, host) {
+            return Err(fail("network.not_allowed").with("host", Dyn::Str(egress::shown(host).to_string())));
+        }
         if host == "localhost" {
             Ok("127.0.0.1".into())
         } else {
@@ -527,6 +560,26 @@ mod tests {
 
     /// LR 15 (D-1143): a secret shows `Secret(` and eight hexadecimal digits keyed once per process, the same on every
     /// thread, never the value.
+    /// D-1061, X-1359: narrowing keeps a test's loopback limit and the hosts of both lists; the original is unchanged;
+    /// equal lists are kept once. tests/cases/http/allowed_hosts.json checks the rule itself.
+    #[test]
+    fn a_network_narrows_and_never_widens() {
+        let list = |hosts: &[&str]| -> Vec<String> { hosts.iter().map(|h| h.to_string()).collect() };
+        for wide in [Network::default(), Network::loopback()] {
+            let both = wide.allow_hosts(&list(&["localhost", "API.example.com."])).unwrap();
+            let few = both.allow_hosts(&list(&["api.example.com", "example.net"])).unwrap();
+            assert_eq!((both.is_loopback(), few.is_loopback()), (wide.is_loopback(), wide.is_loopback()));
+            assert_eq!(few.hosts().unwrap().texts(), ["api.example.com"]);
+            assert!(wide.hosts().is_none() && wide.resolve("localhost").is_ok() && both.resolve("localhost").is_ok());
+            assert_eq!(few.resolve("localhost").unwrap_err().code, "network.not_allowed");
+            assert_eq!(few.resolve("api.example.com").unwrap_err().code, "network.unreachable");
+            assert_eq!(few.allow_hosts(&[]).unwrap().allow_hosts(&list(&["api.example.com"])).unwrap().hosts().unwrap().texts(), [""; 0]);
+            assert_eq!(wide.allow_hosts(&list(&["a.example", "user:secret@b.example"])).unwrap_err().code, "network.bad_host");
+            let again = wide.allow_hosts(&list(&["api.example.com", "localhost", "localhost."])).unwrap();
+            assert!(std::ptr::eq(again.hosts.unwrap(), both.hosts.unwrap()));
+        }
+    }
+
     #[test]
     fn a_secret_shows_one_process_keyed_fingerprint() {
         let shown = Secret::configured("hunter2".to_string()).show();

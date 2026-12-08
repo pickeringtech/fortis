@@ -1,0 +1,31 @@
+import fortis.host { Console, Network }
+import fortis.http.server { PublicApi, get, operations }
+import exec.kitmetrics.events { Conflict }
+
+export class Desk {
+  n: Int
+
+  @get("/begin")
+  export PublicApi func begin(self) Int {
+    record Conflict(ok: true)
+    return self.n
+  }
+}
+
+application Office {
+  state: Desk
+  routes: [Desk.begin, operations]
+  metrics: [Conflict]
+}
+
+try func main(network: Network, console: Console) {
+  let server = Office.start(network, state: Desk(n: 3)) or fail
+  let a = server.client().get("/begin") or fail
+  let d = server.client().get("/metrics") or fail
+  for line in d.body.lines() {
+    if line.contains("conflict") || line.contains("@") {
+      console.print(line)
+    }
+  }
+  console.print("end")
+}

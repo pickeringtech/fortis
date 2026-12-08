@@ -1,0 +1,154 @@
+// accept
+// execute: param 7|local 1|map 404|body 7|lambda 7|optional 7|refined 3|class 2 5|enum true|self 7|given 7|matched 7|ended 7|deferred 7 then 9|handler 7|outcome 7|async 7|shared 7|editable 8
+// requires: runtime
+// covers: LANG-07-06
+// D-1647, LR 7.6: a loan of a trivial value is that value where an owned one is expected, so a call that lends a
+// trivial value from its receiver may be returned as it is, from a `return`, an expression body, a lambda, a branch
+// or an arm, as binding it first and returning the binding always allowed. The value is read before the function's
+// deferred blocks run and before its locals end.
+import fortis.host { Console }
+
+trivial class Point {
+  x: Int
+  y: Int
+}
+
+enum Lookup derive Equatable {
+  Found
+  NotFound
+}
+
+class Box {
+  v: Int
+  small: Int<1..10>
+  at: Point
+  kind: Lookup
+
+  export func peek(self) (alias Int from self) => self.v
+
+  export func size(self) (alias Int<1..10> from self) => self.small
+
+  export func point(self) (alias Point from self) => self.at
+
+  export func lookup(self) (alias Lookup from self) => self.kind
+
+  func own(self) Int => self.peek()
+
+  func bump(editable self) (alias Int from self) {
+    self.v = 8
+    return self.v
+  }
+}
+
+func create() Box => Box(v: 7, small: 3, at: Point(x: 2, y: 5), kind: Lookup.Found)
+
+func param(b: Box) Int {
+  return b.peek()
+}
+
+func local() Int {
+  let b = Box(v: 1, small: 3, at: Point(x: 2, y: 5), kind: Lookup.Found)
+  return b.peek()
+}
+
+func mapped(result: Lookup) Int {
+  let statuses: VariantMap[Lookup, Int] = { Found: 200, NotFound: 404 }
+  return statuses.get(result)
+}
+
+func body(b: Box) Int => b.peek()
+
+func optional(b: Box) Int? => b.peek()
+
+func refined(b: Box) Int<0..20> => b.size()
+
+func point(b: Box) Point => b.point()
+
+func kind(b: Box) Lookup {
+  return b.lookup()
+}
+
+func given(b: Box, c: Bool) Int => if c { give b.peek() } else { give 0 }
+
+func matched(b: Box, n: Int?) Int {
+  return match n {
+    present(k) => k
+    null => b.peek()
+  }
+}
+
+func deferred() Int {
+  let mut b = create()
+  defer {
+    b.v = 9
+  }
+  return b.peek()
+}
+
+func later(b: editable Box) Int {
+  defer {
+    b.v = 9
+  }
+  return b.peek()
+}
+
+error Bad {
+  code: "parse.bad"
+  message: "bad"
+}
+
+try func parse(n: Int) Int {
+  if n > 0 {
+    fail Bad()
+  }
+  return n
+}
+
+recovers func handled(b: Box) Int {
+  let n = parse(1) catch e {
+    return b.peek()
+  }
+  return Int.wrappingAdd(n, 6)
+}
+
+try func outcome(b: Box) Int => b.peek()
+
+async func waited(b: Box) Int => b.peek()
+
+func shared() Int {
+  let s = Shared.create(create())
+  return s.peek()
+}
+
+func edited(b: editable Box) Int {
+  return b.bump()
+}
+
+async try recovers func main(console: Console) {
+  let b = create()
+  console.print("param ${param(b)}")
+  console.print("local ${local()}")
+  console.print("map ${mapped(Lookup.NotFound)}")
+  console.print("body ${body(b)}")
+  let f = fn[alias b]() Int => b.peek()
+  console.print("lambda ${f()}")
+  console.print("optional ${optional(b) ?? 0}")
+  console.print("refined ${refined(b)}")
+  let p = point(b)
+  console.print("class ${p.x} ${p.y}")
+  console.print("enum ${kind(b) == Lookup.Found}")
+  console.print("self ${b.own()}")
+  console.print("given ${given(b, true)}")
+  console.print("matched ${matched(b, null)}")
+  let mut c = create()
+  let early = later(editable c)
+  console.print("ended ${deferred()}")
+  console.print("deferred ${early} then ${c.v}")
+  console.print("handler ${handled(b)}")
+  let o = outcome(b) or fail
+  console.print("outcome ${o}")
+  let w = await waited(b)
+  console.print("async ${w}")
+  console.print("shared ${shared()}")
+  console.print("editable ${edited(editable c)}")
+}

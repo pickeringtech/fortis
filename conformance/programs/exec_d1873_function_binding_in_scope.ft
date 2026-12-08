@@ -1,0 +1,28 @@
+// execute: 8 6
+// requires: runtime
+// covers: LANG-08-04, LANG-12-03
+// D-1873: a `let mut` binding of functions of different sources, declared in a scope's block before its tasks: its inline
+// choice is declared before the task set natively, as any binding a task may borrow is.
+import fortis.host { Console, Clock }
+
+pure func small(x: Int) Int => 3
+
+pure func adder(k: Int) pure fn(Int) Int {
+  return pure fn[copy k](x: Int) Int => Int.wrappingAdd(x, k)
+}
+
+async func wait(clock: Clock, n: Int) Int {
+  await clock.sleep(1ms)
+  return n
+}
+
+async func main(console: Console, clock: Clock) {
+  scope tasks {
+    let mut f: pure fn(Int) Int = small
+    let a = f(1)
+    f = adder(5)
+    let t = tasks.launch(wait(clock, f(a)))
+    let r = await t
+    console.print("${r} ${f(1)}")
+  }
+}

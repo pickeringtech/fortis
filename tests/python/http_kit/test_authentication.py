@@ -46,7 +46,7 @@ class Served(unittest.TestCase):
         state = it.call(head, body, [], None, None)
         clock = Capability("clock")
         clock.state["frozen"] = intrinsics.TimestampVal(TOKENS["hs256_valid"]["now"] * 1_000_000_000)
-        cls.running = intrinsics.runtime_start(it, [None, clock, 0, None, auth, state, numeric.Dur.make(2_000_000_000)])
+        cls.running = intrinsics.runtime_start(it, [Capability("network"), clock, 0, None, auth, state, numeric.Dur.make(2_000_000_000)])
         cls.port = cls.running.running.port()
         cls.secrets = [key, API_KEY] + [TOKENS[n]["token"] for n in TOKENS if TOKENS[n].get("op") == "token" and TOKENS[n]["token"]]
 

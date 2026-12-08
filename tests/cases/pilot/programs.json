@@ -1,0 +1,22 @@
+[
+  {"name": "catch_in_loop", "input": {"path": "tests/fixtures/pilot/catch-in-loop.ft"}, "expect": {"passed": 1}},
+  {"name": "copy_imported_optional", "input": {"path": "tests/fixtures/pilot/copy-imported-optional"}, "expect": {"passed": 4}},
+  {"name": "failure_origin", "input": {"path": "tests/fixtures/pilot/failure-origin"}, "expect": {"observed": "box 1|fail:repro.bad_day"}},
+  {"name": "generic_bound_annotated_local", "input": {"path": "tests/fixtures/pilot/generic-bound-annotated-local.ft"}, "expect": {"passed": 1}},
+  {"name": "guide_derive_comparable", "input": {"path": "tests/fixtures/pilot/guide-derive-comparable.ft"}, "expect": {"observed": "Point(x: 1, y: 2), equal to itself: true|Medium; small before large: true"}},
+  {"name": "handwritten_displayable", "input": {"path": "tests/fixtures/pilot/handwritten-displayable.ft"}, "expect": {"observed": "named x|tagged y"}},
+  {"name": "if_expression_narrowing", "input": {"path": "tests/fixtures/pilot/if-expression-narrowing.ft"}, "expect": {"passed": 1}},
+  {"name": "listview_inference", "input": {"path": "tests/fixtures/pilot/listview-inference.ft"}, "expect": {"passed": 1}},
+  {"name": "move_in_returning_branch", "input": {"path": "tests/fixtures/pilot/move-in-returning-branch.ft"}, "expect": {"passed": 1}},
+  {"name": "narrowed_optional_loan_copy", "input": {"path": "tests/fixtures/pilot/narrowed-optional-loan-copy.ft"}, "expect": {"passed": 1}},
+  {"name": "narrowing_in_or", "input": {"path": "tests/fixtures/pilot/narrowing-in-or.ft"}, "expect": {"records": [["E-TYP-040", "error", 13]]}},
+  {"name": "native_const_argument", "input": {"path": "tests/fixtures/pilot/native-const-argument.ft"}, "expect": {"observed": "21"}},
+  {"name": "native_enum_payload", "input": {"path": "tests/fixtures/pilot/native-enum-payload.ft"}, "expect": {"observed": "kind 2|0"}},
+  {"name": "native_narrowed_loans", "input": {"path": "tests/fixtures/pilot/native-narrowed-loans.ft"}, "expect": {"observed": "true"}},
+  {"name": "native_narrowed_local_move", "input": {"path": "tests/fixtures/pilot/native-narrowed-local-move.ft"}, "expect": {"observed": "7"}},
+  {"name": "recovers_main", "input": {"path": "tests/fixtures/pilot/recovers-main"}, "expect": {"observed": "0"}},
+  {"name": "recovers_through_lambda", "input": {"path": "tests/fixtures/pilot/recovers-through-lambda.ft"}, "expect": {"records": [["E-EFF-001", "error", 30]]}},
+  {"name": "string_refinement_validate", "input": {"path": "tests/fixtures/pilot/string-refinement-validate.ft"}, "expect": {"observed": "3|abc"}},
+  {"name": "unimported_member_type", "input": {"path": "tests/fixtures/pilot/unimported-member-type"}, "expect": {"passed": 1}},
+  {"name": "unused_import", "input": {"path": "tests/fixtures/pilot/unused-import.ft"}, "expect": {"records": [["E-NAM-007", "warning", 7], ["E-NAM-007", "warning", 8]]}}
+]

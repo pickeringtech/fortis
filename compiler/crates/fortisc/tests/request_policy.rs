@@ -9,6 +9,8 @@ fn request_policy_backends() {
         .join("../../..")
         .canonicalize()
         .unwrap();
+    // a fresh checkout has no build directory, and no other test need have made it (D-2283)
+    std::fs::create_dir_all(root.join("build")).unwrap();
     for backend in ["vm", "native"] {
         let log = root.join(format!("build/request-policy-{backend}-test.log"));
         let output = std::fs::File::create(&log).unwrap();

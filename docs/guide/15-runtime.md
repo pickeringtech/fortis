@@ -122,7 +122,7 @@ The capability types and their core operations are part of the core runtime inve
 | Capability | Core operations |
 |---|---|
 | `FileSystem` | `readText`, `writeAll`, `readAll`, `open`, `create`, `subtree`, and the `File` that `open` and `create` return |
-| `Network` | `resolve` |
+| `Network` | `resolve`, `allowHosts` |
 | `Clock` | `now`, `frozen`, `sleep`, `elapsedSince` |
 | `Random` | `below(bound: Int<1..>)`, `seeded` |
 | `Environment` | `get` |

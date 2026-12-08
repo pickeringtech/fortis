@@ -397,8 +397,12 @@ class Baseline(unittest.TestCase):
 
     def test_a_missing_baseline_is_refused(self):
         with tempfile.TemporaryDirectory(dir=os.path.join(sc.ROOT, "build")) as base:
-            problems, _, _ = sc.check({p: {} for p in sc.PARTS}, base)
+            # the missing files alone: once v1.0.0 is tagged, the frozen baseline has findings of its own here (D-2282)
+            with patch.object(sc, "frozen_problems", lambda base=None: []):
+                problems, _, _ = sc.check({p: {} for p in sc.PARTS}, base)
             self.assertEqual(len([s for s, _ in problems if s.startswith("baseline")]), 4)
+            with patch.object(sc, "frozen_problems", lambda base=None: [("baseline x", "differs from the tag's")]):
+                self.assertIn(("baseline x", "differs from the tag's"), sc.check({p: {} for p in sc.PARTS}, base)[0])
 
     def test_frozen_once_tagged(self):
         with patch.object(sc, "tagged", lambda tag=sc.TAG: True):

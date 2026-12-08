@@ -731,7 +731,10 @@ impl<'a> Typer<'a> {
                 }
             }
         }
-        for l in &self.carried {
+        // a call's loan of a trivial value, returned where the result type is trivial, is that value: it ends with the
+        // call that lent it, as it does when a binding receives it first (7.3, 7.6; D-1647)
+        let value = rt_.as_ref().map_or(false, |r| self.dc.is_trivial(r)) && self.dc.is_trivial(strip(t));
+        for l in self.carried.iter().filter(|_| !value) {
             let ld = l.borrow();
             // a loan of a binding that owns a part of its value was reported by owned_into_lent, as the function's own
             if (lends || !ld.nested) && !(lends && self.part_owners.contains(&root_of(&ld.owner))) {

@@ -1,0 +1,36 @@
+// A module that declares types of the kits' own names, and imports no kit: none of them may stand for the kit's in another
+// module (D-2345). `Client.create` here was what `app`'s `Client.create(network)` called on the interpreter, so it was handed
+// the program's whole `Network`; the cleanup ran for the kit's clients on the VM; and native code read this `Conflict` as the
+// data kit's.
+import fortis.host { Network }
+
+export error Conflict {
+  code: "rival.conflict"
+}
+
+export class Client {
+  export hosts: List[String]
+
+  export func create(network: Network) Client => Client(hosts: List.of("the rival's"))
+
+  export func get(self, target: StringView) String => "the rival's"
+
+  cleanup(editable self) {
+    self.hosts.clear()
+  }
+}
+
+export class Header derive Codec {
+  export name: String
+  export size: Int
+}
+
+export try func clash() Int fails Conflict {
+  fail Conflict()
+}
+
+export func made() String {
+  let mine = Client(hosts: List.of("a", "b"))
+  let header = Header(name: "size", size: 3)
+  return "${mine.hosts.count()} ${header.name} ${header.size}"
+}

@@ -12,8 +12,9 @@ The order of checks, so that every backend names the same failure:
    are tokens and whose values are visible ASCII, spaces and tabs, none of them one the client writes itself
    (`Host`, `Content-Length`, `Transfer-Encoding`, `Connection`): otherwise `http.bad_request`, before anything is
    sent; a response's header values are read as ISO-8859-1, byte for character;
-2. the host: a test's `Network` reaches loopback only (`localhost`, 127.0.0.0/8, `::1`), so any other host is
-   `network.unreachable` without a lookup;
+2. the host, before any lookup, for a redirect's host too: one outside the list of a `Network` narrowed by
+   `allowHosts` is `network.not_allowed` (egress.py, X-1359); a test's `Network` reaches loopback only (`localhost`,
+   127.0.0.0/8, `::1`), so any other host is `network.unreachable`;
 3. the exchange, within one deadline for the whole call, redirects included (`http.timeout` when it passes): a
    connection (`network.unreachable` when none can be made), TLS for `https` with the certificate verified for the
    host against the system's authorities and the client's own (`http.untrusted_certificate`; any other failure to
@@ -35,6 +36,8 @@ import ssl
 import time
 from dataclasses import dataclass, field, replace
 from typing import List, Optional, Tuple
+
+from interpreter import egress
 
 BAD_REQUEST = "http.bad_request"
 UNREACHABLE = "network.unreachable"
@@ -72,13 +75,15 @@ class Refused(Exception):
 @dataclass(frozen=True)
 class Settings:
     """A client: where a path goes (`base`, a running server's client), whether its `Network` reaches loopback only,
-    its limits, and the authorities it trusts beside the system's (PEM text)."""
+    its limits, the authorities it trusts beside the system's (PEM text), and the hosts its `Network` was narrowed to
+    (`allowHosts`; None for one that was not)."""
     base: Optional[str] = None
     loopback: bool = False
     timeout_ns: int = DEFAULT_TIMEOUT_NS
     max_body: int = DEFAULT_MAX_BODY
     max_redirects: int = DEFAULT_MAX_REDIRECTS
     trust: Tuple[str, ...] = field(default_factory=tuple)
+    hosts: egress.Hosts = None
 
 
 @dataclass(frozen=True)
@@ -112,7 +117,9 @@ def _host(text: str) -> Optional[str]:
         if "%" in text:                                  # a zone is no part of a URL's host (Python's parser takes one)
             return None
         try:
-            return str(ipaddress.IPv6Address(text[1:-1]))
+            a = ipaddress.IPv6Address(text[1:-1])
+            # an IPv4-mapped address ends in its IPv4 form, as fortis-runtime writes it; Python does so only from 3.13
+            return str(a) if a.ipv4_mapped is None else f"::ffff:{a.ipv4_mapped}"
         except ValueError:
             return None
     if HOST.fullmatch(text) is None or ".." in text:
@@ -358,7 +365,17 @@ def _body(r: _Reader, method: str, status: int, headers, limit: int, host: str) 
     return r.rest(limit, too_large)
 
 
+def _check_host(url: Url, settings: Settings) -> None:
+    """Refuses a host the client's `Network` does not reach. `url.host` is what the connection is made to, and this is
+    where every connection starts, a redirect's too, so nothing is looked up or connected to before it."""
+    if not egress.permits(settings.hosts, url.host):
+        raise Refused(egress.NOT_ALLOWED, host=url.authority())
+    if settings.loopback and not loopback_host(url.host):
+        raise Refused(UNREACHABLE, host=url.authority())
+
+
 def _connect(url: Url, settings: Settings, deadline: _Deadline):
+    _check_host(url, settings)
     try:
         infos = socket.getaddrinfo(url.host, url.port, type=socket.SOCK_STREAM)
     except (OSError, UnicodeError):
@@ -380,6 +397,7 @@ def _connect(url: Url, settings: Settings, deadline: _Deadline):
 
 def _tls(sock, url: Url, settings: Settings, deadline: _Deadline):
     ctx = ssl.create_default_context()
+    ctx.hostname_checks_common_name = False         # a certificate names its hosts in its subjectAltName, as rustls reads them (D-2349)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     for pem in settings.trust:
         ctx.load_verify_locations(cadata=pem)
@@ -430,8 +448,6 @@ def _exchange_once(settings: Settings, method: str, url: Url, headers, body: byt
 
 
 def _exchange_untraced(settings: Settings, method: str, url: Url, headers, body: bytes, deadline: _Deadline):
-    if settings.loopback and not loopback_host(url.host):
-        raise Refused(UNREACHABLE, host=url.authority())
     sock = _connect(url, settings, deadline)
     try:
         if url.scheme == "https":

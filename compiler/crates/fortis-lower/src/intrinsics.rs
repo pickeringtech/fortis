@@ -378,6 +378,7 @@ pub fn call(g: &mut FnGen, name: &str, args: &[Arg], ty: &Type, line: u32) -> St
         "Random.below" => format!("{}.below({})", any(g, 0), arg(1)),
         "Random.seeded" => format!("{}.seeded({})", any(g, 0), arg(1)),
         "Network.resolve" => format!("{}.resolve({})", any(g, 0), arg(1)),
+        "Network.allowHosts" => format!("{}.allow_hosts(&({})[..])", any(g, 0), any(g, 1)),
         "Process.run" => format!("{}.run({}, &{})", any(g, 0), arg(1), args.get(2).map(|a| g.expr(&a.value, Want::Any)).unwrap_or_else(|| "Vec::<String>::new()".into())),
         "RawSql.execute" => format!("{}.execute({})", any(g, 0), arg(1)),
         "Environment.get" => format!("{}.get({})", any(g, 0), arg(1)),

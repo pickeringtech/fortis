@@ -7,6 +7,10 @@
 # commit, and a release's tag is published only from the commit of a candidate whose run passed, so the release's own
 # run does not repeat the checks and publishes in minutes.
 #
+#   runners           GitHub's, but for a release's first candidate (-rc.1) in the maintainers' repository, and for a
+#                     rehearsal by hand (`runners: own`): those run on the owner's machines, so that GitHub's minutes
+#                     are spent at a later candidate, once the first has passed (X-1353; docs/delivery/runner). A
+#                     release is never published from a first candidate, and no candidate takes a rehearsal's run.
 #   guard             first. At a release's tag (vX.Y.Z) pushed in the maintainers' repository: the tag must sit on
 #                     the commit of the release's newest candidate (vX.Y.Z-rc.N), with the same tree, and this
 #                     workflow must have passed at that candidate on that commit. Then every job from unit to full is
@@ -51,6 +55,15 @@ on:
     # nothing; `v1.0.0-rc.N` and `v1.0.0` run this workflow as before.
     tags: ["v[1-9]*"]
   workflow_dispatch:
+    inputs:
+      runners:
+        description: GitHub's runners, or the owner's machines for a rehearsal, which no candidate's run takes (X-1353)
+        type: choice
+        options: [github, own]
+        default: github
+
+# the title tells a rehearsal on the owner's machines from a run on GitHub's (guard)
+run-name: ${{ inputs.runners == 'own' && 'Release, on own machines' || 'Release' }}
 
 permissions:
   contents: read
@@ -86,6 +99,9 @@ jobs:
       CANDIDATE: ${{ github.event_name == 'push' && github.repository == 'pickeringtech/fortis-internal' && github.ref_type == 'tag' && contains(github.ref_name, '-rc.') }}
     outputs:
       gate: ${{ steps.guard.outputs.gate }}
+      # where the checks run: GitHub's runners, or in the maintainers' repository the owner's machines for a release's first
+      # candidate and for a rehearsal by hand (X-1353; docs/delivery/runner). Never the public repository's.
+      runner: ${{ github.repository == 'pickeringtech/fortis-internal' && (inputs.runners == 'own' || (github.event_name == 'push' && github.ref_type == 'tag' && endsWith(github.ref_name, '-rc.1'))) && 'fortis-linux-x64' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: env.GUARDED == 'true'
@@ -101,7 +117,7 @@ jobs:
           set -euo pipefail
           if [ "$CANDIDATE" = true ]; then
             held="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/runs?head_sha=$GITHUB_SHA&event=workflow_dispatch&status=success&per_page=100" \
-              --jq '.workflow_runs[] | select(.conclusion == "success") | .html_url')"
+              --jq '.workflow_runs[] | select(.conclusion == "success" and (.display_title | contains("own machines") | not)) | .html_url')"
             if [ -n "$held" ]; then
               echo "$TAG: a run by hand passed every check at $GITHUB_SHA: $(head -n 1 <<< "$held"). It is this candidate's run; only the tier-1 hosts' evidence is still read (X-1351)"
               echo "gate=held" >> "$GITHUB_OUTPUT"
@@ -127,6 +143,9 @@ jobs:
           newest="$(git tag --list | candidates | tail -n 1)"
           rc="$(git tag --points-at "$GITHUB_SHA" | candidates | tail -n 1)"
           [ -n "$rc" ] || fail "no release candidate of $TAG ($TAG-rc.N) is tagged on $GITHUB_SHA. A release's tag must sit on the commit of its newest candidate, whose release run passed. To release without a candidate, run this workflow by hand at the tag (gh workflow run release.yml --ref $TAG), which runs everything."
+          case "$rc" in
+            *-rc.1) fail "$rc, the first candidate, ran on the owner's machines alone (X-1353). A release needs a later candidate, which GitHub's runners have passed." ;;
+          esac
           [ "$rc" = "$newest" ] || fail "$TAG sits on $rc, but $newest is newer. A release's tag must sit on the commit of its newest candidate."
           tree="$(git rev-parse "HEAD^{tree}")"
           [ "$(git rev-parse "$rc^{tree}")" = "$tree" ] || fail "$rc's tree is not $TAG's ($tree)."
@@ -140,7 +159,7 @@ jobs:
   unit:
     needs: guard
     if: needs.guard.outputs.gate == 'run'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.guard.outputs.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -162,11 +181,14 @@ jobs:
     needs: guard
     if: needs.guard.outputs.gate == 'run'
     uses: ./.github/workflows/coverage.yml
+    with:
+      runner: ${{ needs.guard.outputs.runner }}
 
   build:
     needs: guard
     if: needs.guard.outputs.gate == 'run'
-    runs-on: ubuntu-24.04
+    # on the owner's machines, fewer than the jobs, a runner of its own: the other jobs wait for this one's toolchain
+    runs-on: ${{ needs.guard.outputs.runner == 'fortis-linux-x64' && 'fortis-linux-x64-build' || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -213,7 +235,7 @@ jobs:
   build-faults:
     needs: guard
     if: needs.guard.outputs.gate == 'run'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.guard.outputs.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -242,7 +264,7 @@ jobs:
   rust-tests:
     needs: guard
     if: needs.guard.outputs.gate == 'run'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.guard.outputs.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -268,7 +290,7 @@ jobs:
       # The debug test binaries filled the runner's disk again at v1.0.0-rc.1 (ld: Bus error, D-900, D-2185): the
       # runner's preinstalled .NET, Android, GHC and CodeQL go first, which no step uses
       - name: Free the runner's disk
-        if: matrix.build == 'debug'
+        if: matrix.build == 'debug' && needs.guard.outputs.runner == 'ubuntu-24.04'
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -277,6 +299,7 @@ jobs:
       # call_depth's deepest fixture in a debug build, which Linux's default heuristic overcommit refuses on a runner
       # with less memory and swap (D-2191); the stack is reserved, not used, so the runner may overcommit.
       - name: Let the VM reserve its stacks
+        if: needs.guard.outputs.runner == 'ubuntu-24.04'
         run: sudo sysctl -w vm.overcommit_memory=1
       # third-party crates alone, compiled by an earlier run (third_party_cache.py); Fortis's own are always compiled
       - id: cache
@@ -319,7 +342,7 @@ jobs:
   checks:
     needs: guard
     if: needs.guard.outputs.gate == 'run'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.guard.outputs.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -341,6 +364,7 @@ jobs:
       - name: Install Pillow (the website step draws the social-preview image)
         run: python3 -m pip install --quiet -r .github/requirements-ci.txt
       - name: Allow unprivileged user namespaces (the sandbox checks run the tools in a new namespace)
+        if: needs.guard.outputs.runner == 'ubuntu-24.04'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run the shard
         env:
@@ -364,8 +388,8 @@ jobs:
           if-no-files-found: ignore
 
   determinism:
-    needs: build
-    runs-on: ubuntu-24.04
+    needs: [guard, build]
+    runs-on: ${{ needs.guard.outputs.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -383,7 +407,7 @@ jobs:
   gitleaks:
     needs: guard
     if: needs.guard.outputs.gate == 'run'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.guard.outputs.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -405,7 +429,7 @@ jobs:
   public-tree:
     needs: guard
     if: needs.guard.outputs.gate == 'run' && github.repository == 'pickeringtech/fortis-internal'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ needs.guard.outputs.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -428,6 +452,7 @@ jobs:
       - name: Export the public tree
         run: python3 -I docs/delivery/tools/public_tree.py --export "$RUNNER_TEMP/public"
       - name: Allow unprivileged user namespaces (the sandbox checks run the tools in a new namespace)
+        if: needs.guard.outputs.runner == 'ubuntu-24.04'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: The public tree, checked on its own
         env:

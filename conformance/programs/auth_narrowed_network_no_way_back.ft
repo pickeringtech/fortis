@@ -1,0 +1,75 @@
+// reject: E-NAM-001, E-NAM-002, E-TYP-040, E-TYP-090, E-TYP-130, E-OWN-002, E-EFF-010, E-MAT-002, E-DATA-007 (at the marked lines)
+// covers: LANG-11-07
+// D-1061 (Platform 2.2; X-1359): a `Network` that `allowHosts` narrowed has no way back. No field, method, pattern, copy,
+// encoding, aspect or failure gives the `Network` it came from, or gives or changes its list, and the same holds for the
+// client made from it. What its holder can do is narrow it again.
+import fortis.codec.json { JsonDeserialised, JsonSerialised }
+import fortis.host { Network }
+import fortis.http.client { Client }
+
+// ---- the network
+func listed(few: Network) Int => few.hosts.count()                           // reject: E-NAM-001 — no member `hosts`
+
+func original(few: Network) Network => few.network                           // reject: E-NAM-001 — no member `network`
+
+func everyHost(few: Network) Network => few.allowAll()                       // reject: E-NAM-001 — no method `allowAll`
+
+func reopened() Network => Network.unrestricted()                            // reject: E-NAM-001 — no associated function
+
+try func more(few: Network) Network {
+  return few.allowHosts(List.of("a.example"), only: false) or fail           // reject: E-TYP-130 — no parameter `only`
+}
+
+func emptied(few: editable Network) {
+  few.hosts = null                                                           // reject: E-NAM-001, E-DATA-007 — no member `hosts`
+}
+
+func copied(few: Network) Network => copy few                                // reject: E-OWN-002 — a Network is not Copyable
+
+func spread(few: Network) Network => Network(...few)                         // reject: E-EFF-010 — no source constructor
+
+func matched(few: Network) Int => match few {
+  Network(hosts) => 1                                                        // reject: E-MAT-002, E-TYP-130 — it has no fields
+}
+
+func written(few: Network) String => few.toJson()                            // reject: E-NAM-001 — no method `toJson`
+
+func displayed(few: Network) String => "${few}"                              // reject: E-TYP-040 — not Displayable
+
+export class Kept derive Codec with JsonSerialised, JsonDeserialised {       // reject: E-TYP-090 — a Network is not Encodable
+  export network: Network
+}
+
+export class KeptClient derive Codec with JsonSerialised, JsonDeserialised { // reject: E-TYP-090 — a Client is not Encodable
+  export client: Client
+}
+
+aspect widened[R]() {
+  after(result: R) {
+    result = Network()                                                       // reject: E-NAM-002, E-EFF-010 — a result is not replaced
+  }
+}
+
+@widened
+try func narrowed(network: Network) Network {
+  return network.allowHosts(List.of("a.example")) or fail
+}
+
+recovers func refusal(few: Network) String {
+  return few.resolve("b.example") catch e {
+    recover copy e.hosts                                                     // reject: E-NAM-001 — a Failure has no such member
+  }
+}
+
+// ---- the client made from it
+func source(client: Client) Network => client.network                        // reject: E-NAM-001 — no member `network`
+
+func reached(client: Client) Int => client.hosts.count()                     // reject: E-NAM-001 — no member `hosts`
+
+func opened(client: editable Client) {
+  client.hosts = null                                                        // reject: E-NAM-001, E-DATA-007 — no member `hosts`
+}
+
+func renamed(client: Client) Client => client.withHosts(null)                // reject: E-NAM-001 — no method `withHosts`
+
+func written2(client: Client) Client => Client(hosts: null)                  // reject: E-TYP-130 — no field `hosts`

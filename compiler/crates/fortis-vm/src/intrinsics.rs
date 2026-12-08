@@ -141,8 +141,8 @@ fn header_value(name: &str, value: &str) -> Value {
 }
 
 /// A `Client` (Platform 4.6; v0.3 R6, R13; X-932, X-940): an object holding fortis-runtime's client settings, its
-/// `base` (a running server's, or null), whether its `Network` reaches loopback only, its limits and the PEM texts it
-/// trusts.
+/// `base` (a running server's, or null), whether its `Network` reaches loopback only, its limits, the PEM texts it
+/// trusts and the hosts its `Network` was narrowed to (or null).
 fn client_value(s: &fortis_runtime::client::Settings) -> Value {
     let trust: Vec<Value> = s.trust.iter().map(|t| Value::str(t)).collect();
     Value::Obj(shared(Obj::new(Rc::from("Client"), vec![
@@ -152,7 +152,60 @@ fn client_value(s: &fortis_runtime::client::Settings) -> Value {
         (Rc::from("maxBody"), Value::Int(s.max_body as i128)),
         (Rc::from("maxRedirects"), Value::Int(s.max_redirects as i128)),
         (Rc::from("trust"), Value::List(shared(trust))),
+        (Rc::from("hosts"), hosts_value(s.hosts.as_ref())),
     ])))
+}
+
+/// The hosts a `Network` was narrowed to (`allowHosts`; D-1061, X-1359) as a value: their texts, or null for one that
+/// was not narrowed. A capability, a running server and a client each keep them.
+pub(crate) fn hosts_value(hosts: Option<&fortis_runtime::egress::Hosts>) -> Value {
+    hosts.map_or(Value::Null, |h| Value::List(shared(h.texts().iter().map(|t| Value::str(t)).collect())))
+}
+
+/// What `hosts_value` kept. Anything else stops the run, so a list is never lost on the way to a connection.
+fn kept_hosts(v: &Value) -> R<Option<fortis_runtime::egress::Hosts>> {
+    if matches!(v, Value::Null) {
+        return Ok(None);
+    }
+    let texts = items(v)?.borrow().iter().map(|t| text(t).map(|t| t.to_string())).collect::<R<Vec<_>>>()?;
+    fortis_runtime::egress::Hosts::narrow(None, &texts).map(Some).or_else(|_| dynamic("a `Network`'s hosts"))
+}
+
+/// The hosts this `Network` value was narrowed to.
+pub(crate) fn network_hosts(v: &Value) -> R<Option<fortis_runtime::egress::Hosts>> {
+    match v.deref() {
+        Value::Cap(c) => kept_hosts(c.state.borrow().get("hosts").unwrap_or(&Value::Null)),
+        other => dynamic(format!("expected a Network, got {}", other.type_name())),
+    }
+}
+
+/// `network.allowHosts(hosts)` and `network.resolve(host)`.
+fn network_call(name: &str, network: &Value, arg: &Value) -> R<Value> {
+    use fortis_runtime::egress::{self, BadHost, Hosts};
+    let hosts = network_hosts(network)?;
+    if name == "Network.allowHosts" {
+        let texts = items(arg)?.borrow().iter().map(|t| text(t).map(|t| t.to_string())).collect::<R<Vec<_>>>()?;
+        let narrowed = match Hosts::narrow(hosts.as_ref(), &texts) {
+            Ok(h) => h,
+            Err(BadHost(i)) => return Ok(failure(egress::BAD_HOST, vec![("index", Value::Int(i as i128))])),
+        };
+        // a test's `Network` stays a test's, limited to loopback (LR 14)
+        let made = cap("network");
+        if let (Value::Cap(to), Value::Cap(from)) = (&made, network.deref()) {
+            let mut state = from.state.borrow().clone();
+            state.insert("hosts".into(), hosts_value(Some(&narrowed)));
+            *to.state.borrow_mut() = state;
+        }
+        return Ok(made);
+    }
+    let h = text(arg)?;
+    Ok(if !egress::permits(hosts.as_ref(), &h) {
+        failure(egress::NOT_ALLOWED, vec![("host", Value::str(egress::shown(&h)))])
+    } else if &*h == "localhost" {
+        Value::str("127.0.0.1")
+    } else {
+        failure("network.unreachable", vec![("host", Value::Str(h))])
+    })
 }
 
 fn client_settings(v: &Value) -> R<fortis_runtime::client::Settings> {
@@ -176,6 +229,7 @@ fn client_settings(v: &Value) -> R<fortis_runtime::client::Settings> {
         max_body: int("maxBody")?.clamp(0, u64::MAX as i128) as u64,
         max_redirects: int("maxRedirects")?.clamp(0, u32::MAX as i128) as u32,
         trust,
+        hosts: kept_hosts(&obj_field(v, "hosts")?)?,
     })
 }
 
@@ -188,7 +242,7 @@ fn client_make(name: &str, a: &[Value]) -> R<Value> {
             Value::Cap(c) => matches!(c.state.borrow().get("loopback"), Some(Value::Bool(true))),
             _ => false,
         };
-        return Ok(client_value(&Settings { loopback, ..Settings::default() }));
+        return Ok(client_value(&Settings { loopback, hosts: network_hosts(&arg(0))?, ..Settings::default() }));
     }
     let mut s = client_settings(&arg(0))?;
     match name {
@@ -1278,7 +1332,8 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                     _ => return dynamic("RunningServer.client of a server without a port"),
                 };
                 let tls = matches!(o.borrow().fields.iter().find(|(k, _)| &**k == "tls").map(|(_, v)| v.clone()), Some(Value::Bool(true)));
-                client_value(&fortis_runtime::client::Settings::server(port, tls))
+                let hosts = kept_hosts(&obj_field(&arg(0), "hosts")?)?;
+                client_value(&fortis_runtime::client::Settings { hosts, ..fortis_runtime::client::Settings::server(port, tls) })
             }
             _ => return dynamic("RunningServer.client of a non-server"),
         },
@@ -1334,14 +1389,7 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             }
             Value::Void
         }
-        "Network.resolve" => {
-            let h = text(&arg(1))?;
-            if &*h == "localhost" {
-                Value::str("127.0.0.1")
-            } else {
-                failure("network.unreachable", vec![("host", Value::Str(h))])
-            }
-        }
+        "Network.resolve" | "Network.allowHosts" => return network_call(name, &arg(0), &arg(1)),
         "Clock.now" => match arg(0) {
             Value::Cap(c) => match c.state.borrow().get("frozen") {
                 Some(v) => v.clone(),

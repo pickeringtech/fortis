@@ -1,0 +1,74 @@
+// accept
+// covers: LANG-14-06, PLAT-02-07
+// D-1061 (Platform 2.2, 2.3; X-1359): a test's `Network` stays limited to loopback when `allowHosts` narrows it;
+// listening and serving do not read the list; and a started server's client is a client of that `Network`, so it
+// keeps the list. The tests pass on the interpreter (tests/python/http_kit/test_client_programs.py), the VM and
+// natively (compiler/crates/fortisc/tests/http_client_backends.rs).
+import fortis.host { Network }
+import fortis.http.client { Client }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Shelf {
+  count: Int<0..100>
+
+  @get("/count")
+  export PublicApi func items(self) Int => self.count
+}
+
+application Shop {
+  state: Shelf
+  routes: [Shelf.items, operations]
+}
+
+try func main(network: Network) {
+  Shop.run(network, state: Shelf(count: 3)) or fail
+}
+
+try func answered(client: Client, target: StringView) String {
+  let r = client.get(target) or fail
+  return copy r.body
+}
+
+/// The response's body, or the call's failure code.
+recovers func outcome(client: Client, target: StringView) String {
+  return answered(client, target) catch e {
+    recover "${e.code}"
+  }
+}
+
+test "a test's narrowed network reaches only loopback, and only its hosts" (network: Network) {
+  let server = Shop.start(network, state: Shelf(count: 3))
+  let client = Client.create(network.allowHosts(List.of("127.0.0.1", "api.example.com")))
+  expect outcome(client, "http://127.0.0.1:${server.port()}/count") == "3"
+  expect outcome(client, "http://localhost:${server.port()}/count") == "network.not_allowed"
+  expect outcome(client, "http://api.example.com/count") == "network.unreachable"
+  expect outcome(client, "http://example.com/count") == "network.not_allowed"
+}
+
+test "a server serves on a network that reaches nothing" (network: Network) {
+  let server = Shop.start(network.allowHosts(List.of()), state: Shelf(count: 4))
+  expect outcome(Client.create(network), "http://127.0.0.1:${server.port()}/count") == "4"
+}
+
+test "a started server's client keeps its network's list" (network: Network) {
+  let closed = Shop.start(network.allowHosts(List.of("localhost")), state: Shelf(count: 5))
+  expect outcome(closed.client(), "/count") == "network.not_allowed"
+  expect outcome(closed.client().withTimeout(Duration.seconds(5)), "/count") == "network.not_allowed"
+  expect outcome(closed.client(), "http://localhost:${closed.port()}/count") == "5"
+  let open = Shop.start(network.allowHosts(List.of("127.0.0.1")), state: Shelf(count: 6))
+  expect outcome(open.client(), "/count") == "6"
+  expect outcome(open.client(), "http://localhost:${open.port()}/count") == "network.not_allowed"
+}
+
+test "a lookup obeys the list" (network: Network) {
+  expect network.resolve("localhost") == "127.0.0.1"
+  expect network.allowHosts(List.of("localhost")).resolve("localhost") == "127.0.0.1"
+  expect network.allowHosts(List.of("127.0.0.1")).resolve("localhost") fails
+  expect network.allowHosts(List.of("api.example.com")).allowHosts(List.of("localhost")).resolve("localhost") fails
+}
+
+test "an entry that is no host is refused" (network: Network) {
+  expect network.allowHosts(List.of("https://api.example.com")) fails
+  expect network.allowHosts(List.of("api.example.com", "api.example.com:443")) fails
+  expect network.allowHosts(List.of("*.example.com")) fails
+}

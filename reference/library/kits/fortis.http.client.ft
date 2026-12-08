@@ -30,8 +30,9 @@ export class Response {
 /// A client that sends HTTP/1.1 requests, over TLS for `https`, and waits for each response (Platform 4.6, 8.3). A
 /// request's target is an absolute `http` or `https` URL, or, on a running server's client, a path starting with `/`.
 /// Each call fails `http.bad_request` before anything is sent for a method that is not an HTTP token, a target that is
-/// not one of those, or a header that is malformed or one the client writes itself; `network.unreachable` when the
-/// host cannot be reached (a test's `Network` reaches loopback only); `http.timeout` when the whole exchange, redirects
+/// not one of those, or a header that is malformed or one the client writes itself; `network.not_allowed`, before any
+/// lookup, when the host, or a redirect's, is not one its `Network` was narrowed to (`allowHosts`); `network.unreachable`
+/// when the host cannot be reached (a test's `Network` reaches loopback only); `http.timeout` when the whole exchange, redirects
 /// included, takes longer than the client's timeout or its enclosing request's remaining deadline; `http.untrusted_certificate` when the server's certificate does
 /// not verify for its host, and `http.tls` when no secure connection can be agreed; `http.too_large` when a body is
 /// longer than the client's limit; `http.too_many_redirects` past its redirect limit; `http.insecure_redirect` for a
@@ -40,7 +41,8 @@ export class Response {
 export class Client {
   /// A client whose requests go through `network`, with Platform 8.3's limits: 30 seconds for each call's whole
   /// exchange, a body of at most 8 MiB, and at most 5 redirects followed. Certificates are verified against the
-  /// system's authorities.
+  /// system's authorities. From a `Network` that `allowHosts` narrowed, the client, and every client made from it,
+  /// reaches only the hosts in the list.
   export trusted func create(network: Network) Client
   /// This client with at most `timeout` for each call's whole exchange, redirects included.
   export trusted pure func withTimeout(self, timeout: Duration) Client

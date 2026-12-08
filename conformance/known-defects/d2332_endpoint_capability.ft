@@ -1,0 +1,39 @@
+// D-2332: both checkers accept an endpoint that takes a capability, which Platform 4.1 calls server context, and no
+// backend supplies one: the interpreter stops, the VM answers every request 422, and native code does not build.
+// D-2331 (fixed): the VM read it from the request instead, so `?network={}` made a `Network` that no list narrowed. The
+// test holds the VM to that: whatever a request says, the endpoint never runs.
+import fortis.host { Environment, Network }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Desk {
+  open: Bool
+
+  @get("/reach")
+  export PublicApi try func reach(self, network: Network) String {
+    return network.resolve("localhost") or fail
+  }
+
+  @get("/read")
+  export PublicApi func read(self, environment: Environment) Bool => environment.get("PATH") != null
+}
+
+application Office {
+  state: Desk
+  routes: [Desk.reach, Desk.read, operations]
+}
+
+try func main(network: Network) {
+  Office.run(network, state: Desk(open: true)) or fail
+}
+
+test "no request supplies a capability" (network: Network) {
+  let server = Office.start(network, state: Desk(open: true))
+  let client = server.client()
+  expect client.get("/reach").status == 422
+  expect client.get("/read").status == 422
+  let values: List[String] = List.of("{}", "%7B%7D", "null", "[]", "1", "true", "%22%22", "Network", "%7B%22loopback%22:false%7D")
+  for value in values {
+    expect client.get("/reach?network=${value}").status == 422
+    expect client.get("/read?environment=${value}").status == 422
+  }
+}

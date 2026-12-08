@@ -137,7 +137,7 @@ class ReviewLimitations(unittest.TestCase):
         self.assertEqual(limitations.sanitize(text), text)
 
     def test_defect_release_takes_precedence_over_old_triage(self):
-        # a defect assigned to a release after the page's (v1.1 is beyond SCOPE, which ends at v1.0.0) is not listed,
+        # a defect assigned to a release after the page's (v1.1 is beyond SCOPE, which ends at v1.0.1) is not listed,
         # whatever triage said
         defects = {'D-57.9': {'status': 'open', 'release': 'v1.1'}}
         entries = {'D-57.9': {'release': 'v0.6', 'summary': 'Old triage'}}
@@ -159,9 +159,10 @@ class RoundTwoLimitations(unittest.TestCase):
             rows = {line.split('|')[1].strip(): line for line in page.splitlines() if line.startswith('| D-')}
             self.assertNotIn('D-1138', rows)  # v0.7 implements the complete atomic API
             self.assertNotIn('D-1438', rows)  # fixed by streams K4 (with D-1610) and C
-            self.assertNotIn('LR 10.3', rows['D-1843'])
-            self.assertIn('LR 3.2', rows['D-1843'])
-            self.assertIn('E-SYN-002', rows['D-1843'])
+            self.assertNotIn('D-1843', rows)  # fixed by v1.0.1; D-2313 is the parsers' difference that stays open
+            self.assertNotIn('LR 10.3', rows['D-2313'])
+            self.assertIn('LR 3.2', rows['D-2313'])
+            self.assertIn('E-SYN-002', rows['D-2313'])
             self.assertIn('E-TYP-040', rows['D-1016'])
             self.assertIn('E-TYP-150', rows['D-1335'])
         # D-1438's old row: an ambiguous code guesses no section, and the record's own specification is cited
@@ -204,8 +205,8 @@ class RoundTwoLimitations(unittest.TestCase):
 
 class VersionOneLimitations(unittest.TestCase):
     def test_the_pages_describe_v1_and_carry_every_earlier_release(self):
-        self.assertEqual(limitations.RELEASE, "v1.0.0")
-        self.assertTrue({"v0.9.0", "v1.0", "v1.0.0"} <= set(limitations.SCOPE))
+        self.assertEqual(limitations.RELEASE, "v1.0.1")
+        self.assertTrue({"v0.9.0", "v1.0", "v1.0.0", "v1.0.1"} <= set(limitations.SCOPE))
 
     def test_named_native_refusals_sit_with_the_backend_refusals(self):
         # checked programs the interpreter and the VM run and native code refuses by name (Q5; X-1235, X-1260)

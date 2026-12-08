@@ -1,0 +1,23 @@
+// A module whose functions, aspects and types have names that `app` takes from the library, or declares itself (D-2345): the
+// interpreter ran this module's `max`, and this module's hooks for `app`'s `@logged`.
+import fortis.host { Console }
+
+export aspect logged(label: StringView) {
+  needs console: Console
+  before {
+    console.print("the rival's ${label}")
+  }
+}
+
+export aspect loudly(label: StringView) = logged(label)
+
+@loudly("hook")
+export func own(console: Console) Int => 1
+
+export func max(a: Int, b: Int) Int => 0
+
+export func sorted(items: ListView[Int]) List[Int] => List.of(9)
+
+export const limit = 5
+
+export func used(console: Console) String => "${max(2, 3)} ${sorted(List.of(3, 1)).count()} ${own(console)}"

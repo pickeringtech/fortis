@@ -324,7 +324,7 @@ def main(argv):
         line, differing = compare_builds(rust, other)
         print("\n".join([f"BUILD DIFFERS {k}" for k in differing[:20]] + [line]))
         return 1 if differing else 0
-    pilot = "pilot/ledger"
+    pilot = "examples/apps/ledger"
     later = {}
     children = concurrent.futures.ThreadPoolExecutor(max_workers=9)
 

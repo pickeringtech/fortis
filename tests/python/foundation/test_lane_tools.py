@@ -43,8 +43,8 @@ class Pilot(unittest.TestCase):
         self.assertEqual(code, 5)
 
     def test_full_runs_the_full_tiers_commands(self):
-        self.assertEqual(pilot_tests.FULL, (["bin/fortis", "test", "pilot/ledger", "--format", "json"],
-                                            ["compiler/target/release/fortisc", "test", "--format", "json", "pilot/ledger"]))
+        self.assertEqual(pilot_tests.FULL, (["bin/fortis", "test", "examples/apps/ledger", "--format", "json"],
+                                            ["compiler/target/release/fortisc", "test", "--format", "json", "examples/apps/ledger"]))
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(pilot_tests.main(["--full", "--shard", "1/2"]), 2)
 
@@ -64,7 +64,7 @@ class Pilot(unittest.TestCase):
         def execute(cmd):
             calls.append(cmd)
             time.sleep(0.05 if pilot_tests.FORTISC not in cmd else 0)      # the VM's run ends first
-            mods = cmd[cmd.index("pilot/ledger") + 1:-2] if pilot_tests.FORTISC not in cmd else []
+            mods = cmd[cmd.index("examples/apps/ledger") + 1:-2] if pilot_tests.FORTISC not in cmd else []
             return done(0, "", "".join('{"kind": "test-result", "test": "%s", "case": "", "status": "pass"}\n' % m for m in mods))
         mods = {"a": 30, "b": 20, "c": 10, "d": 5}
         for jobs in ("1", "2", "12"):

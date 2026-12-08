@@ -1,0 +1,92 @@
+// Account balances over the transactions of a journal: per account, and rolled up the account tree so that
+// every parent account holds the sum of everything below it.
+import pilot.ledger.account { AccountName, sortedAccountNames }
+import pilot.ledger.amount { CommodityCode, Holdings }
+import pilot.ledger.journal { Journal, Period, Posting }
+
+// The balance of each account that has postings.
+export class Balances {
+  byAccount: Map[String, Holdings]
+  names: List[AccountName]
+
+  export pure func empty() Balances => Balances(byAccount: Map.default(), names: List.default())
+
+  // Adds a quantity of one commodity to an account.
+  export pure try func credit(editable self, account: AccountName, code: CommodityCode, minor: Int) {
+    let key = account.text()
+    let mut updated = Holdings.empty()
+    {
+      // The loan of the map ends with this block, before the map is changed.
+      let existing = self.byAccount.get(key)
+      if existing != null {
+        updated.addAll(existing) or fail
+      }
+    }
+    if self.byAccount.get(key) == null {
+      self.names.push(copy account)
+    }
+    updated.add(code, minor) or fail
+    self.byAccount.set(move key, move updated)
+  }
+
+  // Adds one posting.
+  export pure try func post(editable self, posting: Posting) {
+    self.credit(posting.account, posting.amount.code, posting.amount.minor) or fail
+  }
+
+  // The balance of an account; empty when it has no postings.
+  export pure func of(self, account: StringView) Holdings {
+    return match self.byAccount.get(account) {
+      present(existing) => copy existing
+      null => Holdings.empty()
+    }
+  }
+
+  // The accounts with postings, in report order.
+  export pure func accounts(self) List[AccountName] => sortedAccountNames(self.names)
+
+  // The number of accounts with postings.
+  export pure func count(self) Int => self.names.count()
+
+  // The sum over every account; zero in every commodity for a balanced journal.
+  export pure try func total(self) Holdings {
+    let mut sum = Holdings.empty()
+    for name in self.names {
+      let h = self.of(name.text())
+      sum.addAll(h) or fail
+    }
+    return sum
+  }
+
+  // The balances rolled up the account tree: every account and every account above it, each holding the sum of
+  // its own postings and those of every account below it.
+  export pure try func rolledUp(self) Balances {
+    let mut tree = Balances.empty()
+    for name in self.names {
+      let own = self.of(name.text())
+      for ancestor in name.lineage() {
+        let node = AccountName.parse(ancestor) or fail
+        for amount in own.asAmounts() {
+          tree.credit(node, amount.code, amount.minor) or fail
+        }
+      }
+    }
+    return tree
+  }
+}
+
+// The balances of every transaction of a journal whose date lies in the period (every transaction when the
+// period is null).
+export pure try func balancesOf(journal: Journal, period: Period?) Balances {
+  let mut balances = Balances.empty()
+  for t in journal.transactions {
+    // `x != null && e` narrows `x` inside `e`; `x == null || e` does not.
+    let excluded = period != null && !period.holds(t.date)
+    if !excluded {
+      for p in t.postings {
+        balances.post(p) or fail
+      }
+    }
+  }
+  return balances
+}

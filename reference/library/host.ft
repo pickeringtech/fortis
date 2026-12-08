@@ -20,6 +20,7 @@ export class File {
 }
 export class Network implements Authority {
   export trusted try func resolve(self, host: StringView) String
+  export trusted try func allowHosts(self, hosts: List[String]) Network
 }
 export class Clock implements Authority {
   export trusted async func sleep(self, duration: Duration)

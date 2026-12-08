@@ -268,6 +268,15 @@
   {
    "module": "fortis.host",
    "owner": "Network",
+   "name": "allowHosts",
+   "effects": [
+    "alloc"
+   ],
+   "why": "a narrower Network that keeps its list; no lookup and no I/O of its own (D-1061, X-1359)"
+  },
+  {
+   "module": "fortis.host",
+   "owner": "Network",
    "name": "resolve",
    "effects": [
     "block",

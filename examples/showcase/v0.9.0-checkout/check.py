@@ -199,7 +199,7 @@ def guide_problems(page, sections, package):
         out.append((f"the guide shows checkout/{f} once, exactly",
                     len(copies) == 1 and copies[0] == (package / f).read_text(encoding="utf-8")))
     out.append(("the guide shows no file the package lacks", not set(shown) - set(files)))
-    texts = [text for lang, text in blocks if lang == "text"]
+    texts = [text for lang, text in blocks if lang == "console"]
     for command, output in sections:
         out.append((f"the guide shows `{command}` and its output exactly", f"$ {command}\n{output}" in texts))
     return out

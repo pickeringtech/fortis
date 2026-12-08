@@ -53,6 +53,11 @@ POLICIES = {
     ("namedType", "alternative"): "P3", ("matchArm", "alternative"): "P3", ("mixinMember", "alternative"): "P3",
     ("funcSignature", "alternative"): "P3", ("lambda", "alternative"): "P3", ("pattern", "alternative"): "P3",
 }
+# The P3 choices whose earlier alternative can end inside a longer one: `move place` is also the start of the
+# expression `move place(...)`, and a conditional statement that of an `if` expression. There an alternative parses only
+# when the next token may follow the choice, so `let (a, b) = move p()`, `for x in move p.items() { }` (D-1843) and
+# `if c { give f() } else { give g() } or fail` (D-2312) go on to the expression (LR 3.2).
+FOLLOWED = ("letStmt", "forStmt", "statement")
 
 
 class Generator:
@@ -326,8 +331,10 @@ class Parser:
             self.stack[-1][1].append(("headBody", list(self.toks[self.pos:end])))   # the same node the recogniser derives
         self.pos = end
 
-    def choose(self, tries, exclusive, documented=False):
-        """Ordered choice over (table, thunk) pairs; exclusive=True means the tables are disjoint (LL(k))."""
+    def choose(self, tries, exclusive, documented=False, after=None):
+        """Ordered choice over (table, thunk) pairs; exclusive=True means the tables are disjoint (LL(k)). With `after`,
+        the tokens that may follow the choice, an alternative that stops before any other token has not parsed, and the
+        next one is tried (D-1843); the last is taken as it is, and the end of a fragment ends any of them."""
         cands = [(i, th) for i, (tb, th) in enumerate(tries) if matches(tb, self.toks, self.pos)]
         if not cands:
             self.fail({{list(tb)[0] if isinstance(tb, dict) and tb else "?" for tb, _ in tries}})
@@ -340,15 +347,17 @@ class Parser:
         save, depth = self.pos, len(self.stack)
         kept = len(self.stack[-1][1]) if self.stack else 0
         last = None
-        for i, th in cands:
+        for n, (i, th) in enumerate(cands):
             try:
-                return th()
+                out = th()
+                if after is None or n == len(cands) - 1 or self.tok().kind == "EOF" or matches(after, self.toks, self.pos):
+                    return out
             except ParseError as e:
                 last = e
-                self.pos = save
-                del self.stack[depth:]               # rules that raised left their nodes on the stack
-                if self.stack:
-                    del self.stack[-1][1][kept:]
+            self.pos = save
+            del self.stack[depth:]               # rules that raised left their nodes on the stack
+            if self.stack:
+                del self.stack[-1][1][kept:]
         raise last
 
     def parse(self, start="module"):
@@ -388,6 +397,11 @@ class FortisParser(Parser):
 
     def line(self, s: str):
         self.cur.append("    " * self.indent + s)
+
+    @staticmethod
+    def next_tokens(tails: Set[Tup]) -> Set[Tup]:
+        """The single tokens that may follow: each tail's first."""
+        return {t[:1] for t in tails}
 
     def table(self, s: Set[Tup]) -> str:
         self.tables.append(s)
@@ -445,7 +459,8 @@ class FortisParser(Parser):
                     self.line("pass")
                 self.indent -= 1
             documented = bool(conflict and POLICIES.get((self.rule_name, "alternative")))
-            self.line(f"self.choose([{', '.join(f'({t}, {fn})' for t, fn in names)}], {not conflict}, {documented})")
+            after = f", {self.table(self.next_tokens(tails))}" if documented and self.rule_name in FOLLOWED else ""
+            self.line(f"self.choose([{', '.join(f'({t}, {fn})' for t, fn in names)}], {not conflict}, {documented}{after})")
         else:
             raise AssertionError(node)
 
@@ -606,7 +621,8 @@ class FortisParser(Parser):
                 self.cur, self.indent = saved_cur, saved_indent
             documented = bool(conflict and POLICIES.get((self.rule_name, "alternative")))
             branches = ", ".join(f"({t[1:]}, Self::{fn} as AltFn<'a>)" for t, fn in names)
-            self.rline(f"self.choose(&[{branches}], {str(not conflict).lower()}, {str(documented).lower()})?;")
+            after = f"Some({self.table(self.next_tokens(tails))[1:]})" if documented and self.rule_name in FOLLOWED else "None"
+            self.rline(f"self.choose(&[{branches}], {str(not conflict).lower()}, {str(documented).lower()}, {after})?;")
         else:
             raise AssertionError(node)
 

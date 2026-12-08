@@ -39,7 +39,7 @@ class Canonical(unittest.TestCase):
                 patch.object(fmt_check, "canonical", side_effect=canonical):
             rows = fmt_check.shipped_sources()
         collect.assert_called_once_with(["docs/guide/a.md"])
-        self.assertEqual(seen, ["examples", "pilot/ledger", "docs/guide/a.md#1", "docs/guide/a.md#2", "docs/guide/a.md#shop"])
+        self.assertEqual(seen, ["examples", "docs/guide/a.md#1", "docs/guide/a.md#2", "docs/guide/a.md#shop"])
         self.assertTrue(all(row["ok"] for row in rows))
 
     def test_malformed_guide_is_a_failure(self):

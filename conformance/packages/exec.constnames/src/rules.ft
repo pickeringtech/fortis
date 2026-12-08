@@ -1,0 +1,18 @@
+// Names that another module's code evaluates: a refinement's bound, a field's default and a function they call are this
+// module's, whatever the module that uses them calls by the same name (LR 4.3; D-2358).
+export const max = 50
+export const most = 5
+
+export func least(a: Int, b: Int) Int => 1
+
+export type Small = Int<0..max>
+
+export class Box derive Default {
+  export size: Int<0..max> = max
+  export most: Int = most
+}
+
+export try func parsed(n: Int) Int {
+  let small = n as Small or fail
+  return small as Int
+}

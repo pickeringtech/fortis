@@ -27,6 +27,7 @@ object keys. Each test adapter converts data to the production types and compare
 | `html/blocks.json` | Complete source, optionally with fragment text, hole types and values and category | Complete checker records (code, line, column, message and fields), plus accepted markup or verifier code and offset when fragment inputs are present; both checkers consume every row. |
 | `lexer/tokens.json` | Source text as a string | Ordered `[kind, spelling]` pairs, including the final logical newline (`NL`); only the EOF sentinel is omitted |
 | `text/intrinsics.json` | `op`, `text`, `args` (an array of strings) | Text for trim, replace and asciiUpper; array for split; scalar offset or null for find |
+| `pilot/programs.json` | `path`, a program or package of `tests/fixtures/pilot`. Each showed a defect when `examples/apps/ledger` was written, and its header says what happened then. | The checkers' `records` as `[code, severity, line]`; or nothing reported and, on every backend, the output `observed` (lines joined by `\|`, then `fail:CODE` if `main` fails) or the number of tests `passed` |
 
 Containment cases use the interval intersection function; subtype cases exercise the actual assignability
 function. Lexer spelling includes literal delimiters and escapes as written in source. Text cases use the

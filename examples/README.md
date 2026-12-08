@@ -1,8 +1,15 @@
 # Fortis examples
 
-Small programs, each showing one part of the language. `bin/fortis run` checks a program and then runs it on the
-interpreter; `bin/fortis build examples/01_hello.ft --out hello` compiles it to a native executable that prints the same.
-Larger programs are in [apps/](apps/) and [showcase/](showcase/README.md).
+| Where | What is there |
+|---|---|
+| this folder | a short program for each part of the language, `01_hello` to `10_rejected` (below) |
+| [apps/](apps/README.md) | larger programs, and how to run and test each: `orders`, a batch job that prices orders from a file, and `ledger`, a bookkeeping tool in 13 modules |
+| [showcase/](showcase/README.md) | the application each release from v0.1.0 on was shown with, the web services among them |
+
+## The short programs
+
+`bin/fortis run` checks a program and then runs it on the interpreter; `bin/fortis build examples/01_hello.ft --out hello`
+compiles it to a native executable that prints the same. Run these from the repository's root:
 
 ```
 bin/fortis run  examples/01_hello.ft

@@ -1,0 +1,126 @@
+// execute: 80415|1548|345|211|120306 61006|x prey 1|712
+// requires: runtime
+// covers: LANG-08-04
+// X-1357: the forms that hold several functions natively meet each other: a binding's choice passed to a generic callback
+// (D-1873), a choice and a pointer pushed into a list (D-1887), an element of such a list bound by a `let` (D-2102), two
+// such lists in one function, and all of them inside a lambda.
+import fortis.host { Console }
+
+class Box[T] {
+  item: T
+  func with(self, f: fn(T) Int) Int => f(self.item)
+}
+
+func inc(x: Int) Int => Int.wrappingAdd(x, 1)
+func dbl(x: Int) Int => Int.wrappingMul(x, 2)
+func adder(k: Int) fn(Int) Int => fn[copy k](x: Int) Int => Int.wrappingAdd(x, k)
+
+func inLambda(k: Int) Int {
+  let g = fn[copy k](x: Int) Int {
+    let mut fs: List[fn(Int) Int] = List.default()
+    fs.push(move inc)
+    fs.push(fn[copy k](y: Int) Int => Int.wrappingMul(y, k))
+    let mut f: fn(Int) Int = dbl
+    f = adder(k)
+    let mut out = f(x)
+    for h in fs {
+      out = Int.wrappingAdd(Int.wrappingMul(out, 100), h(x))
+    }
+    return out
+  }
+  return g(3)
+}
+
+func twoLists(k: Int) Int {
+  let mut xs: List[fn(Int) Int] = List.of(move inc)
+  let mut ys: List[fn(Int) Int] = List.of(move dbl)
+  xs.push(adder(k))
+  ys.push(adder(k))
+  let mut out = 0
+  for f in xs {
+    for g in ys {
+      out = Int.wrappingAdd(Int.wrappingMul(out, 10), Int.wrappingAdd(f(0), g(0)))
+    }
+  }
+  return out
+}
+
+func shadow(k: Int) Int {
+  let mut out = 0
+  for i in 0..2 {
+    let mut fs: List[fn(Int) Int] = List.default()
+    if i == 0 {
+      fs.push(fn(x: Int) Int => x)
+    } else {
+      fs.push(adder(i))
+    }
+    for f in fs {
+      out = Int.wrappingAdd(Int.wrappingMul(out, 10), f(k))
+    }
+  }
+  return out
+}
+
+func compared(x: Int) Int {
+  let mut f: fn(Int) Int = inc
+  let b = Box[Int](item: x)
+  let a = b.with(f)
+  f = adder(10)
+  return Int.wrappingAdd(Int.wrappingMul(a, 100), b.with(f))
+}
+
+func chained(k: Int, flag: Bool) Int {
+  let mut f: fn(Int) Int = inc
+  if flag {
+    f = adder(k)
+  }
+  let mut p: fn(Int) Int = dbl
+  if flag {
+    p = move three
+  }
+  let mut fs: List[fn(Int) Int] = List.default()
+  fs.push(move f)
+  fs.push(move p)
+  fs.push(adder(1))
+  let mut out = 0
+  for g in fs {
+    out = Int.wrappingAdd(Int.wrappingMul(out, 100), g(5))
+  }
+  return out
+}
+
+func three(x: Int) Int => 3
+
+func texts(prefix: String) String {
+  let p = copy prefix
+  let mut shout: fn(String) String = plain
+  let a = shout("x")
+  shout = fn[move p](s: String) String => "${p}${s}"
+  let b = Box[String](item: "q")
+  return "${a} ${shout("y")} ${b.with(fn(s) => s.byteCount())}"
+}
+
+func plain(s: String) String => copy s
+
+func lentElement(k: Int) Int {
+  let mut fs: List[fn(Int) Int] = List.of(move inc)
+  fs.push(adder(k))
+  let mut out = 0
+  let mut i = 0
+  while 0 <= i && i < fs.count() {
+    let f = fs[i]
+    out = Int.wrappingAdd(Int.wrappingMul(out, 100), f(k))
+    i = Int.wrappingAdd(i, 1)
+  }
+  return out
+}
+
+func main(console: Console) {
+  console.print("${inLambda(5)}")
+  console.print("${twoLists(4)}")
+  console.print("${shadow(3)}")
+  console.print("${compared(1)}")
+  console.print("${chained(7, true)} ${chained(7, false)}")
+  console.print(texts("pre"))
+  console.print("${lentElement(6)}")
+}

@@ -62,8 +62,10 @@ def elaborate(path: str, src: str) -> Tuple[str, List[dict], Optional[List[int]]
     The source snapshot travels through stdin, while PATH retains package identity
     and diagnostic locations. Generated private calls are never imported as trusted.
     """
+    # a relative path is the caller's, read from the working directory; the corpus tools name a file from the root (D-2327)
+    cwd = None if os.path.exists(path) else ROOT
     r = subprocess.run([FORTISC, "elaborate", "--before-models", "--source-stdin", "--origins", path],
-                       input=src.encode("utf-8"), capture_output=True, cwd=ROOT, timeout=60)
+                       input=src.encode("utf-8"), capture_output=True, cwd=cwd, timeout=60)
     r.stdout, r.stderr = r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
     errs = [json.loads(line) for line in r.stderr.splitlines() if line.startswith("{")]
     records = [e for e in errs if "code" in e]

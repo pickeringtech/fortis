@@ -64,6 +64,13 @@ pub fn threads_started() -> usize {
     STARTED.load(Ordering::Relaxed)
 }
 
+/// Whether every thread the pool has started waits for work.
+#[cfg(test)]
+pub(crate) fn every_thread_is_idle() -> bool {
+    let threads = lock(&THREADS);
+    threads.idle.len() == threads.started
+}
+
 /// Run `job` on an idle pool thread, or on a new one while fewer than `BOUND` have started; the job comes back when
 /// every thread is busy.
 fn spawn(job: Job) -> Result<(), Job> {

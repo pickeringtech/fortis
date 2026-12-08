@@ -1,0 +1,60 @@
+// execute: 127.0.0.1|network.not_allowed|network.unreachable|127.0.0.1|127.0.0.1|network.not_allowed|127.0.0.1|network.not_allowed|network.not_allowed|network.unreachable|network.bad_host|network.bad_host|fail:network.not_allowed
+// requires: runtime
+// covers: LANG-11-07
+// D-1061 (Platform 2.2; X-1359): `allowHosts` gives a `Network` that reaches only the hosts in its list. The list is
+// read when it is given, so changing it afterwards changes nothing; narrowing again keeps the hosts in both lists; the
+// original is unchanged; an entry that is no host is refused; and the failure's record names the host and nothing else.
+import fortis.host { Console, Network }
+import fortis.http.client { Client }
+
+class Settings {
+  hosts: List[String]
+}
+
+try func look(network: Network, hosts: List[String], host: StringView) String {
+  let few = network.allowHosts(hosts) or fail
+  return few.resolve(host) or fail
+}
+
+try func status(client: Client, target: StringView) String {
+  let r = client.get(target) or fail
+  return "${r.status}"
+}
+
+recovers func shown(network: Network, hosts: List[String], host: StringView) String {
+  return look(network, hosts, host) catch e {
+    recover "${e.code}"
+  }
+}
+
+try recovers func main(network: Network, console: Console) {
+  let settings = Settings(hosts: List.of("LOCALHOST.", "api.example.com"))
+  console.print(shown(network, settings.hosts, "localhost"))
+  console.print(shown(network, settings.hosts, "127.0.0.1"))
+  console.print(shown(network, settings.hosts, "api.example.com"))
+
+  let mut hosts: List[String] = List.of("localhost")
+  let few = network.allowHosts(hosts) or fail
+  hosts.clear()
+  hosts.push("example.net")
+  console.print(few.resolve("localhost") or fail)
+  console.print(shown(few, settings.hosts, "localhost"))
+  console.print(shown(few, hosts, "example.net"))
+  console.print(network.resolve("localhost") or fail)
+  console.print(shown(network, List.of(), "localhost"))
+
+  let client = Client.create(few)
+  let elsewhere = status(client, "https://user.example.net/?key=secret") catch e {
+    recover "${e.code}"
+  }
+  console.print(elsewhere)
+  // port 1 of loopback takes no connection, so a listed host is reached for and not found
+  let listed = status(client, "http://localhost:1/") catch e {
+    recover "${e.code}"
+  }
+  console.print(listed)
+
+  console.print(shown(network, List.of("https://user:secret@api.example.com/"), "localhost"))
+  console.print(shown(network, List.of("localhost", "0x7f000001"), "localhost"))
+  console.print(status(client, "http://api.example.com:8080/path?key=secret") or fail)
+}

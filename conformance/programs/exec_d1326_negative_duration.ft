@@ -1,0 +1,33 @@
+// execute: -1000000000|-2000000000 2000000000|-3000000|5000000000|true|-4000000000|0
+// requires: runtime
+// covers: LANG-06-04
+// D-1326: unary minus on a `Duration` builds natively and gives the interpreter's and the VM's value: on a literal, a
+// constant, a parameter, a field, an optional's present value and inside a generic call. (Negating the least count is a
+// defect on every backend: exec_v08r9_duration_negate_defect.ft.)
+import fortis.host { Console }
+
+const back = -3ms
+
+class Window {
+  export width: Duration
+
+  func reversed(self) Duration => -self.width
+}
+
+func negated(d: Duration) Duration => -d
+
+func same[T](x: owned T) T => move x
+
+func main(console: Console) {
+  let negative = -1s
+  console.print("${negative.nanoseconds()}")
+  console.print("${negated(2s).nanoseconds()} ${negated(negated(2s)).nanoseconds()}")
+  console.print("${back.nanoseconds()}")
+  console.print("${(-Window(width: -5s).width).nanoseconds()}")
+  console.print("${Window(width: 1s).reversed() < 0s}")
+  let maybe: Duration? = 4s
+  if maybe != null {
+    console.print("${same(-maybe).nanoseconds()}")
+  }
+  console.print("${(-0s).nanoseconds()}")
+}

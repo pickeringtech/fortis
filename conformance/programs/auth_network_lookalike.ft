@@ -1,0 +1,13 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-11-07
+// X-1359: types are nominal, so a program's own class called `Network`, an authority or not, is not `fortis.host`'s, and
+// no client is made from one.
+import fortis.http.client { Client }
+
+class Network {}
+
+class Wide implements Authority {}
+
+func lookalike() Client => Client.create(Network())                          // reject: E-TYP-040 — main.Network is not host.Network
+
+func otherAuthority(wide: Wide) Client => Client.create(wide)                // reject: E-TYP-040 — Wide is not host.Network

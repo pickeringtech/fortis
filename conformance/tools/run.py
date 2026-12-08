@@ -167,10 +167,10 @@ def try_parse(rec, src, start="module", line_offset=0, block_hole=False):
     it may not await or handle outcomes)."""
     try:
         toks = lexer.lex(src)
+        lexer.limits(toks)          # the parser recurses on nesting: past the quota nothing is parsed (D-2329)
     except lexer.LexError as e:
-        if e.code == "E-LIM-002":
-            record_syntax(e.code, str(e), "PROG-SEC-01", e.line + line_offset, e.col,
-                          {"budget": "nesting depth 256" if "nesting" in str(e) else "2000000 tokens per source file", "operation": "parsing a block hole"})
+        if isinstance(e, lexer.LimitError):
+            record_syntax(e.code, f"{e.message}: the input is not parsed", "PROG-SEC-01", e.line + line_offset, e.col, {"budget": e.budget, "operation": e.operation})
             return False, str(e), e.code, e.line + line_offset, e.col
         corr = None
         if e.code == "E-SYN-001":

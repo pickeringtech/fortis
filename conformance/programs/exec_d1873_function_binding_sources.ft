@@ -1,0 +1,256 @@
+// execute: 3|4|4 15 3|3 8|19|25|6 7|39 23 -1|8 2 2|50 30|4 2|4|11 21 2|9 1|5 42|2|8|0|102|1|2|drop a|3|drop b|3|drop c|end
+// requires: runtime
+// covers: LANG-08-04
+// D-1873: a `let mut` binding given functions of different sources (a named function, a call's result, an owned
+// parameter, another such binding) holds an inline choice of them natively, as one given a closure that captures does
+// (X-1255), with no box. It is called, lent, returned, captured, kept in a class, moved on one path only, given in a
+// loop and a match, widened to `try fn`, over a type parameter, and a `fn mut`; a function it held is destroyed when
+// the next one takes its place.
+import fortis.host { Console }
+
+error Bad {
+  code: "bad"
+}
+
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) {
+    self.console.print("drop ${self.label}")
+  }
+  func show(self) Int => 1
+}
+
+class Slot {
+  f: fn(Int) Int
+  func run(self, x: Int) Int => (self.f)(x)
+}
+
+class Runner[T] {
+  item: T
+
+  func run(self, g: owned fn(T) Int, again: Bool) Int {
+    let mut f = move g
+    if again {
+      f = fn(x: T) Int => 42
+    }
+    return f(self.item)
+  }
+}
+
+func small(x: Int) Int => 3
+func four(x: Int) Int => 4
+func inc(x: Int) Int => Int.wrappingAdd(x, 1)
+func zero() Int => 0
+func length(s: String) Int => s.byteCount()
+
+try func checked(x: Int) Int {
+  if x < 0 {
+    fail Bad()
+  }
+  return x
+}
+
+func pick() fn(Int) Int {
+  return move four
+}
+
+func adder(k: Int) fn(Int) Int {
+  return fn[copy k](x: Int) Int => Int.wrappingAdd(x, k)
+}
+
+func longer(k: Int) fn(String) Int => fn[copy k](s: String) Int => Int.wrappingAdd(s.byteCount(), k)
+
+try func maker(n: Int) fn(Int) Int {
+  if n < 0 {
+    fail Bad()
+  }
+  return fn[copy n](x: Int) Int => Int.wrappingMul(x, n)
+}
+
+func make[T](n: Int) fn(T) Int {
+  return fn[copy n](x: T) Int => n
+}
+
+func counter(start: Int) fn mut() Int {
+  let mut n = start
+  return fn mut[move n]() Int {
+    n = Int.wrappingAdd(n, 1)
+    return n
+  }
+}
+
+func holding(console: Shared[Console], label: String) fn(Int) Int {
+  let t = Token(label: copy label, console: console.retain())
+  return fn[move t](x: Int) Int => Int.wrappingAdd(t.show(), x)
+}
+
+func twice(g: fn(Int) Int, x: Int) Int => g(g(x))
+
+func eat(g: owned fn(Int) Int) Int => g(1)
+
+func returned(n: Int) fn(Int) Int {
+  let mut f = pick()
+  if n == 1 {
+    f = adder(10)
+  } else if n == 2 {
+    f = move small
+  }
+  return f
+}
+
+func parameter(g: owned fn(Int) Int, flag: Bool) Int {
+  let mut f = move g
+  if flag {
+    f = move small
+  }
+  return f(7)
+}
+
+func inLoop(n: Int) Int {
+  let mut f: fn(Int) Int = small
+  let mut sum = 0
+  for i in 0..n {
+    sum = Int.wrappingAdd(sum, f(i))
+    f = adder(i)
+  }
+  return sum
+}
+
+// one source: no choice is needed
+func oneSource() Int {
+  let mut f = adder(1)
+  let a = f(1)
+  f = adder(2)
+  return Int.wrappingAdd(Int.wrappingMul(a, 10), twice(f, 1))
+}
+
+func onePath(flag: Bool) Int {
+  let mut f: fn(Int) Int = small
+  f = adder(5)
+  if flag {
+    return eat(move f)
+  }
+  return f(2)
+}
+
+try func widened() Int {
+  let mut f: try fn(Int) Int = small
+  let a = f(1) or fail
+  f = move checked
+  let b = f(9) or fail
+  return Int.wrappingAdd(Int.wrappingMul(a, 10), b)
+}
+
+try func fallible(n: Int) Int {
+  let mut f: fn(Int) Int = small
+  let a = f(1)
+  f = maker(n) or fail
+  return Int.wrappingAdd(a, f(5))
+}
+
+func inTuple(flag: Bool) (fn(Int) Int, Int) {
+  let mut f: fn(Int) Int = inc
+  if flag {
+    f = adder(7)
+  }
+  return (move f, 1)
+}
+
+func captured(flag: Bool) Int {
+  let mut g: fn(String) Int = length
+  if flag {
+    g = longer(2)
+  }
+  let h = fn[move g](s: String) Int => Int.wrappingMul(g(s), 10)
+  return h("abc")
+}
+
+func inField(flag: Bool) Int {
+  let mut f: fn(Int) Int = inc
+  if flag {
+    f = adder(3)
+  }
+  let s = Slot(f: move f)
+  return s.run(1)
+}
+
+func passedOn() Int {
+  let mut f: fn(Int) Int = inc
+  f = adder(3)
+  let mut g: fn(Int) Int = inc
+  g = move f
+  return g(1)
+}
+
+func matched(n: Int) Int {
+  let mut f: fn(Int) Int = inc
+  match n {
+    0 => {
+      f = adder(10)
+    }
+    1 => {
+      f = adder(20)
+    }
+    _ => {}
+  }
+  return f(1)
+}
+
+func generic[T](x: T, g: owned fn(T) Int, flag: Bool) Int {
+  let mut f = move g
+  if flag {
+    f = make(9)
+  }
+  return f(x)
+}
+
+func destroyed(console: Shared[Console]) {
+  let mut f: fn(Int) Int = inc
+  console.print("${f(0)}")
+  f = holding(console, "a")
+  console.print("${f(1)}")
+  f = holding(console, "b")
+  console.print("${f(2)}")
+  f = move inc
+  console.print("${f(2)}")
+  f = holding(console, "c")
+}
+
+try recovers func main(out: Console) {
+  let console = Shared.create(move out)
+  let mut f: fn(Int) Int = small
+  console.print("${f(1)}")
+  f = pick()
+  console.print("${f(1)}")
+  console.print("${returned(0)(5)} ${returned(1)(5)} ${returned(2)(5)}")
+  console.print("${parameter(adder(1), true)} ${parameter(adder(1), false)}")
+  console.print("${inLoop(4)}")
+  console.print("${oneSource()}")
+  console.print("${onePath(true)} ${onePath(false)}")
+  let w = widened() or fail
+  let n = fallible(4) or fail
+  let o = fallible(-4) or recover -1
+  console.print("${w} ${n} ${o}")
+  let (a, i) = inTuple(true)
+  let (b, j) = inTuple(false)
+  console.print("${a(1)} ${b(1)} ${Int.wrappingAdd(i, j)}")
+  console.print("${captured(true)} ${captured(false)}")
+  console.print("${inField(true)} ${inField(false)}")
+  console.print("${passedOn()}")
+  console.print("${matched(0)} ${matched(1)} ${matched(2)}")
+  console.print("${generic(7, fn(x: Int) Int => 1, true)} ${generic(7, fn(x: Int) Int => 1, false)}")
+  let r = Runner[Int](item: 5)
+  console.print("${r.run(fn(x: Int) Int => x, false)} ${r.run(fn(x: Int) Int => x, true)}")
+  let mut g: fn(Int) Int = inc
+  console.print("${g(1)}")
+  g = make(8)
+  console.print("${g(1)}")
+  let mut c: fn mut() Int = zero
+  console.print("${c()}")
+  c = counter(100)
+  discard c()
+  console.print("${c()}")
+  destroyed(console)
+  console.print("end")
+}

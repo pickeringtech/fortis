@@ -2501,10 +2501,18 @@ class Typer(FutureAnalysis):
             return None
         return next((t for t in tokens(sig.node) if t.text in before), None)
 
-    def insert_marker(self, tok: Token, text: str, kind: str = "add the marker"):
-        """The last record's correction: a marker inserted before the argument (7.5; fortis-types `insert_before`). None
-        on an associated constant, which no marker can be written on (7.2; X-1333)."""
+    def insert_marker(self, tok: Token, text: str, e, path: str):
+        """The last record's correction: a marker inserted before the place (7.5; fortis-types `marker_edit`), or, for a
+        tuple's element (`t.0`, a place spelt `t[0]` after a marker), the place rewritten so the marked form parses
+        (D-1593, D-2075, D-2086). None on an associated constant, which no marker can be written on (7.2; X-1333)."""
+        kind = "add the marker"
         if self.is_const_path((self.records[-1].get("fields") or {}).get("place")):
+            return
+        ts = tokens(e)
+        if ".[" in path and ts and ts[0].line == ts[-1].line:
+            self.records[-1]["correction"] = {"kind": kind, "edits": [{
+                "file": self.dc.file, "line": ts[0].line, "column": ts[0].col, "end_line": ts[0].line,
+                "end_column": ts[-1].col + len(ts[-1].text), "replacement": text + path.replace(".[", "[")}]}
             return
         self.records[-1]["correction"] = {"kind": kind, "edits": [{
             "file": self.dc.file, "line": tok.line, "column": tok.col, "end_line": tok.line, "end_column": tok.col,
@@ -4270,18 +4278,18 @@ class Typer(FutureAnalysis):
             loan_root = self.binding_kind(path, env) in ("param", "editable") and "." not in path
             marker = self.ownership_marker(path, t, tok, loan_root)
             if marker is not None:
-                self.insert_marker(tok, marker)
+                self.insert_marker(tok, marker, e, path)
         elif mode == "editable":
             self.own_err("E-OWN-001", f"argument `{p_name}` is an `editable` parameter: write `editable {path}`", tok, path, "editable marker required", "LANG-07-01")
             if self.editable_root(path, env):       # on an immutable root `editable` is E-OWN-001 again (D-2012)
-                self.insert_marker(tok, "editable ")
+                self.insert_marker(tok, "editable ", e, path)
         elif mode == "from":
             self.own_err("E-OWN-001", f"the result borrows from `{p_name}`: write `alias {path}` (or `editable {path}`) so the kept loan shows at the call", tok, path, "alias marker required", "LANG-07-06")
-            self.insert_marker(tok, "alias ")
+            self.insert_marker(tok, "alias ", e, path)
             return
         elif mode == "loan":
             self.own_err("E-OWN-001", f"`{p_name}` stores a loan: write `alias {path}` or `editable {path}`", tok, path, "alias marker required", "LANG-07-06")
-            self.insert_marker(tok, "alias ")
+            self.insert_marker(tok, "alias ", e, path)
         else:
             self.reserve(path, "alias", tok)       # implicit read loan for the call
 
@@ -10618,7 +10626,8 @@ class Typer(FutureAnalysis):
 
     def log_fields(self, args, env: Env):
         """A log record's named fields, after its message (13; Q8, X-889, X-907): each typed left to right, each name
-        once, each type Encodable (a view judged as what it views), so a secret is never a field at any depth."""
+        once, each type Encodable (a view judged as what it views), so a secret is never a field at any depth. A
+        `fail` has type `Never`, which stands where any type is expected (5.4): no value reaches the record (D-1921)."""
         seen = set()
         for a in args:
             ftok = direct_tokens(a)[0]
@@ -10627,7 +10636,8 @@ class Typer(FutureAnalysis):
                 self.typ("E-TYP-040", f"log field `{ftok.text}` is given twice", ftok, "distinct field names", ftok.text, ftok.text)
             seen.add(ftok.text)
             ft = concrete(strip(ft))
-            if known(ft) and not self.dc.encodable(self.log_field_owned(ft)):
+            never = ft == NEVER and self.dc.is_core_type(ft)
+            if known(ft) and not never and not self.dc.encodable(self.log_field_owned(ft)):
                 shown = ft.show()
                 self.rec("E-TYP-090", f"log field `{ftok.text}: {shown}` is not Encodable; a secret, an authority, a loan, a resource, a closure, a future or a task is never a log field (13)",
                          "LANG-13-04", ftok, {"expected_type": "Encodable", "actual_type": shown, "primary_span": ftok.text})
@@ -10872,7 +10882,10 @@ class Typer(FutureAnalysis):
                 g = root_of(l.owner)
                 if l.holder == root_of(rp) and g in live and g != root_of(rp) and g not in loan_roots:
                     loan_roots.append(g)
-        for l in self.carried:
+        # a call's loan of a trivial value, returned where the result type is trivial, is that value: it ends with the
+        # call that lent it, as it does when a binding receives it first (7.3, 7.6; D-1647)
+        value = self.ret_type is not None and self.dc.is_trivial(self.ret_type) and self.dc.is_trivial(strip(t))
+        for l in [] if value else self.carried:
             # a loan of a binding that owns a part of its value was reported by owned_into_lent, as the function's own
             if (lends or not l.nested) and not (lends and root_of(l.owner) in self.part_owners):
                 loan_roots.append(root_of(l.owner))
@@ -11041,7 +11054,7 @@ class Typer(FutureAnalysis):
             loan_root = self.binding_kind(path, env) in ("param", "editable") and "." not in path
             marker = self.ownership_marker(path, t, tokens(e)[0], loan_root, prefer_copy=True)
             if marker is not None:
-                self.insert_marker(tokens(e)[0], marker)
+                self.insert_marker(tokens(e)[0], marker, e, path)
 
     def branch_infer(self, e, env: Env) -> Type:
         """A `give` or `recover` value: typed as before; when the branch's target type is known (an expected type, or

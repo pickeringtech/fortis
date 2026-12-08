@@ -19,6 +19,7 @@ pub mod dispatch;
 #[forbid(unsafe_code)]
 pub mod data;
 pub mod decimal;
+pub mod egress;
 pub mod failure;
 pub mod float;
 mod grapheme_data;

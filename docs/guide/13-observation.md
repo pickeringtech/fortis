@@ -332,6 +332,51 @@ A log statement has the `io` effect, like `report`, so a `pure` function cannot 
 `report e`; a log is for what is not a failure, such as a fallback taken, progress or a summary. `log` is not a
 keyword: a program that already names something `log` keeps it, and there `log.info(...)` is an ordinary call.
 
+### One record, two readers
+
+A person reads a sentence. An agent or a log collector reads fields. Both come from the same record, so neither is
+parsed out of the other (LR 13, LR 10.6). This program charges two orders, and the second is declined:
+
+```fortis
+// accept (exit status 1)
+error Declined {
+  code: "payment.declined"
+  payload { order: Int, reason: String }
+}
+
+try func charge(order: Int, pence: Int) Int fails Declined {
+  if pence > 5000 {
+    fail Declined(order: order, reason: "over the limit")
+  }
+  log.info("charged", order: order, pence: pence)
+  return pence
+}
+
+try func main() {
+  discard charge(41, 1250) or fail
+  discard charge(42, 9900) or fail
+}
+```
+
+Save it as `pay.ft`, without its `// accept` line. `fortis run --format text pay.ft` writes this to standard error:
+
+```text
+info: charged (order: 41, pence: 1250)
+failure payment.declined in charge at pay.ft:8 (order: 42, reason: over the limit)
+```
+
+`fortis run --format json pay.ft` writes the same two records as JSON, one to a line:
+
+```json
+{"fields": {"order": "41", "pence": "1250"}, "function": "charge", "kind": "log", "level": "info", "message": "charged", "rule": "LANG-13-04"}
+{"annotations": [], "cause": [], "code": "payment.declined", "kind": "runtime-failure", "message": "", "origin": {"file": "pay.ft", "function": "charge", "line": 8, "module": "main"}, "payload": {"order": "42", "reason": "over the limit"}, "reported_by": "main", "rule": "LANG-10-07"}
+```
+
+The log has its level, its message, the function that wrote it and each field by name. The failure has its code, where it
+began, its payload and who reported it; nobody has to pick `42` out of a sentence. `--format` chooses the form. Without
+it, `fortis check` and `fortis run` write text on a terminal and JSON on a pipe. On a terminal the parts of a record have
+colours, which follow the terminal's theme. `NO_COLOR=1` turns them off, and a file or a pipe never has them.
+
 ## What the compiler adds
 
 Source never writes an activation's start, end, duration or outcome class: the compiler generates them, so they

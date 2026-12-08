@@ -1,0 +1,66 @@
+// No request supplies an authority (LR 11.6; D-2346). The checkers refuse a codec for one at any depth, and they read an
+// endpoint's parameter that is itself one as the server's to give, so no codec is asked of it: whatever a request sends for it
+// is answered 422. The same class without the authority is read, beside it.
+import fortis.host { Network }
+import fortis.http.client { Client, Header }
+import fortis.http.server { PublicApi, get, operations, post }
+
+export class Admin implements Authority {
+  export name: String
+}
+
+export class Person derive Codec {
+  export name: String
+}
+
+export class Desk {
+  open: Bool
+
+  @get("/admin")
+  export PublicApi func admin(self, admin: Admin) String => copy admin.name
+
+  @get("/person")
+  export PublicApi func person(self, person: Person) String => copy person.name
+
+  @get("/perhaps")
+  export PublicApi func perhaps(self, admin: Admin?) Bool => admin != null
+
+  @post("/admin")
+  export PublicApi func sent(self, admin: Admin) String => copy admin.name
+
+  @post("/person")
+  export PublicApi func sentPerson(self, person: Person) String => copy person.name
+
+  @post("/beside")
+  export PublicApi func beside(self, note: String, admin: Admin) String => copy admin.name
+}
+
+application Office {
+  state: Desk
+  routes: [Desk.admin, Desk.person, Desk.perhaps, Desk.sent, Desk.sentPerson, Desk.beside, operations]
+}
+
+try func main(network: Network) {
+  Office.run(network, state: Desk(open: true)) or fail
+}
+
+try func posted(client: Client, path: StringView, body: StringView) Int {
+  let answer = client.send("POST", path, List.of(Header.of("Content-Type", "application/json")), body) or fail
+  return answer.status
+}
+
+test "no request supplies an authority" (network: Network) {
+  let server = Office.start(network, state: Desk(open: true))
+  let client = server.client()
+  expect client.get("/person?person=%7B%22name%22:%22boss%22%7D").status == 200
+  expect client.get("/admin?admin=%7B%22name%22:%22boss%22%7D").status == 422
+  expect client.get("/admin?admin=null").status == 422
+  expect client.get("/admin").status == 422
+  expect client.get("/perhaps").body == "false"
+  expect client.get("/perhaps?admin=%7B%22name%22:%22boss%22%7D").status == 422
+  expect posted(client, "/person", "{\"name\":\"boss\"}") == 200
+  expect posted(client, "/admin", "{\"name\":\"boss\"}") == 422
+  expect posted(client, "/admin", "{\"admin\":{\"name\":\"boss\"}}") == 422
+  expect posted(client, "/beside", "{\"note\":\"n\",\"admin\":{\"name\":\"boss\"}}") == 422
+  expect posted(client, "/beside", "{\"note\":\"n\"}") == 422
+}

@@ -1,0 +1,79 @@
+// accept
+// execute: once 1 2|method 3 four|record 5 6|class 7 8|converted 9|coalesced 10 11|outcome 12 13|part 14|place 16 17|loop 18|loop 19|call 20
+// requires: runtime
+// covers: LANG-03-03, LANG-07-01
+// D-1843, LR 3.2, 5.1: `let Pattern = move place` is tried first and wins only where the place ends the statement.
+// Where the marker is on a call, a conversion, a `??` or an `or fail`, the statement is the destructuring of that
+// expression's fresh value, and a `for` header reads `move place` the same way. The production parser stopped at the
+// place and refused each of these with E-SYN-002.
+import fortis.host { Console }
+
+class Crate {
+  n: Int
+  name: String
+
+  func open(owned self) (Int, String) {
+    let Crate(n: n, name: name) = move self
+    return (n, move name)
+  }
+
+  func halves(owned self) Halves => Halves(left: self.n, right: 8)
+
+  func parts(owned self) List[Int] => List.of(self.n, 19)
+}
+
+class Halves {
+  left: Int
+  right: Int
+}
+
+class Label {
+  text: Int
+
+  convert from Crate(owned c) => Label(text: c.n)
+}
+
+try func both() (Int, Int) => (12, 13)
+
+try func outcome() String {
+  let held = both()
+  let (a, b) = move held or fail
+  return "${a} ${b}"
+}
+
+try func main(console: Console) {
+  let p = fn once() (Int, Int) => (1, 2)
+  let (a, b) = move p()
+  console.print("once ${a} ${b}")
+  let c = Crate(n: 3, name: "four")
+  let (n, name) = move c.open()
+  console.print("method ${n} ${name}")
+  let make = fn once() { x: Int, y: Int } => { x: 5, y: 6 }
+  let { x: x, y: y } = move make()
+  console.print("record ${x} ${y}")
+  let d = Crate(n: 7, name: "d")
+  let Halves(left: l, right: r) = move d.halves()
+  console.print("class ${l} ${r}")
+  let e = Crate(n: 9, name: "e")
+  let Label(text: text) = move e as Label
+  console.print("converted ${text}")
+  let none: (Int, Int)? = null
+  let (f, g) = move none ?? (10, 11)
+  console.print("coalesced ${f} ${g}")
+  let h = outcome() or fail
+  console.print("outcome ${h}")
+  let i = Crate(n: 14, name: "i")
+  let (j, _) = move i.open()
+  console.print("part ${j}")
+  let t = (16, 17)
+  let (u, v) = move t
+  console.print("place ${u} ${v}")
+  let box = Crate(n: 18, name: "box")
+  for item in move box.parts() {
+    console.print("loop ${item}")
+  }
+  let list = fn once() List[Int] => List.of(20)
+  for item in move list() {
+    console.print("call ${item}")
+  }
+}

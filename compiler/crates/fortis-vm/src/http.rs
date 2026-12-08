@@ -59,6 +59,7 @@ pub fn routes(app: &HttpApp) -> Vec<Route> {
                         "int" => Scalar::Int,
                         "bool" => Scalar::Bool,
                         "text" => Scalar::Text,
+                        "never" => Scalar::Never,
                         _ => Scalar::Json,
                     },
                     optional: p.optional,
@@ -723,6 +724,8 @@ mod host {
         let mut settings = Settings::new(port as u16, deadline);
         // where it listens (X-950): the call's address, loopback for a test's `Network`
         let loopback = matches!(a[0].deref(), Value::Cap(c) if matches!(c.state.borrow().get("loopback"), Some(Value::Bool(true))));
+        // the hosts it was narrowed to, which a started server's client keeps (X-1359); serving does not read them
+        let hosts = crate::intrinsics::hosts_value(crate::intrinsics::network_hosts(&a[0])?.as_ref());
         let named = match a.get(9).map(Value::deref) {
             Some(Value::Str(s)) | Some(Value::Scalar(s)) => s.to_string(),
             _ => "127.0.0.1".to_string(),
@@ -829,7 +832,7 @@ mod host {
         let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as i128;
         let bound = server.port() as i128;
         running().lock().unwrap_or_else(|e| e.into_inner()).insert(id, (server, evaluator));
-        Ok(Value::Obj(shared(Obj::new(Rc::from("RunningServer"), vec![(Rc::from("server"), Value::Int(id)), (Rc::from("port"), Value::Int(bound)), (Rc::from("tls"), Value::Bool(secure))]))))
+        Ok(Value::Obj(shared(Obj::new(Rc::from("RunningServer"), vec![(Rc::from("server"), Value::Int(id)), (Rc::from("port"), Value::Int(bound)), (Rc::from("tls"), Value::Bool(secure)), (Rc::from("hosts"), hosts)]))))
     }
 }
 

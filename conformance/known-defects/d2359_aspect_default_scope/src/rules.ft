@@ -1,0 +1,13 @@
+import fortis.host { Console }
+
+export const most = 5
+
+export aspect capped(label: StringView, limit: Int = most) {
+  needs console: Console
+  before {
+    console.print("${label} ${limit}")
+  }
+}
+
+@capped("inside")
+export func own(console: Console) Int => 1

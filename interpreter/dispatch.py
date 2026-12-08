@@ -239,7 +239,7 @@ def scalar_json(scalar: str, text: str) -> Optional[str]:
         return text if text in ("true", "false") else None
     if scalar == "text":
         return jsonwire.codec.json_string(text)
-    return text
+    return None if scalar == "never" else text
 
 
 @dataclass
@@ -401,6 +401,8 @@ def handle(host: Host, index: int, route: Route, req: Request, segs: List[str], 
             if p.optional:
                 args.append(Absent())
                 continue
+            return problem(422, "codec.invalid", rid, p.name)
+        if p.scalar == "never":                      # an authority, which no request supplies (LR 11.6; D-2346)
             return problem(422, "codec.invalid", rid, p.name)
         try:
             args.append(h.decode(index, pi, text, p.lenient))

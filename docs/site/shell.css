@@ -1,0 +1,74 @@
+/* What the website gives every page of the documentation (website/src/site.css), for the offline site: the same colours and typefaces, where the
+   reader has them, with nothing fetched; the header and the footer. A test holds every rule here to the website's. */
+:root {
+  color-scheme: light;
+  --header: 64px;
+  --ground: #f4f6f8; --panel: #ffffff; --ink: #142941; --muted: #4d6076; --accent: #24588c; --rule: #cdd7e2;
+  --navy: #142941; --button: #142941; --button-ink: #ffffff; --focus: #9c510c;
+  --code-bg: #ffffff; --code-bar: #eaeff5; --code-no: #64748a; --mark: #fdf0da; --mark-ink: #7d430b; --mark-edge: #d98f35;
+  --refused: #b3261e;
+  --display: "Zilla Slab", Georgia, serif;
+  --body: "Instrument Sans", "Segoe UI", system-ui, sans-serif;
+  /* movement: one curve, three lengths */
+  --ease: cubic-bezier(.2, .7, .2, 1); --quick: 140ms; --calm: 260ms; --slow: 520ms;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --ground: #0b1522; --panel: #111f32; --ink: #e4edf7; --muted: #acbed4; --accent: #9ac4f2; --rule: #2b3f58;
+  --navy: #12253c; --button: #a6cdf6; --button-ink: #10253c; --focus: #efc58d;
+  --code-bg: #0d1a2b; --code-bar: #15273d; --code-no: #8497ae; --mark: #33302b; --mark-ink: #f0c68e; --mark-edge: #efc58d;
+  --refused: #f08a80;
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #0b1522; --panel: #111f32; --ink: #e4edf7; --muted: #acbed4; --accent: #9ac4f2; --rule: #2b3f58;
+  --navy: #12253c; --button: #a6cdf6; --button-ink: #10253c; --focus: #efc58d;
+  --code-bg: #0d1a2b; --code-bar: #15273d; --code-no: #8497ae; --mark: #33302b; --mark-ink: #f0c68e; --mark-edge: #efc58d;
+  --refused: #f08a80;
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: calc(var(--header) + env(safe-area-inset-top, 0px) + 16px); }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.6 var(--body); overflow-wrap: break-word; }
+.wrap { max-width: 1400px; margin-inline: auto; padding-inline: max(clamp(16px, 3vw, 40px), env(safe-area-inset-left, 0px)) max(clamp(16px, 3vw, 40px), env(safe-area-inset-right, 0px)); }
+a { color: var(--accent); text-underline-offset: .2em; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+button, select { font: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 600; font-variant-numeric: lining-nums; text-wrap: balance; }
+code, pre { font-family: var(--mono); font-variant-ligatures: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: fixed; left: 16px; top: -100px; z-index: 60; background: var(--panel); color: var(--ink); padding: 12px; }
+.skip:focus { top: 12px; }
+[hidden]:not([hidden="until-found"]) { display: none !important; }
+.bar { position: sticky; top: 0; z-index: 40; padding-top: env(safe-area-inset-top, 0px); background: var(--ground); border-bottom: 1px solid var(--rule); }
+.bar .wrap { display: flex; align-items: center; gap: 28px; min-height: var(--header); }
+.brand { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); font: 700 26px/1 var(--display); text-decoration: none; }
+.bar nav { display: flex; align-items: center; gap: 4px; margin-left: 12px; font-size: 16px; }
+.bar nav a { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 12px; color: var(--ink); text-decoration: none; }
+.bar nav .docs-link { font-weight: 600; }
+.bar nav a { position: relative; }
+.bar nav a::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 8px; height: 2px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform var(--calm) var(--ease); }
+.bar nav a:is(:hover, :focus-visible)::after, .bar nav a[aria-current]::after { transform: scaleX(1); }
+.theme { display: none; align-items: center; gap: 8px; margin-left: auto; color: var(--muted); font-size: 14px; }
+.js .theme { display: flex; }
+.theme select { min-height: 40px; padding: 6px 34px 6px 12px; border: 1px solid var(--rule); border-radius: 6px; color: var(--ink); -webkit-appearance: none; appearance: none; cursor: pointer;
+  background: linear-gradient(45deg, transparent 50%, currentColor 50%) calc(100% - 18px) 52% / 6px 6px no-repeat, linear-gradient(135deg, currentColor 50%, transparent 50%) calc(100% - 12px) 52% / 6px 6px no-repeat, var(--panel); }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 22px; border: 1px solid var(--button); border-radius: 6px; background: var(--button); color: var(--button-ink); font-weight: 600; text-decoration: none; transition: transform var(--quick) var(--ease); }
+.button:hover { text-decoration: underline; transform: translateY(-2px); }
+.button:active { transform: translateY(0) scale(.98); }
+.foot { padding-block: 32px calc(32px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--rule); background: var(--ground); color: var(--muted); font-size: 15px; }
+.foot .wrap { display: grid; gap: 14px; }
+.foot p { margin: 0; }
+@view-transition { navigation: auto; }
+.bar { view-transition-name: bar; }
+::view-transition-group(bar) { z-index: 10; }
+::view-transition-old(root) { animation: page-out var(--quick) ease both; }
+::view-transition-new(root) { animation: page-in var(--calm) var(--ease) both; }
+@keyframes page-out { to { opacity: 0; } }
+@keyframes page-in { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) {
+  @view-transition { navigation: none; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}

@@ -4,8 +4,8 @@
   "normative": "Language Reference 11.6, 15",
   "adapter": "compiler/crates/fortis-native/src/host.rs",
   "handle": {
-    "representation": "a zero-sized Copy struct with a private constructor (Appendix C.1)",
-    "ownership": "carries no state, so a copy is the capability itself; a future that holds one owns it and may be detached",
+    "representation": "a Copy struct with a private constructor (Appendix C.1): whether it is a test's, limited to loopback, and a reference to the list of hosts `allowHosts` narrowed it to, or none",
+    "ownership": "a copy is the same authority; `allowHosts` returns a narrower one and never widens, and its list lives for the program, equal lists once; a future that holds one owns it and may be detached",
     "created_by": "Host.capabilities(), called once by main (11.6); every other handle of this type is derived from that one"
   },
   "operations": {
@@ -22,9 +22,27 @@
         "io"
       ],
       "failures": [
+        "network.not_allowed",
         "network.unreachable"
       ],
-      "allocation": "the result text; the failure value with its `host` field when the host is not localhost",
+      "allocation": "the result text; the failure value with its `host` field when the host is not localhost or not in the list",
+      "cancellation": "not a cancellation point: the operation completes; a cancellation of the task is observed at its next await (12.4)"
+    },
+    "allowHosts": {
+      "ownership": {
+        "receiver": "the handle by value (a Copy handle: copied, never consumed)",
+        "hosts": "a read loan for the call; its entries are read and not retained",
+        "result": "a Network by value (a Copy handle)"
+      },
+      "effects": [
+        "alloc",
+        "fail",
+        "io"
+      ],
+      "failures": [
+        "network.bad_host"
+      ],
+      "allocation": "the list of hosts, kept for the program the first time it is given; the failure value with its `index` field when an entry is no host",
       "cancellation": "not a cancellation point: the operation completes; a cancellation of the task is observed at its next await (12.4)"
     }
   },

@@ -1,0 +1,80 @@
+// accept
+// execute: left|after|right|failed|left|after|right|caught|job 1|job 2|third|after
+// requires: runtime
+// covers: LANG-03-03, LANG-05-01
+// D-2312, LR 3.2, 5.2: a statement that starts with `if` is the conditional statement only where its last block ends the
+// statement. Where an operator, a handler or a call follows, it is the expression that operator takes, as after `let`.
+// The production parser stopped at the block and refused each of these with E-SYN-002 or E-SYN-000.
+import fortis.host { Console }
+
+error Bad {
+  code: "run.bad"
+  message: "bad"
+}
+
+try func left(console: Console) {
+  console.print("left")
+}
+
+try func right(console: Console) {
+  console.print("right")
+  fail Bad()
+}
+
+try func third(console: Console) {
+  console.print("third")
+}
+
+try func either(console: Console, c: Bool) {
+  if c { give left(console) } else { give right(console) } or fail
+  console.print("after")
+}
+
+recovers func handled(console: Console, c: Bool) {
+  if c { give left(console) } else { give right(console) } catch e {
+    console.print("caught")
+    return
+  }
+  console.print("after")
+}
+
+try func chain(console: Console, n: Int) {
+  if n == 1 {
+    give left(console)
+  } else if n == 2 {
+    give right(console)
+  } else {
+    give third(console)
+  }
+    or fail
+  console.print("after")
+}
+
+class Job {
+  n: Int
+
+  func run(self, console: Console) {
+    console.print("job ${self.n}")
+  }
+}
+
+func method(console: Console, c: Bool) {
+  if c { give Job(n: 1) } else { give Job(n: 2) }.run(console)
+}
+
+recovers func tried(console: Console, c: Bool) {
+  either(console, c) catch e {
+    console.print("failed")
+    return
+  }
+}
+
+try recovers func main(console: Console) {
+  tried(console, true)
+  tried(console, false)
+  handled(console, true)
+  handled(console, false)
+  method(console, true)
+  method(console, false)
+  chain(console, 3) or fail
+}

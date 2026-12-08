@@ -36,6 +36,19 @@ def judge(host, tier, reports, head=HEAD):
     return rec.judge_host(host, tier, reports, head, INVENTORY)
 
 
+class Library(unittest.TestCase):
+    def test_only_a_directory_is_a_package(self):
+        # PROG-FND-07 is held when the library holds the core package alone: its README is no kit, another directory is
+        os.makedirs(SCRATCH, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=SCRATCH) as folder:
+            os.mkdir(os.path.join(folder, "fortis"))
+            write(os.path.join(folder, "README.md"), "# The library\n")
+            self.assertEqual(rec.library_packages(folder), ["fortis"])
+            os.mkdir(os.path.join(folder, "acme.kit"))
+            self.assertEqual(rec.library_packages(folder), ["acme.kit", "fortis"])
+        self.assertEqual(rec.library_packages(os.path.join(rec.ROOT, "library")), ["fortis"])
+
+
 class Hosts(unittest.TestCase):
     def test_the_hosts_of_x1348(self):
         self.assertEqual(rec.TIER1, {"linux-x86_64": "full", "linux-arm64": "quick", "macos-arm64": "build"})

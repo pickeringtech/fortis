@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: d2292
+version: 1.0.0
+entry: main
+exports: []
+dependencies:
+  fortis: "1.0"

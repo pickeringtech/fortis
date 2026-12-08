@@ -1,14 +1,13 @@
 // reject: E-TYP-090, E-TYP-040 (at the marked lines)
 // covers: LANG-06-07
 // D-242, 6.9, 6.10: `derive Default` unfolds a newtype to its representation, at any depth, before it decides
-// whether a field without an initialiser has a default. The prelude's `Array` and `OrderedMap` have none that
-// every backend builds, written directly or behind a newtype, and they are known by their declaration: a class of
-// the program named `Array` has a default only if it declares one. Both checkers accepted the newtypes and
-// `OrderedMap`, and then no backend could build the value. `FixedList` and `FixedMap` now have one (X-1178;
-// D-1653): exec_fixed_derived_default.ft.
+// whether a field without an initialiser has a default. The prelude's `Array` has none, written directly or behind a
+// newtype, and it is known by its declaration: a class of the program named `Array` has a default only if it declares
+// one. `FixedList`, `FixedMap` and `OrderedMap` have one (X-1178, D-1653, D-1648): exec_fixed_derived_default.ft and
+// exec_ordered_map_derived_default.ft. An `OrderedMap` whose key has no order is refused as a type (6.7).
 type Cells = Array[Int, 2]                   // reject: E-TYP-040 — the module's own `Array` takes no type arguments (X-1319)
 type Deeper = Cells
-type Index = OrderedMap[String, Int]
+type Index = Plain
 type Id = Int<1..>
 
 class Grid derive Default {                  // reject: E-TYP-090 — a newtype of an Array has no default
@@ -19,12 +18,16 @@ class Nested derive Default {                // reject: E-TYP-090 — nor has a 
   cells: Deeper
 }
 
-class Catalogue derive Default {             // reject: E-TYP-090 — a newtype of an OrderedMap
+class Plain {
+  n: Int
+}
+
+class Catalogue derive Default {             // reject: E-TYP-090
   index: Index
 }
 
-class Ledger derive Default {                // reject: E-TYP-090 — an OrderedMap
-  index: OrderedMap[String, Int]
+class Ledger derive Default {                // reject: E-TYP-090
+  index: OrderedMap[Plain, Int]
 }
 
 class Account derive Default {               // reject: E-TYP-090 — a newtype of a refinement that excludes 0

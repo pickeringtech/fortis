@@ -877,7 +877,7 @@ pub fn main(args: &[String], as_json: bool, refusal: fn(&Path) -> Option<Record>
             return ExitCode::from(2);
         }
     };
-    let emit = |record: &Record| println!("{}", if as_json { record.to_json_line() } else { record.render_text() });
+    let emit = |record: &Record| println!("{}", if as_json { record.to_json_line() } else { crate::coloured(record.render_text(), false) });
     if let Some(record) = options.directory.as_deref().and_then(|d| refusal(Path::new(d))) {
         emit(&record);
         return ExitCode::FAILURE;

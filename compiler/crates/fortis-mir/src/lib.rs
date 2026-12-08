@@ -44,6 +44,11 @@ fn build_package_with(dir: &std::path::Path, search: &std::path::Path, lib: &bui
     let declared: Vec<(String, std::collections::BTreeSet<String>)> =
         ps.packages.iter().flat_map(|(_, q)| q.modules.iter().map(move |(mpath, m)| (format!("{}/{}.{}", q.identity(), q.name, mpath), declared_types(m)))).collect();
     lib.qualify = names::Qualify::of(declared.iter().map(|(i, t)| (i.as_str(), t.clone())));
+    // the runtimes know a kit's types by their own names, so a module's type of one of those names is named apart (D-2345);
+    // an observation's name is its schema's and its metric's too, and no kit's type is one
+    let own = || ps.packages.iter().filter(|(_, q)| q.name != "fortis").flat_map(|(_, q)| q.modules.values());
+    let kits = imported_kit_types(own());
+    lib.qualify.types.extend(own().filter_map(|m| m.parsed.as_ref()).flat_map(|p| types_of(p, false)).filter(|t| kits.contains(t)));
     let lib = &lib;
     let root_key = ps.root_key.clone();
     let root_identity = ps.root().identity();
@@ -120,15 +125,37 @@ fn build_package_with(dir: &std::path::Path, search: &std::path::Path, lib: &bui
     Ok(out)
 }
 
+/// The types of every kit (reference/library/kits) that one of the modules imports, whole or by member, or that such a kit
+/// imports itself.
+fn imported_kit_types<'m>(modules: impl Iterator<Item = &'m fortis_names::project::Module>) -> std::collections::BTreeSet<String> {
+    let imports = |p: &fortis_syntax::Parsed| -> Vec<String> {
+        fortis_syntax::view::imports(fortis_syntax::view::N::new(&p.root, &p.toks)).iter().map(|i| i.path.join(".")).filter(|p| p.starts_with("fortis.")).collect()
+    };
+    let kits = fortis_names::library::repo_root().join("reference").join("library").join("kits");
+    let mut todo: Vec<String> = modules.filter_map(|m| m.parsed.as_ref()).flat_map(|p| imports(p)).collect();
+    let (mut seen, mut out) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+    while let Some(path) = todo.pop() {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let Some(kit) = std::fs::read_to_string(kits.join(format!("{path}.ft"))).ok().and_then(|text| fortis_syntax::parse_module(&text).ok()) else { continue };
+        todo.extend(imports(&kit));
+        out.extend(types_of(&kit, true));
+    }
+    out
+}
+
 /// The names of the types a module declares.
 fn declared_types(m: &fortis_names::project::Module) -> std::collections::BTreeSet<String> {
+    m.parsed.as_ref().map(|p| types_of(p, true)).unwrap_or_default()
+}
+
+fn types_of(parsed: &fortis_syntax::Parsed, observations: bool) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
-    if let Some(parsed) = &m.parsed {
-        for d in fortis_syntax::view::declarations(fortis_syntax::view::N::new(&parsed.root, &parsed.toks)) {
-            if matches!(d.kind, "class" | "enum" | "error" | "interface" | "mixin" | "observation" | "type") {
-                if let Some(n) = d.name {
-                    out.insert(n);
-                }
+    for d in fortis_syntax::view::declarations(fortis_syntax::view::N::new(&parsed.root, &parsed.toks)) {
+        if matches!(d.kind, "class" | "enum" | "error" | "interface" | "mixin" | "type") || observations && d.kind == "observation" {
+            if let Some(n) = d.name {
+                out.insert(n);
             }
         }
     }

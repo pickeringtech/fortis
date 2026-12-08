@@ -1,6 +1,0 @@
-// D-1326: both checkers accept; native Rust compilation refuses unary minus on Duration.
-import fortis.host { Console }
-func main(console: Console) {
-  let negative = -1s
-  console.print("${negative.nanoseconds()}")
-}

@@ -107,7 +107,7 @@ esac
             r = subprocess.run(["bash", "-c", textwrap.dedent(step)], capture_output=True, text=True, timeout=30, encoding="utf-8",
                                # the step's own variables alone, never those of the job the suite runs in (D-2278)
                                env=dict(PATH=f"{stubs}{os.pathsep}{os.environ['PATH']}", GITHUB_OUTPUT=str(output),
-                                        GITHUB_SHA="abc", GITHUB_REPOSITORY="o/r", WANTED="v1.0.0-rc.2", **env))
+                                        GITHUB_SHA="abc", GITHUB_REPOSITORY="o/r", **(dict(WANTED="v1.0.0-rc.2") | env)))
             got = re.findall(r"^gate=(\w+)$", output.read_text(encoding="utf-8"), re.M)
         return r.returncode, got, r.stdout + r.stderr
 
@@ -124,6 +124,34 @@ esac
         for runs in ("", "workflow_dispatch master"):
             code, got, _ = self.guard(RUNS=runs, **release)
             self.assertEqual((code, got), (1, []))
+
+    @unittest.skipUnless(os.name == "posix", "runs the workflow's bash step with stand-in commands")
+    def test_a_release_is_never_published_from_its_first_candidate(self):
+        # X-1353: the first candidate runs on the owner's machines alone
+        code, got, said = self.guard(GUARDED="true", TAG="v1.0.1", TAGS="v1.0.1-rc.1", NEWEST="v1.0.1-rc.1", RUNS="push v1.0.1-rc.1", WANTED="v1.0.1-rc.1")
+        self.assertEqual((code, got), (1, []))
+        self.assertIn("ran on the owner's machines alone", said)
+
+    def test_the_owners_machines_take_the_first_candidate_and_rehearsals_alone(self):
+        # X-1353: which runner, by one expression; the public repository's is always GitHub's
+        runner = re.search(r"^      runner: \$\{\{ (.*) \}\}$", self.jobs["guard"], re.M).group(1)
+        self.assertEqual(runner, "github.repository == 'pickeringtech/fortis-internal' && (inputs.runners == 'own' || (github.event_name == 'push' && "
+                                 "github.ref_type == 'tag' && endsWith(github.ref_name, '-rc.1'))) && 'fortis-linux-x64' || 'ubuntu-24.04'")
+        # a candidate never takes a rehearsal's run: its title says where it ran
+        self.assertIn("run-name: ${{ inputs.runners == 'own' && 'Release, on own machines' || 'Release' }}\n", self.text)
+        self.assertIn('(.display_title | contains("own machines") | not)', self.jobs["guard"])
+        for job, body in self.jobs.items():
+            if "runs-on:" in body:
+                # the build has a runner of its own there, so that it never waits behind the jobs that wait for it
+                own = ("needs.guard.outputs.runner == 'fortis-linux-x64' && 'fortis-linux-x64-build' || 'ubuntu-24.04'" if job == "build"
+                       else "needs.guard.outputs.runner")
+                chosen = f"runs-on: ${{{{ {own} }}}}" in body
+                # the jobs of a few seconds, and those that publish, stay on GitHub's
+                self.assertEqual(chosen, job not in ("guard", "end-to-end", "tier1-evidence", "full", "github-release"), job)
+            # the owner's containers have no sudo, and need none
+            for step in body.split("\n      - ")[1:]:
+                if "sudo " in step:
+                    self.assertIn("needs.guard.outputs.runner == 'ubuntu-24.04'", step, job)
 
     def test_a_held_candidate_still_needs_the_tier1_evidence(self):
         full, evidence = self.jobs["full"], self.jobs["tier1-evidence"]

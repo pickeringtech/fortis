@@ -1376,10 +1376,23 @@ fn payload_callables(prog: &Program, fns: &mut BTreeSet<String>, tys: &mut BTree
     errors
 }
 
-/// D-1852: a future chosen by an `if` or a `match` expression whose branches make different futures has no one Rust
-/// type (each state machine is its own); `return` from each branch is lowered as a choice (D-1617), an expression is
-/// refused by name. Branches that make the same future (one function, one shape) build as before.
-fn chosen_futures(prog: &Program, fns: &BTreeSet<String>) -> Vec<LowerError> {
+/// The futures an `if` or a `match` expression chooses between, each with its place among them, when its branches make
+/// different futures (each state machine is its own Rust type): every one is lowered as its place in the nest of inline
+/// choices a future returned from several `return`s has (D-1617; D-1852). By the expression's address. An expression
+/// whose branches make the same future (one function, one shape) has one type and is not here.
+pub(crate) fn future_items(body: &Block) -> std::collections::HashMap<usize, (usize, usize)> {
+    let mut out = std::collections::HashMap::new();
+    visit_block(body, &mut |e| {
+        if let Some(given) = chosen_futures(e) {
+            let n = given.len();
+            out.extend(given.into_iter().enumerate().map(|(i, x)| (x as *const Expr as usize, (i, n))));
+        }
+    });
+    out
+}
+
+/// The branches' values of an `if` or `match` expression that chooses between different futures; None for any other.
+fn chosen_futures(e: &Expr) -> Option<Vec<&Expr>> {
     fn shape(e: &Expr) -> String {
         match &e.kind {
             ExprKind::Temp { value, .. } => shape(value),
@@ -1397,32 +1410,47 @@ fn chosen_futures(prog: &Program, fns: &BTreeSet<String>) -> Vec<LowerError> {
             _ => format!("{:?}", std::mem::discriminant(&e.kind)),
         }
     }
-    fn gives(b: &Block, out: &mut Vec<String>) {
-        visit_block_with(b, &mut |_| {}, &mut |s| { if let StmtKind::Give(v) = &s.kind { out.push(shape(v)); } });
+    if name_of(strip(&e.ty)) != Some("Future") {
+        return None;
     }
-    let mut errors = Vec::new();
-    for f in prog.functions.iter().filter(|f| fns.contains(&f.name)) {
-        let Some(body) = &f.body else { continue };
-        visit_block(body, &mut |e| {
-            if name_of(strip(&e.ty)) != Some("Future") { return; }
-            let mut arms = Vec::new();
-            match &e.kind {
-                ExprKind::If { then, els, .. } => { gives(then, &mut arms); gives(els, &mut arms); }
-                ExprKind::Match { arms: ms, .. } => for a in ms {
-                    match &a.body { ArmBody::Expr(x) => arms.push(shape(x)), ArmBody::Block(b) => gives(b, &mut arms) }
-                },
-                _ => return,
-            }
-            arms.sort();
-            arms.dedup();
-            if arms.len() > 1 {
-                errors.push(LowerError { function: f.name.clone(), line: e.line, message: format!(
-                    "`{}` chooses a future with an `if` or `match` expression whose branches make different futures: native code has no one type for them (D-1852); `return` the future from each branch instead",
-                    f.label) });
-            }
-        });
+    let mut given = Vec::new();
+    match &e.kind {
+        ExprKind::If { then, els, .. } => {
+            own_gives(then, &mut given);
+            own_gives(els, &mut given);
+        }
+        ExprKind::Match { arms, .. } => arms.iter().for_each(|a| match &a.body {
+            ArmBody::Expr(x) => given.push(x),
+            ArmBody::Block(b) => own_gives(b, &mut given),
+        }),
+        _ => return None,
     }
-    errors
+    // a branch that leaves (`fail`, `return`) makes no future
+    given.retain(|x| name_of(&x.ty) != Some("Never"));
+    // a branch that is itself such a choice has a type of its own
+    let mut shapes: Vec<String> = given.iter().map(|x| shape(x)).collect();
+    shapes.sort();
+    shapes.dedup();
+    (shapes.len() > 1 || given.len() > 1 && given.iter().any(|x| chosen_futures(x).is_some())).then_some(given)
+}
+
+/// The values a value block gives: those of its own `give`s, at any depth of its statements, not of a block inside one
+/// of its expressions.
+fn own_gives<'b>(b: &'b Block, out: &mut Vec<&'b Expr>) {
+    for s in &b.stmts {
+        match &s.kind {
+            StmtKind::Give(v) => out.push(v),
+            StmtKind::If { then, els, .. } => {
+                own_gives(then, out);
+                if let Some(e) = els {
+                    own_gives(e, out);
+                }
+            }
+            StmtKind::Loop { body, .. } | StmtKind::Block(body) | StmtKind::Scope { body, .. } | StmtKind::For { body, .. } => own_gives(body, out),
+            StmtKind::Match { arms, .. } => arms.iter().for_each(|a| if let ArmBody::Block(b) = &a.body { own_gives(b, out) }),
+            _ => {}
+        }
+    }
 }
 
 /// Every nominal type a type names.
@@ -1466,8 +1494,6 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
     // that shape that no reachable code uses is not emitted
     let unrepresented = payload_callables(prog, &mut fns, &mut tys);
     if !unrepresented.is_empty() { return Err(unrepresented); }
-    let chosen = chosen_futures(prog, &fns);
-    if !chosen.is_empty() { return Err(chosen); }
     let boxing_errors: Vec<_> = prog.functions.iter()
         .filter(|f| fns.contains(&f.name) && f.has("noalloc") && f.has(cancellation::ALLOCATES))
         .map(|f| LowerError { function: f.name.clone(), line: f.line,
@@ -1508,6 +1534,12 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
     let codec_set = codec::codec_types(prog);
     let recursive = recursive_functions(prog, &fns);
     let mut impls: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut lower_default = |e: &Expr| -> String {
+        let dummy = Function { name: "main::field default".into(), label: "field default".into(), module: "main".into(), body_module: None, source: vec![], line: 0, params: vec![], ret: fortis_types::types::void(), modifiers: vec![], locals: vec![], body: None, effects: Effects::default(), observe: None, closure: None, bounds: vec![] };
+        let mut audit = Audit::default();
+        let mut g = FnGen::new(prog, &dummy, &mut audit, &names);
+        g.expr(e, gen::Want::Value)
+    };
     for t in &prog.types {
         if !tys.contains(&t.name) || (BUILTIN_TYPES.contains(&t.name.as_str()) && !is_user_module(&t.module)) {
             continue;
@@ -1520,16 +1552,14 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
         out.push_str(&type_decl(prog, t));
         // the canonical codec for a class or enum the program encodes or decodes (6.10)
         if codec_set.contains(&t.name) {
-            let mut lower_default = |e: &Expr| -> String {
-                let dummy = Function { name: "main::field default".into(), label: "field default".into(), module: "main".into(), body_module: None, source: vec![], line: 0, params: vec![], ret: fortis_types::types::void(), modifiers: vec![], locals: vec![], body: None, effects: Effects::default(), observe: None, closure: None, bounds: vec![] };
-                let mut audit = Audit::default();
-                let mut g = FnGen::new(prog, &dummy, &mut audit, &names);
-                g.expr(e, gen::Want::Value)
-            };
             if let Some(code) = codec::impl_for(prog, t, &mut lower_default) {
                 out.push_str(&code);
             }
         }
+    }
+    // ... and for each instantiation of a generic one (D-2061)
+    for t in codec::codec_instances(prog, &|n| fns.contains(n)) {
+        out.push_str(&codec::instance_impl(prog, &t, &mut lower_default).unwrap_or_default());
     }
     // ---- functions
     let observed: BTreeSet<String> = prog.functions.iter().filter(|f| f.observe.is_some() && fns.contains(&f.name)).map(|f| f.name.clone()).collect();

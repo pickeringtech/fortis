@@ -166,7 +166,8 @@ function value is E-TYP-040 (LR 11.5, X-760).
   kit's adapter from a capability, passed as a parameter.
 - `Shared[A]` of an authority `A` satisfies the rule like `A`; share one capability as
   `let c = Shared.create(move out)`, then `c.retain()` per owner (no field stores a loan, LR 7.7).
-- Attenuation only narrows: `fs.subtree(path)`.
+- Attenuation only narrows: `fs.subtree(path)`; `network.allowHosts(List.of("api.example.com")) or fail`, a `Network`
+  that reaches only those hosts (Platform 2.2).
 - Clock reads are `nondet` and need `Clock`; a `pure` function takes time as a plain parameter.
 
 Authority paths use nominal identities. An unrelated authority parameter or an ordinary aggregate containing

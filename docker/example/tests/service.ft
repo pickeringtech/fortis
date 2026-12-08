@@ -1,0 +1,14 @@
+// The service's tests: each starts it on the loopback `Network` a test is given, and sends it real requests.
+import example.guestbook.main { GuestService, Guests, openDatabase }
+import fortis.host { FileSystem, Network }
+import fortis.http.client { Header }
+
+test "an entry is written and counted" (network: Network, files: FileSystem) {
+  let server = GuestService.start(network, state: Guests.create(openDatabase(files, "guests.db")))
+  let client = server.client()
+  let json = List.of(Header.of("Content-Type", "application/json"))
+  expect client.send("GET", "/entries", List.of(), "").body == "{\"entries\":0}"
+  expect client.send("POST", "/entries", json, "{\"name\":\"Ada\",\"message\":\"Hello\"}").body == "{\"entries\":1}"
+  expect client.send("POST", "/entries", json, "{\"name\":\"\",\"message\":\"Hello\"}").status == 422
+  expect client.send("GET", "/entries", List.of(), "").body == "{\"entries\":1}"
+}

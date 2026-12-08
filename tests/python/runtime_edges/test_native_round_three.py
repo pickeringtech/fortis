@@ -29,18 +29,19 @@ class NativeRoundThree(unittest.TestCase):
         self.assertEqual(self.run_case('task_cancel_shared_wrapper').out, ['5 -1 4'])
 
     def test_refused_shapes_run_on_the_reference_backend(self):
-        # the shapes native code refuses by name still run here (D-1599, D-1596, D-1608, D-1851, D-1852)
+        # the shapes native code refuses by name still run here (D-1599, D-1596, D-1608, D-1851)
         self.assertEqual(self.run_case('d1599_interface_callback_checkpoint', known=True).out, ['recovered -1 cleaned 1'])
         self.assertEqual(self.run_case('d1596_tuple_loan_argument', known=True).out, ['3'])
         self.assertEqual(self.run_case('d1608_closure_payload_native', known=True).out, ['7'])
         self.assertEqual(self.run_case('d1851_pool_closure_from_field', known=True).out, ['-1 4'])
-        self.assertEqual(self.run_case('d1852_future_chosen_by_match', known=True).out, ['1 2 3 2 3 2'])
 
     def test_returned_futures_and_closures(self):
-        # D-1617, D-1607, D-1608's declaration
+        # D-1617, D-1852, D-1607, D-1608's declaration
         self.assertEqual(self.run_case('task_returned_branch_future').out, ['1 2'])
         self.assertEqual(self.run_case('task_returned_branch_join').out, ['1 1 2 2 1'])
         self.assertEqual(self.run_case('task_returned_branch_variants').out, ['1 2 3 2 3 2'])
+        self.assertEqual(self.run_case('task_future_chosen_by_expression').out[:2], ['1 2 7', '1 2 5'])
+        self.assertEqual(self.run_case('task_future_chosen_operands').out, ['1 2 5 5 3 8 5 2', '2'])
         self.assertEqual(self.run_case('exec_generic_closure_result').out, ['7'])
         self.assertEqual(self.run_case('exec_enum_closure_payload_declared').out, ['end'])
 

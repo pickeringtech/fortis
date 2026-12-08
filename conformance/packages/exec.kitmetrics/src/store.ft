@@ -1,0 +1,7 @@
+import fortis.data.sqlite { Sqlite }
+import fortis.data { Database }
+import fortis.host { FileSystem }
+
+export try func opened(files: FileSystem) Database {
+  return Sqlite.open(files, "a.db") or fail
+}

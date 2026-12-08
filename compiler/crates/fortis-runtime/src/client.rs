@@ -14,6 +14,8 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
+use crate::egress;
+
 pub const BAD_REQUEST: &str = "http.bad_request";
 pub const UNREACHABLE: &str = "network.unreachable";
 pub const TIMEOUT_CODE: &str = "http.timeout";
@@ -57,7 +59,8 @@ fn refused(code: &'static str, payload: Vec<(&'static str, String)>) -> Refused 
 }
 
 /// A client: where a path goes (a running server's client), whether its `Network` reaches loopback only (a test's),
-/// its limits, and the authorities it trusts beside the system's (PEM text).
+/// its limits, the authorities it trusts beside the system's (PEM text), and the hosts its `Network` was narrowed to
+/// (`allowHosts`; None for one that was not).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub base: Option<String>,
@@ -66,11 +69,12 @@ pub struct Settings {
     pub max_body: u64,
     pub max_redirects: u32,
     pub trust: Vec<String>,
+    pub hosts: Option<egress::Hosts>,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { base: None, loopback: false, timeout_ns: DEFAULT_TIMEOUT_NS, max_body: DEFAULT_MAX_BODY, max_redirects: DEFAULT_MAX_REDIRECTS, trust: Vec::new() }
+        Settings { base: None, loopback: false, timeout_ns: DEFAULT_TIMEOUT_NS, max_body: DEFAULT_MAX_BODY, max_redirects: DEFAULT_MAX_REDIRECTS, trust: Vec::new(), hosts: None }
     }
 }
 
@@ -519,7 +523,22 @@ fn read_body(r: &mut Reader, method: &str, status: u16, headers: &[(String, Stri
     r.rest(limit)
 }
 
-fn connect(url: &Url, d: &Deadline) -> Result<TcpStream, Stop> {
+/// Refuses a host the client's `Network` does not reach: one outside the list it was narrowed to (`allowHosts`,
+/// X-1359), or with a test's `Network` any but loopback. `url.host` is what the connection is made to, and this is
+/// where every connection starts, a redirect's too, so nothing is looked up or connected to before it.
+fn check_host(url: &Url, settings: &Settings) -> Result<(), Stop> {
+    let refuse = |code| Err(Stop::Refused(refused(code, vec![("host", url.authority())])));
+    if !egress::permits(settings.hosts.as_ref(), &url.host) {
+        return refuse(egress::NOT_ALLOWED);
+    }
+    if settings.loopback && !loopback_host(&url.host) {
+        return refuse(UNREACHABLE);
+    }
+    Ok(())
+}
+
+fn connect(url: &Url, settings: &Settings, d: &Deadline) -> Result<TcpStream, Stop> {
+    check_host(url, settings)?;
     let unreachable = || Stop::Refused(refused(UNREACHABLE, vec![("host", url.authority())]));
     let host = if url.host == "localhost" { "localhost".to_string() } else { url.host.clone() };
     let addrs: Vec<SocketAddr> = match (host.as_str(), url.port).to_socket_addrs() {
@@ -664,10 +683,7 @@ fn once(settings: &Settings, method: &str, url: &Url, headers: &[(String, String
 
 fn once_untraced(settings: &Settings, method: &str, url: &Url, headers: &[(String, String)], body: &[u8], d: &Deadline) -> Result<(u16, Vec<(String, String)>, Vec<u8>), Stop> {
     let host = || vec![("host", url.authority())];
-    if settings.loopback && !loopback_host(&url.host) {
-        return Err(Stop::Refused(refused(UNREACHABLE, host())));
-    }
-    let sock = connect(url, d)?;
+    let sock = connect(url, settings, d)?;
     let mut conn = if url.scheme == "https" {
         #[cfg(feature = "http")]
         {
@@ -769,7 +785,7 @@ pub fn tls_stream(port: u16, pem: &str) -> std::io::Result<TlsStream> {
     settings.trust.push(pem.to_string());
     let url = parse_url(&format!("https://127.0.0.1:{port}/"), None).map_err(|r| failed(r.code))?;
     let d = Deadline::new(settings.timeout_ns);
-    let sock = connect(&url, &d).map_err(|_| failed("connect"))?;
+    let sock = connect(&url, &settings, &d).map_err(|_| failed("connect"))?;
     match tls::wrap(sock, &url, &settings, &d) {
         Ok(Conn::Tls(s)) => Ok(TlsStream(s)),
         _ => Err(failed("handshake")),

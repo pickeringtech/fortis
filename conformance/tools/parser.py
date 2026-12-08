@@ -24,7 +24,8 @@ import ebnf
 from ebnf import Alt, Lit, Opt, Ref, Rep, Seq, Special
 from lexer import KEYWORDS, Token  # noqa: F401  (Token re-exported for the runner)
 
-sys.setrecursionlimit(20000)
+# room to parse and check source at the nesting quota, 256 deep (lexer.limits): some 85 frames a level of brackets (D-2329)
+sys.setrecursionlimit(100000)
 
 _SPECIAL_KINDS = {
     "lowerIdent": ("LOWER",), "upperIdent": ("UPPER",), "INTEGER": ("INT",), "FLOAT": ("FLOAT",),

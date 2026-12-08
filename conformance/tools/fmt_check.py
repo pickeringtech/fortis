@@ -51,7 +51,7 @@ the benchmarks, `fortisc fmt` formats it once and then formats the result again.
    unreachable (X-542).
    `--no-migrate` leaves these rewrites disabled for the existing corpus's snapshots.
 
-8. **Shipped programs are canonical** (D-730): examples, the ledger pilot and guide programs must already
+8. **Shipped programs are canonical** (D-730): examples (the ledger among them) and guide programs must already
    satisfy `fmt(x) == x` under `fortisc fmt --layout --check`. Release streams leave accepted old
    forms for the dedicated migration pass; criteria 6 and 7 still exercise migrations and execution. Guide package modules are
    checked together with their manifest; illustrative fragments and deliberately invalid syntax are excluded.
@@ -480,10 +480,10 @@ def canonical(path, label):
 
 
 def shipped_sources(jobs=1):
-    """All shipped examples, the pilot and complete guide programs, including rejected typed programs; `jobs` checks
-    at once (threads)."""
+    """All shipped examples (examples/apps/ledger, the pilot's application, among them) and complete guide programs,
+    including rejected typed programs; `jobs` checks at once (threads)."""
     import docset_check
-    rows = parallel.run_all(lambda path: canonical(os.path.join(ROOT, path), path), ("examples", "pilot/ledger"), jobs)
+    rows = parallel.run_all(lambda path: canonical(os.path.join(ROOT, path), path), ("examples",), jobs)
     fixtures, problems = docset_check.collect([p for p in docset_check.doc_pages() if p.startswith("docs/guide/")])
     rows.extend({"path": p["id"], "ok": False, "detail": p["detail"]} for p in problems)
     with tempfile.TemporaryDirectory(prefix="fortis-fmt-guide-") as directory:

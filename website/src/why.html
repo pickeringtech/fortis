@@ -1,0 +1,88 @@
+<main id="main" class="why" tabindex="-1">
+  <section class="plain-hero"><div class="wrap split"><div>
+    <h1>You approve it. You should be able to read it.</h1>
+    <p class="lead">When a call takes a list for good, Fortis shows you <code>move</code> at the call. If a later line reads that list, the compiler points to it. What a reviewer needs is on the line where it happens, and it is checked. Here is each reason, with a program that shows it and one that breaks the rule.</p></div>
+    <nav class="contents" aria-label="The reasons"><ol>
+      <li><a href="#values">Nothing is shared by accident</a></li><li><a href="#failures">Failures cannot hide</a></li><li><a href="#authority">Nothing reaches the outside by accident</a></li>
+      <li><a href="#memory">Memory is safe, with no garbage collector</a></li><li><a href="#numbers">Numbers do not go wrong in silence</a></li><li><a href="#cases">Every case has an answer</a></li>
+      <li><a href="#readers">One record, two readers</a></li>
+    </ol></nav>
+  </div></section>
+  <section class="reason" id="values" aria-labelledby="values-title"><div class="wrap">
+    <div class="reason-words"><h2 id="values-title">Nothing is shared by accident</h2>
+      <p>Every value has one owner. When a line gives a list or an order a second name, it says how: <code>copy</code> makes another, <code>alias</code> lends it and <code>move</code> hands it over.</p>
+      <p>A value that may change is declared <code>let mut</code>, and passing it to be changed says <code>editable</code>. You need not trace the whole program to know what one line does to your data.</p>
+    </div>
+    <div class="reason-code">
+      {{excerpt database 41-53}}
+      {{refused docs/guide/errors-ownership.md#1 basket.ft}}
+    </div>
+  </div></section>
+  <section class="reason" id="failures" aria-labelledby="failures-title"><div class="wrap">
+    <div class="reason-words"><h2 id="failures-title">Failures cannot hide</h2>
+      <p>A function that can fail says <code>try</code>. Whoever calls it has to pass the failure up, report it or recover from it, and the compiler checks that somebody does.</p>
+      <p>So the unhappy path is on the page with the happy one. A call whose failure nobody looks at is not a warning. It does not check.</p>
+    </div>
+    <div class="reason-code">
+      {{excerpt outcomes 17-25}}
+      {{refused docs/guide/errors-outcomes.md#1 save.ft}}
+    </div>
+  </div></section>
+  <section class="reason" id="authority" aria-labelledby="authority-title"><div class="wrap">
+    <div class="reason-words"><h2 id="authority-title">Nothing reaches the outside by accident</h2>
+      <p>Printing, files, the network and the clock each need a capability, handed in as a parameter. Read a function’s parameters, and you see what it was given.</p>
+      <p>Hand over a network that reaches only the hosts you name, and nothing given it can go further. Mark a function <code>pure</code>, and the compiler proves that it has no effects at all.</p>
+    </div>
+    <div class="reason-code">
+      {{excerpt hosts 11-16}}
+      {{refused docs/guide/11-effects.md#1 greet.ft}}
+    </div>
+  </div></section>
+  <section class="reason" id="memory" aria-labelledby="memory-title"><div class="wrap">
+    <div class="reason-words"><h2 id="memory-title">Memory is safe, with no garbage collector</h2>
+      <p>Borrowing and moving are checked before the program runs, and cleanup runs exactly once, at a point you can see in the code.</p>
+      <p>Native code is compiled through a Rust crate that forbids unsafe code.</p>
+    </div>
+    <div class="reason-code">
+      {{excerpt cleanup 3-15}}
+      {{refused docs/guide/errors.md#1 basket.ft}}
+    </div>
+  </div></section>
+  <section class="reason" id="numbers" aria-labelledby="numbers-title"><div class="wrap">
+    <div class="reason-words"><h2 id="numbers-title">Numbers do not go wrong in silence</h2>
+      <p>Arithmetic that could overflow is either proved to fit or handled as a failure. A range such as <code>Int&lt;0..100&gt;</code> is a type, so a value outside it never gets in.</p>
+      <p>An index is the same. <code>xs[i]</code> is accepted where <code>i</code> is proved to be inside the list, and refused everywhere else.</p>
+    </div>
+    <div class="reason-code">
+      {{excerpt proofs 3-18}}
+      {{refused docs/guide/errors-refinements.md#2 grade.ft}}
+    </div>
+  </div></section>
+  <section class="reason" id="cases" aria-labelledby="cases-title"><div class="wrap">
+    <div class="reason-words"><h2 id="cases-title">Every case has an answer</h2>
+      <p>A <code>match</code> has to cover every variant. When somebody adds one, the checker names each place that does not know about it yet.</p>
+      <p>That matters most in a change you did not write: what was forgotten is in the checker’s list, and not in production.</p>
+    </div>
+    <div class="reason-code">
+      {{excerpt evaluator 15-27}}
+      {{refused docs/guide/errors-refinements.md#10 lights.ft}}
+    </div>
+  </div></section>
+  <section class="reason wide" id="readers" aria-labelledby="readers-title"><div class="wrap">
+    <div class="reason-words"><h2 id="readers-title">One record, two readers</h2>
+      <p>An agent that writes code needs to know exactly what was wrong with it. So does whatever collects your logs. Both get fields: a code, a place, a rule, and each value under its own name.</p>
+      <p>You get a sentence. Neither form is parsed out of the other, so a reworded message never breaks a tool. Point at a value to find it in the code and in the other form.</p>
+    </div>
+    {{two both}}
+    <p class="two-rule"><code>--format</code> chooses. Without it, <code>fortis check</code> and <code>fortis run</code> write text on a terminal and JSON on a pipe. <a href="docs/guide/errors.md">Every error code, explained</a></p>
+  </div></section>
+  <section class="band rest-band" aria-labelledby="rests-title"><div class="wrap">
+    <h2 id="rests-title">What it rests on</h2>
+    <div class="rests">
+      <div><h3>One meaning, three ways to run</h3><p>A program runs on a reference interpreter, on a development VM and as a native executable. All three must agree, and the test suite holds them to it.</p></div>
+      <div><h3>Edition 1 is stable</h3><p>A package that states edition 1 and checks with Fortis 1.0 keeps checking, with the same results, on every later 1.x toolchain. <a href="docs/guide/04-modules.md#the-stability-promise">Read the promise and its exceptions</a></p></div>
+      <div><h3>The documentation cannot drift</h3><p>Every program in the guide and on this site is checked and run before a release. What the checker says on this page is what it said when the page was built.</p></div>
+    </div>
+    <p class="onward"><a class="button" href="/start/">Get started</a><a href="/examples/">Read {{number}} programs</a><a href="docs/guide/known-limitations.md">Known limitations</a></p>
+  </div></section>
+</main>

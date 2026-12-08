@@ -1,0 +1,95 @@
+// execute: 5|6|6 {"item":6}|refinement.out_of_range|1|7|{"item":"YWI="}|{"item":[97,98]}|2|x 3 none|{"first":{"item":"x"},"second":[1,2,3],"note":null}|one v empty many 2 true|n 9 2 {"name":"n","held":{"item":9},"replies":["Empty",{"One":{"value":8}}]}|2 [{"item":1},{"item":2}]|{"item":"YWI"}|0 1 7 0|{"items":[],"next":[["a",{"id":4,"at":null}]],"pair":[{"id":5,"at":null},7],"count":0}
+// requires: runtime
+// covers: LANG-06-10, LANG-06-11
+// D-2061: a generic class or enum at known type arguments is encoded and decoded natively as the interpreter and the VM
+// do it (`Holder[Int].fromText`, `fromBytes`, `fromJson`, `toText`, `toBytes`, `toJson`). Each instantiation has a codec
+// of its own, since two of them can be one Rust type: `Holder[Int<0..5>]` checks its argument's range where
+// `Holder[Int<0..9>]` checks another, and `Holder[Bytes]` writes base64 text where `Holder[List[Byte]]` writes a list.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised, JsonSerialised }
+
+class Holder[T] derive Codec with JsonSerialised, JsonDeserialised {
+  export item: T
+}
+
+type UserId = Int
+
+class Item derive Codec {
+  export id: UserId
+  export at: Timestamp?
+}
+
+class Page[T] derive Codec {
+  export items: List[T] = List.default()
+  export next: Map[String, T]
+  export pair: (T, Int)
+  export count: Int<0..> = 0
+}
+
+class Pair[A, B] derive Codec {
+  export first: A
+  export second: B
+  export note: String? = null
+}
+
+enum Reply[T] derive Codec {
+  Empty
+  One(value: T)
+  Many(values: List[T], more: Bool)
+}
+
+class Outer derive Codec {
+  export name: String
+  export held: Holder[Int<0..9>]
+  export replies: List[Reply[Int]]
+}
+
+try func describe(text: StringView) String {
+  let v = Reply[String].fromText(text) or fail
+  return match v {
+    Empty => "empty"
+    One(value: x) => "one ${x}"
+    Many(values: xs, more: m) => "many ${xs.count()} ${m}"
+  }
+}
+
+try recovers func main(console: Console) {
+  let e: Holder[Int] = Holder[Int].fromText("{\"item\":5}") or fail
+  console.print("${e.item}")
+  let g: Holder[Int] = Holder[Int].fromJson("{\"item\":6}") or fail
+  console.print("${g.item}")
+  let b = g.toBytes()
+  let h: Holder[Int] = Holder[Int].fromBytes(b) or fail
+  console.print("${h.item} ${h.toText()}")
+  // a type argument's refinement is checked, in each instantiation by its own rule
+  let small = Holder[Int<0..5>].fromText("{\"item\":7}") catch f {
+    console.print("${f.code}")
+    recover Holder[Int<0..5>](item: 1)
+  }
+  console.print("${small.item}")
+  let wide = Holder[Int<0..9>].fromText("{\"item\":7}") or fail
+  console.print("${wide.item}")
+  // `Bytes` and `List[Byte]` are written by their own rules
+  let raw = Holder[Bytes](item: "ab" as Bytes)
+  console.print(raw.toText())
+  let listed = Holder[List[Byte]](item: List.of(97, 98))
+  console.print(listed.toText())
+  let back = Holder[Bytes].fromText(raw.toText()) or fail
+  console.print("${back.item.byteCount()}")
+  let p = Pair[Holder[String], List[Int]].fromText("{\"first\":{\"item\":\"x\"},\"second\":[1,2,3]}") or fail
+  console.print("${p.first.item} ${p.second.count()} ${p.note ?? "none"}")
+  console.print(p.toText())
+  let o1 = describe("{\"One\":{\"value\":\"v\"}}") or fail
+  let o2 = describe("\"Empty\"") or fail
+  let o3 = describe("{\"Many\":{\"values\":[\"a\",\"b\"],\"more\":true}}") or fail
+  console.print("${o1} ${o2} ${o3}")
+  let o = Outer.fromText("{\"name\":\"n\",\"held\":{\"item\":9},\"replies\":[\"Empty\",{\"One\":{\"value\":8}}]}") or fail
+  console.print("${o.name} ${o.held.item} ${o.replies.count()} ${o.toText()}")
+  let many = List[Holder[Int]].fromText("[{\"item\":1},{\"item\":2}]") or fail
+  console.print("${many.count()} ${many.toText()}")
+  console.print(raw.toJson())
+  let page = Page[Item].fromText("{\"next\":[[\"a\",{\"id\":4,\"at\":null}]],\"pair\":[{\"id\":5},7]}") or fail
+  console.print("${page.items.count()} ${page.next.count()} ${page.pair.1} ${page.count}")
+  let again = Page[Item].fromBytes(page.toBytes()) or fail
+  console.print(again.toText())
+}

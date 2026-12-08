@@ -279,5 +279,15 @@
     "input": {"paths": ["spikes/SP-01/README.md"]},
     "expect": {"classes": ["full"], "steps": ["unit", "hygiene", "cargo-build-release", "cargo-test", "syntax", "names", "checker", "packages", "execute", "cfg", "aspects", "diagnostics", "library", "soundness", "ir", "corrections", "vm", "validator", "native", "parity", "shapes", "adapters", "daemon", "fmt", "review", "trace", "lsp", "mcp", "tests", "test-coverage", "docs", "website", "docset", "otlp", "showcase", "cite", "site", "terms", "libref", "limitations", "pilot", "api", "stability", "diff", "limits", "build", "acceptance-a", "acceptance-a2", "plan"], "build": true, "rust_tests": true, "shards": 4, "py_shards": 1}
   },
+  {
+    "name": "folder_readmes",
+    "input": {"paths": ["bin/README.md", "checker/README.md", "compiler/README.md", "docs/README.md", "examples/README.md", "examples/apps/README.md", "examples/showcase/README.md", "interpreter/README.md", "library/README.md", "reference/README.md", "skills/README.md", "telemetry/README.md"]},
+    "expect": {"classes": ["process"], "steps": ["hygiene", "syntax", "cite", "terms", "plan"], "build": false, "rust_tests": false, "shards": 1, "py_shards": 1}
+  },
+  {
+    "name": "example_app",
+    "input": {"paths": ["examples/apps/ledger/src/main.ft"]},
+    "expect": {"classes": ["full"], "steps": ["unit", "hygiene", "cargo-build-release", "cargo-test", "syntax", "names", "checker", "packages", "execute", "cfg", "aspects", "diagnostics", "library", "soundness", "ir", "corrections", "vm", "validator", "native", "parity", "shapes", "adapters", "daemon", "fmt", "review", "trace", "lsp", "mcp", "tests", "test-coverage", "docs", "website", "docset", "otlp", "showcase", "cite", "site", "terms", "libref", "limitations", "pilot", "api", "stability", "diff", "limits", "build", "acceptance-a", "acceptance-a2", "plan"], "build": true, "rust_tests": true, "shards": 4, "py_shards": 1}
+  },
   {"name": "coverage_cases", "input": {"paths": ["tests/cases/testing/coverage.json"]}, "expect": {"classes": ["coverage"], "steps": ["unit", "cargo-build-release", "cargo-test", "test-coverage"], "build": true, "rust_tests": true, "shards": 2, "py_shards": 1}}
 ]

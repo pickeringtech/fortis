@@ -34,6 +34,7 @@ os.environ.setdefault("FORTIS_TELEMETRY", "permit-all")
 sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 import diagnostics  # noqa: E402
+import record_colour  # noqa: E402
 import parallel  # noqa: E402
 from interpreter import records as runtime  # noqa: E402
 
@@ -54,12 +55,12 @@ def run(args, **kw):
     return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", cwd=ROOT, timeout=3600, **kw)
 
 
-def tty(args):
-    """A command's output through a pseudo-terminal."""
+def tty(args, **env):
+    """A command's output through a pseudo-terminal that shows colours, whatever this process's own is."""
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(ROOT)
-        os.execv(args[0], args)
+        os.execve(args[0], args, {**{k: v for k, v in os.environ.items() if k != "NO_COLOR"}, "TERM": "xterm-256color", **env})
     data = b""
     while True:
         try:
@@ -124,9 +125,11 @@ def main(argv):
     sample = [f for f in STATUS_FIXTURES] + ["conformance/programs/syntax_semicolon.ft", "conformance/programs/syntax_logical_then_coalesce.ft"]
     as_json = run([FORTISC, "check", "--format", "json"] + sample).stdout
     expect("to a pipe, check writes JSON lines, identical to --format json", run([FORTISC, "check"] + sample).stdout == as_json and all(l.startswith("{") for l in as_json.splitlines()))
-    text = tty([FORTISC, "check"] + sample)
+    text = tty([FORTISC, "check"] + sample, NO_COLOR="1")
     rendered = "".join(diagnostics.render_text(json.loads(l)) + "\n" for l in as_json.splitlines())
+    in_colour = "".join(record_colour.painted(diagnostics.render_text(json.loads(l))) + "\n" for l in as_json.splitlines())
     expect("on a terminal, check writes text rendered from the records (the reference renderer's text)", text == rendered, next((f"{a!r} / {b!r}" for a, b in zip(text.splitlines(), rendered.splitlines()) if a != b), ""))
+    expect("a terminal that shows colours has them on that text's parts (X-1363)", tty([FORTISC, "check"] + sample) == in_colour != rendered)
     expect("--format text on a pipe writes the terminal's text", run([FORTISC, "check", "--format", "text"] + sample).stdout == text)
     expect("--format json on a terminal writes JSON lines", tty([FORTISC, "check", "--format", "json"] + sample) == as_json)
     # the reference command renders the same record to the same text (D-55)

@@ -1,0 +1,26 @@
+// execute: 6
+// requires: runtime
+// covers: LANG-08-04
+// D-2305: a class field that is a `List` or a `Map` of concrete functions (`fs: List[fn(Int) Int]`): native code has no type
+// for the element in a field (rustc E0562, E-INT-002). The interpreter and the VM print 6. Workaround: declare the field
+// `List[dynamic fn(Int) Int]`, which 8.4 asks for where the functions differ.
+import fortis.host { Console }
+
+class Steps {
+  fs: List[fn(Int) Int]
+
+  func run(self, x: Int) Int {
+    let mut out = x
+    for f in self.fs {
+      out = f(out)
+    }
+    return out
+  }
+}
+
+func inc(x: Int) Int => Int.wrappingAdd(x, 1)
+
+func main(console: Console) {
+  let s = Steps(fs: List.of(move inc))
+  console.print("${s.run(5)}")
+}

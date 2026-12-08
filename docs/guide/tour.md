@@ -97,7 +97,7 @@ The reference toolchain lives in this repository. Build the production compiler 
 toolchain, and no network once the sources are present):
 
 ```sh
-cd compiler && cargo build --release
+make
 ```
 
 Then use the `fortis` command from the repository root (`bin/fortis`, or `fortis` once it is on your `PATH`):

@@ -1,0 +1,1 @@
+{"verdict": "execute", "expected": "# HELP conflict_total Events recorded.|# TYPE conflict_total counter|conflict_total{ok=\"true\"} 1|end", "covers": ["LANG-04-03"]}

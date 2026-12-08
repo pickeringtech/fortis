@@ -89,3 +89,46 @@ fn a_refused_program_gives_its_records_first() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// D-1965: `fortisc test` of a target the check refuses ends its records with the line `fortis test` writes, on standard
+/// error, naming the target as given or a module's package by its directory; a target that runs has no such line, and a
+/// manifest that does not load is its own record alone.
+#[test]
+fn a_refused_test_target_says_nothing_ran() {
+    let dir = std::env::temp_dir().join(format!("fortis-runner-not-run-{}", std::process::id()));
+    let (one, two, ok) = (dir.join("one.ft"), dir.join("two.ft"), dir.join("ok.ft"));
+    let (package, strict, broken) = (dir.join("package"), dir.join("strict"), dir.join("broken"));
+    for d in [&package, &strict, &broken] {
+        std::fs::create_dir_all(d.join("src")).unwrap();
+        std::fs::write(d.join("src/one.ft"), "pure func f() Int => \"a\"\n\ntest \"t\" {\n  expect f() == 1\n}\n").unwrap();
+    }
+    let manifest = "schema: fortis.project/v1\nname: not.run\nversion: 0.1.0\nexports: []\ndependencies:\n  fortis: \"1.0\"\n";
+    std::fs::write(package.join("project.yaml"), manifest).unwrap();
+    std::fs::write(strict.join("project.yaml"), format!("{manifest}lint:\n  level: strict\n")).unwrap();
+    std::fs::write(broken.join("project.yaml"), format!("{manifest}unknown: 1\n")).unwrap();
+    std::fs::write(&one, "pure func f() Int => \"a\"\n\ntest \"t\" {\n  expect f() == 1\n}\n").unwrap();
+    std::fs::write(&two, "pure func f() Int => \"a\"\n\npure func g() Int => \"b\"\n\ntest \"t\" {\n  expect f() == 1\n}\n").unwrap();
+    std::fs::write(&ok, "pure func f() Int => 1\n\ntest \"t\" {\n  expect f() == 1\n}\n").unwrap();
+    let module = package.join("src/one.ft");
+    let cases = [
+        (&one, Some((&one, "1 finding"))),
+        (&two, Some((&two, "2 findings"))),
+        (&package, Some((&package, "1 finding"))),
+        (&module, Some((&package, "1 finding"))),
+        (&strict, Some((&strict, "1 finding"))),
+        (&broken, None),
+    ];
+    for format in ["text", "json"] {
+        for (target, line) in &cases {
+            let out = fortisc().args(["test", "--format", format]).arg(target).output().unwrap();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(err, line.map_or(String::new(), |(named, n)| format!("{}: {n}; not run\n", named.display())), "{}", target.display());
+            assert!(String::from_utf8_lossy(&out.stdout).contains("E-"), "{}", target.display());
+            assert_eq!(out.status.code(), Some(1));
+        }
+    }
+    let out = fortisc().args(["test", "--format", "text"]).arg(&ok).output().unwrap();
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("not run"));
+    assert_eq!(out.status.code(), Some(0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

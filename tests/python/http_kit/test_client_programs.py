@@ -1,7 +1,9 @@
 """Platform 4.6, 8.3 (v0.3 R6; X-940): a program's client, end to end. Each row of
 tests/cases/http/client_programs.json names a program whose constants `plain` and `secure` the harness points at the
 scripted server's plain and HTTPS listeners (scripted_server.py) and whose `authority` it sets to the test
-authority's PEM text; the program prints what its calls give, and the row's `printed` lines are exactly what every
+authority's PEM text (`plainByName` and `secureByName`, where it has them, at the same listeners by the host `localhost`);
+it runs with the proxy variables naming the scripted server's second listener, which no client reads (X-1359); the program
+prints what its calls give, and the row's `printed` lines are exactly what every
 backend prints. This runs the interpreter (`fortis run`); compiler/crates/fortisc/tests/http_backends.rs runs the
 VM and native code against the same rows.
 
@@ -34,7 +36,17 @@ def prepared(program: str, ports: dict) -> str:
         if old not in src:
             raise AssertionError(f"{old} is not in {program}")
         src = src.replace(old, new)
+    for old, name in (('"http://by-name.invalid"', "http"), ('"https://by-name.invalid"', "https")):
+        src = src.replace(old, f'"{name}://localhost:{ports[name]}"')
     return src
+
+
+def proxied(ports: dict) -> dict:
+    """This environment, with the variables other HTTP clients read a proxy from set to the `other` listener."""
+    env = {k: v for k, v in os.environ.items() if k.lower() != "no_proxy"}
+    for name in ("http_proxy", "https_proxy", "all_proxy"):
+        env[name] = env[name.upper()] = f"http://127.0.0.1:{ports['other']}"
+    return env
 
 
 def run(command, case_input, ports) -> list:
@@ -43,31 +55,69 @@ def run(command, case_input, ports) -> list:
         prog = os.path.join(tmp, os.path.basename(case_input["program"]))
         with open(prog, "w", encoding="utf-8", newline="") as f:
             f.write(prepared(case_input["program"], ports))
-        p = subprocess.run(command + [prog], cwd=str(ROOT), capture_output=True, text=True, timeout=300, encoding="utf-8")
+        p = subprocess.run(command + [prog], cwd=str(ROOT), capture_output=True, text=True, timeout=300, encoding="utf-8",
+                           env=proxied(ports))
     if p.returncode != 0:
         raise AssertionError(f"the program failed ({p.returncode}): {p.stdout}{p.stderr}")
     return p.stdout.splitlines()
-
-
-SERVER = None
-
-
-def ports() -> dict:
-    global SERVER
-    if SERVER is None:
-        SERVER = scripted_server.Scripted()
-    return SERVER.ports
 
 
 class Programs(unittest.TestCase):
     pass
 
 
+def interpreted(case_input) -> list:
+    """What the interpreter prints, against a server of its own: a program may print what its `other` listener counted."""
+    server = scripted_server.Scripted()
+    try:
+        return run(INTERPRETER, case_input, server.ports)
+    finally:
+        server.stop()
+
+
 def _row(self, case_input, expect):
-    self.assertEqual(run(INTERPRETER, case_input, ports()), expect["printed"])
+    self.assertEqual(interpreted(case_input), expect["printed"])
 
 
 table_tests(Programs, "http/client_programs.json", _row)
+
+
+class Constructed(unittest.TestCase):
+    def test_d2330_a_client_a_program_constructs_never_exists(self):
+        """Both checkers accept `Client()`, a client made from no `Network`; the interpreter stops there."""
+        fixture = os.path.join(str(ROOT), "conformance", "known-defects", "d2330_handle_constructed.ft")
+        p = subprocess.run(INTERPRETER + [fixture], cwd=str(ROOT), capture_output=True, text=True, timeout=300, encoding="utf-8")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertEqual(p.stdout.splitlines()[:1], ["before"])
+        self.assertNotIn("constructed", p.stdout)
+
+
+    def test_d2331_no_request_supplies_a_capability(self):
+        """An endpoint that takes a capability (D-2332) never runs: the interpreter stops before it, and the request's
+        text is never read as one."""
+        fixture = os.path.join(str(ROOT), "conformance", "known-defects", "d2332_endpoint_capability.ft")
+        p = subprocess.run([sys.executable, "-I", os.path.join(str(ROOT), "bin", "fortis"), "test", fixture],
+                           cwd=str(ROOT), capture_output=True, text=True, timeout=300, encoding="utf-8")
+        records = [json.loads(l) for l in (p.stdout + p.stderr).splitlines() if l.startswith("{")]
+        results = [(r["status"], r["evidence"].get("actual")) for r in records if r.get("kind") == "test-result"]
+        self.assertEqual(results, [("error", "Network is not Decodable")], p.stdout + p.stderr)
+
+    def test_d2345_a_files_own_response_is_tested_as_any_class(self):
+        """A file whose class has a kit's name runs its tests: the checker's implied `or fail` positions are the file's."""
+        fixture = os.path.join(str(ROOT), "tests", "fixtures", "http", "own_response.ft")
+        p = subprocess.run([sys.executable, "-I", os.path.join(str(ROOT), "bin", "fortis"), "test", fixture],
+                           cwd=str(ROOT), capture_output=True, text=True, timeout=300, encoding="utf-8")
+        records = [json.loads(l) for l in (p.stdout + p.stderr).splitlines() if l.startswith("{")]
+        self.assertEqual([r["status"] for r in records if r.get("kind") == "test-result"], ["pass"], p.stdout + p.stderr)
+
+    def test_d2346_no_request_supplies_an_authority_of_the_programs_own(self):
+        """An endpoint whose parameter is an authority class that the program declares answers 422 to whatever is sent."""
+        fixture = os.path.join(str(ROOT), "tests", "fixtures", "http", "authority_parameters.ft")
+        p = subprocess.run([sys.executable, "-I", os.path.join(str(ROOT), "bin", "fortis"), "test", fixture],
+                           cwd=str(ROOT), capture_output=True, text=True, timeout=300, encoding="utf-8")
+        records = [json.loads(l) for l in (p.stdout + p.stderr).splitlines() if l.startswith("{")]
+        results = [(r["status"], r["test"]) for r in records if r.get("kind") == "test-result"]
+        self.assertEqual(results, [("pass", "no request supplies an authority")], p.stdout + p.stderr)
 
 
 class Started(unittest.TestCase):
@@ -97,6 +147,9 @@ class Started(unittest.TestCase):
     def test_r13_a_tests_started_server_answers_every_client(self):
         self.passes("http_start_tests.ft", 3)
 
+    def test_d1061_a_tests_narrowed_network_and_a_started_servers_client(self):
+        self.passes("http_allowed_hosts_served.ft", 5)
+
     def test_x942_a_server_started_with_tls_answers_a_client_that_trusts_it(self):
         self.passes("http_tls_served.ft", 3)
 
@@ -124,6 +177,6 @@ class Started(unittest.TestCase):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--observe":
         row = next(r for r in read_cases("http/client_programs.json") if r["name"] == sys.argv[2])
-        print(json.dumps(run(INTERPRETER, row["input"], ports()), indent=1, ensure_ascii=False))
+        print(json.dumps(interpreted(row["input"]), indent=1, ensure_ascii=False))
     else:
         unittest.main()

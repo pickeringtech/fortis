@@ -8,7 +8,14 @@ spelling, so a program without collisions links exactly as before.
 Each module gets a scope: the key of every name it may write, its own declarations and its imports' members, and
 `alias.name` for each name of a module it imports whole. Type names are upper case and name nothing else, so the
 linker renames them in the module's tree; functions and constants share lower case with locals and keep their
-spelling in the tree, and the kernel resolves them through the scope of the module whose code is running.
+spelling in the tree, and the linker notes the key of each on its token (`Token.key`), so that the module that wrote a name
+decides what it names, also where another module's code evaluates it: a field's default, a refinement's bound, an aspect's
+default argument (D-2358). The kernel asks the running module's scope for any other token. An aspect's name is renamed in the tree too, where it is declared and at each `@name` (11.8).
+
+The library's names are names the kernel already knows by their own spelling, so a module's declaration of one is a
+collision as well: of a core module's type, function, constant or aspect, or of one of a kit that a module of the program
+imports (D-2345). An observation's name is also its schema's and its metric's, so it is qualified only for a second
+declaration of the program or a core type, never for a kit's type of another kind.
 """
 from __future__ import annotations
 
@@ -26,7 +33,9 @@ import tree  # noqa: E402
 from tree import tokens  # noqa: E402
 
 # declarations a module's code may name; tests, properties and implement blocks have no name to collide
-NAMED = ("class", "enum", "error", "type", "observation", "interface", "mixin", "func", "const")
+TYPES = ("class", "enum", "error", "type", "observation", "interface", "mixin")
+VALUES = ("func", "const", "aspect")
+NAMED = TYPES + VALUES
 
 
 class LinkedModule:
@@ -46,26 +55,45 @@ class Link:
     def __init__(self):
         self.modules: Dict[str, LinkedModule] = {}
         self.colliding: set = set()
+        self.package = True                   # False for a module on its own, whose one scope tells it from the library
 
     def key(self, module_key: str, name: str) -> str:
         return f"{name}@{module_key}" if name in self.colliding else name
 
 
-def core_names():
+def core_names(kinds=TYPES):
     from interpreter.eval import library
-    return {d["name"] for m in library().values() for d in tree.declarations(m["tree"]) if d["kind"] in ("class", "enum", "error", "type", "observation", "interface", "mixin") and d["name"]}
+    return {d["name"] for m in library().values() for d in tree.declarations(m["tree"]) if d["kind"] in kinds and d["name"]}
+
+
+def imported_kit_names(modules, kinds) -> set:
+    """The names of these kinds that every kit declares which one of the modules imports, whole or by member, or which such a
+    kit imports itself (reference/library/kits): the import in another module names the kit's, as the checkers read it,
+    and never a module's declaration of the same name (LR 4.3; D-2345)."""
+    from interpreter.eval import kit_trees
+    kits = kit_trees()
+    todo = [".".join(imp["path"]) for lm in modules for imp in tree.imports(lm.tree)]
+    seen: set = set()
+    while todo:
+        path = todo.pop()
+        if path in kits and path not in seen:
+            seen.add(path)
+            todo += [".".join(imp["path"]) for imp in tree.imports(kits[path])]
+    return {d["name"] for path in seen for d in tree.declarations(kits[path]) if d["kind"] in kinds and d["name"]}
 
 
 def single(module, file, rec):
     out = Link()
+    out.package = False
     lm = LinkedModule("main", file, module, None)
-    declared = {d["name"] for d in tree.declarations(module) if d["kind"] in NAMED and d["name"]}
-    out.colliding = declared & core_names()
+    kinds = {d["name"]: d["kind"] for d in tree.declarations(module) if d["kind"] in TYPES + ("func", "const") and d["name"]}
+    core, kit = core_names(), imported_kit_names([lm], TYPES)
+    out.colliding = {n for n, kind in kinds.items() if n in core or kind in TYPES and kind != "observation" and n in kit}
     if not out.colliding:
         return None, None
-    lm.scope = {n: out.key(lm.key, n) for n in declared}
+    lm.scope = {n: out.key(lm.key, n) for n in kinds}
     out.modules[lm.key] = lm
-    rename_types(lm, rec)
+    rename_types(lm, rec, out.colliding)
     return out, lm
 
 
@@ -81,7 +109,7 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
     from interpreter.type_facts import array_sizes, property_domains, optional_actions, test_capabilities
     libs, session = check.package_libs(ps)
     entry: Optional[LinkedModule] = None
-    declared: Dict[str, List[str]] = {}
+    declared: Dict[str, List[Tuple[str, str]]] = {}       # name -> (module key, kind) of each declaration
     for p in ps.packages.values():
         for mpath, m in p.modules.items():
             key = f"{p.name}.{mpath}" + (f"@{p.version}" if counts[p.name] > 1 else "")
@@ -109,8 +137,11 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
                 entry = lm
             for d in tree.declarations(t):
                 if d["kind"] in NAMED and d["name"]:
-                    declared.setdefault(d["name"], []).append(key)
-    out.colliding = {n for n, ks in declared.items() if len(ks) > 1 or n in core_names()}
+                    declared.setdefault(d["name"], []).append((key, d["kind"]))
+    core, kit = core_names(), imported_kit_names(out.modules.values(), TYPES)
+    values = core_names(VALUES) | imported_kit_names(out.modules.values(), VALUES)
+    out.colliding = {n for n, ds in declared.items()
+                     if len(ds) > 1 or n in core or (n in values if ds[0][1] in VALUES else ds[0][1] != "observation" and n in kit)}
     names_of = {k: [d["name"] for d in tree.declarations(lm.tree) if d["kind"] in NAMED and d["name"]] for k, lm in out.modules.items()}
     for lm in out.modules.values():
         for n in names_of[lm.key]:
@@ -133,7 +164,7 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
                 lm.aliases[alias] = target.key
                 for n in names_of[target.key]:
                     lm.scope[f"{alias}.{n}"] = out.key(target.key, n)
-        rename_types(lm, rec)
+        rename_types(lm, rec, out.colliding)
     assert entry is not None, f"no module {entry_module} in {ps.root.name}"
     return out, entry
 
@@ -150,13 +181,17 @@ def renamed(lm: LinkedModule, ts, i) -> Optional[str]:
     return k if k is not None and k != t.text else None
 
 
-def rename_types(lm: LinkedModule, rec):
+def rename_types(lm: LinkedModule, rec, colliding):
     """Upper-case names that collide take their program key, in the tree and in each string's `${...}`: a segment is
     parsed here, renamed like the tree, and kept on its token for the kernel (a key is not lexically a name, so the
     segment's text cannot carry it)."""
     ts = tokens(lm.tree)
     for i, t in enumerate(ts):
-        if t.kind == "UPPER" and not getattr(t, "_html_origin", None):
+        if t.kind == "LOWER" and i and ts[i - 1].text == "@":
+            t.text = lm.scope.get(t.text, t.text)                 # `@name`: an aspect, the one use of `@`
+        elif t.kind == "LOWER" and t.text in colliding:
+            t.key = lm.scope.get(t.text, t.text)
+        elif t.kind == "UPPER" and not getattr(t, "_html_origin", None):
             k = renamed(lm, ts, i)
             if k is not None:
                 t.text = k
@@ -167,12 +202,20 @@ def rename_types(lm: LinkedModule, rec):
                 node = rec.parse(Typer.hole_tokens(t, hole, src), "expr")
                 sts = tokens(node)
                 for n in range(len(sts)):
+                    if sts[n].kind == "LOWER" and sts[n].text in colliding:
+                        sts[n].key = lm.scope.get(sts[n].text, sts[n].text)
                     if sts[n].kind == "UPPER":
                         k = renamed(lm, sts, n)
                         if k is not None:
                             sts[n].text = k
                 trees[hole, src] = node
             t.interp_trees = trees
+    for d in tree.declarations(lm.tree):
+        if d["kind"] == "aspect":
+            own = [t for t in tree.children(d["node"]) if isinstance(t, lexer.Token)]
+            for at, t in enumerate(own):
+                if t.kind == "LOWER" and own[at - 1].text in ("aspect", "="):      # its name, and the aspect it specialises
+                    t.text = lm.scope.get(t.text, t.text)
 
 
 def segments(body: str):

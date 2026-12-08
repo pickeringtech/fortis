@@ -240,8 +240,10 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Ordered choice over (table, branch) pairs; `exclusive` means the tables are disjoint (LL(k)).
-    pub fn choose(&mut self, tries: &[(usize, AltFn<'a>)], exclusive: bool, documented: bool) -> PResult {
+    /// Ordered choice over (table, branch) pairs; `exclusive` means the tables are disjoint (LL(k)). With `after`, the
+    /// tokens that may follow the choice, a branch that stops before any other token has not parsed, and the next one is
+    /// tried (D-1843); the last is taken as it is, and the end of a fragment ends any of them.
+    pub fn choose(&mut self, tries: &[(usize, AltFn<'a>)], exclusive: bool, documented: bool, after: Option<usize>) -> PResult {
         // the disjoint (LL(k)) case, the common one, needs no list of candidates
         if exclusive {
             for (t, f) in tries {
@@ -268,21 +270,19 @@ impl<'a> Parser<'a> {
         let save = self.pos;
         let depth = self.stack.len();
         let kept = self.stack.last().map_or(0, |f| f.children.len());
-        let mut last = Err(Fail);
-        for f in cands {
-            match f(self) {
-                Ok(()) => return Ok(()),
-                Err(e) => {
-                    last = Err(e);
-                    self.pos = save;
-                    self.stack.truncate(depth);
-                    if let Some(top) = self.stack.last_mut() {
-                        top.children.truncate(kept);
-                    }
-                }
+        let count = cands.len();
+        for (n, f) in cands.into_iter().enumerate() {
+            let parsed = f(self).is_ok();
+            if parsed && (n + 1 == count || self.tok_kind() == Kind::Eof || after.map_or(true, |t| self.matches(t))) {
+                return Ok(());
+            }
+            self.pos = save;
+            self.stack.truncate(depth);
+            if let Some(top) = self.stack.last_mut() {
+                top.children.truncate(kept);
             }
         }
-        last
+        Err(Fail)
     }
 
     /// Parse from a start rule; the tree's root is the start rule's node.

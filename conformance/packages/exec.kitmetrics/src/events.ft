@@ -1,0 +1,5 @@
+// An observation named as the data kit's error: its name is its schema's and its metric's, whatever kits the program imports
+// (D-2345).
+export observation Conflict {
+  ok: Bool
+}

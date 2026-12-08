@@ -56,10 +56,15 @@ pub fn json_line(j: &fortis_diag::Json) -> String {
     out
 }
 
-/// One host record on the diagnostic plane, standard error: its JSON line, or its text line under `write_as_text`.
+/// One host record on the diagnostic plane, standard error: its JSON line, or its text line under `write_as_text`, in colour
+/// on a terminal (X-1363).
 pub fn write(json: &str, text: &str) {
-    let line = if AS_TEXT.load(std::sync::atomic::Ordering::Relaxed) { text } else { json };
-    crate::output::line(crate::output::Stream::Stderr, line);
+    if AS_TEXT.load(std::sync::atomic::Ordering::Relaxed) {
+        use std::io::IsTerminal;
+        crate::output::line(crate::output::Stream::Stderr, &fortis_diag::colour::paint(text.into(), std::io::stderr().is_terminal()));
+    } else {
+        crate::output::line(crate::output::Stream::Stderr, json);
+    }
 }
 
 fn key(out: &mut String, k: &str) {

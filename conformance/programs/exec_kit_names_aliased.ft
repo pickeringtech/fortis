@@ -1,0 +1,52 @@
+// execute: the module's own|the kit's: no row with this key
+// requires: runtime
+// covers: LANG-04-03, LANG-04-04
+// A file's own `Conflict` beside the data kit's, named through the kit's alias: the interpreter read the kit's as the file's
+// (D-2345). conformance/packages/exec.kitnames has the same names in two modules.
+import fortis.data as data
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+error Conflict {
+  code: "own.conflict"
+}
+
+model Item {
+  table: "items"
+  key id: Int<1..>
+  name: String
+}
+
+try func clash() Int fails Conflict {
+  fail Conflict()
+}
+
+try recovers func own(console: Console) {
+  discard clash() catch e {
+    match move e {
+      is data.Conflict(message: detail) => console.print("wrong: the kit's ${detail}")
+      is Conflict => console.print("the module's own")
+      otherwise(o) => fail move o
+    }
+    return
+  }
+}
+
+try recovers func main(files: FileSystem, console: Console) {
+  own(console) or fail
+  let database = Sqlite.open(files, "x.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  let item = Item.create(editable db, id: 1, name: "a") or fail
+  let same = copy item
+  move item.delete(editable db) or fail
+  same.save(editable db) catch e {
+    match move e {
+      is Conflict => console.print("wrong: the module's")
+      is data.Conflict(message: detail) => console.print("the kit's: ${detail}")
+      otherwise(o) => fail move o
+    }
+    return
+  }
+  console.print("saved")
+}

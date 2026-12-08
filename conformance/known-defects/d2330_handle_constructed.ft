@@ -1,0 +1,19 @@
+// D-2330: both checkers accept `Client()`, a client made from no `Network` at all, and the same for the other opaque
+// handles the library declares without fields (`File()`, `Tls()`). No backend runs one: the interpreter stops at the
+// construction and the compiled backends refuse the program before it starts, so nothing is ever connected to. The
+// check should say so with E-EFF-010, as it does for `Network()`.
+import fortis.host { Console }
+import fortis.http.client { Client }
+
+func constructed() Client => Client()
+
+recovers func main(console: Console) {
+  console.print("before")
+  let client = constructed()
+  console.print("constructed")
+  let status = client.get("http://localhost:1/") catch e {
+    console.print(e.code)
+    return
+  }
+  console.print("${status.status}")
+}

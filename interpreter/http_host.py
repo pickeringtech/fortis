@@ -82,6 +82,16 @@ def head_module(it, state=None):
     return declaring[0].tree if declaring else it.module
 
 
+def holds_authority(desc) -> bool:
+    """Whether a value of the type that this codec descriptor describes is, or holds at any depth, an authority, which is made
+    from no request (LR 11.6; D-2346): the checker's `contains_authority`, over the descriptor."""
+    if isinstance(desc, (tuple, list)):
+        return any(holds_authority(x) for x in desc)
+    if isinstance(desc, dict):
+        return any(holds_authority(x) for x in desc.values())
+    return "Authority" in (getattr(desc, "implements", None) or ())
+
+
 class ProgramHost:
     """The program's routes and values; `state` is the value the head's `state:` names (what `main` passes to `run`)."""
 
@@ -267,7 +277,11 @@ class ProgramHost:
             optional, inner = (True, desc[1]) if desc[0] == "opt" else (False, desc)
             place = "path" if any(k == "param" and v == pname for k, v in segs) else "query" if (method in ("GET", "DELETE") or (method == "HEAD" and e.page)) else "body"
             scalar = self._scalar(inner)
-            params.append(d.Param(pname, place, scalar if place != "body" else "json", optional, False, pname in lenient))
+            if holds_authority(desc):
+                scalar = "never"
+            elif place == "body":
+                scalar = "json"
+            params.append(d.Param(pname, place, scalar, optional, False, pname in lenient))
             if place == "path":
                 domains[pname] = self._domain(inner)
         body_params = [p for p, de in zip(params, e.descs) if p.place == "body"]
@@ -413,8 +427,8 @@ class ProgramHost:
             from interpreter import web
             if r.cls is self.it.web_classes["Page"]:
                 title = r.fields["title"]
-                return d.Body(None, web.document(r.fields["body"], self.head.name if title is None else title), True, r.fields["location"])
-            return d.Body(None, web.document(r.fields["content"], self.head.name), True)
+                return d.Body(None, web.document(r.fields["body"], self.head.name.split("@", 1)[0] if title is None else title), True, r.fields["location"])
+            return d.Body(None, web.document(r.fields["content"], self.head.name.split("@", 1)[0]), True)
         if self.routes[ri].responses and isinstance(r, EnumValue):
             payload = list(r.payload.values())
             if not payload:

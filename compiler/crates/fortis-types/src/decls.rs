@@ -3354,17 +3354,17 @@ impl<'a> DeclChecker<'a> {
 
     /// Whether `derive Default` can build a field of this type that has no initialiser (6.10; D-242): a type with a
     /// default that every backend builds. A type parameter has none, since a class has no `where` clause to require
-    /// one; nor have the prelude's `Array` and `OrderedMap`, known by their declaration and not their spelling, so a
-    /// user's class named `Array` is judged as itself. A newtype is unfolded to its representation, at any depth. Elsewhere `implements` keeps treating a type parameter as implementing every
-    /// interface.
+    /// one; nor has the prelude's `Array`, known by its declaration and not its spelling, so a user's class named `Array`
+    /// is judged as itself. A newtype is unfolded to its representation, at any depth. Elsewhere `implements` keeps
+    /// treating a type parameter as implementing every interface.
     fn derivable_default(&self, t: &Type) -> bool {
         self.derivable_default_seen(t, &mut Vec::new(), None)
     }
 
     fn derivable_default_seen(&self, t: &Type, seen: &mut Vec<(String, String)>, home: Option<&Table<'a>>) -> bool {
-        // the prelude's containers whose default no backend builds yet (6.10; D-242, X-345); a `FixedList` or
-        // `FixedMap` is empty at its type's capacity (X-1178; D-1653)
-        const NO_DEFAULT_CONTAINERS: &[&str] = &["Array", "OrderedMap"];
+        // the prelude's container without a default (6.10; D-242): an `Array` holds a value at every index. The others
+        // are empty, an `OrderedMap` too (D-1648), and a `FixedList` or `FixedMap` at its type's capacity (X-1178; D-1653)
+        const NO_DEFAULT_CONTAINERS: &[&str] = &["Array"];
         match t {
             Type::TypeParam(_) => return false,
             Type::Refined { base, lo, hi, .. } => {

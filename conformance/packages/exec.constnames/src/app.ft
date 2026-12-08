@@ -1,0 +1,21 @@
+// A constant of this module, and a function of the library, named as the constants of `rules` (LR 4.3; D-2358).
+import exec.constnames.rules
+import exec.constnames.rules { Box, Small }
+import fortis.host { Console }
+import fortis.numeric { max }
+
+const most = 3
+
+try recovers func main(console: Console) {
+  console.print("${max(2, 3)} ${most} ${rules.most}")
+  let box = Box()
+  console.print("${box.size} ${box.most} ${Box.default().most}")
+  discard 50 as Small
+  let parsed = rules.parsed(7) or fail
+  console.print("${parsed} ${rules.least(8, 9)}")
+  discard 51 as Small catch e {
+    console.print("refused")
+    return
+  }
+  console.print("wrong")
+}

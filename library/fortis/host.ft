@@ -31,8 +31,10 @@ export class File {
   export trusted func close(editable self)
 }
 export class Network implements Authority {
-  // intrinsic: the address of host. Development adapter: offline; `localhost` resolves to 127.0.0.1 and every other host fails `network.unreachable`; blocks the calling thread (the `block` effect, 11.1)
+  // intrinsic: the address of host; fails `network.not_allowed` for a host outside the list of a Network that allowHosts narrowed. Development adapter: offline; `localhost` resolves to 127.0.0.1 and every other host fails `network.unreachable`; blocks the calling thread (the `block` effect, 11.1)
   export trusted try func resolve(self, host: StringView) String
+  // intrinsic: a Network that reaches only those of this one's hosts that are in the list, each a name or an IP address matched whole, on any port; narrowing twice reaches the hosts in both lists and an empty list reaches none. Fails `network.bad_host`, with the entry's index, for an entry that is no host (a URL, a port, a path, a wildcard, blank). No lookup and no I/O; listening and serving do not change (attenuation never widens)
+  export trusted try func allowHosts(self, hosts: List[String]) Network
 }
 export class Clock implements Authority {
   // intrinsic: suspends the task for duration of the clock's time (a cancellation point, 12.4). Development adapter: virtual time on the controlled scheduler

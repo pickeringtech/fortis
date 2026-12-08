@@ -1,0 +1,93 @@
+// execute: 1 2 5 5 3 8 5 2|2
+// requires: runtime
+// covers: LANG-12-03
+// execute-trace: suspend main|time 1ms|suspend main|time 3ms|suspend main|time 4ms|loans-end|drop Token|drop Token|loans-end|drop Token|launch b#1|suspend main|start b#1|complete b#1|resume main|join b#1|loans-end
+// D-1852: the futures an expression chooses between may hold a loan or own a value with a cleanup, be a clock's own future
+// beside an async function's, come from a block with a handler, or be launched where they are chosen.
+import fortis.host { Console, Clock }
+
+class Token {
+  export n: Int
+  cleanup(editable self) {
+    self.n = 0
+  }
+}
+
+async func a(n: Int) Int => n
+async func b(s: String) Int => s.byteCount()
+async func tick(clock: Clock) {
+  await clock.sleep(2ms)
+}
+async func tok(clock: Clock, n: Int) Token {
+  await clock.sleep(1ms)
+  return Token(n: n)
+}
+async func tok2(t: owned Token) Token {
+  return move t
+}
+try func parse(n: Int) Int {
+  if n < 0 {
+    fail Bad()
+  }
+  return n
+}
+error Bad {
+  code: "bad"
+}
+
+async func moved(flag: Bool) Int {
+  if flag {
+    let x = a(1)
+    let f = if 0 < 1 { give move x } else { return 4 }
+    return await f
+  }
+  return 2
+}
+
+async func slept(clock: Clock, flag: Bool) Int {
+  await (if flag { give clock.sleep(1ms) } else { give tick(clock) })
+  return 5
+}
+
+async func tokens(clock: Clock, flag: Bool) Int {
+  let t = Token(n: 8)
+  let f = if flag { give tok(clock, 3) } else { give tok2(move t) }
+  let r = await f
+  return r.n
+}
+
+async func lent(s: String, flag: Bool) Int {
+  let f = if flag { give b(s) } else { give a(2) }
+  return await f
+}
+
+async recovers func handled(n: Int) Int {
+  let f = if n < 5 {
+    let k = parse(n) catch e {
+      discard e.code
+      recover 77
+    }
+    give a(k)
+  } else {
+    give b("wxyz")
+  }
+  return await f
+}
+
+async func main(console: Console, clock: Clock) {
+  let m = await moved(true)
+  let n = await moved(false)
+  let o = await slept(clock, true)
+  let p = await slept(clock, false)
+  let q = await tokens(clock, true)
+  let r = await tokens(clock, false)
+  let s = await lent("hello", true)
+  let t = await lent("hello", false)
+  console.print("${m} ${n} ${o} ${p} ${q} ${r} ${s} ${t}")
+  scope tasks {
+    let flag = 1 < m
+    let w = tasks.launch(if flag { give a(6) } else { give b("xy") })
+    let v = await w
+    console.print("${v}")
+  }
+}

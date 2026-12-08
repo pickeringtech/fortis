@@ -1,0 +1,55 @@
+# Publishes the container images (docker/README.md) of a release, in the public repository only, where the packages live. It is
+# started by hand for a tag that is released, and never replaces an image that exists: a release's image does not change.
+# docker/check.py builds both images from the tag and runs the example application on them; what passed is what is pushed.
+# Actions are pinned to full commit SHAs, with the version they were taken from in a comment.
+name: Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release's tag, such as v1.0.1"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'pickeringtech/fortis'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: The tag is a release
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$TAG is not a release's tag"; exit 1; }
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - name: Build and check the images
+        run: python3 -I docker/check.py --tag "${TAG#v}"
+      - name: Publish them
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for image in fortis fortis-runtime; do
+            to="ghcr.io/$GITHUB_REPOSITORY_OWNER/$image:${TAG#v}"
+            if docker manifest inspect "$to" >/dev/null 2>&1; then
+              echo "$to exists already"
+              continue
+            fi
+            docker tag "$image:${TAG#v}" "$to"
+            docker push "$to"
+          done
+          docker logout ghcr.io

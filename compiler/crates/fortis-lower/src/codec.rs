@@ -11,7 +11,8 @@ use crate::types::*;
 /// value's own `rt::codec::Codec` writes it as the other backends do. A native `Bytes` is a `Vec<u8>`, as a
 /// `List[Byte]` is, so a `List[Bytes]`, `Bytes?`, `Map[K, Bytes]`, `(Bytes, Int)` or newtype of `Bytes` names
 /// `rt::codec::AsBytes` at each `Bytes`, and every `Bytes` goes through `BytesCodec`. A user class or enum writes its
-/// own fields (`impl_for`), so it is `Plain` here.
+/// own fields (`impl_for`), so it is `Plain` here; an instantiation of a generic one has a shape of its own
+/// (`instance_impl`).
 pub fn shape(t: &Type, prog: &Program) -> Option<String> {
     fn go(t: &Type, prog: &Program, depth: usize) -> (String, bool) {
         let plain = ("rt::codec::Plain".to_string(), false);
@@ -51,6 +52,8 @@ pub fn shape(t: &Type, prog: &Program) -> Option<String> {
                         let (v, vb) = go(&args[1], prog, depth + 1);
                         (format!("rt::codec::MapOf<{k}, {v}>"), kb || vb)
                     }
+                    // a generic class or enum at known type arguments has a codec of its own (D-2061)
+                    _ if instance(t, prog).is_some() && codec_able(t, prog, &mut vec![]) => (instance_name(t), true),
                     // a newtype is its representation natively (types.rs)
                     n => match prog.type_def(n).map(|d| &d.kind) {
                         Some(TypeKind::Newtype { repr }) => go(repr, prog, depth + 1),
@@ -65,12 +68,67 @@ pub fn shape(t: &Type, prog: &Program) -> Option<String> {
     holds.then_some(s)
 }
 
+/// A generic class or enum of the program at known type arguments (`Holder[Int<0..5>]`): its declaration, and the
+/// argument of each type parameter. None for any other type, and where an argument is a generic function's own type
+/// parameter.
+fn instance<'p>(t: &Type, prog: &'p Program) -> Option<(&'p TypeDef, Vec<(String, Type)>)> {
+    let Type::Named(n) = strip(t) else { return None };
+    let d = prog.type_def(&n.name)?;
+    let declared = is_user_module(&d.module) && d.lifetimes.is_empty() && matches!(d.kind, TypeKind::Class { .. } | TypeKind::Enum { .. });
+    let whole = !d.type_params.is_empty() && n.args.len() == d.type_params.len() && fortis_types::types::known(t) && !mentions_tparam(t);
+    (declared && whole).then(|| (d, d.type_params.iter().cloned().zip(n.args.iter().cloned()).collect()))
+}
+
+/// The shape of a generic type's instantiation. Its Rust type cannot be it: `Holder[Int<0..5>]` and `Holder[Int]` are one
+/// Rust type, as `Holder[Bytes]` and `Holder[List[Byte]]` are, and each is written and checked by its own rule.
+fn instance_name(t: &Type) -> String {
+    format!("__Codec_{}", strip(t).show().bytes().map(|b| format!("{b:02x}")).collect::<String>())
+}
+
+/// The types of a declaration's fields or payloads, with an instantiation's arguments put in.
+fn part_types(d: &TypeDef, args: &[(String, Type)]) -> Vec<Type> {
+    let part = |t: &Type| if args.is_empty() { t.clone() } else { crate::subst_type(t, args) };
+    match &d.kind {
+        TypeKind::Class { fields } => fields.iter().map(|f| part(&f.ty)).collect(),
+        TypeKind::Enum { variants } => variants.iter().flat_map(|v| v.fields.iter().map(|(_, t)| part(t))).collect(),
+        TypeKind::Newtype { repr } => vec![part(repr)],
+        _ => vec![],
+    }
+}
+
+/// Whether a type reaches itself, or keeps growing as its own arguments do: the interpreter and the VM stop on a codec of
+/// such a type ("a recursive type without indirection is outside the codec"), so a generic one is refused at build time.
+fn recurs(t: &Type, prog: &Program, above: &mut Vec<String>) -> bool {
+    match strip(t) {
+        Type::Optional(i) => recurs(i, prog, above),
+        Type::Tuple(ts) => ts.iter().any(|x| recurs(x, prog, above)),
+        Type::Record(fs) => fs.iter().any(|(_, x)| recurs(x, prog, above)),
+        Type::Named(_) | Type::Refined { .. } => {
+            let key = strip(t).show();
+            if above.contains(&key) || above.len() > 32 {
+                return true;
+            }
+            let parts = match (instance(t, prog), name_of(t).and_then(|n| prog.type_def(n))) {
+                (Some((d, args)), _) => part_types(d, &args),
+                (None, Some(d)) if d.type_params.is_empty() => part_types(d, &[]),
+                _ => args_of(t),
+            };
+            above.push(key);
+            let found = parts.iter().any(|x| recurs(x, prog, above));
+            above.pop();
+            found
+        }
+        _ => false,
+    }
+}
+
 const BUILTIN_CODEC: &[&str] = &[
     "Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64", "Byte", "Bool", "Float", "Float32", "Decimal", "String", "StringView", "Scalar", "Bytes",
     "BytesView", "Duration", "Timestamp",
 ];
 
-/// Whether the native value of `t` implements `rt::codec::Codec` (a generic or lifetime-carrying type does not).
+/// Whether the native value of `t` has a codec: its own `rt::codec::Codec`, or the shape of a generic class or enum at
+/// known type arguments (a lifetime-carrying type, and a generic one over a type parameter, have none).
 pub fn codec_able(t: &Type, prog: &Program, seen: &mut Vec<String>) -> bool {
     match strip(t) {
         Type::Optional(i) => codec_able(i, prog, seen),
@@ -88,6 +146,9 @@ pub fn codec_able(t: &Type, prog: &Program, seen: &mut Vec<String>) -> bool {
             }
             if seen.iter().any(|s| s == n) {
                 return true;
+            }
+            if let Some((d, args)) = instance(t, prog) {
+                return !recurs(t, prog, &mut vec![]) && part_types(d, &args).iter().all(|x| codec_able(x, prog, seen));
             }
             match prog.type_def(n) {
                 Some(d) if d.type_params.is_empty() && d.lifetimes.is_empty() => {
@@ -108,10 +169,8 @@ pub fn codec_able(t: &Type, prog: &Program, seen: &mut Vec<String>) -> bool {
     }
 }
 
-/// The user and library types a program encodes or decodes: the types at its codec sites and, recursively, their
-/// fields' and variants' types. Only these get a `Codec` impl (a class holding a capability or a `Must` is never
-/// encoded, and needs none).
-pub fn codec_types(prog: &Program) -> std::collections::BTreeSet<String> {
+/// The types at a program's codec sites, in the functions `reached` keeps.
+fn codec_sites(prog: &Program, reached: &dyn Fn(&str) -> bool) -> Vec<Type> {
     let mut roots: Vec<Type> = vec![];
     fn walk_e(e: &Expr, roots: &mut Vec<Type>) {
         if let ExprKind::Codec { target, arg, .. } = &e.kind {
@@ -127,15 +186,53 @@ pub fn codec_types(prog: &Program) -> std::collections::BTreeSet<String> {
             }
         }
     }
-    for f in &prog.functions {
+    for f in prog.functions.iter().filter(|f| reached(&f.name)) {
         if let Some(b) = &f.body {
             fortis_mir_walk(b, &mut |e| walk_e(e, &mut roots));
         }
     }
     // the parameters an `application` head's routes decode and the results they encode (Platform 4.5; X-923)
     roots.extend(crate::http::codec_roots(prog));
+    roots
+}
+
+/// The instantiations of the program's generic classes and enums that the functions `reached` keeps encode or decode,
+/// in a fixed order: the types at their codec sites and, recursively, their fields' and payloads' types (D-2061).
+pub fn codec_instances(prog: &Program, reached: &dyn Fn(&str) -> bool) -> Vec<Type> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut work = codec_sites(prog, reached);
+    while let Some(t) = work.pop() {
+        match strip(&t) {
+            Type::Optional(i) => work.push((**i).clone()),
+            Type::Tuple(ts) => work.extend(ts.iter().cloned()),
+            Type::Record(fs) => work.extend(fs.iter().map(|(_, x)| x.clone())),
+            Type::Named(_) | Type::Refined { .. } => {
+                if !seen.insert(strip(&t).show()) {
+                    continue;
+                }
+                work.extend(args_of(&t));
+                if let Some((d, args)) = instance(&t, prog) {
+                    if codec_able(&t, prog, &mut vec![]) {
+                        work.extend(part_types(d, &args));
+                        out.insert(instance_name(&t), strip(&t).clone());
+                    }
+                } else if let Some(d) = name_of(&t).and_then(|n| prog.type_def(n)).filter(|d| d.type_params.is_empty()) {
+                    work.extend(part_types(d, &[]));
+                }
+            }
+            _ => {}
+        }
+    }
+    out.into_values().collect()
+}
+
+/// The user and library types a program encodes or decodes: the types at its codec sites and, recursively, their
+/// fields' and variants' types. Only these get a `Codec` impl (a class holding a capability or a `Must` is never
+/// encoded, and needs none).
+pub fn codec_types(prog: &Program) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
-    let mut work = roots;
+    let mut work = codec_sites(prog, &|_| true);
     while let Some(t) = work.pop() {
         match strip(&t) {
             Type::Optional(i) => work.push((**i).clone()),
@@ -330,6 +427,34 @@ pub fn impl_for(prog: &Program, t: &TypeDef, default: &mut dyn FnMut(&Expr) -> S
             fn dec_bin(b: &mut rt::codec::Bin, r: &rt::codec::Refine) -> rt::codec::D<Self> {{ <String as rt::codec::Codec>::dec_bin(b,r).map(|value| Self {{ {field}: value }}) }}
         }}\n"));
     }
+    let body = bodies(prog, t, &[], &Receiver { own: "Self".into(), value: "self", declared: "&self".into() }, default)?;
+    Some(format!("impl rt::codec::Codec for {name} {{\n{body}}}\n\n"))
+}
+
+/// The codec of a generic class's or enum's instantiation `ty`, as the shape its positions name (D-2061): the bodies
+/// `impl_for` writes, over the field types with the type arguments put in, so each field keeps its argument's
+/// refinement and its way of writing `Bytes`.
+pub fn instance_impl(prog: &Program, ty: &Type, default: &mut dyn FnMut(&Expr) -> String) -> Option<String> {
+    let (t, args) = instance(ty, prog)?;
+    let (name, own) = (instance_name(ty), rust_ty(ty, prog));
+    let body = bodies(prog, t, &args, &Receiver { declared: format!("__v: &{own}"), value: "__v", own: own.clone() }, default)?;
+    Some(format!("pub struct {name};\nimpl rt::codec::Shape<{own}> for {name} {{\n{body}}}\n\n"))
+}
+
+/// How a codec's bodies name the value they write and its type: a `Codec`'s own `self`, or a `Shape`'s argument.
+struct Receiver {
+    own: String,
+    value: &'static str,
+    declared: String,
+}
+
+/// The four functions of a class's or enum's codec, its type parameters given by `args` (none for a type without them).
+fn bodies(prog: &Program, t: &TypeDef, args: &[(String, Type)], on: &Receiver, default: &mut dyn FnMut(&Expr) -> String) -> Option<String> {
+    let name = ident(&t.name);
+    let Receiver { own, value, declared } = on;
+    let at = |t: &Type| if args.is_empty() { t.clone() } else { crate::subst_type(t, args) };
+    // a `Codec` is read through `Plain`, which refuses a `null`; a shape refuses its own (D-2004)
+    let null = if args.is_empty() { "" } else { "if matches!(j, rt::codec::J::Null) { return rt::codec::bad(rt::codec::NULL_VALUE); }\n        " };
     // every field holding a `Bytes`, at any depth, goes through its shape (D-2001)
     let enc_field = |f: &str, ty: &Type, text: bool| -> String {
         match (shape(ty, prog), text) {
@@ -356,7 +481,7 @@ pub fn impl_for(prog: &Program, t: &TypeDef, default: &mut dyn FnMut(&Expr) -> S
             None => format!("<{} as rt::codec::Codec>::dec_bin(b, &{})?", rust_ty(ty, prog), refine(ty, prog)),
         }
     };
-    let body = match &t.kind {
+    Some(match &t.kind {
         TypeKind::Class { fields } => {
             let names: Vec<String> = fields.iter().map(|f| format!("{:?}", f.name)).collect();
             let mut et = vec!["out.push('{');".to_string()];
@@ -365,17 +490,17 @@ pub fn impl_for(prog: &Program, t: &TypeDef, default: &mut dyn FnMut(&Expr) -> S
                     et.push("out.push(',');".into());
                 }
                 et.push(format!("rt::codec::text_field_name({:?}, out);", f.name));
-                et.push(enc_field(&format!("self.{}", ident(&f.name)), &f.ty, true));
+                et.push(enc_field(&format!("{value}.{}", ident(&f.name)), &at(&f.ty), true));
             }
             et.push("out.push('}');".into());
             let mut eb = vec![format!("out.push(rt::codec::T_RECORD); rt::codec::varint(out, {});", fields.len())];
             for f in fields {
-                eb.push(enc_field(&format!("self.{}", ident(&f.name)), &f.ty, false));
+                eb.push(enc_field(&format!("{value}.{}", ident(&f.name)), &at(&f.ty), false));
             }
-            let dt: Vec<String> = fields.iter().enumerate().map(|(i, f)| format!("{}: {}", ident(&f.name), dec_text_field(&format!("__f[{i}]"), &f.name, &f.ty, f.default.as_ref().map(|e| default(e))))).collect();
-            let db: Vec<String> = fields.iter().map(|f| format!("{}: {}", ident(&f.name), dec_bin_field(&f.ty))).collect();
+            let dt: Vec<String> = fields.iter().enumerate().map(|(i, f)| format!("{}: {}", ident(&f.name), dec_text_field(&format!("__f[{i}]"), &f.name, &at(&f.ty), f.default.as_ref().map(|e| default(e))))).collect();
+            let db: Vec<String> = fields.iter().map(|f| format!("{}: {}", ident(&f.name), dec_bin_field(&at(&f.ty)))).collect();
             format!(
-                "    fn enc_text(&self, out: &mut String) {{\n        {}\n    }}\n    fn enc_bin(&self, out: &mut Vec<u8>) {{\n        {}\n    }}\n    fn dec_text(j: &rt::codec::J, _r: &rt::codec::Refine) -> rt::codec::D<Self> {{\n        let __f = rt::codec::fields(j, &[{}])?;\n        Ok({name} {{ {} }})\n    }}\n    fn dec_bin(b: &mut rt::codec::Bin, _r: &rt::codec::Refine) -> rt::codec::D<Self> {{\n        rt::codec::record_header(b, {})?;\n        Ok({name} {{ {} }})\n    }}\n",
+                "    fn enc_text({declared}, out: &mut String) {{\n        {}\n    }}\n    fn enc_bin({declared}, out: &mut Vec<u8>) {{\n        {}\n    }}\n    fn dec_text(j: &rt::codec::J, _r: &rt::codec::Refine) -> rt::codec::D<{own}> {{\n        {null}let __f = rt::codec::fields(j, &[{}])?;\n        Ok({name} {{ {} }})\n    }}\n    fn dec_bin(b: &mut rt::codec::Bin, _r: &rt::codec::Refine) -> rt::codec::D<{own}> {{\n        rt::codec::record_header(b, {})?;\n        Ok({name} {{ {} }})\n    }}\n",
                 et.join(" "),
                 eb.join(" "),
                 names.join(", "),
@@ -407,27 +532,27 @@ pub fn impl_for(prog: &Program, t: &TypeDef, default: &mut dyn FnMut(&Expr) -> S
                         parts.push(format!("rt::codec::text_field_name({n:?}, out);"));
                         // a boxed field of a recursive enum encodes through the box (see `boxes_field`)
                         let acc = if crate::boxes_field(prog, &t.name, ft) { format!("(**{})", ident(n)) } else { format!("(*{})", ident(n)) };
-                        parts.push(enc_field(&acc, ft, true));
+                        parts.push(enc_field(&acc, &at(ft), true));
                     }
                     parts.push("rt::codec::variant_close(out);".into());
                     et.push(format!("{pat} => {{ {} }}", parts.join(" ")));
                     let names: Vec<String> = v.fields.iter().map(|(n, _)| format!("{n:?}")).collect();
-                    let vals: Vec<String> = v.fields.iter().enumerate().map(|(i, (n, ft))| { let dv = dec_text_field(&format!("__f[{i}]"), n, ft, None); if crate::boxes_field(prog, &t.name, ft) { format!("{}: Box::new({})", ident(n), dv) } else { format!("{}: {}", ident(n), dv) } }).collect();
+                    let vals: Vec<String> = v.fields.iter().enumerate().map(|(i, (n, ft))| { let dv = dec_text_field(&format!("__f[{i}]"), n, &at(ft), None); if crate::boxes_field(prog, &t.name, ft) { format!("{}: Box::new({})", ident(n), dv) } else { format!("{}: {}", ident(n), dv) } }).collect();
                     dt.push(format!("({:?}, Some(body)) => {{ let __f = rt::codec::payload_fields(body, &[{}])?; Ok({name}::{vn} {{ {} }}) }}", v.name, names.join(", "), vals.join(", ")));
                 }
                 let mut bparts = vec![format!("out.push(rt::codec::T_VARIANT); rt::codec::varint(out, {vi}); rt::codec::varint(out, {});", v.fields.len())];
                 for (n, ft) in &v.fields {
                     let acc = if crate::boxes_field(prog, &t.name, ft) { format!("(**{})", ident(n)) } else { format!("(*{})", ident(n)) };
-                    bparts.push(enc_field(&acc, ft, false));
+                    bparts.push(enc_field(&acc, &at(ft), false));
                 }
                 eb.push(format!("{pat} => {{ {} }}", bparts.join(" ")));
-                let bvals: Vec<String> = v.fields.iter().map(|(n, ft)| { let dv = dec_bin_field(ft); if crate::boxes_field(prog, &t.name, ft) { format!("{}: Box::new({})", ident(n), dv) } else { format!("{}: {}", ident(n), dv) } }).collect();
+                let bvals: Vec<String> = v.fields.iter().map(|(n, ft)| { let dv = dec_bin_field(&at(ft)); if crate::boxes_field(prog, &t.name, ft) { format!("{}: Box::new({})", ident(n), dv) } else { format!("{}: {}", ident(n), dv) } }).collect();
                 let built = if v.fields.is_empty() { format!("{name}::{vn}") } else { format!("{name}::{vn} {{ {} }}", bvals.join(", ")) };
                 db.push(format!("{vi} => {{ if b.len()? != {} {{ return rt::codec::bad(\"wrong payload count\"); }} Ok({built}) }}", v.fields.len()));
             }
             let unreachable_arm = if variants.iter().any(|v| v.name.starts_with("__")) { "" } else { "" };
             format!(
-                "    fn enc_text(&self, out: &mut String) {{\n        match self {{ {}{unreachable_arm} #[allow(unreachable_patterns)] _ => {{}} }}\n    }}\n    fn enc_bin(&self, out: &mut Vec<u8>) {{\n        match self {{ {} #[allow(unreachable_patterns)] _ => {{}} }}\n    }}\n    fn dec_text(j: &rt::codec::J, _r: &rt::codec::Refine) -> rt::codec::D<Self> {{\n        match rt::codec::variant(j)? {{ {} (v, body) => rt::codec::no_variant(v, body) }}\n    }}\n    fn dec_bin(b: &mut rt::codec::Bin, _r: &rt::codec::Refine) -> rt::codec::D<Self> {{\n        b.expect(rt::codec::T_VARIANT, \"a variant\")?;\n        match b.len()? {{ {} _ => rt::codec::bad(\"variant index out of range\") }}\n    }}\n",
+                "    fn enc_text({declared}, out: &mut String) {{\n        match {value} {{ {}{unreachable_arm} #[allow(unreachable_patterns)] _ => {{}} }}\n    }}\n    fn enc_bin({declared}, out: &mut Vec<u8>) {{\n        match {value} {{ {} #[allow(unreachable_patterns)] _ => {{}} }}\n    }}\n    fn dec_text(j: &rt::codec::J, _r: &rt::codec::Refine) -> rt::codec::D<{own}> {{\n        {null}match rt::codec::variant(j)? {{ {} (v, body) => rt::codec::no_variant(v, body) }}\n    }}\n    fn dec_bin(b: &mut rt::codec::Bin, _r: &rt::codec::Refine) -> rt::codec::D<{own}> {{\n        b.expect(rt::codec::T_VARIANT, \"a variant\")?;\n        match b.len()? {{ {} _ => rt::codec::bad(\"variant index out of range\") }}\n    }}\n",
                 et.join(" "),
                 eb.join(" "),
                 dt.join(" "),
@@ -435,6 +560,5 @@ pub fn impl_for(prog: &Program, t: &TypeDef, default: &mut dyn FnMut(&Expr) -> S
             )
         }
         _ => return None,
-    };
-    Some(format!("impl rt::codec::Codec for {name} {{\n{body}}}\n\n"))
+    })
 }

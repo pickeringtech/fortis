@@ -7710,7 +7710,8 @@ impl<'a> Typer<'a> {
     }
 
     /// A log record's named fields, after its message (13; Q8, X-889, X-907): each typed left to right, each name
-    /// once, each type Encodable (a view judged as what it views), so a secret is never a field at any depth.
+    /// once, each type Encodable (a view judged as what it views), so a secret is never a field at any depth. A `fail`
+    /// has type `Never`, which stands where any type is expected (5.4): no value reaches the record (D-1921).
     pub(crate) fn log_fields(&mut self, args: &[N<'a>], env: &Env) {
         let mut seen: BTreeSet<String> = BTreeSet::new();
         for a in args {
@@ -7721,7 +7722,8 @@ impl<'a> Typer<'a> {
             }
             seen.insert(ftok_.text.clone());
             let ft = concrete(strip(&ft));
-            if known(&ft) && !self.dc.encodable(&Self::log_field_owned(&ft)) {
+            let nothing = ft == never() && self.dc.is_core_type(&ft);
+            if known(&ft) && !nothing && !self.dc.encodable(&Self::log_field_owned(&ft)) {
                 let shown = ft.show();
                 self.rec(
                     "E-TYP-090",

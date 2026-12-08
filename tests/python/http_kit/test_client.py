@@ -4,10 +4,11 @@ table (compiler/crates/fortis-runtime/tests/client.rs), so the two send the same
 
 A row's input is one call: `client` gives its settings (`timeoutMs`, `maxBody`, `maxRedirects`, `trust` for the test
 authority, `trustText` for other PEM text, `loopback` for a test's `Network`, `base` for a running server's client on
-the plain listener), then `method`, `target`, `headers` (name and value pairs) and `body`. In `target`, `{http}`,
+the plain listener, `hosts` for the lists `allowHosts` narrowed its `Network` to, one after another), then `method`, `target`, `headers` (name and value pairs) and `body`. In `target`, `{http}`,
 `{https}`, `{wrongName}` and `{untrusted}` are the scripted listeners' URLs on 127.0.0.1, `{httpsLocalhost}` and
-`{httpLocalhost}` the same on `localhost`, `{httpPort}` and `{httpsPort}` two listeners' ports, and `{closed}` a
-port nothing listens on. The expectation is the response
+`{httpLocalhost}` the same on `localhost`, `{other}` and `{otherLocalhost}` the second plain server by its two hosts,
+`{httpPort}`, `{httpsPort}`, `{wrongNamePort}`, `{untrustedPort}` and `{otherPort}` the listeners' ports, and `{closed}`
+a port nothing listens on. The expectation is the response
 (`status`, every header in order, `body`, where the echo writes its port `PORT`) or the call's `failure` code.
 
 Run as a script with `--observe NAME`, it prints what the transport gives for that row."""
@@ -17,7 +18,7 @@ import sys
 import unittest
 
 from support import read_cases, table_tests
-from interpreter import http_client
+from interpreter import egress, http_client
 from http_kit import scripted_server
 
 SERVER = None
@@ -42,14 +43,20 @@ def fill(text: str, ports: dict, closed: int) -> str:
         text = text.replace("{" + name + "}", f"{scheme}://127.0.0.1:{ports[name]}")
     text = text.replace("{httpsLocalhost}", f"https://localhost:{ports['https']}")
     text = text.replace("{httpLocalhost}", f"http://localhost:{ports['http']}")
-    text = text.replace("{httpPort}", str(ports["http"])).replace("{httpsPort}", str(ports["https"]))
+    text = text.replace("{other}", f"http://127.0.0.1:{ports['other']}")
+    text = text.replace("{otherLocalhost}", f"http://localhost:{ports['other']}")
+    for name in scripted_server.LISTENERS + ("other",):
+        text = text.replace("{" + name + "Port}", str(ports[name]))
     return text.replace("{closed}", str(closed))
 
 
 def call(case_input: dict) -> dict:
-    """The row's call, in the expectation's form."""
+    """The row's call, in the expectation's form; a failure with its `payload`, which client.json does not compare."""
     ports, closed = server().ports, closed_port()
     c = case_input.get("client", {})
+    hosts = None
+    for texts in c.get("hosts", []):
+        hosts = egress.narrow(hosts, texts)
     settings = http_client.Settings(
         base=f"http://127.0.0.1:{ports['http']}" if c.get("base") else None,
         loopback=c.get("loopback", False),
@@ -62,12 +69,12 @@ def call(case_input: dict) -> dict:
             trust.append(http_client.check_trust(scripted_server.material()["authority"]))
         if "trustText" in c:
             trust.append(http_client.check_trust(c["trustText"]))
-        settings = http_client.Settings(**{**settings.__dict__, "trust": tuple(trust)})
+        settings = http_client.Settings(**{**settings.__dict__, "trust": tuple(trust), "hosts": hosts})
         status, headers, body = http_client.request(settings, case_input["method"], fill(case_input["target"], ports, closed),
                                                     [tuple(h) for h in case_input.get("headers", [])],
                                                     case_input.get("body", ""))
     except http_client.Refused as r:
-        return {"failure": r.code}
+        return {"failure": r.code, "payload": r.payload}
     return {"status": status, "headers": [[k, v] for k, v in headers], "body": body}
 
 
@@ -76,10 +83,36 @@ class Client(unittest.TestCase):
 
 
 def _row(self, case_input, expect):
-    self.assertEqual(call(case_input), expect)
+    got = call(case_input)
+    got.pop("payload", None)
+    self.assertEqual(got, expect)
 
 
 table_tests(Client, "http/client.json", _row)
+
+
+class Hosts(unittest.TestCase):
+    """D-1061, X-1359: the calls of a client whose `Network` was narrowed, tests/cases/http/client_hosts.json. A row
+    expects a response's `status` (and its `body`, when the row gives one) or a `failure` and the `host` it names, and
+    `other`, how many connections the second server took meanwhile: none for a host that was refused."""
+
+
+def _hosts_row(self, case_input, expect):
+    before = server().seen_by_other()
+    got = call(case_input)
+    seen = {"other": server().seen_by_other() - before}
+    if "failure" in got:
+        seen["failure"] = got["failure"]
+        if "host" in got["payload"]:
+            seen["host"] = got["payload"]["host"]
+            self.assertEqual(list(got["payload"]), ["host"])
+    else:
+        seen.update({k: got[k] for k in ("status", "body") if k in expect})
+    want = {k: fill(v, server().ports, 0) if k == "host" else v for k, v in expect.items()}
+    self.assertEqual(seen, want)
+
+
+table_tests(Hosts, "http/client_hosts.json", _hosts_row)
 
 
 class Urls(unittest.TestCase):
@@ -116,6 +149,28 @@ class Urls(unittest.TestCase):
                          b"GET / HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n")
 
 
+class Certificates(unittest.TestCase):
+    def test_d2349_the_common_name_names_no_host(self):
+        """A certificate names its hosts in its subjectAltName alone, as rustls reads them for the VM and native code."""
+        from unittest import mock
+        made = []
+
+        class Stopped(Exception):
+            pass
+
+        real = http_client.ssl.create_default_context
+
+        def recorded():
+            made.append(real())
+            return made[-1]
+        deadline = mock.Mock()
+        deadline.left.side_effect = [5.0, Stopped()]
+        with mock.patch.object(http_client.ssl, "create_default_context", recorded), mock.patch.object(http_client.ssl.SSLContext, "wrap_socket", side_effect=Stopped()):
+            with self.assertRaises(Stopped):
+                http_client._tls(mock.Mock(), http_client.parse_url("https://localhost/", None), http_client.Settings(), deadline)
+        self.assertEqual([(c.check_hostname, c.hostname_checks_common_name) for c in made], [(True, False)])
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--observe":
         row = next(r for r in read_cases("http/client.json") if r["name"] == sys.argv[2])
@@ -137,7 +192,7 @@ class RequestDeadline(unittest.TestCase):
         from interpreter import request_limits
         started=time.monotonic()
         with request_limits.activate(time.monotonic_ns()+100_000_000):
-            self.assertEqual(call({'method':'GET','target':'{http}/slow'}),{'failure':'http.timeout'})
+            self.assertEqual(call({'method':'GET','target':'{http}/slow'}),{'failure':'http.timeout','payload':{'host':f"127.0.0.1:{server().ports['http']}"}})
         self.assertLess(time.monotonic()-started,1.5)
 
 

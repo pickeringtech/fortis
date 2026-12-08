@@ -1,0 +1,45 @@
+// execute: 5|5|1|drop a|set|drop b|cleared|drop c|end
+// requires: runtime
+// covers: LANG-07-07, LANG-08-04
+// D-1887: a list that holds an inline choice of functions natively destroys what each captured when the element is
+// replaced, cleared or destroyed with the list, as the interpreter and the VM do.
+import fortis.host { Console }
+
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) {
+    self.console.print("drop ${self.label}")
+  }
+  func show(self) Int => 1
+}
+func two(x: Int) Int => 2
+func inc(x: Int) Int => Int.wrappingAdd(x, 1)
+func holding(console: Shared[Console], label: String) fn(Int) Int {
+  let t = Token(label: copy label, console: console.retain())
+  return fn[move t](x: Int) Int => Int.wrappingAdd(t.show(), x)
+}
+
+func run(console: Shared[Console]) {
+  let mut fs: List[fn(Int) Int] = List.default()
+  fs.push(holding(console, "a"))
+  fs.push(move inc)
+  let t = Token(label: "b", console: console.retain())
+  fs.push(fn[move t](x: Int) Int => t.show())
+  for f in fs {
+    console.print("${f(4)}")
+  }
+  if 1 < fs.count() {
+    fs[0] = move two
+    console.print("set")
+  }
+  fs.clear()
+  console.print("cleared")
+  fs.push(holding(console, "c"))
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  run(console)
+  console.print("end")
+}

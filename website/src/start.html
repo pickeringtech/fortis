@@ -1,0 +1,35 @@
+<main id="main" class="start-page" tabindex="-1">
+  <section class="plain-hero"><div class="wrap">
+    <h1>From nothing to a running program</h1>
+    <p class="lead">You need Git, Python 3.12 or later and Rust, from rustup.rs. If you have Docker, you can <a href="#containers">build in a container</a> instead.</p>
+  </div></section>
+  <div class="wrap"><ol class="path">
+    <li><div><h2>Get Fortis and build it</h2><p>The source is <a href="https://github.com/pickeringtech/fortis">on GitHub</a>, under the MIT License. <code>make</code> builds it, which takes a few minutes the first time, and tells you if something is missing. <code>make hello</code> runs a first program.</p></div>
+      <div><pre class="cmd" tabindex="0" role="region" aria-label="Commands to get and build Fortis"><code class="sh" id="get">git clone https://github.com/pickeringtech/fortis
+cd fortis
+make
+make hello</code></pre><button class="copy" type="button" data-copy-from="get" hidden>Copy the commands</button></div></li>
+    <li><div><h2>Save a program</h2><p>Save this one as <code>mean.ft</code> in the <code>fortis</code> directory. It <a href="/examples/mean/">has notes</a> on what each line tells a reviewer.</p></div>
+      <div>{{whole mean}}</div></li>
+    <li><div><h2>Check it and run it</h2><p>The checker reads the whole program first. Then it prints <code>mean of 4 readings: 25</code>.</p></div>
+      <div><pre class="cmd" tabindex="0" role="region" aria-label="Commands to check and run the program"><code class="sh" id="go">bin/fortis check mean.ft
+bin/fortis run mean.ft</code></pre><button class="copy" type="button" data-copy-from="go" hidden>Copy the commands</button></div></li>
+    <li><div><h2>Make it an executable</h2><p>The same program, compiled to native code. It prints the same thing, as it must.</p></div>
+      <div><pre class="cmd" tabindex="0" role="region" aria-label="Commands to build and run an executable"><code class="sh" id="native">bin/fortis build mean.ft --out mean
+./mean</code></pre><button class="copy" type="button" data-copy-from="native" hidden>Copy the commands</button></div></li>
+    <li id="containers"><div><h2>Put it in a container</h2><p>Two images on Alpine Linux, for x86-64, come with each release from v1.0.1. <code>fortis</code> holds the tools, to test and build an application. <code>fortis-runtime</code> holds what the finished program needs, and runs it as a user who is not root.</p>
+      <p>The program is one static executable. Its files are in <code>/data</code>, and a service has to listen on <code>0.0.0.0</code> to be reached from outside. <a href="docs/guide/production.md#run-in-a-container">Read about containers</a></p></div>
+      <div>{{dockerfile}}<pre class="cmd" tabindex="0" role="region" aria-label="Commands to build and run the example container"><code class="sh" id="docker">docker build -t guestbook docker/example
+docker run -d --read-only --cap-drop ALL -v guestbook:/data -p 8080:8080 guestbook
+curl http://localhost:8080/entries</code></pre><button class="copy" type="button" data-copy-from="docker" hidden>Copy the commands</button>
+      <p class="aside">This is the guest book in the repository’s <code>docker/example</code>.</p></div></li>
+  </ol></div>
+  <section class="band examples" aria-labelledby="then-title"><div class="wrap">
+    <h2 id="then-title">Then</h2>
+    <ul class="doors">
+      <li><a href="docs/guide/tour.md">Take the tour</a><p>The tools, the first program and a whole one explained.</p></li>
+      <li><a href="docs/guide/web-service.md">Build a web service</a><p>Then give it <a href="docs/guide/data.md">a database</a> and <a href="docs/guide/production.md">run it in production</a>.</p></li>
+      <li><a href="docs/agent/README.md">Set up your agent</a><p>The reference for agents, and the <a href="skills/fortis-code/SKILL.md">fortis-code skill</a> that teaches one to write Fortis.</p></li>
+    </ul>
+  </div></section>
+</main>

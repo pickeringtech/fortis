@@ -144,6 +144,11 @@ def sha_tree(d):
     return h.hexdigest()
 
 
+def library_packages(library):
+    """The packages the standard library's folder holds: its directories (its README is no package)."""
+    return sorted(d for d in os.listdir(library) if os.path.isdir(os.path.join(library, d)))
+
+
 def load(rel):
     p = os.path.join(ROOT, rel)
     return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else None
@@ -577,7 +582,7 @@ def main(argv):
     item("resolved contract manifests", "PROG-FND-05", complete, "; ".join(f"{d['application']}: {len(d['guarantees'])} guaranteed declarations, each with checker, scope and trust" for d in docs),
          [f"acceptance/{a}/contracts.json" for a in APPS])
     # PROG-FND-07 and PROG-DEL-05: kits absent
-    lib = sorted(os.listdir(os.path.join(ROOT, "library")))
+    lib = library_packages(os.path.join(ROOT, "library"))
     rs = [os.path.join(dp, f) for dp, dn, fn in os.walk(os.path.join(ROOT, "compiler", "crates")) for f in fn if f.endswith((".rs", ".toml"))]
     plugins = [shown(p) for p in rs if re.search(r"libloading|dlopen|dlsym|LoadLibrary", open(p, encoding="utf-8").read())]
     item("no kit installed; no compiler plugins", "PROG-FND-07", lib == ["fortis"] and not plugins,

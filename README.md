@@ -10,9 +10,9 @@ what can fail and who handles it, what a function is allowed to do, is written i
 file or a diff can see it at a glance and trust what they approve.
 
 [Website](https://fortis.picktech.co.uk) · [Tour](docs/guide/tour.md) · [Guide](docs/guide/README.md) ·
-[For agents](docs/agent/README.md) · [v1.0.0 notes](docs/releases/v1.0.0.md)
+[For agents](docs/agent/README.md) · [v1.0.1 notes](docs/releases/v1.0.1.md)
 
-**Latest: [Rely on it](docs/releases/v1.0.0.md)** (v1.0.0).
+**Latest: [Say where it can connect](docs/releases/v1.0.1.md)** (v1.0.1), on top of [v1.0.0: Rely on it](docs/releases/v1.0.0.md).
 
 ## Why Fortis
 
@@ -94,13 +94,19 @@ That's a whole program. Reading it, you can tell without running anything:
 
 ## Try it in two minutes
 
-You need Python 3 and a Rust toolchain with `cargo`. From a checkout of this repository:
+You need Git, Python 3.12 or later and Rust, from `rustup.rs`.
 
 ```sh
-cargo build --release --manifest-path compiler/Cargo.toml
+git clone https://github.com/pickeringtech/fortis
+cd fortis
+make
+make hello
 ```
 
-Save the example above as `mean.ft`, then:
+`make` builds Fortis, which takes a few minutes the first time, and `make hello` runs a first program. `make help` lists the
+rest. Without `make`, on Windows for instance, the build is `cargo build --release --manifest-path compiler/Cargo.toml`.
+
+Now save the example above as `mean.ft`, then:
 
 | To | Run |
 |---|---|
@@ -154,10 +160,11 @@ keeps everything the releases before it gave you.
 | v0.7.0 | Write concurrent code: async handlers, structured scopes and tasks, cancellation and atomics |
 | v0.8.0 | Use a complete standard library: `Decimal` operators, Unicode text, mathematics and more collections |
 | v0.9.0 | Work at scale: `fortis diff` and `fortis review`, an editor's language server, an MCP server for agents, and feature tracing |
-| **v1.0.0** | Rely on it: edition 1 and the stability promise, `fortis migrate`, and blocking work on OS threads in native code |
+| v1.0.0 | Rely on it: edition 1 and the stability promise, `fortis migrate`, and blocking work on OS threads in native code |
+| **v1.0.1** | Say where it can connect: limit a program to the hosts it names; container images; more programs check and build natively; every error code explained |
 
 v0.3 to v0.9 were not published on their own: [the v1.0.0 notes](docs/releases/v1.0.0.md) summarise them, and each
-has its own notes in [docs/releases](docs/releases). v1.0.0's [known limitations](docs/guide/known-limitations.md)
+has its own notes in [docs/releases](docs/releases). v1.0.1's [known limitations](docs/guide/known-limitations.md)
 are listed in full. The tier-1 platforms are Linux x86-64, Linux ARM64 and macOS ARM64, and the release workflow
 verifies each before a release is published. Windows is not a tier-1 platform: its releases come later, on their own
 track. After v1.0, the v1.x releases only add to it:
@@ -172,17 +179,30 @@ Postgres and relations, a package registry, full dependency injection and more k
 - [The agent reference](docs/agent/README.md): the same language, written for coding agents.
 - [The Language Reference](docs/Fortis_Language_Reference.md): the specification, and the source of truth.
 
-## For contributors
+## What is where
 
-| Directory | Contents |
-|---|---|
-| [compiler/](compiler) | the production toolchain in Rust (`fortisc`): parser, checker, formatter, typed IR, VM and native lowering |
-| [checker/](checker) | the reference checker in Python, which must agree with the production one on every fixture |
-| [interpreter/](interpreter) | the definitional interpreter, the reference the other backends are compared with |
-| [library/](library) | the standard package `fortis`, written in Fortis |
-| [conformance/](conformance) | the conformance corpus and its harnesses, including the documentation checks |
-| [website/](website) | the website, built from this repository |
-| [docs/releases/](docs/releases) | the release notes |
+| Folder | What it is | Part of |
+|---|---|---|
+| [docs/](docs) | the guide, the agent reference, the specifications and the [release notes](docs/releases) | the documentation |
+| [examples/](examples) | short programs to read and run, and larger ones in [examples/apps/](examples/apps) | the documentation |
+| [bin/](bin) | the `fortis` command | both toolchains |
+| [skills/](skills) | the `fortis-code` skill for coding agents | the documentation |
+| [library/](library) | the standard library, written in Fortis | both toolchains |
+| [reference/](reference) | the grammar, the library's and the kits' signatures, and the record schemas | both toolchains |
+| [compiler/](compiler) | `fortisc`: the checker, the VM, native builds, the formatter and the editor's server | the toolchain, in Rust |
+| [checker/](checker) | the reference checker, which the one in Rust must agree with | the reference toolchain, in Python |
+| [interpreter/](interpreter) | the interpreter that defines what a program does; the VM and native code must agree with it | the reference toolchain, in Python |
+| [telemetry/](telemetry) | the reference pipeline for the records that programs emit | the reference toolchain, in Python |
+| [conformance/](conformance) | the programs both toolchains are held to, and the gate, which runs every check | the checks |
+| [tests/](tests) | unit tests in Python, and the cases they share with the tests in Rust | the checks |
+| [acceptance/](acceptance) | two whole applications, checked against their specifications on every backend | the checks |
+| [benchmarks/](benchmarks) | Fortis programs timed against the same programs in Rust | the checks |
+| [docker/](docker) | the container images: one to build a Fortis application, one to run it | both toolchains |
+| [website/](website) | the website, built from this repository | the website |
+
+Each folder has a README that says more.
+
+## Contributing
 
 To work on Fortis itself, start with [CONTRIBUTING.md](CONTRIBUTING.md); agents also follow
 [AGENTS.md](AGENTS.md). Changes to the language go through the Language Reference first. To report a security

@@ -1,0 +1,68 @@
+// A guest book: a small JSON service with a database, as an application to put in a container.
+import fortis.config { Config }
+import fortis.data { BadRow, Busy, Conflict, Database, Unavailable }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Clock, Environment, FileSystem, Network }
+import fortis.http.server { PublicApi, get, operations, post }
+
+export type EntryId = Int<1..>
+
+export model Entry {
+  table: "entries"
+  key id: EntryId
+  name: String<scalars: 1..80>
+  message: String<scalars: 1..500>
+}
+
+export class NewEntry derive Codec {
+  export name: String<scalars: 1..80>
+  export message: String<scalars: 1..500>
+}
+
+export class Guestbook derive Codec {
+  export entries: Int
+}
+
+export class GuestConfig {
+  export databasePath: String<scalars: 1..200> = "guests.db"
+  export port: Int<1..65535> = 8080
+  // Loopback unless the configuration says otherwise: a container is reached from outside, so its image sets 0.0.0.0.
+  export address: String = "127.0.0.1"
+}
+
+export class Guests {
+  database: Database
+
+  export func create(database: owned Database) Guests => Guests(database: move database)
+
+  @get("/entries", failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func count(self) Guestbook {
+    let db = self.database.connect() or fail
+    return Guestbook(entries: Entry.where().count(db) or fail)
+  }
+
+  @post("/entries", failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func sign(self, entry: NewEntry) Guestbook {
+    let mut db = self.database.connect() or fail
+    discard Entry.create(editable db, name: copy entry.name, message: copy entry.message) or fail
+    return Guestbook(entries: Entry.where().count(db) or fail)
+  }
+}
+
+export application GuestService {
+  state: Guests
+  routes: [Guests.count, Guests.sign, operations]
+}
+
+export try func openDatabase(files: FileSystem, path: StringView) Database {
+  let database = Sqlite.open(files, path) or fail
+  let mut db = database.connect() or fail
+  Entry.createTable(editable db) or fail
+  return database
+}
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: GuestConfig = Config.load(environment, files, args) or fail
+  let database = openDatabase(files, config.databasePath) or fail
+  GuestService.run(network, clock, port: config.port, state: Guests.create(move database), address: config.address) or fail
+}

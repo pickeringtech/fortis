@@ -7,11 +7,11 @@ compares each answer with the command that defines it:
 1. **Protocol**: `initialize` answers the client's revision when it is served and the newest otherwise; `tools/list`
    names `check`, `view` and `explain`, each read-only, with input and output schemas; `ping` answers; an unknown tool
    or argument is -32602 and an unknown method -32601; a notification has no answer.
-2. **check**: one server per package of conformance/packages, the showcases, examples/apps, the acceptance
-   applications and the pilot: `check` gives `fortisc check --format json DIR`'s records, and `check` of a module
+2. **check**: one server per package of conformance/packages, the showcases, examples/apps and the
+   acceptance applications: `check` gives `fortisc check --format json DIR`'s records, and `check` of a module
    `fortisc check --format json FILE`'s (the one per-module path, with its fallbacks; D-1742), in the batch order.
    Every result carries a snapshot of 64 hex digits.
-3. **Files**: a server over examples: `check` of each .ft file there gives `fortisc check --format json FILE`'s.
+3. **Files**: a server over examples: `check` of each .ft file there but the ledger's (`in_ledger`) gives `fortisc check --format json FILE`'s.
 4. **Edits**: in a copy under build/mcp-check, a module changed on disk: `check` gives the batch check of the copy,
    with a new snapshot; the text restored gives the first snapshot again.
 5. **view**: for each .ft file of examples, its lines, declarations, a symbol and a query are
@@ -184,7 +184,7 @@ def packages():
             if "project.yaml" in files:
                 out.append(dirpath)
                 dirs[:] = []
-    return out + [os.path.join(ROOT, p) for p in ("acceptance/a", "acceptance/a2", "pilot/ledger")]
+    return out + [os.path.join(ROOT, p) for p in ("acceptance/a", "acceptance/a2")]
 
 
 def first_module(pkg):
@@ -238,6 +238,13 @@ def check_package(pkg):
         if c.proc.poll() is None and c.stop() != 0:
             failures.append({"what": f"the server over {name} did not end with status 0"})
     return failures, counts
+
+
+def in_ledger(directory):
+    """Whether a directory is the ledger's, examples/apps/ledger, whose modules step 2 checks through the package's server, as
+    it did when they were in pilot/. A server for each of its 16 files as well reads the whole 3,700-line package again for
+    every answer: 1,280 of the step's 1,382 seconds on two threads, and past its 30 minutes on a slower machine (D-2295)."""
+    return "ledger" in os.path.relpath(directory, os.path.join(ROOT, "examples", "apps")).split(os.sep)
 
 
 def check_example(f):
@@ -426,7 +433,7 @@ def main(argv):
             failures.append({"what": "the server over examples did not end with status 0"})
 
     # 3, 5, 6. files, view and explain: one server over examples for each file
-    files = sorted(os.path.join(dp, f) for dp, _, fs in os.walk(examples) for f in fs if f.endswith(".ft"))[::sample]
+    files = sorted(os.path.join(dp, f) for dp, _, fs in os.walk(examples) for f in fs if f.endswith(".ft") and not in_ledger(dp))[::sample]
     pooled(check_example, files, failures, counts)
     # 2. one server per package
     pooled(check_package, packages()[::sample], failures, counts)

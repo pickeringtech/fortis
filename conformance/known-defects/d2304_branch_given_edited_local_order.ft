@@ -1,0 +1,41 @@
+// execute: drop a|a|drop d|drop z|end
+// requires: runtime
+// covers: LANG-07-07
+// D-2304, open since v1.0.0: natively, a local with a cleanup that is moved, then given another value on every branch, and
+// that a closure edits, is destroyed after the block's other locals: `drop z` comes before `drop d`. The interpreter and
+// the VM print the line above. Workaround: bind the new value to a local of its own, or edit it without a closure.
+import fortis.host { Console }
+
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) {
+    self.console.print("drop ${self.label}")
+  }
+  func show(self) String => copy self.label
+}
+
+func token(console: Shared[Console], s: StringView) Token => Token(label: String.from(s), console: console.retain())
+
+func eat(t: owned Token) String => t.show()
+
+func order(console: Shared[Console], flag: Bool) {
+  let z = token(console, "z")
+  let mut t = token(console, "a")
+  console.print(eat(move t))
+  if flag {
+    t = token(console, "b")
+  } else {
+    t = token(console, "c")
+  }
+  let mut g = fn mut[editable t]() {
+    t.label = "d"
+  }
+  g()
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  order(console, false)
+  console.print("end")
+}

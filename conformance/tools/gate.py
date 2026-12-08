@@ -142,8 +142,8 @@ STEPS = [
     ("terms", "python3 -I conformance/tools/terms_check.py --json", 15),
     ("libref", "python3 -I conformance/tools/libref.py --check", 10),
     ("limitations", "python3 -I docs/delivery/tools/limitations.py --check", 5),
-    # the shell's `bin/fortis test pilot/ledger --format json && compiler/target/release/fortisc test --format json
-    # pilot/ledger`, the two whole-package runs at once, their output and status as the shell gave them
+    # the shell's `bin/fortis test examples/apps/ledger --format json && compiler/target/release/fortisc test --format
+    # json examples/apps/ledger`, the two whole-package runs at once, their output and status as the shell gave them
     ("pilot", "python3 -I conformance/tools/pilot_tests.py --full", 30),
     ("api", "python3 -I conformance/tools/api_check.py --json", 30),
     # LR 4.8's stability promise against the release's baseline (conformance/stability): the core modules' and kits'

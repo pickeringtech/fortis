@@ -26,6 +26,7 @@ from interpreter import intrinsics, numeric
 from interpreter import boundary, server
 from interpreter.eval import Interpreter
 from interpreter.metrics import Registry
+from interpreter.values import Capability
 
 PROGRAM = os.path.join(str(ROOT), "conformance", "programs", "http_dispatch_ok.ft")
 
@@ -340,7 +341,7 @@ class Program(unittest.TestCase):
         it.json_out = True
         head, body = it.funcs["testBook"]
         state = it.call(head, body, [(None, True)], None, None)
-        rv = intrinsics.runtime_start(it, [None, None, 0, None, None, state, numeric.Dur.make(2_000_000_000)])
+        rv = intrinsics.runtime_start(it, [Capability("network"), None, 0, None, None, state, numeric.Dur.make(2_000_000_000)])
         port = rv.running.port()
         self.assertEqual(intrinsics.running_port(it, rv, []), port)
         with contextlib.redirect_stderr(io.StringIO()):         # the access records: it.reports holds them too

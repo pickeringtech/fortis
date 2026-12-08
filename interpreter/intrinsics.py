@@ -1060,6 +1060,7 @@ class RunningVal:
     state: Any = None
     authenticate: Any = None
     tls: bool = False                     # it serves HTTPS (X-942), so its client asks with `https`
+    hosts: Any = None                     # the hosts its `Network` was narrowed to, which its client keeps (X-1359)
 
     def __post_init__(self):
         from interpreter import server
@@ -1074,7 +1075,7 @@ def _host_program(it, authenticate, state, clock=None, limits=None):
     host = ProgramHost(it, state, authenticate, clock)
     host.host.limits = rl.from_value(limits)
     from interpreter import tracing
-    tracing.configure(host.head.name)
+    tracing.configure(host.head.name.split("@", 1)[0])
     return server.ProgramBackend(host)
 
 
@@ -1198,7 +1199,7 @@ def runtime_start(it, p):
     try:
         running = server.start(_host_program(it, authenticate, state, clock, p[7] if len(p) > 7 else None), port, deadline.ns / 1e9, address,
                                tls=_context(tls), trusted_proxies=blocks)
-        return RunningVal(running, state, authenticate, tls is not None)
+        return RunningVal(running, state, authenticate, tls is not None, network.state.get("hosts"))
     except tracing.BadTelemetry:
         return fail("runtime.bad_telemetry")
     except OSError:
@@ -1249,15 +1250,16 @@ def _loopback(network) -> bool:
 def running_client(it, v, p):
     from interpreter import http_client
     scheme = "https" if v.tls else "http"
-    return ClientVal(http_client.Settings(base=f"{scheme}://{http_client.LOOPBACK}:{v.running.port()}", loopback=True))
+    return ClientVal(http_client.Settings(base=f"{scheme}://{http_client.LOOPBACK}:{v.running.port()}", loopback=True,
+                                          hosts=v.hosts))
 
 
 @assoc("Client", "create")
 def client_create(it, p):
     """`Client.create(network)` (Platform 4.6, 8.3; R6, X-940): Platform 8.3's limits; a test's `Network` reaches
-    loopback only."""
+    loopback only, and one `allowHosts` narrowed its hosts only (X-1359)."""
     from interpreter import http_client
-    return ClientVal(http_client.Settings(loopback=_loopback(p[0])))
+    return ClientVal(http_client.Settings(loopback=_loopback(p[0]), hosts=p[0].state.get("hosts")))
 
 
 def _with(name: str, convert):
@@ -1779,8 +1781,24 @@ def file_close(it, v, p):
     return VOID
 
 
+@method("Network", "allowHosts")
+def net_allow_hosts(it, v, p):
+    """`network.allowHosts(hosts)` (Platform 2.2; D-1061, X-1359): this `Network`, reaching only those of its hosts that
+    are in the list. A test's stays a test's, limited to loopback (LR 14)."""
+    import dataclasses
+    from interpreter import egress
+    try:
+        hosts = egress.narrow(v.state.get("hosts"), p[0].items)
+    except egress.BadHost as bad:
+        return fail(egress.BAD_HOST, index=bad.index)
+    return dataclasses.replace(v, state={**v.state, "hosts": hosts})
+
+
 @method("Network", "resolve")
 def net_resolve(it, v, p):
+    from interpreter import egress
+    if not egress.permits(v.state.get("hosts"), p[0]):
+        return fail(egress.NOT_ALLOWED, host=egress.shown(p[0]))
     return "127.0.0.1" if p[0] == "localhost" else fail("network.unreachable", host=p[0])
 
 

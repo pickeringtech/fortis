@@ -1,0 +1,1 @@
+{"verdict": "execute", "expected": "3 0|2 1|the app's hook|the app's other hook|7 5|the rival's hook|0 1 1", "covers": ["LANG-04-03", "LANG-04-04"]}

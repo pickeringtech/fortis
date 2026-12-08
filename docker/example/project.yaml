@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: example.guestbook
+version: 1.0.0
+entry: main
+exports: [main]
+dependencies:
+  fortis: "1.0"

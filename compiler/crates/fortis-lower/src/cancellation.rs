@@ -711,14 +711,19 @@ mod lowering_tests {
     }
 
     #[test]
-    fn a_future_chosen_by_an_expression_of_different_futures_is_refused_by_name() {
-        // D-1852: `return match …` of two async functions; returns from each arm build (D-1617)
-        let errors = crate::lower(&fixture::build(include_str!("../../../../conformance/known-defects/d1852_future_chosen_by_match.ft")), &opts()).err().expect("refused");
-        assert!(errors.iter().any(|e| e.function.ends_with("byMatch") && e.message.contains("D-1852")));
-        assert!(crate::lower(&fixture::build(include_str!("../../../../conformance/programs/task_returned_branch_variants.ft")), &opts()).is_ok());
-        // one future made by either branch of an `if` has one type, and still builds
-        let same = "import fortis.host { Console }\nasync func a(n: Int) Int => n\nfunc pick(f: Bool) Future[Int] {\n  return if f { give a(1) } else { give a(2) }\n}\nasync func main(console: Console) {\n  let n = await pick(true)\n  console.print(\"${n}\")\n}\n";
-        assert!(crate::lower(&fixture::build(same), &opts()).is_ok());
+    fn a_future_chosen_by_an_expression_of_different_futures_is_one_choice() {
+        // D-1852: each branch's future is its place in the nest D-1617 gives the futures of several `return`s
+        let lowered = |body: &str| crate::lower(&fixture::build(&format!("import fortis.host {{ Console }}\nasync func a(n: Int) Int => n\nasync func b(n: Int) Int => n\nasync func c(n: Int) Int => n\n{body}\nasync func main(console: Console) {{\n  let n = await pick(1)\n  console.print(\"${{n}}\")\n}}\n")), &opts()).unwrap().main_rs;
+        let code = lowered("func pick(n: Int) Future[Int] {\n  return match n {\n    0 => a(1)\n    1 => b(2)\n    _ => c(3)\n  }\n}");
+        for place in ["rt::task::first(", "rt::task::rest(rt::task::first(", "rt::task::rest(rt::task::rest("] {
+            assert!(code.contains(place), "{place}: {code}");
+        }
+        // a nested choice is one place of the outer one, and a block's inner `give` of another type is not a future
+        let code = lowered("func pick(n: Int) Future[Int] {\n  return if n == 0 {\n    let k = if n == 0 { give 1 } else { give 2 }\n    give a(k)\n  } else {\n    give if n == 1 { give b(2) } else { give c(3) }\n  }\n}");
+        assert_eq!((code.matches("rt::task::first(").count(), code.matches("rt::task::rest(").count()), (2, 2), "{code}");
+        // one future made by either branch of an `if` has one type, and needs no choice
+        let code = lowered("func pick(n: Int) Future[Int] {\n  return if n == 0 { give a(1) } else { give a(2) }\n}");
+        assert!(!code.contains("rt::task::first("), "{code}");
     }
 
     #[test]

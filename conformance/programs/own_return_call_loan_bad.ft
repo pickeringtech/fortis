@@ -1,0 +1,65 @@
+// reject: E-OWN-001, E-OWN-053, E-OWN-050, E-OWN-051, E-OWN-020, E-OWN-002 (at the marked lines)
+// covers: LANG-07-06
+// D-1647: only a call's loan of a trivial value, returned where the result type is trivial, is that value (LR 7.6). A
+// loan of any other value stays a loan: it is copied, or the result names its origin; a view, a closure or a type
+// parameter is never trivial; and a result that is itself a loan is judged by its origin as before.
+class Cell[T] {
+  item: T
+
+  func get(self) (alias T from self) => alias self.item
+}
+
+class Box {
+  v: Int
+  text: String
+  xs: List[Int]
+
+  func peek(self) (alias Int from self) => self.v
+
+  func name(self) (alias String from self) => alias self.text
+
+  func items(self) (alias List[Int] from self) => alias self.xs
+
+  func view(self) StringView from self => alias self.text
+
+  func take(owned self) Int => self.v
+}
+
+func create() Box => Box(v: 1, text: "a", xs: List.of(1))
+
+func text(b: Box) String {
+  return b.name()                            // reject: E-OWN-001, E-OWN-053
+}
+
+func list(b: Box) List[Int] => b.items()     // reject: E-OWN-001, E-OWN-053
+
+func viewed(b: Box) StringView {             // reject: E-OWN-053
+  return b.view()                            // reject: E-OWN-053
+}
+
+func generic[T](c: Cell[T]) T {
+  return c.get()                             // reject: E-OWN-002, E-OWN-053
+}
+
+func second(a: Box, b: Box) (alias Int from a) {
+  return b.peek()                            // reject: E-OWN-050
+}
+
+func local(a: Box) (alias Int from a) {
+  let b = create()
+  return b.peek()                            // reject: E-OWN-051
+}
+
+func closure(b: Box) fn() Int {
+  return fn[alias b]() Int => b.peek()       // reject: E-OWN-053
+}
+
+func marked(n: Int) Int {
+  return alias n                             // reject: E-OWN-053
+}
+
+func moved() Int {
+  let b = create()
+  discard move b.take()
+  return b.peek()                            // reject: E-OWN-020
+}

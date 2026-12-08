@@ -2,7 +2,8 @@
 
 It answers by the request's path, with fixed behaviour, on four loopback listeners: `http` (plain), `https` (the
 test authority's certificate for 127.0.0.1 and localhost), `wrongName` (a certificate the authority signed for
-other.test only) and `untrusted` (a self-signed certificate). The material is tests/fixtures/tls/material.json. It
+other.test only) and `untrusted` (a self-signed certificate). A fifth, `other`, is a second plain server that counts
+the connections made to it (X-1359). The material is tests/fixtures/tls/material.json. It
 writes its answers byte by byte, so it can send what no well-behaved server would.
 
     /echo                       200: the request as received, its port written `PORT`, as JSON {"raw": ...}
@@ -12,6 +13,9 @@ writes its answers byte by byte, so it can send what no well-behaved server woul
     /redirect-other-origin      302 to /echo on `localhost` rather than 127.0.0.1 (another origin, same server)
     /redirect-insecure          302 to http://127.0.0.1:<http>/echo (from https, a downgrade)
     /redirect-external          302 to http://example.invalid/
+    /redirect-to-other          307 to /echo on `localhost` at the `other` listener: another server, by another host
+    /seen-by-other              200 with how many connections the `other` listener has taken, this question's own aside
+    /sni                        200 with the server name the client's TLS handshake sent, or `-` without one
     /redirect-loop              302 to itself
     /redirect-bad               302 to a Location that is not a URL reference
     /no-location                302 without a Location: the response itself
@@ -33,7 +37,7 @@ writes its answers byte by byte, so it can send what no well-behaved server woul
     /close                      the connection closed without an answer
 Anything else is 404 `not found`.
 
-Run as a script, it prints one JSON line, `{"http": port, "https": port, "wrongName": port, "untrusted": port}`,
+Run as a script, it prints one JSON line, `{"http": port, "https": port, "wrongName": port, "untrusted": port, "other": port}`,
 then serves until its standard input closes, or for ten minutes at most."""
 from __future__ import annotations
 
@@ -107,22 +111,25 @@ def _response(status: int, body: bytes = b"", headers=(), reason: str = "Scripte
 
 
 class Scripted:
-    """The four listeners, each answering on threads of its own."""
+    """The listeners, each answering on threads of its own."""
 
     def __init__(self):
         m = material()
         self.contexts = {"http": None, "https": _context(m["server"]), "wrongName": _context(m["wrongName"]),
-                         "untrusted": _context(m["untrusted"])}
+                         "untrusted": _context(m["untrusted"]), "other": None}
+        self.contexts["https"].sni_callback = lambda sock, name, _: setattr(sock, "fortis_name", name)
+        self.taken, self.taking = [], threading.Condition()      # the `other` listener's peers' ports, in order
+        self.questions = set()                                   # those of `/seen-by-other`
         self.sockets: Dict[str, socket.socket] = {}
         self.ports: Dict[str, int] = {}
-        for name in LISTENERS:
+        for name in LISTENERS + ("other",):
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.bind(("127.0.0.1", 0))
             s.listen(64)
             self.sockets[name], self.ports[name] = s, s.getsockname()[1]
         self.stopped = False
-        for name in LISTENERS:
+        for name in LISTENERS + ("other",):
             threading.Thread(target=self._accept, args=(name,), daemon=True).start()
 
     def stop(self):
@@ -137,10 +144,25 @@ class Scripted:
         s = self.sockets[name]
         while not self.stopped:
             try:
-                conn, _ = s.accept()
+                conn, peer = s.accept()
             except OSError:
                 return
+            if name == "other":
+                with self.taking:
+                    self.taken.append(peer[1])
+                    self.taking.notify_all()
             threading.Thread(target=self._serve, args=(name, conn), daemon=True).start()
+
+    def seen_by_other(self) -> int:
+        """How many connections the `other` listener took before this call. Connections are taken in the order they
+        were made, so once the one made here is taken, every earlier one has been counted."""
+        with socket.create_connection(("127.0.0.1", self.ports["other"]), timeout=10) as own:
+            port = own.getsockname()[1]
+            with self.taking:
+                self.questions.add(port)
+                if not self.taking.wait_for(lambda: port in self.taken, timeout=10):
+                    raise OSError("the `other` listener takes no connection")
+                return sum(p not in self.questions for p in self.taken)
 
     def _serve(self, name: str, conn):
         try:
@@ -170,7 +192,7 @@ class Scripted:
         method, target = line.split(" ")[0], line.split(" ")[1]
         path = target.split("?", 1)[0]
         parts = path.strip("/").split("/")
-        scheme = "http" if name == "http" else "https"
+        scheme = "http" if name in ("http", "other") else "https"
         send = conn.sendall
         if path == "/echo":
             echoed = raw.decode("utf-8", "replace").replace(f":{port}", ":PORT")
@@ -192,6 +214,12 @@ class Scripted:
             send(_response(302, b"", [("Location", f"http://127.0.0.1:{self.ports['http']}/echo")]))
         elif path == "/redirect-external":
             send(_response(302, b"", [("Location", "http://example.invalid/")]))
+        elif path == "/redirect-to-other":
+            send(_response(307, b"", [("Location", f"http://localhost:{self.ports['other']}/echo")]))
+        elif path == "/seen-by-other":
+            send(_response(200, str(self.seen_by_other()).encode()))
+        elif path == "/sni":
+            send(_response(200, (getattr(conn, "fortis_name", None) or "-").encode()))
         elif path == "/redirect-loop":
             send(_response(302, b"", [("Location", "/redirect-loop")]))
         elif path == "/redirect-bad":

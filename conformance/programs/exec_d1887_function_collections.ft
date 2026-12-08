@@ -1,0 +1,217 @@
+// execute: 620 -1|412 2|427 2|4 53 30609|62|305 413|310 310|37 27|3|1.50|-1.50|1.50|4120709|14 30 36 630
+// requires: runtime
+// covers: LANG-08-04
+// D-1887: a `List` or a `Map` filled with functions of different Rust types (named functions, lambdas, a call's result, an
+// owned parameter) holds them natively without a box: as function pointers where none captures, and otherwise as an
+// inline choice behind one closure type. It is filled by `push`, `set`, `List.of` and an index, in branches and in a
+// loop, given a new list, returned, lent, captured, kept in a list, moved on one path only, and over a type parameter.
+import fortis.host { Console }
+
+error Bad {
+  code: "bad"
+}
+
+func inc(x: Int) Int => Int.wrappingAdd(x, 1)
+func len(s: String) Int => s.byteCount()
+func orZero(x: Int?) Int => x ?? 0
+try func maker(n: Int) fn(Int) Int {
+  if n < 0 {
+    fail Bad()
+  }
+  return fn[copy n](x: Int) Int => Int.wrappingMul(x, n)
+}
+
+func sum(fs: List[fn(Int) Int], x: Int) Int {
+  let mut out = 0
+  for f in fs {
+    out = Int.wrappingAdd(Int.wrappingMul(out, 100), f(x))
+  }
+  return out
+}
+
+func eaten(fs: owned List[fn(Int) Int], x: Int) Int => sum(fs, x)
+
+try func fallible(n: Int) Int {
+  let mut fs: List[fn(Int) Int] = List.of(move inc)
+  fs.push(maker(n) or fail)
+  return sum(fs, 5)
+}
+
+func onePath(k: Int, flag: Bool) Int {
+  let mut fs: List[fn(Int) Int] = List.default()
+  fs.push(move inc)
+  fs.push(fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  if flag {
+    return eaten(move fs, 3)
+  }
+  return fs.count()
+}
+
+func pointersOnePath(flag: Bool) Int {
+  let mut fs: List[fn(Int) Int] = List.default()
+  fs.push(move inc)
+  fs.push(fn(x: Int) Int => Int.wrappingMul(x, 9))
+  if flag {
+    return eaten(move fs, 3)
+  }
+  return fs.count()
+}
+
+func branches(n: Int) Int {
+  let mut fs: List[fn(Int) Int] = List.default()
+  if n == 0 {
+    fs.push(move inc)
+  } else if n == 1 {
+    fs.push(fn[copy n](x: Int) Int => Int.wrappingAdd(x, Int.wrappingMul(n, 50)))
+  } else {
+    for i in 0..n {
+      fs.push(fn[copy i](x: Int) Int => Int.wrappingMul(x, i))
+    }
+  }
+  return sum(fs, 3)
+}
+
+func renewed(k: Int) Int {
+  let mut fs: List[fn(Int) Int] = List.of(move inc)
+  let a = sum(fs, 1)
+  fs = List.of(fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  let b = sum(fs, 2)
+  fs = List.default()
+  return Int.wrappingAdd(Int.wrappingAdd(a, Int.wrappingMul(b, 10)), fs.count())
+}
+
+func texts(suffix: String) Int {
+  let t = copy suffix
+  let mut fs: List[fn(String) Int] = List.of(move len)
+  fs.push(fn[move t](s: String) Int => Int.wrappingAdd(s.byteCount(), t.byteCount()))
+  let mut out = 0
+  for f in fs {
+    out = Int.wrappingAdd(Int.wrappingMul(out, 100), f("abc"))
+  }
+  return out
+}
+
+func optionals(k: Int) Int {
+  let mut fs: List[fn(Int?) Int] = List.of(move orZero)
+  fs.push(fn[copy k](x: Int?) Int => x ?? k)
+  let mut out = 0
+  for f in fs {
+    out = Int.wrappingAdd(Int.wrappingMul(out, 100), Int.wrappingAdd(f(null), f(4)))
+  }
+  return out
+}
+
+func carried(k: Int) Int {
+  let mut fs: List[fn(Int) Int] = List.of(move inc)
+  fs.push(fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  let g = fn[move fs](x: Int) Int => sum(fs, x)
+  return g(2)
+}
+
+func lists(k: Int) Int {
+  let mut fs: List[fn(Int) Int] = List.of(move inc)
+  fs.push(fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  let rows = List.of(move fs)
+  let mut out = 0
+  for r in rows {
+    out = Int.wrappingAdd(out, sum(r, 2))
+  }
+  return out
+}
+
+class Table[T] {
+  item: T
+  func all(self, g: owned fn(T) Int) Int {
+    let mut fs: List[fn(T) Int] = List.default()
+    fs.push(move g)
+    fs.push(fn(y: T) Int => 7)
+    let mut out = 0
+    for f in fs {
+      out = Int.wrappingAdd(Int.wrappingMul(out, 10), f(self.item))
+    }
+    return out
+  }
+}
+
+func identity(x: Decimal) Decimal => x
+
+// the record's own program
+func decimals(console: Console) {
+  let mut fs: List[fn(Decimal) Decimal] = List.default()
+  fs.push(fn(x) => x)
+  fs.push(fn(x) => -x)
+  fs.push(move identity)
+  console.print("${fs.count()}")
+  for f in fs {
+    console.print("${f(1.50d)}")
+  }
+}
+
+func adder(k: Int) fn(Int) Int => fn[copy k](x: Int) Int => Int.wrappingAdd(x, k)
+
+func table(k: Int, g: owned fn(Int) Int) List[fn(Int) Int] {
+  let mut fs: List[fn(Int) Int] = List.default()
+  fs.push(move inc)
+  fs.push(fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  fs.push(adder(k))
+  fs.push(move g)
+  return fs
+}
+
+func element(k: Int) Int {
+  let mut fs: List[fn(Int) Int] = List.of(move inc)
+  fs.push(fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  if 1 < fs.count() {
+    let f = fs[1]
+    return Int.wrappingAdd(f(2), fs[0](1))
+  }
+  return 0
+}
+
+func popped(k: Int) Int {
+  let mut fs: List[fn(Int) Int] = List.of(move inc)
+  fs.push(fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  let last = fs.pop()
+  if last != null {
+    return last(5)
+  }
+  return 0
+}
+
+func replaced(k: Int) Int {
+  let mut fs: List[fn(Int) Int] = List.of(move inc)
+  if 0 < fs.count() {
+    fs[0] = fn[copy k](x: Int) Int => Int.wrappingMul(x, k)
+  }
+  return sum(fs, 6)
+}
+
+func mapped(k: Int) Int {
+  let mut m: Map[String, fn(Int) Int] = Map.default()
+  m.set("inc", move inc)
+  m.set("by", fn[copy k](x: Int) Int => Int.wrappingMul(x, k))
+  let mut out = 0
+  for name in m.keys() {
+    let f = m.get(name)
+    if f != null {
+      out = Int.wrappingAdd(Int.wrappingMul(out, 100), f(5))
+    }
+  }
+  return out
+}
+
+try recovers func main(console: Console) {
+  let a = fallible(4) or fail
+  let b = fallible(-1) or recover -1
+  console.print("${a} ${b}")
+  console.print("${onePath(4, true)} ${onePath(4, false)}")
+  console.print("${pointersOnePath(true)} ${pointersOnePath(false)}")
+  console.print("${branches(0)} ${branches(1)} ${branches(3)}")
+  console.print("${renewed(3)}")
+  console.print("${texts("xy")} ${optionals(9)}")
+  console.print("${carried(5)} ${lists(5)}")
+  console.print("${Table[Int](item: 3).all(fn(x: Int) Int => x)} ${Table[String](item: "ab").all(fn(x: String) Int => x.byteCount())}")
+  decimals(console)
+  console.print("${sum(table(4, fn(x: Int) Int => 9), 3)}")
+  console.print("${element(6)} ${popped(6)} ${replaced(6)} ${mapped(6)}")
+}

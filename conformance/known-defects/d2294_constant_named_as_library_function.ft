@@ -1,0 +1,15 @@
+// execute: 4|0|1|2|3|9
+// requires: runtime
+// covers: LANG-04-03
+// A constant named as a function that the library's own code calls: `sorted` read this file's `min` on the interpreter (D-2358).
+import fortis.collections { sorted }
+import fortis.host { Console }
+
+const min = 4
+
+func main(console: Console) {
+  console.print("${min}")
+  for x in sorted(List.of(2, 1, 3, 0, 9)) {
+    console.print("${x}")
+  }
+}

@@ -296,7 +296,9 @@ impl<'t, 'a> Builder<'t, 'a> {
             } else {
                 "body"
             };
-            let scalar = if place == "body" { "json".to_string() } else { self.http_scalar(&inner) };
+            // an authority, at any depth, is made from no request (LR 11.6; D-2346)
+            let never = !matches!(place, "who" | "context") && self.ty.dc.contains_authority(&t);
+            let scalar = if never { "never".to_string() } else if place == "body" { "json".to_string() } else { self.http_scalar(&inner) };
             params.push(HttpParam { name: pname.clone(), place: place.into(), scalar, optional, whole: false, lenient: lenient.contains(pname), ty: t });
         }
         let body: Vec<usize> = (0..params.len()).filter(|i| params[*i].place == "body").collect();

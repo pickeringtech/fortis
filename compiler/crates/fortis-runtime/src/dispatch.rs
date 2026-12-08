@@ -33,6 +33,8 @@ pub enum Scalar {
     Text,
     /// the text is JSON already (a structured query value)
     Json,
+    /// the parameter's type holds an authority, which no request supplies (LR 11.6; D-2346): whatever it sends is refused
+    Never,
 }
 
 #[derive(Clone, Debug)]
@@ -371,6 +373,7 @@ pub fn scalar_json(scalar: Scalar, text: &str) -> Option<String> {
         Scalar::Bool => (text == "true" || text == "false").then(|| text.to_string()),
         Scalar::Text => Some(quote(text)),
         Scalar::Json => Some(text.to_string()),
+        Scalar::Never => None,
     }
 }
 
@@ -580,6 +583,7 @@ fn handle<H: Handlers>(host: &Host, index: usize, route: &Route, req: &Request, 
             Place::Body => bodies.iter().find(|(n, _)| *n == p.name).and_then(|(_, v)| v.clone()),
         };
         match text {
+            Some(_) if p.scalar == Scalar::Never => return problem(422, "codec.invalid", request_id, Some(&p.name)),
             Some(j) => match h.decode(index, pi, &j, p.lenient) {
                 Ok(v) => args.push(Arg::Value(v)),
                 Err(e) => return problem(422, e.code, request_id, Some(&p.name)),

@@ -35,8 +35,36 @@ flushes telemetry within `shutdownDeadline` (default 30 s). A handler still runn
 The example listens on loopback, behind a proxy on the same machine. Set `APP__TRUSTED_PROXY` to that proxy's
 CIDR, default `127.0.0.1/32`. For direct HTTPS, set `APP__TLS_DIRECTORY` to an authorised directory containing
 `server.pem` and `server.key`; both session cookies remain `Secure` even on an HTTP upstream connection.
-A native build links the build machine's C library: use a compatible deployment image or a static build.
-Container builds move to v1.5 (Platform 10.1).
+A native build links the build machine's C library, so a binary built on one Linux distribution may not start on an
+older one. Building in a container avoids this.
+
+## Run in a container
+
+Two images on Alpine Linux, for x86-64, come with each release from v1.0.1 (Platform 10.1). `fortis` holds the toolchain.
+`fortis-runtime` holds what a finished program needs: Alpine, its certificate authorities and a user who is not root. A
+Dockerfile builds in the first and copies the program into the second:
+
+```dockerfile
+FROM ghcr.io/pickeringtech/fortis:1.0.1 AS build
+COPY . /app
+RUN fortis test /app && fortis build /app --out /server
+
+FROM ghcr.io/pickeringtech/fortis-runtime:1.0.1
+COPY --from=build /server /server
+CMD ["/server"]
+```
+
+On Alpine a native build is one static executable. Three things differ from running on the machine itself:
+
+- A service listens on loopback unless `main` passes `run` an `address:`, and nothing outside the container reaches that.
+  Pass `"0.0.0.0"`, from the configuration, so that a run on your own machine stays private.
+- The program's `FileSystem` reaches `/data` and nothing else. Mount a volume there, or the data goes with the container.
+- The image sets `FORTIS_STAGE=production`, so a `.env` file is refused. Give secrets to the container when it starts,
+  never in the Dockerfile, where anyone with the image can read them.
+
+`docker stop` sends SIGTERM, and Docker waits 10 seconds before it ends the process. A service whose `shutdownDeadline` is
+longer, as the default of 30 s is, needs a longer wait (`docker stop -t 35`).
+[`docker/example`](../../docker/example/) is a whole application set up this way, and `docker/check.py` builds and runs it.
 
 ## Export a trace
 
@@ -233,7 +261,8 @@ states the order and ownership rules. Owned inputs across hooks remain restricte
 `implement` bodies have no application slot yet (D-1337).
 
 The [release notes](../releases/v0.5.0.md) list the scope and moves: SQLite pools and custom histograms to v1.3;
-HTTP keep-alive pools, egress `allowHosts` and the resolver to v1.2; container builds to v1.5; uploads and static
-files to v1.8; NFC request paths to v0.8, which ships them: each path segment is put in NFC before it is
-matched (Platform 4.1). Each database `connect()` still opens a connection, and each client
-request uses a new connection. The [known limitations](known-limitations.md) describe the remaining gaps.
+HTTP keep-alive pools and the resolver to v1.2; egress `allowHosts` to v1.2 too, and v1.0.1 ships it early ([Reach
+only the hosts you name](web-service.md#reach-only-the-hosts-you-name)); container builds to v1.5; uploads and
+static files to v1.8; NFC request paths to v0.8, which ships them: each path segment is put in NFC before it is
+matched (Platform 4.1). Each database `connect()` still opens a connection, and each client request uses a new
+connection. The [known limitations](known-limitations.md) describe the remaining gaps.

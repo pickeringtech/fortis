@@ -249,6 +249,12 @@ def _made(d: Any, v: Any) -> Any:
     return v
 
 
+def shown(rec: Dict[str, Any], stream) -> str:
+    """The record's text for a stream, its parts in colour on a terminal (X-1363)."""
+    import record_colour
+    return record_colour.paint(render(rec), stream)
+
+
 def render(rec: Dict[str, Any]) -> str:
     """The text a person sees, carrying nothing the record does not. Every text a program supplies (a payload value, a
     message, a note, a log's or an observation's field value, a test's name, case and evidence, a snapshot's changed

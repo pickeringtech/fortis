@@ -1,0 +1,51 @@
+// accept
+// execute: {} 0|{ant: 1, bee: 2} 2|{} {}|{1: one}|{} {}|bee 2|true|{}
+// requires: runtime
+// covers: LANG-06-07
+// LR 6.10: an `OrderedMap` field without an initialiser starts empty, as a `Map` field does, written directly, behind a
+// newtype at any depth or in a class whose default another derives (D-1648); each default is a map of its own, in key
+// order, and a constant may hold one.
+import fortis.host { Console }
+
+type Index = OrderedMap[String, Int]
+type Deeper = Index
+
+class Ledger derive Default, Equatable {
+  index: OrderedMap[String, Int]
+  entries: Int
+}
+
+class Catalogue derive Default {
+  index: Index
+  deeper: Deeper
+}
+
+class Names[V] derive Default {
+  byNumber: OrderedMap[Int, V]
+}
+
+class Library derive Default {
+  ledger: Ledger
+  names: Names[String]
+  maybe: OrderedMap[Int, Int]?
+}
+
+const empty = Ledger.default()
+
+func main(console: Console) {
+  let mut ledger = Ledger.default()
+  console.print("${ledger.index} ${ledger.entries}")
+  ledger.index.set("bee", 2)
+  ledger.index.set("ant", 1)
+  console.print("${ledger.index} ${ledger.index.count()}")
+  let catalogue = Catalogue.default()
+  console.print("${catalogue.index} ${catalogue.deeper}")
+  let mut names: Names[String] = Names.default()
+  names.byNumber.set(1, "one")
+  console.print("${names.byNumber}")
+  let library = Library.default()
+  console.print("${library.ledger.index} ${library.names.byNumber}")
+  console.print("bee ${ledger.index.get("bee") ?? 0}")
+  console.print("${library.ledger == Ledger.default()}")
+  console.print("${empty.index}")
+}

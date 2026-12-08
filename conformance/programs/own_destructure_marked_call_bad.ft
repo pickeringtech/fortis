@@ -1,0 +1,60 @@
+// reject: E-OWN-020, E-OWN-001, E-OBL-001, E-MAT-004 (at the marked lines)
+// covers: LANG-07-01, LANG-07-02
+// D-1843: a destructuring whose marker is on a call keeps every rule of that call. What `move` consumed is gone, an
+// `owned self` call without its marker is refused, a linear part is not dropped with `_`, and a pattern that can fail
+// to match destructures nothing.
+class Crate {
+  n: Int
+  name: String
+
+  func open(owned self) (Int, String) {
+    let Crate(n: n, name: name) = move self
+    return (n, move name)
+  }
+
+  func parts(owned self) List[Int] => List.of(self.n)
+}
+
+try func risky() Int => 1
+
+func reused() Int {
+  let c = Crate(n: 1, name: "c")
+  let (n, name) = move c.open()
+  discard name
+  discard n
+  return c.n                                 // reject: E-OWN-020
+}
+
+func unmarked() Int {
+  let c = Crate(n: 1, name: "c")
+  let (n, name) = c.open()                   // reject: E-OWN-001
+  discard name
+  return n
+}
+
+func looped() Int {
+  let c = Crate(n: 1, name: "c")
+  for item in move c.parts() {
+    discard item
+  }
+  return c.n                                 // reject: E-OWN-020
+}
+
+func closure() Int {
+  let p = fn once() (Int, Int) => (1, 2)
+  let (a, b) = move p()
+  let (c, d) = move p()                      // reject: E-OWN-020
+  return a
+}
+
+func dropped() Int {
+  let p = fn once() (Int, Outcome[Int]) => (1, risky())
+  let (a, _) = move p()                      // reject: E-OBL-001
+  return a
+}
+
+func literal() Int {
+  let p = fn once() (Int, Int) => (1, 2)
+  let (a, 2) = move p()                      // reject: E-MAT-004
+  return a
+}

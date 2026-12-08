@@ -155,7 +155,7 @@ class Batch(unittest.TestCase):
     def run_main(self, jobs):
         self.late, self.early = [], []
         with patch.object(batch_check, "run", side_effect=self.fake_run), \
-                patch.object(batch_check, "tty", side_effect=lambda args: ""):
+                patch.object(batch_check, "tty", side_effect=lambda args, **env: ""):
             return printed(batch_check.main, ["--jobs", str(jobs)])
 
     def test_rows_print_in_order_while_the_corpus_runs_go_on(self):

@@ -281,7 +281,10 @@ fn migrate_never_writes_a_file_another_name_shares_and_both_toolchains_say_so() 
         ("fortis.lock", "fortis.lock: a file with 2 names (a hard link); migrate writes only files the package alone names", |s| {
             let lock = fortisc(&["lock".as_ref(), s.package("app").as_os_str()], false);
             assert_eq!(lock.status.code(), Some(0));
-            let pinned = std::fs::read_to_string(s.package("app").join("fortis.lock")).unwrap().replace("\ncompiler: fortisc 1.0.0 sha256:", "\ncompiler: fortisc 0.9.0 sha256:");
+            let pinned = std::fs::read_to_string(s.package("app").join("fortis.lock")).unwrap();
+            let this = concat!("\ncompiler: fortisc ", env!("CARGO_PKG_VERSION"), " sha256:");
+            assert!(pinned.contains(this), "{pinned}");
+            let pinned = pinned.replace(this, "\ncompiler: fortisc 0.9.0 sha256:");
             std::fs::remove_file(s.package("app").join("fortis.lock")).unwrap();
             std::fs::write(s.0.join("outside.lock"), pinned).unwrap();
             std::fs::hard_link(s.0.join("outside.lock"), s.package("app").join("fortis.lock")).unwrap();

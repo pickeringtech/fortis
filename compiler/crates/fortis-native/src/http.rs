@@ -189,6 +189,8 @@ pub struct RunningServer {
     port: i64,
     /// it serves HTTPS (X-942), so its client asks with `https`
     tls: bool,
+    /// the hosts its `Network` was narrowed to, which its client keeps (X-1359)
+    hosts: Option<fortis_runtime::egress::Hosts>,
     server: Option<fortis_runtime::server::Running>,
     pump: Option<Pumped>,
 }
@@ -212,7 +214,7 @@ impl RunningServer {
 
     /// A client that sends its requests to this server over loopback (R13, X-932).
     pub fn client(&self) -> Client {
-        Client { settings: client::Settings::server(self.port as u16, self.tls) }
+        Client { settings: client::Settings { hosts: self.hosts.clone(), ..client::Settings::server(self.port as u16, self.tls) } }
     }
 }
 
@@ -241,18 +243,26 @@ impl Drop for RunningServer {
     }
 }
 
+/// What a host takes from its `Network`.
+pub struct Listen {
+    /// where it listens, or None when the call names no IP literal (`runtime.port_unavailable`)
+    address: Option<std::net::IpAddr>,
+    /// the hosts the `Network` was narrowed to: serving does not read them, and a started server's client keeps them
+    hosts: Option<fortis_runtime::egress::Hosts>,
+}
+
 /// Where a host started with `network` listens when the call names `address` (X-950): loopback for a test's
-/// `Network`, else the address, or None when it is no IP literal (`runtime.port_unavailable`).
-pub fn bind_address(network: &crate::host::Network, address: &str) -> Option<std::net::IpAddr> {
-    fortis_runtime::server::listen_address(network.is_loopback(), address)
+/// `Network`, else the address.
+pub fn bind_address(network: &crate::host::Network, address: &str) -> Listen {
+    Listen { address: fortis_runtime::server::listen_address(network.is_loopback(), address), hosts: network.hosts() }
 }
 
 /// `fortis.runtime`'s `start` (R13): serves the routes on `address` and `port` (0: the system chooses) and returns
 /// at once; `runtime.port_unavailable` when the address or the port cannot be bound.
 #[allow(clippy::too_many_arguments)]
-pub fn start<H: Handlers + 'static>(h: H, routes: Vec<Route>, address: Option<std::net::IpAddr>, port: i64, tls: Option<Tls>, authenticator: bool, deadline: Duration, limits: Limits, proxies: &[String], origin: &'static str) -> Outcome<RunningServer> {
+pub fn start<H: Handlers + 'static>(h: H, routes: Vec<Route>, listen: Listen, port: i64, tls: Option<Tls>, authenticator: bool, deadline: Duration, limits: Limits, proxies: &[String], origin: &'static str) -> Outcome<RunningServer> {
     crate::records::flush();
-    let Some(address) = address else {
+    let Some(address) = listen.address else {
         return Err(Failure::new(PORT_UNAVAILABLE, origin).with("port", Dyn::Int(port as i128)));
     };
     let mut settings = Settings::new(port as u16, std::time::Duration::from_nanos(deadline.0.max(0) as u64));
@@ -275,7 +285,7 @@ pub fn start<H: Handlers + 'static>(h: H, routes: Vec<Route>, address: Option<st
     };
     let pump: Pumped = Rc::new(RefCell::new(Started { h, calls, callers: relay::Callers::default() }));
     STARTED.with(|s| s.borrow_mut().push(Rc::downgrade(&pump)));
-    Ok(RunningServer { port: server.port() as i64, tls: secure, server: Some(server), pump: Some(pump) })
+    Ok(RunningServer { port: server.port() as i64, tls: secure, hosts: listen.hosts, server: Some(server), pump: Some(pump) })
 }
 
 use fortis_runtime::client;
@@ -381,9 +391,10 @@ fn refused(r: client::Refused) -> Failure {
 }
 
 impl Client {
-    /// `Client.create(network)`: Platform 8.3's limits; a test's `Network` reaches loopback only.
+    /// `Client.create(network)`: Platform 8.3's limits; a test's `Network` reaches loopback only, and one `allowHosts`
+    /// narrowed its hosts only (X-1359).
     pub fn create(network: &crate::host::Network) -> Client {
-        Client { settings: client::Settings { loopback: network.is_loopback(), ..client::Settings::default() } }
+        Client { settings: client::Settings { loopback: network.is_loopback(), hosts: network.hosts(), ..client::Settings::default() } }
     }
 
     pub fn with_timeout(&self, timeout: Duration) -> Client {
@@ -514,9 +525,9 @@ pub fn now_ns() -> i128 {
 /// that follows, while this thread, the program's, answers the handlers' questions. A request still running at the
 /// deadline fails it with `runtime.shutdown_deadline`; a port it cannot bind, with `runtime.port_unavailable`.
 #[allow(clippy::too_many_arguments)]
-pub fn serve<H: Handlers>(h: &mut H, routes: Vec<Route>, address: Option<std::net::IpAddr>, port: i64, tls: Option<Tls>, authenticator: bool, deadline: Duration, limits: Limits, proxies: &[String], origin: &'static str) -> Outcome<()> {
+pub fn serve<H: Handlers>(h: &mut H, routes: Vec<Route>, listen: Listen, port: i64, tls: Option<Tls>, authenticator: bool, deadline: Duration, limits: Limits, proxies: &[String], origin: &'static str) -> Outcome<()> {
     crate::records::flush();
-    let Some(address) = address else {
+    let Some(address) = listen.address else {
         return Err(Failure::new(PORT_UNAVAILABLE, origin).with("port", Dyn::Int(port as i128)));
     };
     let mut settings = Settings::new(port as u16, std::time::Duration::from_nanos(deadline.0.max(0) as u64));

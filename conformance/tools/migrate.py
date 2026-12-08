@@ -626,7 +626,7 @@ def main(argv, as_json=None, reference=True, refusal=None, fmt=None):
         print(json.dumps(record, sort_keys=True) if as_json else diagnostics.render_text(dict(record, fields=dict(sorted(record["fields"].items())))))
         return 1
     if not os.path.exists(FORTISC):
-        sys.stderr.write("fortis migrate: build the production tools first: cargo build --release --manifest-path compiler/Cargo.toml\n")
+        sys.stderr.write("fortis migrate: build the production tools first: run `make`, or cargo build --release --manifest-path compiler/Cargo.toml\n")
         return 3
     # the command's lines are records, written as JSON when the format is asked for by name (X-1338)
     lines_json = (fmt == "json") if fmt else "--json" in argv

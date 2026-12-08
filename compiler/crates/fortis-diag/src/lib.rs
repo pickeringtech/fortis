@@ -3,6 +3,7 @@
 //! `json.dumps(record, sort_keys=True, ensure_ascii=False)`.
 
 use std::collections::BTreeMap;
+pub mod colour;
 pub mod paths;
 mod schema;
 pub use schema::{validate_json, validate_coverage, validate_review};

@@ -1,0 +1,18 @@
+// D-2300, open since v1.0.0: a `let` that binds an element of a list of functions without a marker (`let f = gs[0]`) owns
+// it on the interpreter and the VM, as the list still does, so the end of the binding's block destroys what the function
+// captured. The next use of the element stops with "dynamic check failed: `k` was moved (use after move)", and a captured
+// cleanup runs early. Native code prints 6|6. Workaround: `let f = alias gs[0]`, or `for f in gs`, on every backend.
+import fortis.host { Console }
+
+func main(console: Console) {
+  let k = 5
+  let gs: List[fn(Int) Int] = List.of(fn[copy k](n: Int) Int => Int.wrappingAdd(n, k))
+  if 0 < gs.count() {
+    let f = gs[0]
+    console.print("${f(1)}")
+  }
+  if 0 < gs.count() {
+    let f = gs[0]
+    console.print("${f(1)}")
+  }
+}

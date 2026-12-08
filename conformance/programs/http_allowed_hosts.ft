@@ -1,0 +1,90 @@
+// accept
+// covers: PLAT-08-04
+// D-1061 (Platform 2.2, 4.6, 8.3; X-1359): a client made from a `Network` that `allowHosts` narrowed reaches the hosts
+// it names and nothing else, on every backend. tests/cases/http/client_programs.json runs it against the scripted
+// server (tests/python/http_kit/scripted_server.py), on the interpreter, the VM and natively, with HTTP_PROXY,
+// HTTPS_PROXY and ALL_PROXY naming that server's second listener, which says how many connections it took.
+import fortis.host { Console, Network }
+import fortis.http.client { Client, Header }
+
+const plain: String = "http://scripted.invalid"
+const secure: String = "https://scripted.invalid"
+const plainByName: String = "http://by-name.invalid"
+const secureByName: String = "https://by-name.invalid"
+const authority: String = "no authority"
+
+try func fetched(client: Client, target: StringView) String {
+  let r = client.get(target) or fail
+  return "${r.status} ${r.body}"
+}
+
+try func sent(client: Client, target: StringView) String {
+  let r = client.send("POST", target, List.of(Header.of("Authorization", "Bearer secret")), "secret") or fail
+  return "${r.status}"
+}
+
+recovers func get(console: Console, label: StringView, client: Client, target: StringView) {
+  let text = fetched(client, target) catch e {
+    recover "${e.code}"
+  }
+  console.print("${label}: ${text}")
+}
+
+try func offered(network: Network, entry: String) String {
+  discard network.allowHosts(List.of("127.0.0.1", copy entry)) or fail
+  return "taken"
+}
+
+try recovers func main(network: Network, console: Console) {
+  // what asks the second listener's count is a client the list never touches
+  let free = Client.create(network)
+  let count = "${plain}/seen-by-other"
+  get(console, "at first", free, count)
+
+  let address = network.allowHosts(List.of("127.0.0.1")) or fail
+  let client = Client.create(address)
+  get(console, "listed", client, "${plain}/status/200")
+  get(console, "by its name", client, "${plainByName}/status/200")
+  get(console, "elsewhere", client, "https://api.example.invalid/")
+  get(console, "user information", client, "http://127.0.0.1@api.example.invalid/")
+  get(console, "redirected to another server", client, "${plain}/redirect-to-other")
+  let posted = sent(client, "${plain}/redirect-to-other") catch e {
+    recover "${e.code}"
+  }
+  console.print("a body redirected to another server: ${posted}")
+  get(console, "taken by the other server", free, count)
+
+  // every client made from a client keeps its list
+  let quick = client.withTimeout(Duration.seconds(20)).withMaxBody(1000).withMaxRedirects(20)
+  let trusting = quick.trusting(authority) or fail
+  get(console, "with other limits", quick, "${plain}/redirect-to-other")
+  get(console, "with more trust", trusting, "${secureByName}/sni")
+  get(console, "with more trust, listed", trusting, "${secure}/sni")
+  get(console, "a copy", copy client, "${plainByName}/status/200")
+
+  // the original is unchanged, and so is a client made before its network was narrowed
+  get(console, "the original", Client.create(network), "${plainByName}/status/200")
+  get(console, "made before", free, "${plainByName}/status/200")
+
+  // narrowing again only narrows
+  let both = network.allowHosts(List.of("127.0.0.1", "LocalHost.")) or fail
+  get(console, "both", Client.create(both), "${plain}/redirect-to-other")
+  get(console, "taken when the list has its host", free, count)
+  let name = both.allowHosts(List.of("localhost", "api.example.invalid")) or fail
+  get(console, "twice, in both", (Client.create(name).trusting(authority) or fail), "${secureByName}/sni")
+  get(console, "twice, in the first", Client.create(name), "${plain}/status/200")
+  get(console, "twice, in the second", Client.create(name), "http://api.example.invalid/")
+  let none = name.allowHosts(List.of()) or fail
+  get(console, "an empty list", Client.create(none), "${plainByName}/status/200")
+  let again = none.allowHosts(List.of("localhost")) or fail
+  get(console, "nothing widens it", Client.create(again), "${plainByName}/status/200")
+  get(console, "taken at the end", free, count)
+
+  let entries: List[String] = List.of("https://api.example.com", "api.example.com:443", "user:secret@api.example.com", "*.example.com", "127.1", "")
+  for entry in entries {
+    let text = offered(network, entry) catch e {
+      recover "${e.code}"
+    }
+    console.print("${entry}: ${text}")
+  }
+}

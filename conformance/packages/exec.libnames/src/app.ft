@@ -1,0 +1,30 @@
+// The library's functions and this module's own aspects, beside another module's declarations of the same names (LR 4.3,
+// 11.8; D-2345). A specialised aspect follows the aspect of its own module.
+import exec.libnames.rival
+import fortis.collections { sorted }
+import fortis.host { Console }
+import fortis.numeric { max }
+
+aspect logged(label: StringView) {
+  needs console: Console
+  before {
+    console.print("the app's ${label}")
+  }
+}
+
+aspect quietly(label: StringView) = logged(label)
+
+const limit = 7
+
+@logged("hook")
+func paid(console: Console) Int => limit
+
+@quietly("other hook")
+func kept(console: Console) Int => rival.limit
+
+func main(console: Console) {
+  console.print("${max(2, 3)} ${rival.max(2, 3)}")
+  console.print("${sorted(List.of(3, 1)).count()} ${rival.sorted(List.of(3, 1)).count()}")
+  console.print("${paid(console)} ${kept(console)}")
+  console.print(rival.used(console))
+}

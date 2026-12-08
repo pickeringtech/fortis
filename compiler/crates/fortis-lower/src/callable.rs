@@ -52,7 +52,7 @@ pub fn bind(decl: &Type, actual: &Type, out: &mut Subst) {
 }
 
 /// Every type parameter `t` names.
-fn params_in(t: &Type, out: &mut Vec<String>) {
+pub(crate) fn params_in(t: &Type, out: &mut Vec<String>) {
     match t {
         Type::TypeParam(p) => {
             if !out.contains(p) {

@@ -47,5 +47,10 @@ fortis_testkit::case_tests!("types/log_fields.json", check;
     hand_written_plain_accepted,
     hand_written_generic_secret_refused,
     hand_written_secret_canonical_text_refused,
-    hand_written_secret_bound_refused
+    hand_written_secret_bound_refused,
+    d1921_fail_field_accepted,
+    d1921_fail_field_of_a_logger_accepted,
+    d1921_fail_field_outside_try_refused,
+    d1921_secret_after_a_fail_field_refused,
+    d1921_class_named_never_refused
 );

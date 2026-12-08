@@ -274,6 +274,20 @@ def data_error_tree():
     return _DATA_ERRORS
 
 
+_KIT_TREES: Dict[str, Any] = {}
+
+
+def kit_trees() -> Dict[str, Any]:
+    """Each kit's declared signatures (reference/library/kits), by module path, parsed once per process."""
+    if not _KIT_TREES:
+        kits = os.path.join(ROOT, "reference", "library", "kits")
+        for f in sorted(os.listdir(kits)):
+            if f.endswith(".ft"):
+                with open(os.path.join(kits, f), encoding="utf-8", newline="") as source:
+                    _KIT_TREES[f[:-len(".ft")]] = fparser.generated_module_parse(lexer.lex(source.read()), "module")
+    return _KIT_TREES
+
+
 _DECLARED_PARAMS: Optional[Dict[Tuple[Optional[str], str], List[str]]] = None
 
 
@@ -284,12 +298,7 @@ def declared_params() -> Dict[Tuple[Optional[str], str], List[str]]:
     global _DECLARED_PARAMS
     if _DECLARED_PARAMS is not None:
         return _DECLARED_PARAMS
-    trees = [entry["tree"] for entry in library().values()]
-    kits = os.path.join(ROOT, "reference", "library", "kits")
-    for f in sorted(os.listdir(kits)):
-        if f.endswith(".ft"):
-            with open(os.path.join(kits, f), encoding="utf-8", newline="") as source:
-                trees.append(fparser.generated_module_parse(lexer.lex(source.read()), "module"))
+    trees = [entry["tree"] for entry in library().values()] + list(kit_trees().values())
 
     def names(head) -> List[str]:
         pl = find(find(head, "funcSignature"), "paramList")
@@ -590,7 +599,8 @@ class Interpreter:
         self.aspects: Dict[str, dict] = {}         # aspect declarations (11.8)
         self.aspect_homes: Dict[str, set] = {}     # aspect name -> the modules (program keys) that declare it
         self.method_aspects: Dict[int, list] = {}
-        self.func_aspects: Dict[str, list] = {}    # function name -> aspectUse nodes in application order
+        self.func_aspects: Dict[str, list] = {}    # a function's program key -> aspectUse nodes in application order
+        self.head_aspects: Dict[int, list] = {}    # the same by id(head), where only the function's head is at hand
         self.observations: Dict[str, List[str]] = {}
         self.schema_versions: Dict[str, int] = {}
         self.newtypes: Dict[str, Any] = {}          # newtype name -> refinement node of its representation (6.9)
@@ -803,6 +813,7 @@ class Interpreter:
                 self.head_labels[id(self.funcs[key][0])] = f"function {nm}"
                 if d.get("aspects"):
                     self.func_aspects[key] = list(d["aspects"])
+                    self.head_aspects[id(self.funcs[key][0])] = self.func_aspects[key]
             elif kind == "const":
                 key = self.decl_key(nm)
                 self.const_nodes[key] = own_expr(node)
@@ -812,7 +823,7 @@ class Interpreter:
                 self.newtype_repr[nm] = next((c for c in children(node) if name(c) == "type"), None)
             elif kind == "aspect":
                 self.aspects[nm] = self.load_aspect(node)
-                self.aspects[nm]["name"] = nm
+                self.aspects[nm]["name"] = nm.split("@", 1)[0]
                 self.aspect_homes.setdefault(nm, set()).add(self.loading_module)
             elif kind == "head":
                 from checker import heads
@@ -1269,7 +1280,7 @@ class Interpreter:
             # past the bound each is written when it happens and is not counted; the record held at the bound, or the
             # overflow record, is still written when the run ends
             self.reports.append(rec)
-            output.write(sys.stderr, (json.dumps(rec, sort_keys=True) if self.json_out else records.render(rec)) + "\n")
+            output.write(sys.stderr, (json.dumps(rec, sort_keys=True) if self.json_out else records.shown(rec, sys.stderr)) + "\n")
             return
         if len(self.reports) >= OBSERVATION_BOUND:
             # the reporter's buffer has a declared bound (PROG-NFR-13): overflow is visible as one record whose count
@@ -1283,14 +1294,14 @@ class Interpreter:
         self.reports.append(rec)
         if len(self.reports) == OBSERVATION_BOUND:
             return                                   # the record at the bound is held: a later record replaces it (D-24)
-        output.write(sys.stderr, (json.dumps(rec, sort_keys=True) if self.json_out else records.render(rec)) + "\n")
+        output.write(sys.stderr, (json.dumps(rec, sort_keys=True) if self.json_out else records.shown(rec, sys.stderr)) + "\n")
 
     def flush_records(self):
         """The end of a run: the held record, or the overflow record with its final count (as the VM and native)."""
         if len(self.reports) >= OBSERVATION_BOUND and not getattr(self, "_flushed", False):
             self._flushed = True
             last = self.reports[OBSERVATION_BOUND - 1]       # a never-dropped record past the bound follows it (D-1871)
-            output.write(sys.stderr, (json.dumps(last, sort_keys=True) if self.json_out else records.render(last)) + "\n")
+            output.write(sys.stderr, (json.dumps(last, sort_keys=True) if self.json_out else records.shown(last, sys.stderr)) + "\n")
 
     def implied_calls(self) -> set:
         """The calls of the module's test bodies that have an implied `or fail`, by the position of their name token:
@@ -1299,7 +1310,7 @@ class Interpreter:
         `match` scrutinee and a binding the body consumes as an outcome are not among them. A package's tests get
         the positions from the package check (bin/fortis); a module on its own is checked here when nobody has."""
         if self.implied is None:
-            if self.link is not None:
+            if self.link is not None and self.link.package:
                 raise FortisError("the tests of a package module run with the package check's implied `or fail` positions")
             from checker import check
             import names
@@ -1764,7 +1775,7 @@ class Interpreter:
     def schema_of(self, fname: str, head=None) -> Optional[str]:
         if id(head) in getattr(self, "http_schemas", {}):
             return self.http_schemas[id(head)]
-        for use in self.method_aspects.get(id(head), self.func_aspects.get(fname, [])):
+        for use in self.method_aspects.get(id(head)) or self.head_aspects.get(id(head)) or self.func_aspects.get(fname, []):
             uts = direct_tokens(use)
             if uts[1].text == "observe" and self.core_aspect("observe", head):
                 al = find(use, "argList")
@@ -2250,7 +2261,7 @@ class Interpreter:
                 try:
                     task = self.enter_activation()       # a cleanup's run is an activation, as on the VM (LR 10.8)
                     self.step(v.cls.cleanup)
-                    self.writing(f"cleanup {v.cls.name}", lambda: self.run_block(v.cls.cleanup, e))
+                    self.writing(f"cleanup {v.cls.name.split('@', 1)[0]}", lambda: self.run_block(v.cls.cleanup, e))
                 except ReturnSignal:
                     pass
                 except (FortisError, CleanupAbandoned) as ended:
@@ -4143,7 +4154,8 @@ class Interpreter:
             if tok.text == "null": return None
             if tok.text == "self": return self.read_binding(env, "self")
         if tok.kind == "LOWER":
-            key = self.resolve(tok.text, env)
+            # the module that wrote the name decides (Token.key); the library's own bodies name nothing of the program's (D-2358)
+            key = tok.key or (tok.text if self.lib_ctx else self.resolve(tok.text, env))
             if key in self.const_nodes:
                 return self.const(key)
             try:
@@ -4292,9 +4304,9 @@ class Interpreter:
                 # `move self` of an `owned self` hands the receiver on (`let me = move self`, `[move self]`): the
                 # method no longer owns it, and its exit destroys nothing (7.9; D-1604)
                 cell.moved = True
-        elif not self.has_binding(env, root) and self.resolve(root, env) in self.const_nodes:
+        elif not self.has_binding(env, root) and (ts[0].key or self.resolve(root, env)) in self.const_nodes:
             # a module constant is a place no code changes: `move h` takes a copy of it, as `copy h` does (7.2, 9.3; X-1333)
-            v = self.const(self.resolve(root, env))
+            v = self.const(ts[0].key or self.resolve(root, env))
             v = self.fresh_add(deep_copy(v)) if move else v
         elif len(ts) > 2 and self.module_alias(root, env) is not None and not self.has_binding(env, root):
             v = self.module_member(self.module_alias(root, env), ts[2].text)       # `copy boxes.h`, as `boxes.h` reads

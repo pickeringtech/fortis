@@ -484,6 +484,10 @@ fn desc(prog: &Program, t: &Type, tenv: &[(String, Desc)], depth: usize) -> Resu
                         Some(t) => t,
                         None => return Err(format!("{name} is not Decodable")),
                     };
+                    // the host's capabilities are classes without fields, and no data makes one (LR 11.6; D-2331)
+                    if td.module == "fortis.host" && td.implements.iter().any(|i| i == "Authority") {
+                        return Err(format!("{name} is not Decodable"));
+                    }
                     let args: Vec<Desc> = n.args.iter().map(d).collect::<Result<_, _>>()?;
                     let env: Vec<(String, Desc)> = td.type_params.iter().cloned().zip(args).collect();
                     let d2 = |t: &Type| desc(prog, t, &env, depth + 1);

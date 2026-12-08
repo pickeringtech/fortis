@@ -1,0 +1,232 @@
+// execute: drop a1|a1|a2 y z|drop y|drop a2|drop z|drop b1|drop b2|b3 z|drop b3|drop z|drop c1|c1|after z|drop c2|drop z|drop c1|c1|after z|drop z|drop d1|d4|d2|d3|3 z|drop d4|drop d2|drop d3|drop z|48 4 8 41008|drop e1|e1|drop e2|e2|after z|drop e3|drop z|drop f1|f1|defer|drop f2|g1 g2 5 z|g2 5|drop g2|drop g1|drop z|h1|h2 z|drop h1|drop h2|drop z|drop i0|i0|drop i1|i1|drop i2|i2|drop i3|i3|i4 z|drop i4|drop z|drop j1|j1|j2 z|drop j2|drop z|drop j1|j1|j3 z|drop j3|drop z|drop k1|k1|drop k2|drop k4|drop k1|k1|drop k4|drop l1|drop l2|l0 l2 z|drop l0|drop l2|drop z|drop m1|m1|m2 1|m2 z|drop m2|drop z|drop m1|m1|m3 1|m3 z|drop m3|drop z|end
+// requires: runtime
+// covers: LANG-05-02, LANG-07-07
+// D-2303: a local moved and then given another value, on a straight line, in a branch or in a loop, is destroyed in its
+// turn, in reverse order of initialisation, on every backend. Native code destroyed it after the block's other locals.
+// The local is a class with a cleanup, a list or a class that holds one, an optional, and a function.
+import fortis.host { Console }
+
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) {
+    self.console.print("drop ${self.label}")
+  }
+  func show(self) String => copy self.label
+  func named(owned self, s: StringView) Token => Token(label: String.from(s), console: self.console.retain())
+}
+
+class Pair {
+  export a: Token
+  export b: Int
+}
+
+func token(console: Shared[Console], s: StringView) Token => Token(label: String.from(s), console: console.retain())
+func eat(t: owned Token) String => t.show()
+func inc(x: Int) Int => Int.wrappingAdd(x, 1)
+func twice(x: Int) Int => Int.wrappingMul(x, 2)
+func adder(k: Int) fn(Int) Int => fn[copy k](x: Int) Int => Int.wrappingAdd(x, k)
+func call(f: owned fn(Int) Int) Int => f(3)
+func longer(ts: owned List[Token], t: owned Token) List[Token] {
+  let mut out = move ts
+  out.push(move t)
+  return out
+}
+
+func again(console: Shared[Console]) {
+  let z = token(console, "z")
+  let mut last = token(console, "a1")
+  console.print(eat(move last))
+  last = token(console, "a2")
+  let y = token(console, "y")
+  console.print("${last.show()} ${y.show()} ${z.show()}")
+}
+
+func renamed(console: Shared[Console]) {
+  let z = token(console, "z")
+  let mut t = token(console, "b1")
+  t = move t.named("b2")
+  t = move t.named("b3")
+  console.print("${t.show()} ${z.show()}")
+}
+
+func onePath(console: Shared[Console], flag: Bool) {
+  let z = token(console, "z")
+  let mut t = token(console, "c1")
+  console.print(eat(move t))
+  if flag {
+    t = token(console, "c2")
+  }
+  console.print("after ${z.show()}")
+}
+
+func grown(console: Shared[Console]) {
+  let z = token(console, "z")
+  let mut ts: List[Token] = List.default()
+  ts = longer(move ts, token(console, "d1"))
+  ts = longer(move ts, token(console, "d2"))
+  ts.push(token(console, "d3"))
+  if 0 < ts.count() {
+    ts[0] = token(console, "d4")
+  }
+  for t in ts {
+    console.print(t.show())
+  }
+  console.print("${ts.count()} ${z.show()}")
+}
+
+func pointers() Int {
+  let mut f: fn(Int) Int = inc
+  let a = call(move f)
+  f = move twice
+  return Int.wrappingAdd(Int.wrappingMul(a, 10), f(4))
+}
+
+func pointersOnOnePath(flag: Bool) Int {
+  let mut f: fn(Int) Int = inc
+  if flag {
+    return call(move f)
+  }
+  f = move twice
+  return f(4)
+}
+
+func choices(k: Int) Int {
+  let mut f: fn(Int) Int = inc
+  let a = call(move f)
+  f = adder(k)
+  let b = call(move f)
+  f = move twice
+  return Int.wrappingAdd(Int.wrappingMul(Int.wrappingAdd(Int.wrappingMul(a, 100), b), 100), f(4))
+}
+
+func narrowed(console: Shared[Console]) {
+  let z = token(console, "z")
+  let mut last: Token? = token(console, "e1")
+  if last == null {
+    return
+  }
+  console.print(eat(move last))
+  last = token(console, "e2")
+  if last == null {
+    return
+  }
+  console.print(eat(move last))
+  last = token(console, "e3")
+  console.print("after ${z.show()}")
+}
+
+func deferred(console: Shared[Console]) {
+  let mut t = token(console, "f1")
+  defer {
+    console.print("defer")
+  }
+  console.print(eat(move t))
+  t = token(console, "f2")
+}
+
+func parts(console: Shared[Console]) {
+  let z = token(console, "z")
+  let mut p = Pair(a: token(console, "g1"), b: 1)
+  let q = move p
+  p = Pair(a: token(console, "g2"), b: 2)
+  p.b = 5
+  console.print("${q.a.show()} ${p.a.show()} ${p.b} ${z.show()}")
+  let Pair(a: a, b: b) = move p
+  console.print("${a.show()} ${b}")
+}
+
+func captured(console: Shared[Console]) {
+  let z = token(console, "z")
+  let mut t = token(console, "h1")
+  let g = fn[move t]() String => t.show()
+  console.print(g())
+  t = token(console, "h2")
+  let h = fn[alias t]() String => t.show()
+  console.print("${h()} ${z.show()}")
+}
+
+func looped(console: Shared[Console]) {
+  let z = token(console, "z")
+  let mut t = token(console, "i0")
+  for i in 0..3 {
+    console.print(eat(move t))
+    t = token(console, "i${Int.wrappingAdd(i, 1)}")
+  }
+  console.print("${t.show()} ${z.show()}")
+}
+
+func matched(console: Shared[Console], n: Int) {
+  let z = token(console, "z")
+  let mut t = token(console, "j1")
+  console.print(eat(move t))
+  t = match n {
+    0 => token(console, "j2")
+    _ => token(console, "j3")
+  }
+  console.print("${t.show()} ${z.show()}")
+}
+
+func branchBorrowed(console: Shared[Console], flag: Bool) {
+  let mut t = token(console, "k1")
+  console.print(eat(move t))
+  t = token(console, "k2")
+  if flag {
+    t = token(console, "k3")
+  }
+  let g = fn mut[editable t]() {
+    t.label = "k4"
+  }
+  let mut h = move g
+  h()
+}
+
+func branchLoop(console: Shared[Console]) {
+  let z = token(console, "z")
+  let mut t = token(console, "l0")
+  let first = move t
+  t = token(console, "l1")
+  for i in 0..1 {
+    t = token(console, "l2")
+  }
+  console.print("${first.show()} ${t.show()} ${z.show()}")
+}
+
+func apply(f: fn(Int) String) String => f(1)
+
+func lent(console: Shared[Console], flag: Bool) {
+  let z = token(console, "z")
+  let mut t = token(console, "m1")
+  console.print(eat(move t))
+  if flag {
+    t = token(console, "m2")
+  } else {
+    t = token(console, "m3")
+  }
+  console.print(apply(fn(x) => "${t.show()} ${x}"))
+  let g = fn[alias t]() String => t.show()
+  console.print("${g()} ${z.show()}")
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  again(console)
+  renamed(console)
+  onePath(console, true)
+  onePath(console, false)
+  grown(console)
+  console.print("${pointers()} ${pointersOnOnePath(true)} ${pointersOnOnePath(false)} ${choices(7)}")
+  narrowed(console)
+  deferred(console)
+  parts(console)
+  captured(console)
+  looped(console)
+  matched(console, 0)
+  matched(console, 1)
+  branchBorrowed(console, true)
+  branchBorrowed(console, false)
+  branchLoop(console)
+  lent(console, true)
+  lent(console, false)
+  console.print("end")
+}

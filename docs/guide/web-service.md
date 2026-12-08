@@ -500,6 +500,65 @@ test "a client the network builds reaches a started server" (network: Network) {
 }
 ```
 
+### Reach only the hosts you name
+
+A function reaches the network only through a `Network`, or a client made from one, that it was handed.
+`network.allowHosts(hosts)` gives a `Network` that reaches the hosts it names and nothing else, so that is what to
+hand over (Platform 2.2):
+
+```fortis
+// accept
+import fortis.host { Console, Network }
+import fortis.http.client { Client }
+
+/// What a request gives: the answer's status, or the code it fails with.
+recovers func asked(client: Client, target: StringView) String {
+  let answer = client.get(target) catch e {
+    return "${e.code}"
+  }
+  return "${answer.status}"
+}
+
+try recovers func main(network: Network, console: Console) {
+  let payments = network.allowHosts(List.of("api.example.com")) or fail
+  let client = Client.create(payments)          // reaches api.example.com and nothing else
+  console.print(asked(client, "https://example.com/"))
+  console.print(asked(client, "https://v1.api.example.com/"))
+}
+
+test "the payments client reaches no other host" (network: Network) {
+  let payments = network.allowHosts(List.of("api.example.com"))
+  let client = Client.create(payments).withTimeout(Duration.seconds(5))
+  expect asked(client, "https://example.com/") == "network.not_allowed"
+  expect asked(client, "https://api.example.com/") == "network.unreachable"         // listed, but a test reaches loopback only
+  expect network.allowHosts(List.of("https://api.example.com")) fails               // a URL is no host
+}
+```
+
+```output
+network.not_allowed
+network.not_allowed
+```
+
+Each entry is one host, a name or an IP address, matched whole on any port: there are no wildcards, and a subdomain
+is another host. An entry that is no host fails `network.bad_host`. Narrowing again keeps only the hosts in both
+lists, and nothing gives the wider `Network` back. The client checks the host before it looks anything up, on every
+request and on every redirect; a host outside the list fails `network.not_allowed`, and nothing is sent to it
+(Platform 2.2, Platform 4.6). A program cannot make a `Network` of its own either: only the entry `main` and a test are
+given one (LR 11.6).
+
+The list has limits to know about:
+
+- **Over plain `http`, nothing proves who answers.** A false DNS answer can send an allowed name to another machine.
+  Over `https` the certificate check refuses that machine, so use `https` for any host that matters.
+- **The system decides what a name means.** Where the system's resolver has search domains, a listed name that it cannot
+  find may be looked up inside one of them. The certificate check covers this too.
+- **The list is the program's own rule, not a sandbox.** It governs what Fortis code reaches through this `Network`.
+  The operating system enforces nothing, so keep the firewall or network policy you would have had. Traces go to the
+  collector that the operator's `OTEL_` settings name, whatever the list says.
+- **A narrowed `Network` has the same type as a full one**, so a signature does not say which a function was given. A
+  reviewer reads where it is narrowed: do it once, in `main`, and hand out only the result.
+
 ## Async handlers and fan-out
 
 Make a handler `async` when it needs `await`, a scope of child tasks, a timer or `await mutex.lock()`.

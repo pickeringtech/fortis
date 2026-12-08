@@ -2,7 +2,8 @@
 
 Thank you for wanting to help. Fortis is a language, its tools and its documentation, all in this repository, and
 they are kept in step: a change to one is checked against the others. This page tells you how to build it, how to
-check your change, and what a change needs before it can merge.
+check your change, and what a change needs before it can merge. The README's
+[What is where](README.md#what-is-where) says what each folder is for.
 
 ## What you need
 
@@ -16,10 +17,10 @@ check your change, and what a change needs before it can merge.
 ## Build
 
 ```bash
-cd compiler && cargo build --release
+make
 ```
 
-That builds `fortisc`, the production toolchain, into `compiler/target/release/`. The reference toolchain needs no
+That is `cargo build --release --manifest-path compiler/Cargo.toml`, after a look at what it needs. It builds `fortisc`, the production toolchain, into `compiler/target/release/`. The reference toolchain needs no
 build: `bin/fortis` runs the reference checker and the definitional interpreter.
 
 Every build is offline. The toolchain vendors the HTTP stack (Tokio, hyper and rustls on ring) under
@@ -69,8 +70,8 @@ python3 -I conformance/tools/gate.py --tier quick
 ```
 
 The quick tier runs every program on the interpreter, the VM and natively and compares them, and runs every
-documentation example, both acceptance applications and the pilot's tests; it leaves out a few compile-side
-checks, and lists them. The full tier (no `--tier`) runs everything, and runs at every release tag. The first run
+documentation example, both acceptance applications and the tests of `examples/apps/ledger` (the `pilot` step); it
+leaves out a few compile-side checks, and lists them. The full tier (no `--tier`) runs everything, and runs at every release tag. The first run
 builds the compiler and takes a while; later runs are quicker, and the gate runs independent steps at once when
 your machine has the cores. Add `--json build/gate.json` for a report, `--only STEP,STEP` to rerun the steps you
 are working on, and `--from STEP` to resume. The unit step runs first and stops the gate if it fails; after that, every selected step runs so one run shows

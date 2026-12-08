@@ -33,7 +33,7 @@ fn is_directory(arg: &str) -> bool {
 
 fn load(dir: &str, json: bool) -> Result<Traced, ExitCode> {
     Traced::load(dir).map_err(|record| {
-        outln!("{}", if json { record.to_json_line() } else { record.render_text() });
+        outln!("{}", if json { record.to_json_line() } else { crate::coloured(record.render_text(), false) });
         ExitCode::from(1)
     })
 }
@@ -45,7 +45,7 @@ fn refused(t: &Traced, json: bool) -> Option<ExitCode> {
         return None;
     }
     for r in &t.refused {
-        outln!("{}", if json { r.to_json_line() } else { r.render_text() });
+        outln!("{}", if json { r.to_json_line() } else { crate::coloured(r.render_text(), false) });
     }
     for u in t.unparsed.iter().filter(|u| !t.refused.iter().any(|r| r.file == **u)) {
         eprintln!("{u}: does not pass the syntax check; `fortis check` reports why");

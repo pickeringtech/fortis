@@ -159,6 +159,7 @@ fn route_expr(r: &HttpRoute) -> String {
                 "int" => "Int",
                 "bool" => "Bool",
                 "text" => "Text",
+                "never" => "Never",
                 _ => "Json",
             };
             format!(
@@ -452,10 +453,10 @@ pub fn items(prog: &Program, names: &HashMap<String, String>, audit: &mut Audit)
         ready.iter().map(|r| format!(" && {r}")).collect::<String>()
     ));
     out.push_str(&format!(
-        "/// `fortis.runtime.serve` (Platform 2.3)\nfn __http_serve(address: Option<std::net::IpAddr>, port: i64, tls: Option<rt::http::Tls>, authenticator: {auth_ty}, clock: {clock_ty}, state: {state_ty}, deadline: rt::Duration, limits: rt::http::Limits, proxies: &[String], origin: &'static str) -> rt::Outcome<()> {{\n    let given = authenticator.is_some();\n    let mut handlers = __Http {{ state, authenticator, clock }};\n    rt::http::serve(&mut handlers, __http_routes(), address, port, tls, given, deadline, limits, proxies, origin)\n}}\n\n"
+        "/// `fortis.runtime.serve` (Platform 2.3)\nfn __http_serve(listen: rt::http::Listen, port: i64, tls: Option<rt::http::Tls>, authenticator: {auth_ty}, clock: {clock_ty}, state: {state_ty}, deadline: rt::Duration, limits: rt::http::Limits, proxies: &[String], origin: &'static str) -> rt::Outcome<()> {{\n    let given = authenticator.is_some();\n    let mut handlers = __Http {{ state, authenticator, clock }};\n    rt::http::serve(&mut handlers, __http_routes(), listen, port, tls, given, deadline, limits, proxies, origin)\n}}\n\n"
     ));
     out.push_str(&format!(
-        "/// `fortis.runtime.start` (Platform 2.3; R13, X-941)\n#[allow(dead_code)]\nfn __http_start(address: Option<std::net::IpAddr>, port: i64, tls: Option<rt::http::Tls>, authenticator: {auth_ty}, clock: {clock_ty}, state: {state_ty}, deadline: rt::Duration, limits: rt::http::Limits, proxies: &[String], origin: &'static str) -> rt::Outcome<rt::http::RunningServer> {{\n    let given = authenticator.is_some();\n    rt::http::start(__Http {{ state, authenticator, clock }}, __http_routes(), address, port, tls, given, deadline, limits, proxies, origin)\n}}\n\n"
+        "/// `fortis.runtime.start` (Platform 2.3; R13, X-941)\n#[allow(dead_code)]\nfn __http_start(listen: rt::http::Listen, port: i64, tls: Option<rt::http::Tls>, authenticator: {auth_ty}, clock: {clock_ty}, state: {state_ty}, deadline: rt::Duration, limits: rt::http::Limits, proxies: &[String], origin: &'static str) -> rt::Outcome<rt::http::RunningServer> {{\n    let given = authenticator.is_some();\n    rt::http::start(__Http {{ state, authenticator, clock }}, __http_routes(), listen, port, tls, given, deadline, limits, proxies, origin)\n}}\n\n"
     ));
     Ok(out)
 }

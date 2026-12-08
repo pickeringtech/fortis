@@ -1,0 +1,202 @@
+// execute: a|drop a|after a|after a|drop b|b|after b|b|after b|drop b|drop c2|c2|after c|after c|drop c2|d|drop d|after d|after d|drop d|true|after e|drop e|false|drop f|f|none|after g|drop g|after g|drop g|1 0|5|h 4|drop h|after h|after h|drop h|bound|drop i|i|none|drop j|j|none|drop l|l|drop m|kept m|drop k2|k2|drop k1|k1|after k|end|drop e
+// execute-trace: loans-end|drop Token|drop Token|loans-end|drop Token|drop Token|loans-end|drop Token|loans-end|drop Token|loans-end|drop Token|drop Token|loans-end|drop Token|loans-end|drop Token|loans-end|drop Token|drop Token|drop Token|drop Token|drop Token|drop Token|loans-end|drop Token
+// requires: runtime
+// covers: LANG-06-08, LANG-07-07
+// D-2302: a value whose destruction is explicit natively (it has a `cleanup`, or is a function) moved out of an optional
+// that a null test narrowed: bound, passed, stored, pushed, destructured and returned, on one path or after an early
+// exit, from a local and from an owned parameter. It is destroyed once, where the interpreter and the VM destroy it.
+import fortis.host { Console }
+
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) {
+    self.console.print("drop ${self.label}")
+  }
+  func show(self) String => copy self.label
+  func rename(editable self, s: StringView) {
+    self.label = String.from(s)
+  }
+}
+
+class Box {
+  t: Token
+  func show(self) String => self.t.show()
+}
+
+func make(console: Shared[Console], label: StringView, there: Bool) Token? {
+  if there {
+    return Token(label: String.from(label), console: console.retain())
+  }
+  return null
+}
+
+func eat(t: owned Token) String => t.show()
+
+func bound(console: Shared[Console], there: Bool) {
+  let last = make(console, "a", there)
+  if last != null {
+    let c = move last
+    console.print(c.show())
+  }
+  console.print("after a")
+}
+
+func passed(console: Shared[Console], flag: Bool) {
+  let last = make(console, "b", true)
+  if last != null {
+    if flag {
+      console.print(eat(move last))
+    } else {
+      console.print(last.show())
+    }
+  }
+  console.print("after b")
+}
+
+func edited(console: Shared[Console], flag: Bool) {
+  let mut last = make(console, "c", true)
+  if last != null {
+    last.rename("c2")
+  }
+  if last != null {
+    if flag {
+      console.print(eat(move last))
+    }
+  }
+  console.print("after c")
+}
+
+func stored(console: Shared[Console], flag: Bool) {
+  let last = make(console, "d", true)
+  if last != null && flag {
+    let b = Box(t: move last)
+    console.print(b.show())
+  }
+  console.print("after d")
+}
+
+func returned(console: Shared[Console], flag: Bool) Token? {
+  let last = make(console, "e", true)
+  if last != null {
+    if flag {
+      return move last
+    }
+  }
+  console.print("after e")
+  return null
+}
+
+func early(console: Shared[Console], there: Bool) String {
+  let last = make(console, "f", there)
+  if last == null {
+    return "none"
+  }
+  return eat(move last)
+}
+
+func earlyBound(console: Shared[Console], there: Bool) String {
+  let last = make(console, "i", there)
+  if last == null {
+    return "none"
+  }
+  let c = move last
+  console.print("bound")
+  return c.show()
+}
+
+func given(t: owned Token?) String {
+  if t == null {
+    return "none"
+  }
+  return eat(move t)
+}
+
+func givenOnOnePath(t: owned Token?, flag: Bool) String {
+  if t != null {
+    if flag {
+      return eat(move t)
+    }
+    return "kept ${t.show()}"
+  }
+  return "none"
+}
+
+func inLoop(console: Shared[Console]) {
+  let mut ts: List[Token] = List.default()
+  ts.push(Token(label: "k1", console: console.retain()))
+  ts.push(Token(label: "k2", console: console.retain()))
+  let mut going = true
+  while going {
+    let last = ts.pop()
+    if last == null {
+      going = false
+    } else {
+      console.print(eat(move last))
+    }
+  }
+  console.print("after k")
+}
+
+func pushed(console: Shared[Console], flag: Bool) Int {
+  let mut ts: List[Token] = List.default()
+  let last = make(console, "g", true)
+  if last != null {
+    if flag {
+      ts.push(move last)
+    }
+  }
+  console.print("after g")
+  return ts.count()
+}
+
+func popped(k: Int) Int {
+  let mut fs: List[fn(Int) Int] = List.of(fn[copy k](x: Int) Int => Int.wrappingAdd(x, k))
+  let f = fs.pop()
+  if f != null {
+    let g = move f
+    return g(1)
+  }
+  return 0
+}
+
+func pair(console: Shared[Console], flag: Bool) {
+  let t: (Token, Int)? = (Token(label: "h", console: console.retain()), 4)
+  if t != null {
+    if flag {
+      let (a, n) = move t
+      console.print("${a.show()} ${n}")
+    }
+  }
+  console.print("after h")
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  bound(console, true)
+  bound(console, false)
+  passed(console, true)
+  passed(console, false)
+  edited(console, true)
+  edited(console, false)
+  stored(console, true)
+  stored(console, false)
+  let r = returned(console, true)
+  console.print("${r != null}")
+  let s = returned(console, false)
+  console.print("${s != null}")
+  console.print(early(console, true))
+  console.print(early(console, false))
+  console.print("${pushed(console, true)} ${pushed(console, false)}")
+  console.print("${popped(4)}")
+  pair(console, true)
+  pair(console, false)
+  console.print(earlyBound(console, true))
+  console.print(earlyBound(console, false))
+  console.print(given(make(console, "j", true)))
+  console.print(given(null))
+  console.print(givenOnOnePath(make(console, "l", true), true))
+  console.print(givenOnOnePath(make(console, "m", true), false))
+  inLoop(console)
+  console.print("end")
+}

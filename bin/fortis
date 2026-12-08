@@ -228,6 +228,20 @@ def read_error_text(error):
     return "the file cannot be read"
 
 
+def standard_input(path):
+    """Whether `path` names this process's own standard input on macOS, whose `/dev/fd` answers a look-up or an open with no
+    file, or one of another kind, while other processes ask too (D-2357): the open descriptor is what the path means."""
+    return sys.platform == "darwin" and path in ("/dev/stdin", "/dev/fd/0")
+
+
+def source_stat(path):
+    return os.fstat(0) if standard_input(path) else os.stat(path)
+
+
+def source_exists(path):
+    return standard_input(path) or os.path.exists(path)
+
+
 def read_source(path):
     """One immutable snapshot per command, with bounded pipe/FIFO reads (D-714, D-1545)."""
     import stat
@@ -235,11 +249,11 @@ def read_source(path):
     if key in SOURCE_INPUTS:
         return SOURCE_INPUTS[key]
     try:
-        mode = os.stat(path).st_mode
+        mode = source_stat(path).st_mode
         regular = stat.S_ISREG(mode)
         if not regular and not stat.S_ISFIFO(mode):
             raise SourceReadError(path, 'not a regular file')
-        with open(path, 'rb') as stream:
+        with open(os.dup(0) if standard_input(path) else path, 'rb') as stream:
             raw = stream.read() if regular else stream.read(MAX_STREAM_SOURCE_BYTES + 1)
         if not regular and len(raw) > MAX_STREAM_SOURCE_BYTES:
             raise SourceReadError(path, f'source is too large (limit {MAX_STREAM_SOURCE_BYTES} bytes)')
@@ -257,7 +271,7 @@ def source_refusal(path):
     """Refuse unsupported source operands before warning analysis or source reads (LR 4.1)."""
     import diagnostics, resolve, stat
     try:
-        mode = os.stat(path).st_mode
+        mode = source_stat(path).st_mode
     except OSError:
         return None  # Missing/unreadable paths retain their ordinary load diagnostic.
     if stat.S_ISREG(mode) or stat.S_ISFIFO(mode) or (stat.S_ISDIR(mode) and not str(path).endswith('.ft')):
@@ -410,9 +424,9 @@ def effects(targets, as_json):
     for path in targets:
         record = path_refusal(path) or source_refusal(path)
         if record:
-            print(json.dumps(record, sort_keys=True) if as_json else render(record))
+            print(record_line(record) if as_json else render(record))
             return 1
-        if not os.path.exists(path):
+        if not source_exists(path):
             sys.stderr.write(f"fortis effects: {path}: no such file or directory\n")
             return 2
     # `effects` reads text: a lockfile's pins verify the build and do not stop it (LR 4.2; X-1297, D-2039)
@@ -427,12 +441,12 @@ def effects(targets, as_json):
             code = max(code, manifest_refusal(error, directory, as_json))
             continue
         for r in errors:
-            print(json.dumps(r, sort_keys=True) if as_json else render(r))
+            print(record_line(r) if as_json else render(r))
         code = max(code, 1 if errors else 0)
         rows += got
     if as_json:
         for r in rows:
-            print(effect_report.line(r))
+            print(record_line(r))
     else:
         sys.stdout.write(effect_report.text(rows))
     return code
@@ -484,7 +498,7 @@ def package_file(d: str, path: str, as_json, warnings=(), strict=False, lint_opt
     collected = _package_file_records(d, path, lint_options, strict)
     mine = _records_for_file(collected, path) + list(warnings)
     for r in mine:
-        print(json.dumps(r, sort_keys=True) if as_json else render(r))
+        print(record_line(r) if as_json else render(r))
     if not mine and not as_json:
         print(f"{path}: no findings")
     return 1 if any(r.get('severity') == 'error' for r in mine) else 0
@@ -581,14 +595,15 @@ def package_snapshot_kinds(ps, mname):
 def manifest_refusal(error, directory, as_json):
     import resolve
     record = resolve.manifest_record(error, os.path.join(directory, 'project.yaml'))
-    print(json.dumps(record, sort_keys=True) if as_json else render(record))
+    print(record_line(record) if as_json else render(record))
     return 1
 
 
 def show_record(r, as_json, cmd):
     """One check record. A program command (`run`) keeps standard output for the program: its records go to
     standard error, as the VM and a native build do (D-906)."""
-    print(json.dumps(r, sort_keys=True) if as_json else render(r), file=sys.stderr if cmd == "run" else sys.stdout)
+    stream = sys.stderr if cmd == "run" else sys.stdout
+    print(record_line(r) if as_json else render(r, stream), file=stream)
 
 
 def package(cmd, d, args, as_json, no_check, fmt, ps=None, test_options=None, warnings=(), strict=False, lint_options=None, label=None, inventory=False):
@@ -699,7 +714,22 @@ def package(cmd, d, args, as_json, no_check, fmt, ps=None, test_options=None, wa
     return code
 
 
-def render(r: dict) -> str:
+def record_line(r: dict) -> str:
+    """A diagnostic record's JSON line: the reference's one form, sorted keys and each character as itself, the bytes
+    `fortisc check`, the daemon and the agent protocol write (D-1964). A byte of a path that is not UTF-8 reaches here as
+    a lone surrogate, which no UTF-8 stream can write, and keeps its `\\udcXX` escape."""
+    import diagnostics
+    import re
+    return re.sub("[\ud800-\udfff]", lambda m: f"\\u{ord(m.group()):04x}", diagnostics.to_json_line(r))
+
+
+def render(r: dict, stream=None) -> str:
+    """A record's text for standard output or `stream`, its parts in colour on a terminal (X-1363)."""
+    import record_colour
+    return record_colour.paint(plain_text(r), stream or sys.stdout)
+
+
+def plain_text(r: dict) -> str:
     """The text of a record: the reference renderer, which `fortisc check` matches byte for byte (PROG-DIA-05), so
     both commands print the same text for the same record (D-55)."""
     import diagnostics
@@ -726,10 +756,13 @@ FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc.exe" if o
 PRODUCTION = ("view", "fmt", "diff", "review", "trace", "lsp", "mcp")
 
 
+BUILD = "cargo build --release --manifest-path compiler/Cargo.toml"
+
+
 def production(cmd, rest):
     """`build` and the PRODUCTION commands are the production tools (compiler/, Rust); this command runs them."""
     if not os.path.exists(FORTISC):
-        sys.stderr.write("fortis: build the production tools first: cargo build --release --manifest-path compiler/Cargo.toml\n")
+        sys.stderr.write(f"fortis: build the production tools first: run `make` in {ROOT}, or {BUILD}\n")
         return 3
     if os.name == "nt":
         # Windows has no exec: os.execv starts the program and ends this process at once, with status 0, so the
@@ -840,7 +873,7 @@ def lock_command(args, as_json):
     for path in (options.directory, options.search):
         record = path_refusal(path) if path is not None else None
         if record:
-            print(json.dumps(record, sort_keys=True) if as_json else render(record))
+            print(record_line(record) if as_json else render(record))
             return 1
     directory = absolute_path(options.directory)
     search = absolute_path(options.search) if options.search else search_dir(directory)
@@ -850,7 +883,7 @@ def lock_command(args, as_json):
         else:
             lock, records = package_lock.Lock.compute(directory, search)
         for record in records:
-            print(json.dumps(record, sort_keys=True) if as_json else render(record))
+            print(record_line(record) if as_json else render(record))
         if records:
             return 1
         if options.check:
@@ -859,7 +892,7 @@ def lock_command(args, as_json):
             path = os.path.join(directory, package_lock.FILE)
             if os.path.lexists(path) and not os.path.isfile(path):
                 for record in package_lock.load_records(directory, search):
-                    print(json.dumps(record, sort_keys=True) if as_json else render(record))
+                    print(record_line(record) if as_json else render(record))
                 return 1
             with open(path, "w", encoding="utf-8", newline="\n") as stream:
                 stream.write(lock.render())
@@ -867,7 +900,7 @@ def lock_command(args, as_json):
         return 0
     except ManifestError as error:
         record = resolve.manifest_record(error, os.path.join(directory, "project.yaml"))
-        print(json.dumps(record, sort_keys=True) if as_json else render(record))
+        print(record_line(record) if as_json else render(record))
         return 1
     except OSError as error:
         print(f"{options.directory}: {error}", file=sys.stderr)
@@ -886,7 +919,7 @@ def main(argv):
             return command_main(list(argv), program)
     except SourceReadError as error:
         as_json = (argv[argv.index('--format') + 1] == 'json') if '--format' in argv else not sys.stdout.isatty()
-        print(json.dumps(error.record, sort_keys=True) if as_json else render(error.record))
+        print(record_line(error.record) if as_json else render(error.record))
         return 1
 
 
@@ -934,6 +967,9 @@ def command_main(argv, program=()):
         return effects(rest, (fmt == "json") if fmt else not sys.stdout.isatty())
     if cmd == "build" and rest:
         return build(rest, fmt)
+    if cmd == "check" and "--target" in rest:
+        # a target's feature set (LR 4.1; E-NAM-030) is the production compiler's, as a build for that target is (D-2328)
+        return production("check", (["--format", fmt] if fmt else []) + rest)
     if cmd not in ("check", "run", "test") or not rest:
         print(__doc__.strip())
         return 2
@@ -975,9 +1011,9 @@ def command_main(argv, program=()):
     for path in targets:
         record = path_refusal(path) or source_refusal(path)
         if record:
-            print(json.dumps(record, sort_keys=True) if (fmt == "json" or (fmt is None and not sys.stdout.isatty())) else render(record))
+            print(record_line(record) if (fmt == "json" or (fmt is None and not sys.stdout.isatty())) else render(record))
             return 1
-        if not os.path.exists(path):
+        if not source_exists(path):
             # an invalid invocation (Programme 9.2: exit status 2), not a crash (D-54)
             sys.stderr.write(f"fortis {cmd}: {path}: no such file or directory\n")
             return 2

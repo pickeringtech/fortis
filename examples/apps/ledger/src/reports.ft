@@ -1,0 +1,273 @@
+// The reports, each rendered as a list of lines so that it can be printed or compared in a test:
+// balances per account, balances per account tree, a trial balance, an income statement for a period and a
+// register of the postings of one account.
+import pilot.ledger.scan { padLeft, padRight, repeat }
+import pilot.ledger.account { AccountClass, AccountName, classLabel }
+import pilot.ledger.amount { Amount, Commodities, CommodityCode, Holdings }
+import pilot.ledger.journal { Journal, Period, flagMark }
+import pilot.ledger.books { balancesOf }
+
+// The width of an amount column, sign, separators and commodity code included.
+export const amountWidth = 18
+
+// The narrowest account column.
+export const minimumNameWidth = 24
+
+// A width as the padding helpers take it.
+pure func clampWidth(n: Int) Int<0..1000> {
+  if n < 0 {
+    return 0
+  }
+  if n > 1000 {
+    return 1000
+  }
+  return n
+}
+
+// An amount written at its commodity's scale and right-aligned in an amount column.
+pure func amountCell(amount: Amount, commodities: Commodities) String {
+  let scale = commodities.scaleOf(copy amount.code) ?? 0
+  return padLeft(amount.text(scale), amountWidth)
+}
+
+// An empty amount column.
+pure func blankCell() String => repeat(" ", amountWidth)
+
+// The width of the account column for a set of labels.
+pure func nameWidth(labels: ListView[String]) Int<0..1000> {
+  let mut widest = minimumNameWidth
+  for label in labels {
+    let n = label.scalarCount()
+    if n > widest {
+      widest = n
+    }
+  }
+  return clampWidth(Int.saturatingAdd(widest, 2))
+}
+
+// The lines of a holding: the label beside the first amount, the other amounts below it; `0` when empty.
+pure func holdingLines(label: StringView, width: Int<0..1000>, holdings: Holdings, commodities: Commodities) List[String] {
+  let mut lines: List[String] = List.default()
+  let amounts = holdings.asAmounts()
+  if amounts.isEmpty() {
+    lines.push("  ${padRight(label, width)}${padLeft("0", amountWidth)}")
+    return lines
+  }
+  let mut first = true
+  for amount in amounts {
+    let shown = if first { give label as String } else { give String.empty() }
+    lines.push("  ${padRight(shown, width)}${amountCell(amount, commodities)}")
+    first = false
+  }
+  return lines
+}
+
+// Appends every line of `more` to `lines`.
+pure func appendAll(lines: editable List[String], more: ListView[String]) {
+  for line in more {
+    lines.push(copy line)
+  }
+}
+
+// A rule as wide as a report.
+pure func rule(width: Int<0..1000>) String => "  ${repeat("-", width)}"
+
+// Balances per account, every account with postings in report order, then the grand total.
+export pure try func balanceReport(journal: Journal) List[String] {
+  let balances = balancesOf(journal, null) or fail
+  let names = balances.accounts()
+  let labels = names.map(fn(n: AccountName) String => n.text())
+  let width = nameWidth(labels)
+  let mut lines: List[String] = List.default()
+  lines.push("Balances by account")
+  for name in names {
+    appendAll(editable lines, holdingLines(name.text(), width, balances.of(name.text()), journal.commodities))
+  }
+  lines.push(rule(clampWidth(Int.saturatingAdd(width, amountWidth))))
+  let total = balances.total() or fail
+  appendAll(editable lines, holdingLines("total", width, total, journal.commodities))
+  return lines
+}
+
+// Balances rolled up the account tree: each top-level class with its total, then every account below it,
+// indented by depth and named by its last segment.
+export pure try func treeReport(journal: Journal) List[String] {
+  let balances = balancesOf(journal, null) or fail
+  let tree = balances.rolledUp() or fail
+  let names = tree.accounts()
+  let mut labels: List[String] = List.default()
+  for name in names {
+    labels.push(treeLabel(name))
+  }
+  let width = nameWidth(labels)
+  let mut lines: List[String] = List.default()
+  lines.push("Balances by account tree")
+  let mut i = 0
+  for name in names {
+    let label = labels.get(i)
+    if label != null {
+      appendAll(editable lines, holdingLines(label, width, tree.of(name.text()), journal.commodities))
+    }
+    i = i + 1 or fail
+  }
+  return lines
+}
+
+// The tree label of an account: its class name at the top, otherwise its last segment indented by depth.
+pure func treeLabel(name: AccountName) String {
+  let depth = name.depth()
+  if depth <= 1 {
+    return classLabel(name.kind()) as String
+  }
+  let indent = repeat("  ", clampWidth(Int.saturatingSub(depth, 1)))
+  return "${indent}${name.leaf()}"
+}
+
+// A trial balance: each account's balance in the debit column (positive) or the credit column (negative),
+// with the column totals per commodity, which agree for a balanced journal.
+export pure try func trialBalance(journal: Journal) List[String] {
+  let balances = balancesOf(journal, null) or fail
+  let names = balances.accounts()
+  let labels = names.map(fn(n: AccountName) String => n.text())
+  let width = nameWidth(labels)
+  let mut lines: List[String] = List.default()
+  lines.push("Trial balance")
+  lines.push("  ${padRight("account", width)}${padLeft("debit", amountWidth)}${padLeft("credit", amountWidth)}")
+  let mut debits = Holdings.empty()
+  let mut credits = Holdings.empty()
+  for name in names {
+    let mut first = true
+    for amount in balances.of(name.text()).asAmounts() {
+      let shown = if first { give name.text() } else { give String.empty() }
+      if amount.minor > 0 {
+        debits.add(copy amount.code, amount.minor) or fail
+        lines.push("  ${padRight(shown, width)}${amountCell(amount, journal.commodities)}${blankCell()}")
+      } else {
+        let positive = Amount(minor: 0 - amount.minor or fail, code: copy amount.code)
+        credits.add(copy amount.code, positive.minor) or fail
+        lines.push("  ${padRight(shown, width)}${blankCell()}${amountCell(positive, journal.commodities)}")
+      }
+      first = false
+    }
+  }
+  lines.push(rule(clampWidth(Int.saturatingAdd(width, Int.saturatingMul(amountWidth, 2)))))
+  let mut codes: List[CommodityCode] = List.default()
+  for code in debits.codes() {
+    codes.push(copy code)
+  }
+  for code in credits.codes() {
+    if debits.amountOf(copy code) == 0 {
+      codes.push(copy code)
+    }
+  }
+  let mut first = true
+  for code in codes {
+    let shown = if first { give "total" } else { give "" }
+    let debit = Amount(minor: debits.amountOf(copy code), code: copy code)
+    let credit = Amount(minor: credits.amountOf(copy code), code: copy code)
+    lines.push("  ${padRight(shown, width)}${amountCell(debit, journal.commodities)}${amountCell(credit, journal.commodities)}")
+    first = false
+  }
+  if debits.sameAs(credits) {
+    lines.push("  debits equal credits")
+  } else {
+    lines.push("  OUT OF BALANCE: debits and credits differ")
+  }
+  return lines
+}
+
+// An income statement for a period: income (shown as positive amounts), expenses, and the net income, each
+// per commodity.
+export pure try func incomeStatement(journal: Journal, period: Period) List[String] {
+  let balances = balancesOf(journal, period) or fail
+  let mut labels: List[String] = List.default()
+  for name in balances.accounts() {
+    labels.push(name.text())
+  }
+  labels.push("total income")
+  labels.push("total expenses")
+  let width = nameWidth(labels)
+  let mut lines: List[String] = List.default()
+  lines.push("Income statement, ${period.first.iso()} to ${period.last.iso()}")
+  let mut income = Holdings.empty()
+  let mut expenses = Holdings.empty()
+  lines.push("Income")
+  for name in balances.accounts() {
+    if name.kind() == Income {
+      let earned = balances.of(name.text()).negated() or fail
+      income.addAll(earned) or fail
+      appendAll(editable lines, holdingLines(name.text(), width, earned, journal.commodities))
+    }
+  }
+  appendAll(editable lines, holdingLines("total income", width, income, journal.commodities))
+  lines.push("Expenses")
+  for name in balances.accounts() {
+    if name.kind() == Expenses {
+      let spent = balances.of(name.text())
+      expenses.addAll(spent) or fail
+      appendAll(editable lines, holdingLines(name.text(), width, spent, journal.commodities))
+    }
+  }
+  appendAll(editable lines, holdingLines("total expenses", width, expenses, journal.commodities))
+  lines.push(rule(clampWidth(Int.saturatingAdd(width, amountWidth))))
+  let mut net = Holdings.empty()
+  net.addAll(income) or fail
+  let spentBack = expenses.negated() or fail
+  net.addAll(spentBack) or fail
+  appendAll(editable lines, holdingLines("net income", width, net, journal.commodities))
+  return lines
+}
+
+// The register of an account: every posting to it, or to an account below it, in journal order, with the
+// running balance of the posting's commodity.
+export pure try func register(journal: Journal, account: AccountName) List[String] {
+  let mut lines: List[String] = List.default()
+  lines.push("Register of ${account.text()}")
+  let mut running = Holdings.empty()
+  let mut count = 0
+  for t in journal.transactions {
+    for p in t.postings {
+      if p.account.isWithin(account.text()) {
+        running.add(copy p.amount.code, p.amount.minor) or fail
+        let balance = Amount(minor: running.amountOf(copy p.amount.code), code: copy p.amount.code)
+        let description = fitted(t.description, 22) or fail
+        let below = if p.account == account { give "" } else { give " (${p.account.text()})" }
+        lines.push("  ${t.date.iso()} ${flagMark(t.flag)} ${padRight(description, 22)}${amountCell(p.amount, journal.commodities)}${amountCell(balance, journal.commodities)}${below}")
+        count = count + 1 or fail
+      }
+    }
+  }
+  if count == 0 {
+    lines.push("  no postings")
+  }
+  return lines
+}
+
+// The text cut to at most `width` scalars, with `~` marking a cut.
+pure try func fitted(text: StringView, width: Int<1..1000>) String {
+  let n = text.scalarCount()
+  if n <= width {
+    return text as String
+  }
+  let keep = width - 1
+  let head = text.slice(0, keep) or fail
+  return "${head}~"
+}
+
+// The summary line of a journal: how many transactions, postings and accounts, and the dates it covers.
+export pure func summary(journal: Journal) String {
+  let span = match journal.dateRange() {
+    present(range) => "${range.first.iso()} to ${range.last.iso()}"
+    null => "no transactions"
+  }
+  return "${journal.transactions.count()} transactions, ${journal.postingCount()} postings, ${journal.accounts.count()} accounts, ${span}"
+}
+
+property "fitted text never exceeds its width" forall (width: Int<1..40>, length: Int<0..60>) {
+  let text = repeat("x", length)
+  let cut = fitted(text, width)
+  expect cut.scalarCount() <= width
+  if length <= width {
+    expect cut == text
+  }
+}

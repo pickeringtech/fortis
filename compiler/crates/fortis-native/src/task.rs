@@ -2226,8 +2226,17 @@ mod pool_tests {
         announce.send(()).is_ok() && other.recv_timeout(Duration::from_secs(120)).is_ok()
     }
 
+    /// The pool is the process's, and work that finds every thread busy runs on the scheduler's thread (X-1252): the test
+    /// that fills the pool runs alone, so that every other finds a thread free (D-2281).
+    static POOL: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+    fn shared() -> std::sync::RwLockReadGuard<'static, ()> {
+        POOL.read().unwrap_or_else(|e| e.into_inner())
+    }
+
     #[test]
     fn sibling_pooled_work_overlaps_and_keeps_the_logical_trace() {
+        let _pool = shared();
         set_tracing(true);
         let _ = take_trace();
         let (to_b, from_a) = mpsc::channel();
@@ -2295,6 +2304,7 @@ mod pool_tests {
 
     #[test]
     fn pooled_output_records_and_trace_keep_the_logical_order() {
+        let _pool = shared();
         let (inline_out, inline_trace) = segments(false);
         let (pooled_out, pooled_trace) = segments(true);
         assert_eq!(pooled_out, inline_out);
@@ -2335,6 +2345,7 @@ mod pool_tests {
 
     #[test]
     fn pooled_work_is_cancelled_at_the_checkpoint_where_it_waits() {
+        let _pool = shared();
         let inline = cancelled_at_checkpoint(false);
         let pooled = cancelled_at_checkpoint(true);
         assert_eq!(pooled, inline);
@@ -2344,6 +2355,7 @@ mod pool_tests {
 
     #[test]
     fn pooled_work_cancelled_before_it_starts_never_runs() {
+        let _pool = shared();
         set_tracing(true);
         let _ = take_trace();
         struct Owned(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
@@ -2374,6 +2386,7 @@ mod pool_tests {
 
     #[test]
     fn detached_pooled_work_runs_on_a_pool_thread_and_its_supervisor_consumes_it() {
+        let _pool = shared();
         CONSUMED_BY.with(|c| c.borrow_mut().clear());
         block_on(async {
             let tasks = Scope::new();
@@ -2388,6 +2401,7 @@ mod pool_tests {
 
     #[test]
     fn a_full_scope_stays_within_the_thread_bound() {
+        let _alone = POOL.write().unwrap_or_else(|e| e.into_inner());
         let names = block_on(async {
             let tasks = Scope::new();
             let mut launched = Vec::new();
@@ -2405,10 +2419,17 @@ mod pool_tests {
         assert_eq!(names.len(), SCOPE_BOUND);
         assert!(names.iter().any(|n| n == "fortis-blocking"));
         assert!(threads_started() <= crate::pool::BOUND);
+        // a thread is free again a moment after its work has ended: the next test must find one
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !crate::pool::every_thread_is_idle() {
+            assert!(std::time::Instant::now() < until, "a pool thread never became idle");
+            std::thread::yield_now();
+        }
     }
 
     #[test]
     fn pooled_work_measures_its_recursion_from_its_own_stack() {
+        let _pool = shared();
         // the program's base is this thread's; a pool thread's stack lies elsewhere (D-1526)
         crate::stack::init();
         fn recurse(n: usize) -> usize {
@@ -2427,6 +2448,7 @@ mod pool_tests {
 
     #[test]
     fn pooled_work_counts_its_own_activations() {
+        let _pool = shared();
         // the work is a task of its own: its activations count from none, on a pool thread or inline (LR 10.8; X-1299)
         crate::stack::init();
         let _outer = crate::stack::enter();
@@ -2510,6 +2532,7 @@ mod pool_tests {
 
     #[test]
     fn pooled_work_looping_on_checkpoint_lets_a_sleeping_parent_wake() {
+        let _pool = shared();
         let inline = traced(false, sleeping_parent);
         assert_eq!(traced(true, sleeping_parent), inline);
         assert_eq!(inline.1, "launch work#1 on blocking|suspend main|start work#1|checkpoint work#1|time 5ms|resume main|loans-end|cancel work#1|suspend main|resume work#1|cancelled work#1|complete work#1|resume main|join work#1");
@@ -2536,6 +2559,7 @@ mod pool_tests {
 
     #[test]
     fn pooled_work_in_a_nested_scope_lets_a_sleeping_grandparent_abandon_it() {
+        let _pool = shared();
         let inline = traced(false, nested_scope);
         assert_eq!(traced(true, nested_scope), inline);
         assert!(inline.1.contains("checkpoint work#2|time 4ms|resume main|cancel holder#1"), "{}", inline.1);
@@ -2561,6 +2585,7 @@ mod pool_tests {
 
     #[test]
     fn parked_pooled_work_lets_virtual_time_advance_to_a_sleeping_sibling() {
+        let _pool = shared();
         let inline = traced(false, finite_sleeper);
         assert_eq!(traced(true, finite_sleeper), inline);
         assert_eq!(inline.0, Ok((3, 1)));
@@ -2583,6 +2608,7 @@ mod pool_tests {
 
     #[test]
     fn two_parked_pooled_loops_let_a_sleeping_parent_wake_in_the_logical_order() {
+        let _pool = shared();
         let inline = traced(false, two_loops_sleeping_parent);
         assert!(inline.1.contains("resume work#1|checkpoint work#1|time 3ms|"), "{}", inline.1);
         for _ in 0..10 {
@@ -2608,6 +2634,7 @@ mod pool_tests {
 
     #[test]
     fn parked_pooled_loops_let_an_unstarted_sibling_cancel_them_in_the_logical_order() {
+        let _pool = shared();
         // the first loop is not released early while the scheduler waits for the second's first segment, so the
         // failing sibling cancels it at the checkpoint where the logical schedule left it (X-1315; D-1831)
         let inline = traced(false, unstarted_sibling);
@@ -2619,6 +2646,7 @@ mod pool_tests {
 
     #[test]
     fn work_launched_before_the_waited_task_is_not_released_early() {
+        let _pool = shared();
         // while the scheduler waits for the second piece's long segment, the first, which the logical scan reaches
         // only after it, stays at its checkpoint: it is cancelled there, after one pass of its loop (X-1315)
         fn shape(pooled: bool) -> (Async<()>, usize) {
@@ -2649,6 +2677,7 @@ mod pool_tests {
 
     #[test]
     fn sibling_pooled_work_overlaps_past_its_checkpoint() {
+        let _pool = shared();
         // the showcase's shape (v0.7.0-quotes): each piece passes a checkpoint, then makes its call; while the
         // scheduler waits for the first call, the second, launched after it, runs its call early
         let r = within(150, || {
@@ -2675,6 +2704,7 @@ mod pool_tests {
 
     #[test]
     fn pooled_work_observes_the_request_deadline_at_its_checkpoint() {
+        let _pool = shared();
         let r = request(async {
             let tasks = Scope::new();
             let w = tasks.launch_blocking_pooled(|| async {
@@ -2739,6 +2769,7 @@ mod pool_tests {
 
     #[test]
     fn pooled_events_count_against_the_run_s_one_bound() {
+        let _pool = shared();
         let inline = reported(false, main_then_work);
         let pooled = reported(true, main_then_work);
         assert_eq!(inline.3, (crate::records::OBSERVATION_BOUND, 203));
@@ -2763,6 +2794,7 @@ mod pool_tests {
 
     #[test]
     fn the_bound_s_last_event_from_pooled_work_is_held_not_lost() {
+        let _pool = shared();
         let inline = reported(false, bound_from_work);
         let pooled = reported(true, bound_from_work);
         assert_eq!(inline.3, (crate::records::OBSERVATION_BOUND, 0));
@@ -2798,6 +2830,7 @@ mod pool_tests {
 
     #[test]
     fn a_pooled_log_with_a_nested_kind_is_counted_like_any_record() {
+        let _pool = shared();
         let inline = reported(false, nested_kind_past_the_bound);
         let pooled = reported(true, nested_kind_past_the_bound);
         assert_eq!(inline.0, Ok(3));
@@ -2870,6 +2903,7 @@ mod pool_tests {
 
     #[test]
     fn work_that_went_on_past_its_cancellation_is_dropped_there() {
+        let _pool = shared();
         for ending in [None, Some(5)] {
             let shape = if ending.is_none() { |p| past_the_cancellation(p, None) } else { |p| past_the_cancellation(p, Some(5)) };
             let inline = reported(false, shape);
@@ -2925,6 +2959,7 @@ mod pool_tests {
 
     #[test]
     fn work_started_early_that_its_task_never_starts_is_dropped() {
+        let _pool = shared();
         let shapes: [fn(bool) -> (Result<i64, i64>, bool); 3] = [|p| never_started(p, None), |p| never_started(p, Some(true)), |p| never_started(p, Some(false))];
         for (i, shape) in shapes.into_iter().enumerate() {
             let inline = reported(false, shape);
@@ -2982,6 +3017,7 @@ mod pool_tests {
 
     #[test]
     fn abandoned_work_that_went_on_is_dropped_and_unwinds_at_its_next_checkpoint() {
+        let _pool = shared();
         let inline = reported(false, abandoned_past_its_checkpoint);
         assert_eq!(inline.0, (Err(-1), false));
         assert_eq!(inline.1.len(), 1, "{:?}", inline.1);

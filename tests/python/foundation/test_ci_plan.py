@@ -240,7 +240,14 @@ class Plans(unittest.TestCase):
         spec.loader.exec_module(website)
         paths = set(docset_check.doc_pages()) | set(extract.DOCS.values())
         paths |= set(website.rendered_pages()) | set(website.docsite.pages())
-        paths |= {note["source"].split("#")[0] for note in json.loads((ROOT / "website/src/notes.json").read_text(encoding="utf-8"))}
+        examples = [part["source"].split("#")[0] for note in json.loads((ROOT / "website/src/notes.json").read_text(encoding="utf-8"))
+                    for part in [note] + note.get("files", []) + [{"source": note[k]} for k in ("output_from",) if k in note]]
+        paths |= {path for path in examples if path.endswith(".md")}
         for path in paths:
             with self.subTest(path=path):
                 self.assertEqual(ci_plan.classify(path)[0], "documentation")
+        # the home page's other programs are the showcase's: a change to one runs every step, the website's too
+        for path in set(examples) - paths:
+            with self.subTest(path=path):
+                self.assertTrue(path.startswith("examples/showcase/"))
+                self.assertIn("website", ci_plan.plan([path])["steps"])

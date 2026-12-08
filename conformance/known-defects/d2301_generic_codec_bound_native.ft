@@ -1,0 +1,21 @@
+// execute: {"item":5}
+// requires: runtime
+// covers: LANG-06-10
+// D-2301: a generic function whose `where` clause names a codec interface (`where T implements Codec`) does not build
+// natively (rustc E0405, E-INT-002): the bound names a trait the runtime does not have, and one Rust function cannot
+// write each instantiation by its own rule (`Bytes` and `List[Byte]` are one Rust type). The interpreter and the VM
+// print {"item":5}. Workaround: encode or decode the concrete type where it is known (D-2061).
+import fortis.host { Console }
+
+class Holder[T] derive Codec {
+  export item: T
+}
+
+func written[T](x: owned T) String where T implements Codec {
+  let h = Holder[T](item: move x)
+  return h.toText()
+}
+
+func main(console: Console) {
+  console.print(written(5))
+}

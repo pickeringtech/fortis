@@ -7,7 +7,7 @@
     "library/fortis/numeric.ft": "424551b3caa9c9f8af3d23a268b95596575bb56f0794a7ac8cedaafb000e9bcc",
     "library/fortis/time.ft": "1b3b31179ea033326ac0d2a5e3d71517e235d686ad89b9e77868ba45c50b4024",
     "library/fortis/money.ft": "3bab6fac383123cc718f182b5edcd7562893d4bd6bd7ad4688a34c1835f6925b",
-    "library/fortis/host.ft": "673f53be239aa2a5c8b06105464addf0f2ae159bae9c46421d98afa78d5f594c",
+    "library/fortis/host.ft": "93cf3b7900cedeed7a9adfba4c99333563cc003d12198a7469641629cda2239b",
     "library/fortis/config.ft": "6b8a25786ce9ab91463a10f273995ad26264f6fc34d7e4dccb4254bb6963fb34",
     "library/fortis/security.ft": "c76b32d44e69afbd99ec9ddc31f8e6bde794075e7a3e17770fb584c20e202363"
   },

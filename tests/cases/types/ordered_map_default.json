@@ -1,0 +1,8 @@
+[
+  {"name": "default_of_an_ordered_map", "input": {"source": "class Ledger derive Default {\n  index: OrderedMap[String, Int]\n}\nfunc f() Ledger => Ledger.default()\n"}, "expect": {"codes": []}},
+  {"name": "default_of_a_newtype_of_an_ordered_map", "input": {"source": "type Index = OrderedMap[String, Int]\ntype Deeper = Index\nclass Ledger derive Default {\n  index: Deeper\n}\n"}, "expect": {"codes": []}},
+  {"name": "default_of_an_ordered_map_constant", "input": {"source": "class Ledger derive Default {\n  index: OrderedMap[String, Int]\n}\nconst empty = Ledger.default()\n"}, "expect": {"codes": []}},
+  {"name": "default_of_an_unordered_key_refused", "input": {"source": "class Key {\n  n: Int\n}\nclass Ledger derive Default {\n  index: OrderedMap[Key, Int]\n}\n"}, "expect": {"codes": ["E-TYP-090"], "message": "needs a key that implements Comparable"}},
+  {"name": "default_of_an_array_refused", "input": {"source": "class Ledger derive Default {\n  cells: Array[Int, 2]\n}\n"}, "expect": {"codes": ["E-TYP-090"], "message": "its type has no Default"}},
+  {"name": "default_of_a_class_named_ordered_map_refused", "input": {"source": "class OrderedMap {\n  v: Int\n}\nclass Ledger derive Default {\n  index: OrderedMap\n}\n"}, "expect": {"codes": ["E-TYP-090"], "message": "its type has no Default"}}
+]

@@ -73,7 +73,7 @@ fn metadata_is_loaded_once_per_process() {
 #[test]
 fn ledger_summary_work_is_bounded() {
     let root = fortis_names::library::repo_root();
-    let mut ps = fortis_names::resolve::PackageSet::load(&root.join("pilot/ledger"), &root.join("pilot")).unwrap();
+    let mut ps = fortis_names::resolve::PackageSet::load(&root.join("examples/apps/ledger"), &root.join("examples/apps")).unwrap();
     assert!(ps.run().is_empty());
     let (records, counts) = fortis_types::check::check_package_set_typed(&ps, |t, _tree, _, _| {
         (t.summary_evaluations.values().sum::<usize>(), t.summary_evaluations.len())

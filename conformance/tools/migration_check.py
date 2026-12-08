@@ -33,7 +33,7 @@ EDITION_CORPUS = ROOT / "conformance/migrations/v1.0"
 SOURCE_ROOTS = ("conformance/programs", "conformance/packages", "conformance/doc-packages",
                 "conformance/testing", "conformance/di/packages", "conformance/api",
                 "conformance/lock", "conformance/build", "conformance/features",
-                "pilot", "examples", "acceptance", "library", "benchmarks")
+                "tests/fixtures/pilot", "examples", "acceptance", "library", "benchmarks")
 PRESERVED_FILES = {
     # This exported main is deliberately invalid in a consumer, even though its own package runs (D-821).
     "conformance/packages/caps.minter/src/lib.ft",

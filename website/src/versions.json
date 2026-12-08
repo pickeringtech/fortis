@@ -1,0 +1,203 @@
+[
+ {
+  "version": "v0.0.1",
+  "theme": "The first programs",
+  "when": "Released 27 October 2026",
+  "says": "You can write a real program, and check, run, build, format and test it. It already runs three ways: on the interpreter, on the VM and as a native executable.",
+  "after": {"file": "readings.ft", "source": "docs/releases/v0.0.2.md#1", "sha256": "43fdbd95ff00a68f9b96c7ba1578b47c0c9995062128deb7d963563312cc12ab", "breathe": [5, 7, 13]},
+  "lit": [[3, 9]],
+  "points": [
+   "Ownership and failures are on the line from the first day: `editable readings.push(40)` says what changes, and each `or fail` marks what can go wrong.",
+   "Functions, classes, enums, `match` and tests are here."
+  ],
+  "notes": "docs/releases/v0.0.1.md"
+ },
+ {
+  "version": "v0.0.2",
+  "theme": "Say only what matters",
+  "when": "Released 29 October 2026",
+  "says": "The reading release. A mark stays where it tells you something that you could not already see, and goes everywhere else.",
+  "was": "Two days earlier, the same program said more than a reader needs.",
+  "before": {"file": "readings.ft", "source": "docs/releases/v0.0.2.md#1", "sha256": "43fdbd95ff00a68f9b96c7ba1578b47c0c9995062128deb7d963563312cc12ab", "breathe": [5, 7, 13]},
+  "after": {"file": "readings.ft", "source": "docs/releases/v0.0.2.md#2", "sha256": "48fffd6689496b492e639cb66e223cfa549f440c5852e0104f24b549c5d6a8d4", "breathe": [6, 13]},
+  "points": [
+   "`main` asks for the console it uses, and the runtime hands it over.",
+   "`readings` is declared `let mut`, so the call that changes it needs no mark of its own.",
+   "Arithmetic is written as arithmetic, and one `or fail` covers the line.",
+   "Logging is built in."
+  ],
+  "notes": "docs/releases/v0.0.2.md"
+ },
+ {
+  "version": "v0.1.0",
+  "theme": "Model a domain",
+  "when": "Released 31 October 2026",
+  "says": "Give a quantity a range and an order a type, and check a value once, where it enters.",
+  "was": "Before, a size was parsed by hand, and the quantity was checked wherever it was used.",
+  "before": {"file": "order.ft", "source": "docs/releases/v0.1.0.md#1", "sha256": "719e34a87919b939c0273b99efbdadf0b77ee0d874738842cff6e5256f303133", "breathe": [2, 7, 15, 20]},
+  "after": {"file": "order.ft", "source": "docs/releases/v0.1.0.md#2", "sha256": "6c459132aafbd0c5589d682bb7cc980030655accd587ac60d67bd62047536e08", "breathe": [2, 7, 8]},
+  "points": [
+   "`Int<1..9>` is the rule, and it has a name: `Quantity`.",
+   "The enum reads its own text, so the parser is gone.",
+   "A `Drink` cannot hold a quantity that nobody checked."
+  ],
+  "notes": "docs/releases/v0.1.0.md"
+ },
+ {
+  "version": "v0.2.0",
+  "theme": "Trust effects, test properly",
+  "when": "Released 4 November 2026",
+  "says": "The checker now proves what a function says about itself, and a test can state a rule instead of one case.",
+  "after": {"file": "orders.ft", "source": "examples/showcase/v0.2.0-orders.ft", "sha256": "ca04fc78fb5b71637ffafcdd5186db504d02376aec80daea600a6b2a9d2ee119", "lines": [[22, 38], [45, 49], [73, 76]], "breathe": [26, 29, 32, 35, 48]},
+  "lit": [[23, 24], [26, 26], [33, 33], [36, 36], [45, 45], [73, 76]],
+  "points": [
+   "`examples` stand under the function they explain, and they run.",
+   "`fails Closed, SoldOut` is the whole list of what can go wrong.",
+   "A `property` is tried on orders that the runner makes from the types."
+  ],
+  "notes": "docs/releases/v0.2.0.md"
+ },
+ {
+  "version": "v0.3.0",
+  "theme": "Build a web service",
+  "when": "Came out with v1.0.0",
+  "says": "A handler is a method. Its route, who may call it and what each failure answers are written above it.",
+  "after": {"file": "main.ft", "source": "docs/guide/web-service.md#4", "sha256": "d58bfbe56d5bc80a1da68560b1fcfd466343539cd6457bea3ab9ab28e9b68b78", "lines": [[35, 50], [53, 60]], "breathe": [40, 44, 47, 49, 56]},
+  "lit": [[35, 36], [47, 48], [53, 60]],
+  "points": [
+   "`auth:` names the rule, and `failures:` turns a failure into a status.",
+   "The log line and the counter are one line each.",
+   "The `application` block is the whole service at a glance."
+  ],
+  "notes": "docs/releases/v0.3.0.md"
+ },
+ {
+  "version": "v0.3.1",
+  "theme": "Keep the data",
+  "when": "Came out with v1.0.0",
+  "says": "The same handler, with a database under it. An order and its stock now change together, or not at all.",
+  "was": "In v0.3.0 the orders lived in memory, behind a lock.",
+  "before": {"file": "main.ft", "source": "docs/guide/web-service.md#4", "sha256": "d58bfbe56d5bc80a1da68560b1fcfd466343539cd6457bea3ab9ab28e9b68b78", "lines": [[35, 50]], "breathe": [40, 44, 47, 49]},
+  "after": {"file": "main.ft", "source": "examples/showcase/v0.3.1-persistent-orders/src/main.ft", "sha256": "cb8f579a3065763759b1f081a680b245c5a6ade648f3ec269564163d534620a1", "lines": [[65, 85]], "breathe": [70, 72, 74, 77, 80, 82, 84]},
+  "points": [
+   "`db.transaction()` gives a value that has to be finished: `commit` it, or the checker refuses the function.",
+   "`Item.find` is a typed query, with no SQL to write.",
+   "Running out of stock is a failure with a name and a status."
+  ],
+  "notes": "docs/releases/v0.3.1.md"
+ },
+ {
+  "version": "v0.4.0",
+  "theme": "Build web apps",
+  "when": "Came out with v1.0.0",
+  "says": "HTML is checked with the rest of the program, and a form is a type.",
+  "after": {"file": "main.ft", "source": "examples/showcase/v0.4.0-shop/src/main.ft", "sha256": "0133ec0d56568dd07b9c59b309a2791cd2c5a64c61d62b259e04875c7fe71cbd", "lines": [[84, 93], [159, 173]], "breathe": [88, 91, 165, 168]},
+  "lit": [[84, 93], [160, 162], [165, 165], [170, 171]],
+  "points": [
+   "A mis-nested tag is an error, and whatever a person types is only ever text.",
+   "`Valid` and `Invalid` are the two things a form can be, and the `match` needs both.",
+   "Sessions, passwords and protection against forged forms come with it."
+  ],
+  "notes": "docs/releases/v0.4.0.md"
+ },
+ {
+  "version": "v0.5.0",
+  "theme": "Run it in production",
+  "when": "Came out with v1.0.0",
+  "says": "The shop’s sign-in gets limits, a counter and traces, and its handler does not change at all.",
+  "was": "In v0.4.0, anybody could try passwords as fast as the server could answer.",
+  "before": {"file": "main.ft", "source": "examples/showcase/v0.4.0-shop/src/main.ft", "sha256": "0133ec0d56568dd07b9c59b309a2791cd2c5a64c61d62b259e04875c7fe71cbd", "lines": [[159, 164]]},
+  "after": {"file": "main.ft", "source": "examples/showcase/v0.5.0-shop/src/main.ft", "sha256": "3d88881d116b46e0210c85ea807ff24931fd98e8372aca3ca36f7fdaf9ed131b", "lines": [[124, 137], [144, 148], [181, 187]], "breathe": [130, 135]},
+  "points": [
+   "Five tries a minute and five seconds each, in the route.",
+   "An `aspect` runs before the handler, and counts each attempt.",
+   "Traces go out over OpenTelemetry, with no password in them: a check reads every byte."
+  ],
+  "notes": "docs/releases/v0.5.0.md"
+ },
+ {
+  "version": "v0.6.0",
+  "theme": "Organise code",
+  "when": "Came out with v1.0.0",
+  "says": "A package can state its architecture, and the checker keeps it.",
+  "after": {"file": "project.yaml", "source": "examples/showcase/v0.6.0-orders/orders/project.yaml", "sha256": "f31dae0e0397b32aa055be3024afa85e0f77273b740c78523f7ec970a872e588", "breathe": [4, 6, 9, 11]},
+  "lit": [[6, 13]],
+  "points": [
+   "Three lists in the manifest are the layers, and imports may point inward only.",
+   "The domain and the application hold no database and no network.",
+   "Packages depend on exact versions, and a lockfile pins them."
+  ],
+  "notes": "docs/releases/v0.6.0.md"
+ },
+ {
+  "version": "v0.7.0",
+  "theme": "Write concurrent code",
+  "when": "Came out with v1.0.0",
+  "says": "Tasks live in a scope, and none of them outlives it.",
+  "after": {"file": "service.ft", "source": "examples/showcase/v0.7.0-quotes/src/service.ft", "sha256": "3359bd2210a122c07ead113fc75be433b18f9790cfb1f7dcb02ba9f598e987fa", "lines": [[19, 38]], "breathe": [22, 25, 30, 34, 36]},
+  "lit": [[19, 20], [25, 26], [30, 30], [34, 35]],
+  "points": [
+   "`async` is in the signature, and every `await` shows.",
+   "Each call takes copies of its own, listed in the brackets.",
+   "The route has two seconds. After that the tasks are cancelled, and the client is told."
+  ],
+  "notes": "docs/releases/v0.7.0.md"
+ },
+ {
+  "version": "v0.8.0",
+  "theme": "A complete library",
+  "when": "Came out with v1.0.0",
+  "says": "Exact decimals, Unicode text, mathematics and the rest of the collections.",
+  "after": {"file": "ledger.ft", "source": "examples/showcase/v0.8.0-ledger/src/ledger.ft", "sha256": "73c98d15c076e877a6f51caa103bb0d8659a295166d09f38aae742bd4e490b8d", "lines": [[20, 35]], "breathe": [23, 28, 31, 34]},
+  "lit": [[21, 23], [26, 27], [31, 32]],
+  "points": [
+   "`Decimal` has the checked operators that `Int` has, so money is added with `+` and `or fail`.",
+   "A `VariantMap` has one entry for each variant, and the checker counts them.",
+   "An `OrderedMap` gives the balances in account order."
+  ],
+  "notes": "docs/releases/v0.8.0.md"
+ },
+ {
+  "version": "v0.9.0",
+  "theme": "Work at scale",
+  "when": "Came out with v1.0.0",
+  "says": "Tools for a program that many people and agents change. `fortis review` says what a change does to a program’s promises before anybody reads its lines.",
+  "was": "This is the checkout before the change. Try to spot what the change does to its promises.",
+  "before": {"file": "orders.ft", "source": "examples/showcase/v0.9.0-checkout/before/src/orders.ft", "sha256": "ce1b9b33584f42a5678e88d753e80927b4193083aa953c575378e7dbc6c3caa7", "lines": [[8, 23]], "breathe": [13, 22]},
+  "after": {"file": "orders.ft", "source": "examples/showcase/v0.9.0-checkout/checkout/src/orders.ft", "sha256": "541700b9fa87eb48cffad7c32960bc04baa68d6dd85697a6442a8e37dd83e5be", "lines": [[10, 34]], "breathe": [14, 18, 32]},
+  "points": [
+   "`place` can now print: the review says `authority + Console`.",
+   "`place` is no longer `pure`, and `total` can fail in a new way. The review names both.",
+   "Editors and agents get the checker’s records as they work."
+  ],
+  "notes": "docs/releases/v0.9.0.md"
+ },
+ {
+  "version": "v1.0.0",
+  "theme": "Rely on it",
+  "when": "The first public release since v0.2.0",
+  "says": "Edition 1 is fixed. What checks today keeps checking, with the same results, on every later 1.x toolchain.",
+  "was": "A package in the old style, from before edition 1.",
+  "before": {"file": "main.ft", "source": "examples/showcase/v1.0.0-prices/before/src/main.ft", "sha256": "bad116621ba0440c94ad7a49389e828515f3f6458e390b85443b99f523fad699", "breathe": [7, 11, 13, 16]},
+  "after": {"file": "main.ft", "source": "examples/showcase/v1.0.0-prices/prices/src/main.ft", "sha256": "85b0c5c5cca22810e43bb32e1a5497ee997ec633765f7db7c3536716ce81421a", "breathe": [10, 12, 15]},
+  "points": [
+   "`fortis migrate` made this change by itself, and tested the package before and after.",
+   "In native code, calls that block now run side by side, on threads of their own."
+  ],
+  "notes": "docs/releases/v1.0.0.md"
+ },
+ {
+  "version": "v1.0.1",
+  "theme": "Say where it can connect",
+  "when": "The latest",
+  "says": "Hand over a network that reaches only the hosts you name. A reviewer sees in one line where the data can go.",
+  "after": {"file": "payments.ft", "source": "docs/guide/web-service.md#7", "sha256": "25a39af01faa85265be47ac82f840b9f4e54acf79f5998c67bd42bfc3b9b7d83", "breathe": [8, 14, 21, 23]},
+  "lit": [[12, 15], [18, 23]],
+  "points": [
+   "`allowHosts` gives a `Network` with a list, and nothing gives the full one back.",
+   "Any other host is refused before anything is sent.",
+   "Container images to build and to run an application come with it."
+  ],
+  "notes": "docs/releases/v1.0.1.md"
+ }
+]

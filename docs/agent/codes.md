@@ -1,8 +1,8 @@
 # Diagnostic codes
 
 <!-- covers: LR 0 -->
-*Agent mode. Source of truth: the LR section cited in each row; classes and mandatory fields:
-[records.md](records.md).*
+*Agent mode. Human mode: [Error codes, explained](../guide/errors.md), with a rejected and a corrected program for every
+code. Source of truth: the LR section cited in each row; classes and mandatory fields: [records.md](records.md).*
 
 Every diagnostic code the Language Reference names, grouped by class. **Rule** is the rule ID the toolchain's
 record carries for the code (most often; where several rules share one code, the record names the one the
@@ -214,7 +214,8 @@ warnings cover the features traced. They have no automatic correction.
 
 ## Kit codes
 
-The kits name their own codes in the Platform Specification; the records have the same shape.
+The kits name their own codes in the Platform Specification; the records have the same shape. Each one's trigger, with a
+rejected and a corrected program, is in the guide: [Errors: kits](../guide/errors-kits.md).
 
 | Prefix | Class | Codes | Source |
 |---|---|---|---|

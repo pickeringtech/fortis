@@ -77,6 +77,15 @@ class LexError(Exception):
         self.message, self.found = message, found
 
 
+class LimitError(LexError):
+    """A source past a quota (PROG-SEC-01; E-LIM-002): what is too large, and the budget it exceeds, in the words of
+    fortis-syntax's `limits`."""
+
+    def __init__(self, operation: str, budget: str, line: int, col: int):
+        super().__init__(f"{operation} exceeds the budget of {budget}", line, col, "E-LIM-002")
+        self.operation, self.budget = operation, budget
+
+
 @dataclass
 class Token:
     kind: str   # NL LOWER UPPER KW INT FLOAT DEC DUR STR RAW BYTES TEMPLATE PUNCT REF_OPEN REF_CLOSE EOF
@@ -85,6 +94,9 @@ class Token:
     col: int
     interps: List[Tuple[str, int, int]] = field(default_factory=list)   # STR: each ${...} source and position
     closes_type_args: bool = False
+    # what a lower-case name names, which the interpreter's linker notes on a token of its own tree: no field, so a token is
+    # compared, kept and read back (parser.py's cache) by its text and place alone
+    key = None
 
     def __repr__(self):
         return f"{self.kind}({self.text!r})@{self.line}:{self.col}"
@@ -296,7 +308,7 @@ def _scan_string(src: str, i: int, line: int, col: int, interps: Optional[list],
     escapes and ${ } interpolation (which may contain strings, raw strings and byte strings);
     records each interpolation's source in `interps` when given (None for byte strings)."""
     if _depth > 256:
-        raise LexError("string interpolation exceeds nesting depth 256", line, col, "E-LIM-002")
+        raise LimitError(f"string interpolation nested {_depth} deep", "nesting depth 256", line, col)
     j = i + 1
     while j < len(src):
         c = src[j]
@@ -558,14 +570,15 @@ def _raw_tokens(src: str) -> List[Token]:
     return out
 
 
-def _block_limits(toks):
-    """Block holes share the surrounding token and nesting budgets, before any hole is parsed."""
+def limits(toks):
+    """The token and nesting quotas, after lexing and before parsing, which recurses on nesting (PROG-SEC-01; fortis-syntax's
+    `limits::tokens`). Block holes share the surrounding budgets, before any hole is parsed."""
     total = 0
     def group(tokens, base):
         nonlocal total
         total += len(tokens)
         if total > 2_000_000:
-            raise LexError("source exceeds 2000000 tokens", 1, 1, "E-LIM-002")
+            raise LimitError(f"a source file of {total} tokens", "2000000 tokens per source file", 1, 1)
         depth, run, prev = base, 0, None
         for token in tokens:
             if token.kind == "PUNCT":
@@ -576,7 +589,8 @@ def _block_limits(toks):
             prefix = token.text in ("!", "-", "~") and (prev is None or prev.kind == "PUNCT" and prev.text not in (")", "]", "}"))
             run = run + 1 if prefix else 0
             if depth > 256 or run + base > 256:
-                raise LexError("block hole exceeds nesting depth 256", token.line, token.col, "E-LIM-002")
+                what = "a run of prefix operators" if run + base > 256 else "nesting"
+                raise LimitError(f"{what} {max(depth, run + base)} deep", "nesting depth 256", token.line, token.col)
             if token.kind in ("BLOCK", "TEMPLATE") or base > 0 and token.kind == "STR":
                 for source, line, col in token.interps:
                     try:
@@ -632,7 +646,7 @@ def lex(src: str) -> List[Token]:
         out.append(Token("NL", "\n", raw[-1].line, raw[-1].col))
     out.append(Token("EOF", "", raw[-1].line, raw[-1].col))
     if any(t.kind in ("BLOCK", "TEMPLATE") for t in out):
-        _block_limits(out)
+        limits(out)
     return out
 
 

@@ -1,0 +1,15 @@
+// D-2359, open since v1.0.0: the VM and native code read an aspect's default argument in the module that applies the aspect, so
+// `most` is this module's 3 in `outside`, not the 5 of `rules`, which declares the aspect. The interpreter prints `outside 5`.
+// Workaround: give the argument where the aspect is applied.
+import d2359.rules
+import d2359.rules { capped }
+import fortis.host { Console }
+
+const most = 3
+
+@capped("outside")
+func paid(console: Console) Int => 2
+
+func main(console: Console) {
+  console.print("${rules.own(console)} ${paid(console)}")
+}

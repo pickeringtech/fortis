@@ -86,6 +86,22 @@ fn source_kind_allowed(kind: std::fs::FileType) -> bool {
     { kind.is_file() }
 }
 
+/// This process's own standard input, for the path that names it on macOS, whose `/dev/fd` answers a look-up or an open with no
+/// file, or one of another kind, while other processes ask too (D-2357): the open descriptor is what the path means.
+#[cfg(target_os = "macos")]
+fn standard_input(path: &Path) -> Option<std::io::Result<std::fs::File>> {
+    use std::os::fd::AsFd;
+    ["/dev/stdin", "/dev/fd/0"].iter().any(|p| path == Path::new(p)).then(|| std::io::stdin().as_fd().try_clone_to_owned().map(std::fs::File::from))
+}
+#[cfg(not(target_os = "macos"))]
+fn standard_input(_: &Path) -> Option<std::io::Result<std::fs::File>> {
+    None
+}
+
+fn source_metadata(path: &Path) -> std::io::Result<std::fs::Metadata> {
+    standard_input(path).map_or_else(|| std::fs::metadata(path), |input| input?.metadata())
+}
+
 fn read_source_stream(reader: impl std::io::Read) -> std::io::Result<String> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -101,14 +117,17 @@ fn read_source(path: &Path) -> std::io::Result<String> {
     let mut sources = source_inputs().lock().unwrap();
     let key = fortis_names::project::absolute_path(path);
     if let Some(source) = sources.get(&key) { return Ok(source.clone()); }
-    let metadata = std::fs::metadata(path)?;
+    let metadata = source_metadata(path)?;
     if !source_kind_allowed(metadata.file_type()) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
     }
     // the bytes as text, by the one wording of where they are not UTF-8 (fortis_syntax::characters; X-1298)
+    let mut file = standard_input(path).unwrap_or_else(|| std::fs::File::open(path))?;
     let source = if metadata.is_file() {
-        fortis_syntax::characters::decode(std::fs::read(path)?).map_err(|why| std::io::Error::new(std::io::ErrorKind::InvalidData, why))?
-    } else { read_source_stream(std::fs::File::open(path)?)? };
+        let mut bytes = Vec::with_capacity(metadata.len() as usize);
+        std::io::Read::read_to_end(&mut file, &mut bytes)?;
+        fortis_syntax::characters::decode(bytes).map_err(|why| std::io::Error::new(std::io::ErrorKind::InvalidData, why))?
+    } else { read_source_stream(file)? };
     sources.insert(key, source.clone());
     Ok(source)
 }
@@ -133,7 +152,7 @@ fn source_read_record(path: &Path, error: &std::io::Error) -> Record {
 
 /// A source operand may be a package directory, but a `.ft` directory is not source.
 fn source_refusal(path: &Path) -> Option<Record> {
-    let metadata = std::fs::metadata(path).ok()?;
+    let metadata = source_metadata(path).ok()?;
     if source_kind_allowed(metadata.file_type()) || (metadata.is_dir() && path.extension().is_none_or(|ext| ext != "ft")) {
         return None;
     }
@@ -733,7 +752,7 @@ fn di_files(p: &Path) -> Vec<std::path::PathBuf> {
             }
             Err(_) => (), // The package check owns this refusal; do not read a failed walk again.
         }
-    } else if std::fs::metadata(p).is_ok_and(|m| source_kind_allowed(m.file_type())) {
+    } else if source_metadata(p).is_ok_and(|m| source_kind_allowed(m.file_type())) {
         files.push(p.to_path_buf());
     }
     files
@@ -834,7 +853,7 @@ fn per_target<T: Send>(files: &[&String], work: impl Fn(&str) -> T + Sync) -> Ve
     let apart = files.len() > 1
         && files.iter().all(|f| {
             let p = Path::new(f.as_str());
-            std::fs::metadata(p).is_ok_and(|m| m.is_file()) && package_dir_of(p).is_none() && seen.insert(fortis_names::project::absolute_path(p))
+            source_metadata(p).is_ok_and(|m| m.is_file()) && package_dir_of(p).is_none() && seen.insert(fortis_names::project::absolute_path(p))
         });
     let jobs = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(files.len());
     if !apart || jobs < 2 {
@@ -1222,6 +1241,7 @@ fn shown_path(file: &Path, package: Option<&Path>) -> String {
     let real = |p: &Path| {
         canonical(&p)
             .ok()
+            .filter(|_| standard_input(p).is_none())
             .filter(|c| std::fs::metadata(c).is_ok_and(|m| m.is_file() || m.is_dir()))
             .unwrap_or_else(|| python_abspath(p))
     };
@@ -1836,6 +1856,17 @@ thread_local! { static EMITTED_WARNINGS: std::cell::RefCell<std::collections::Ha
 
 fn emit_records(recs: &[Record], json: bool) { emit_records_to(recs, json, false) }
 
+/// What `run` and `test` write on standard error after a refusal's records, when nothing runs, in `fortis`'s words
+/// (X-1296; D-1965).
+fn findings_not_run(n: usize) -> String { format!("{n} finding{}; not run", if n == 1 { "" } else { "s" }) }
+const PLAN_NOT_RUN: &str = "the plan conflicts with a claim; not run";
+
+/// A record's text for standard output or standard error, its parts in colour on a terminal (X-1363).
+fn coloured(text: String, to_stderr: bool) -> String {
+    use std::io::IsTerminal;
+    fortis_diag::colour::paint(text, if to_stderr { std::io::stderr().is_terminal() } else { std::io::stdout().is_terminal() })
+}
+
 /// `to_stderr`: a program command's check records go to standard error, so standard output stays the program's (D-906).
 fn emit_records_to(recs: &[Record], json: bool, to_stderr: bool) {
     for r in recs {
@@ -1844,7 +1875,7 @@ fn emit_records_to(recs: &[Record], json: bool, to_stderr: bool) {
         if r.severity == "warning" && !EMITTED_WARNINGS.with(|seen| seen.borrow_mut().insert(r.to_json_line())) {
             continue;
         }
-        let line = if json { r.to_json_line() } else { r.render_text() };
+        let line = if json { r.to_json_line() } else { coloured(r.render_text(), to_stderr) };
         if to_stderr { eprintln!("{line}"); } else { outln!("{}", line); }
     }
 }
@@ -2122,7 +2153,7 @@ fn linted_records(path: &Path, options: &fortis_types::api::WarningOptions, pack
         } else {
             check_file_in_context(&shown(&path))
         });
-        if path.is_file() {
+        if source_metadata(path).is_ok_and(|m| m.is_file()) {
             let selected = Some(fortis_names::project::absolute_path(path));
             let root = fortis_names::library::repo_root();
             recs.retain(|r| r.code != "E-NAM-007" || !records_for_file(std::slice::from_ref(r), &selected, &root).is_empty());
@@ -2289,7 +2320,7 @@ fn command_main() -> ExitCode {
     // that checks clean or builds a binary that does nothing (D-54)
     let file_commands = ["check", "build", "test", "run", "vm", "native", "mir", "ir", "decls", "cfg", "parse", "syntax", "elaborate", "summaries", "validate", "fmt", "effects"];
     if let Some(cmd) = args.first().filter(|c| file_commands.contains(&c.as_str())) {
-        if let Some(missing) = files.iter().find(|f| !Path::new(f.as_str()).exists()) {
+        if let Some(missing) = files.iter().find(|f| source_metadata(Path::new(f.as_str())).is_err()) {
             eprintln!("fortisc {cmd}: {missing}: no such file or directory");
             return ExitCode::from(2);
         }
@@ -2315,7 +2346,16 @@ fn command_main() -> ExitCode {
             if !configured { continue; }
             let records = command_records(path, &options);
             emit_records_to(&records, as_json, !matches!(args.first().map(String::as_str), Some("test")));
-            if records.iter().any(|r| r.severity == "error") { return ExitCode::FAILURE; }
+            if records.iter().any(|r| r.severity == "error") {
+                // the line `fortis test` and `fortis run` write after a refusal's records (X-1296; D-1965); a manifest
+                // that does not load is its own record alone
+                let root = run_unit(file).root;
+                let loads = !root.is_dir() || fortis_names::resolve::PackageSet::load(&root, &fortis_names::project::search_dir(&root)).is_ok();
+                if loads && (args[0] == "test" || args.iter().any(|a| a == "--program")) {
+                    eprintln!("{}: {}", shown(&root), findings_not_run(records.len()));
+                }
+                return ExitCode::FAILURE;
+            }
         }
     }
     match args.first().map(|s| s.as_str()) {
@@ -2460,13 +2500,17 @@ fn command_main() -> ExitCode {
                 }
                 with_di_records(&mut recs, pkg_dir.unwrap_or(p));
                 emit_records(&recs, as_json);
+                // what `fortis test` writes after a refusal's records, naming a module's package by its directory (D-1965)
+                let named = shown(pkg_dir.unwrap_or(p));
                 if recs.iter().any(|r| r.severity == "error") {
+                    eprintln!("{named}: {}", findings_not_run(recs.len()));
                     bad = true;
                     continue;
                 }
                 let plan = plan_records(pkg_dir.unwrap_or(p));
                 if !plan.is_empty() {
                     emit_records(&plan, as_json);
+                    eprintln!("{named}: {PLAN_NOT_RUN}");
                     bad = true;
                     continue;
                 }
@@ -2532,7 +2576,7 @@ fn command_main() -> ExitCode {
                         // as every runtime record's JSON is written, the interpreter's bytes (X-1295)
                         eprintln!("{}", fortis_runtime::records::json_line(r));
                     } else {
-                        eprintln!("{}", render_runtime(r, out.payload_orders.get(&i)));
+                        eprintln!("{}", coloured(render_runtime(r, out.payload_orders.get(&i)), true));
                     }
                 }
                 passed += out.passed;
@@ -3071,7 +3115,6 @@ fn command_main() -> ExitCode {
                     fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &line);
                 }
             };
-            let findings = |n: usize| format!("{n} finding{}; not run", if n == 1 { "" } else { "s" });
             let records_json = {
                 use std::io::IsTerminal;
                 match flag("--format").as_deref() { Some("json") => true, Some("text") => false, _ => !std::io::stderr().is_terminal() }
@@ -3096,7 +3139,7 @@ fn command_main() -> ExitCode {
                 if let Some(r) = refusal.first() {
                     emit_records_to(&refusal, as_json, true);
                     metadata(format!("observed: refused:{}", r.code));
-                    not_run(if planned { format!("{named}: the plan conflicts with a claim; not run") } else { format!("{named}: {}", findings(refusal.len())) });
+                    not_run(if planned { format!("{named}: {PLAN_NOT_RUN}") } else { format!("{named}: {}", findings_not_run(refusal.len())) });
                     worst = worse_exit(worst, 1);
                     continue;
                 }
@@ -3210,7 +3253,7 @@ fn command_main() -> ExitCode {
                         emit_records_to(&recs, as_json, true);
                         metadata(format!("observed: {first}"));
                         if !recs.is_empty() {
-                            not_run(format!("{named}: {}", findings(recs.len())));
+                            not_run(format!("{named}: {}", findings_not_run(recs.len())));
                         } else {
                             // what the VM cannot build yet, as `fortisc test` and `fortis build` say it
                             for e in &errs {
@@ -3406,7 +3449,7 @@ fn command_main() -> ExitCode {
             let mut paths: Vec<std::path::PathBuf> = Vec::new();
             for f in &files {
                 let p = std::path::Path::new(f.as_str());
-                if std::fs::metadata(p).is_ok_and(|m| source_kind_allowed(m.file_type())) {
+                if source_metadata(p).is_ok_and(|m| source_kind_allowed(m.file_type())) {
                     paths.push(p.to_path_buf());
                 } else {
                     ft_files(p, &mut paths);
@@ -3566,7 +3609,7 @@ fn command_main() -> ExitCode {
                         }
                         Err(e) => {
                             let record = fortis_names::resolve::manifest_record(&fortis_names::project::ManifestError(e), &fortis_names::resolve::rel(&dir.join("project.yaml")));
-                            println!("{}", if as_json { record.to_json_line() } else { record.render_text() });
+                            println!("{}", if as_json { record.to_json_line() } else { coloured(record.render_text(), false) });
                             bad = true;
                         }
                     }
@@ -3734,7 +3777,7 @@ fn command_main() -> ExitCode {
 fn view_paths(arg: &str, out: &mut Vec<std::path::PathBuf>) {
     if !arg.contains('*') && !arg.contains('?') {
         let p = std::path::Path::new(arg);
-        if std::fs::metadata(p).is_ok_and(|m| source_kind_allowed(m.file_type())) {
+        if source_metadata(p).is_ok_and(|m| source_kind_allowed(m.file_type())) {
             out.push(p.to_path_buf());
         } else {
             ft_files(p, out);

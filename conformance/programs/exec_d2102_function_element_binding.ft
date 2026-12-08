@@ -1,0 +1,123 @@
+// execute: 4|16 8|4 6 -1|9|3|22|204|add 5|6
+// requires: runtime
+// covers: LANG-06-02, LANG-08-04
+// D-2102: a `let` that binds an element of a list of functions (`let f = fs[i]`) is a loan of the element natively, as
+// `fs[i](x)` and `for f in fs` lend it: a boxed `dynamic fn` has no copy, and a concrete one behind a parameter has none
+// either. It is called, lent on, captured, bound again in a `let mut`, and read out of a list of optionals, tuples or
+// lists.
+import fortis.host { Console }
+
+func first(fs: List[dynamic fn(Int) Int], x: Int) Int {
+  if 0 < fs.count() {
+    let f = fs[0]
+    return f(x)
+  }
+  return 0
+}
+
+func concrete(fs: List[fn(Int) Int], x: Int) Int {
+  if 0 < fs.count() {
+    let f = fs[0]
+    return f(x)
+  }
+  return 0
+}
+
+func twice(g: fn(Int) Int, x: Int) Int => g(g(x))
+
+func lentOn(fs: List[dynamic fn(Int) Int], x: Int) Int {
+  if 1 < fs.count() {
+    let f = fs[1]
+    let g = fs[0]
+    return Int.wrappingAdd(twice(f, x), g(x))
+  }
+  return 0
+}
+
+class Table {
+  fs: List[dynamic fn(Int) Int]
+
+  func at(self, i: Int, x: Int) Int {
+    if 0 <= i && i < self.fs.count() {
+      let f = self.fs[i]
+      return f(x)
+    }
+    return -1
+  }
+}
+
+func generic[T](fs: List[dynamic fn(T) Int], x: T) Int {
+  if 0 < fs.count() {
+    let f = fs[0]
+    return f(x)
+  }
+  return 0
+}
+
+func captured(fs: List[dynamic fn(Int) Int]) Int {
+  if 0 < fs.count() {
+    let f = fs[0]
+    let g = fn[alias f](n: Int) Int => Int.wrappingAdd(f(n), 1)
+    return g(1)
+  }
+  return 0
+}
+
+func again(fs: List[dynamic fn(Int) Int]) Int {
+  if 1 < fs.count() {
+    let mut f = fs[0]
+    let a = f(1)
+    f = fs[1]
+    return Int.wrappingAdd(a, f(10))
+  }
+  return 0
+}
+
+func maybe(fs: List[(dynamic fn(Int) Int)?], x: Int) Int {
+  if 1 < fs.count() {
+    let f = fs[0]
+    let g = fs[1]
+    let a = if f != null { give f(x) } else { give 100 }
+    let b = if g != null { give g(x) } else { give 200 }
+    return Int.wrappingAdd(a, b)
+  }
+  return 0
+}
+
+func named(fs: List[(String, dynamic fn(Int) Int)], x: Int) String {
+  if 0 < fs.count() {
+    let p = fs[0]
+    return "${p.0} ${(p.1)(x)}"
+  }
+  return ""
+}
+
+func row(rows: List[List[dynamic fn(Int) Int]]) Int {
+  let mut sum = 0
+  if 0 < rows.count() {
+    let fs = rows[0]
+    for f in fs {
+      sum = Int.wrappingAdd(sum, f(1))
+    }
+    sum = Int.wrappingAdd(sum, fs.count())
+  }
+  return sum
+}
+
+func main(console: Console) {
+  let fs: List[dynamic fn(Int) Int] = List.of(fn(n: Int) Int => Int.wrappingAdd(n, 1), fn(n: Int) Int => Int.wrappingMul(n, 2))
+  console.print("${first(fs, 3)}")
+  let k = 5
+  let gs: List[fn(Int) Int] = List.of(fn[copy k](n: Int) Int => Int.wrappingAdd(n, k))
+  console.print("${lentOn(fs, 3)} ${concrete(gs, 3)}")
+  let t = Table(fs: List.of(fn(n: Int) Int => Int.wrappingAdd(n, 1), fn(n: Int) Int => Int.wrappingMul(n, 2)))
+  console.print("${t.at(0, 3)} ${t.at(1, 3)} ${t.at(2, 3)}")
+  console.print("${generic(fs, 8)}")
+  console.print("${captured(fs)}")
+  console.print("${again(fs)}")
+  let os: List[(dynamic fn(Int) Int)?] = List.of(fn(n: Int) Int => Int.wrappingAdd(n, 1), null)
+  console.print("${maybe(os, 3)}")
+  let ps: List[(String, dynamic fn(Int) Int)] = List.of(("add", fn(n: Int) Int => Int.wrappingAdd(n, 1)))
+  console.print(named(ps, 4))
+  console.print("${row(List.of(move fs))}")
+}

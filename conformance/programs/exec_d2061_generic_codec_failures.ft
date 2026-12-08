@@ -1,0 +1,99 @@
+// execute: t codec.invalid|r codec.invalid|j codec.invalid|o codec.invalid|t codec.invalid|r codec.invalid|j codec.invalid|o 0|t codec.invalid|r codec.invalid|j codec.invalid|o 0|t codec.invalid|r codec.invalid|j codec.invalid|o codec.invalid|t 7|r refinement.out_of_range|j 7|o 7|t codec.unknown_field|r codec.unknown_field|j codec.unknown_field|o codec.unknown_field|t codec.invalid|r codec.invalid|j codec.invalid|o codec.invalid|t codec.invalid|r codec.invalid|j codec.invalid|o codec.invalid|t codec.invalid|r codec.invalid|j codec.invalid|o codec.invalid|t codec.invalid|r codec.invalid|j codec.invalid|o codec.invalid|e codec.invalid|e codec.invalid|e codec.invalid|e codec.invalid|e empty|e 4|b codec.invalid|-1
+// reports: runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:refinement.out_of_range|runtime-failure:codec.unknown_field|runtime-failure:codec.unknown_field|runtime-failure:codec.unknown_field|runtime-failure:codec.unknown_field|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid
+// failure-records: exact
+// requires: runtime
+// covers: LANG-06-10
+// D-2061: a rejected text's failure, its payload whole, is the same on every backend for a generic class or enum: a null,
+// a missing, an unknown and a malformed field, a refinement of the type argument, an optional argument, a variant that is
+// not one, the JSON wire format and the binary form.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised }
+
+class Holder[T] derive Codec with JsonDeserialised {
+  export item: T
+}
+enum Reply[T] derive Codec {
+  Empty
+  One(value: T)
+}
+
+recovers func holder(text: StringView) String {
+  let h = Holder[Int].fromText(text) catch f {
+    let c = f.code
+    report f
+    return "t ${c}"
+  }
+  return "t ${h.item}"
+}
+
+recovers func refined(text: StringView) String {
+  let h = Holder[Int<0..5>].fromText(text) catch f {
+    let c = f.code
+    report f
+    return "r ${c}"
+  }
+  return "r ${h.item}"
+}
+
+recovers func json(text: StringView) String {
+  let h = Holder[Int].fromJson(text) catch f {
+    let c = f.code
+    report f
+    return "j ${c}"
+  }
+  return "j ${h.item}"
+}
+
+recovers func optional(text: StringView) String {
+  let h = Holder[Int?].fromText(text) catch f {
+    let c = f.code
+    report f
+    return "o ${c}"
+  }
+  return "o ${h.item ?? 0}"
+}
+
+recovers func reply(text: StringView) String {
+  let r = Reply[Int].fromText(text) catch f {
+    let c = f.code
+    report f
+    return "e ${c}"
+  }
+  return match r {
+    Empty => "e empty"
+    One(value: v) => "e ${v}"
+  }
+}
+
+recovers func all(console: Console, text: StringView) {
+  console.print(holder(text))
+  console.print(refined(text))
+  console.print(json(text))
+  console.print(optional(text))
+}
+
+recovers func main(console: Console) {
+  all(console, "null")
+  all(console, "{}")
+  all(console, "{\"item\":null}")
+  all(console, "{\"item\":\"a\"}")
+  all(console, "{\"item\":7}")
+  all(console, "{\"item\":1,\"other\":2}")
+  all(console, "[1]")
+  all(console, "3")
+  all(console, "{\"item\":1.5}")
+  all(console, "{")
+  console.print(reply("null"))
+  console.print(reply("\"Other\""))
+  console.print(reply("{\"One\":{}}"))
+  console.print(reply("{\"One\":{\"value\":null}}"))
+  console.print(reply("{\"Empty\":{}}"))
+  console.print(reply("{\"One\":{\"value\":4}}"))
+  let bad = Holder[Int].fromBytes("abc" as Bytes) catch f {
+    let c = f.code
+    report f
+    console.print("b ${c}")
+    recover Holder[Int](item: -1)
+  }
+  console.print("${bad.item}")
+}

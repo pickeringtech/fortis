@@ -48,9 +48,11 @@ pub const TARGETS: &[(&str, &[&str])] = &[
     ("wasm32-unknown-unknown", &["core", "alloc", "browser"]),
 ];
 
-/// The target this toolchain runs on.
+/// The target this toolchain runs on: on Linux, with the C library it was itself built for (Alpine's is musl).
 pub fn host_target() -> &'static str {
     match (std::env::consts::ARCH, std::env::consts::OS) {
+        ("x86_64", "linux") if cfg!(target_env = "musl") => "x86_64-unknown-linux-musl",
+        ("aarch64", "linux") if cfg!(target_env = "musl") => "aarch64-unknown-linux-musl",
         ("x86_64", "linux") => "x86_64-unknown-linux-gnu",
         ("aarch64", "linux") => "aarch64-unknown-linux-gnu",
         ("aarch64", "macos") => "aarch64-apple-darwin",

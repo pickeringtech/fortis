@@ -1,0 +1,8 @@
+export enum Door derive Equatable {
+  Closed
+  Open
+
+  export const usual: Door = Closed
+
+  export func label(self) String => "door"
+}

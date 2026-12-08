@@ -87,7 +87,10 @@ impl Live {
     /// it. A harness-only entry (a session's `print` or `frame`) is no record and is not written.
     pub fn record(&self, rec: &machine::Record) {
         if let Some((json, order)) = record_json(rec) {
-            let line = if self.json { fortis_runtime::records::json_line(&json) } else { render::record_text(&json, order.as_deref()) };
+            let line = if self.json { fortis_runtime::records::json_line(&json) } else {
+                use std::io::IsTerminal;
+                fortis_diag::colour::paint(render::record_text(&json, order.as_deref()), std::io::stderr().is_terminal())
+            };
             (self.sink)(fortis_runtime::output::Stream::Stderr, &line);
         }
     }

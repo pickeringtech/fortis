@@ -1,0 +1,25 @@
+// reject: E-TYP-120, E-TYP-140, E-ERR-001 (at the marked lines)
+// covers: LANG-03-03, LANG-05-01
+// D-2312: an `if` that ends its statement is still the conditional statement, whose branches `give` nothing, and one
+// that an operator takes is an expression statement like any other: its value is used or discarded, and its `or fail`
+// needs a `try` function.
+try func left() {
+}
+
+try func count() Int => 1
+
+func unhandled(c: Bool) {
+  if c { give left() } else { give left() }              // reject: E-TYP-120
+}
+
+try func value(c: Bool) {
+  if c { give count() } else { give count() } or fail    // reject: E-TYP-140
+}
+
+func compared(c: Bool) {
+  if c { give 1 } else { give 2 } == 1                   // reject: E-TYP-140
+}
+
+func outside(c: Bool) {
+  if c { give left() } else { give left() } or fail      // reject: E-ERR-001
+}
