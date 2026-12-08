@@ -23,7 +23,7 @@ The ownership rules are chosen so that every program the checker accepts has a d
 | a read loan, an exclusive loan | `&T`, `&mut T` |
 | `copy p` | a call of a generated `Clone` implementation |
 | a `from` return | `fn f<'a>(x: &'a T) -> &'a U` |
-| `Shared[T]`, `Weak[T]` | `Arc<T>`, `Weak<T>` |
+| `Shared[T]`, `Weak[T]` | `Rc<RefCell<T>>`, `Weak<RefCell<T>>`, which one thread uses (D-1809) |
 | an interface, `dynamic I` | a trait with generics; `Box<dyn I>`, `&dyn I` or `Arc<dyn I>` |
 | a lambda | a closure with a concrete environment (`Fn`, `FnMut` or `FnOnce`) |
 | a `try func` | a function returning `Result<T, Failure>` |
@@ -287,9 +287,10 @@ held 5
 done
 ```
 
-Three native refusals remain in v0.2: a tuple argument that holds a loan (D-360), a binding that is a loan on
-one path and owned on another (D-361), and a class with a `Future[T]` field (D-864). Run those programs on the
-interpreter or the VM; [Known limitations](known-limitations.md) gives each one's workaround.
+Two native refusals remain: a tuple argument that holds a loan (D-360), and a class with a `Future[T]` field
+(D-864). A binding that is a loan on one path and owned on another builds natively since v0.3 (D-361): it holds
+either, and destroys only a value it owns. Run the two on the interpreter or the VM;
+[Known limitations](known-limitations.md) gives each one's workaround.
 
 ## What counts as allocation
 

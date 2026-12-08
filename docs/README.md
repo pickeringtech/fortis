@@ -10,9 +10,9 @@ what can fail and who handles it, what a function is allowed to do, is written i
 file or a diff can see it at a glance and trust what they approve.
 
 [Website](https://fortis.picktech.co.uk) · [Tour](docs/guide/tour.md) · [Guide](docs/guide/README.md) ·
-[For agents](docs/agent/README.md) · [Release notes](docs/releases/v0.2.0.md)
+[For agents](docs/agent/README.md) · [v1.0.0 notes](docs/releases/v1.0.0.md)
 
-**Latest: [Trust effects and test properly](docs/releases/v0.2.0.md)** (v0.2.0).
+**Latest: [Rely on it](docs/releases/v1.0.0.md)** (v1.0.0).
 
 ## Why Fortis
 
@@ -112,25 +112,56 @@ Save the example above as `mean.ft`, then:
 
 Then take [the tour](docs/guide/tour.md).
 
+## Stability
+
+Fortis 1.0 fixes edition 1 of the language. A package states its edition in its manifest, `edition: 1`, and a
+manifest without one is edition 1 too (LR 4.8). The promise, in the Language Reference's words:
+
+> A package that states edition 1 and checks with Fortis 1.0 keeps checking, and keeps computing the same results
+> on the interpreter, the VM and native code, with every later 1.x toolchain. There are three exceptions. A
+> soundness fix may refuse a program the Language Reference always rejected, with a diagnostic and a correction.
+> What the Language Reference leaves unspecified may change: the timing of interleavings (LR 12.7), performance and
+> the wording of messages. Anything marked as a preview may change. Incompatible changes come only in a new
+> edition, which `fortis migrate` reaches mechanically, and every 1.x and 2.x toolchain builds edition 1 packages
+> together with packages of later editions. Diagnostic codes, the record schemas and `fortis.project/v1` keep their
+> meaning: fields may be added, never removed or changed. The core modules (LR 15) only grow within 1.x. Kits
+> (`fortis.http`, `fortis.data`, `fortis.security` and the rest) follow semantic versioning within published
+> compatibility sets (Platform Specification 1.3).
+
+Each promise is kept by a check that exists: the conformance corpus is the compatibility suite, `fortis diff` says
+which changes to a package's exported surface break a caller, the gate's stability check holds the core modules,
+the kits, the codes, the record schemas and the corpus to the release's baseline, `library/fortis/compatibility.yaml`
+names the published kits, and the schema checks hold every record to its schema (LR 4.8).
+[Editions, migration and stability](docs/guide/04-modules.md#editions-migration-and-stability) shows how
+`fortis migrate` moves a package to the next edition, checking and testing it before and after.
+
 ## Where it's going
 
-Fortis is released in steps. Each release is a usable piece of the language, with its own documentation.
+Fortis is released in steps. Each release is a usable piece of the language, with its own documentation, and
+keeps everything the releases before it gave you.
 
 | Release | What it gives you |
 |---|---|
 | v0.0.1 | Real programs: modules, functions, classes, enums, ownership and failures, checked, run, built, formatted and tested |
 | v0.0.2 | Code that says only what matters: fewer markers, capabilities as `main`'s parameters, built-in logging |
 | v0.1.0 | Model a domain: refinements, newtypes, conversions, interfaces, generics, contracts, text and collections |
-| **v0.2.0** | Trust effects and test properly: checked effects and capabilities, property tests |
-| v0.3 | Build a web service: an HTTP server with health, readiness and metrics built in, SQLite and typed queries |
-| v0.4 | Build web apps: HTML, forms, sessions, authentication, Postgres and migrations |
-| v0.5 | Run it in production: telemetry, connection pools, timeouts, rate limits and containers |
-| v0.6 | Organise and extend code: packages with dependencies, checked architecture, extensions |
-| v0.7 to v0.9 | Async in your own code, a complete standard library, and tooling for large code bases |
-| v1.0 | Stability: editions and migrations, and performance measured against Rust |
+| v0.2.0 | Trust effects and test properly: checked effects and capabilities, property tests |
+| v0.3.0 | Build a web service: an HTTP server with health, readiness and metrics built in, typed configuration and secrets, authentication and authorisation |
+| v0.3.1 | Keep a web service's data: SQLite and typed queries |
+| v0.4.0 | Build web apps: checked HTML, typed forms, cookie sessions with CSRF protection, and migrations |
+| v0.5.0 | Run it in production: OpenTelemetry traces, timeouts, rate limits and readiness |
+| v0.6.0 | Organise code: packages with dependencies and lock files, checked architecture |
+| v0.7.0 | Write concurrent code: async handlers, structured scopes and tasks, cancellation and atomics |
+| v0.8.0 | Use a complete standard library: `Decimal` operators, Unicode text, mathematics and more collections |
+| v0.9.0 | Work at scale: `fortis diff` and `fortis review`, an editor's language server, an MCP server for agents, and feature tracing |
+| **v1.0.0** | Rely on it: edition 1 and the stability promise, `fortis migrate`, and blocking work on OS threads in native code |
 
-v0.2.0's [known limitations](docs/guide/known-limitations.md) are listed in full, and the
-tier-1 platform is Linux x86-64.
+v0.3 to v0.9 were not published on their own: [the v1.0.0 notes](docs/releases/v1.0.0.md) summarise them, and each
+has its own notes in docs/releases. v1.0.0's [known limitations](docs/guide/known-limitations.md)
+are listed in full. The tier-1 platforms are Linux x86-64, Linux ARM64 and macOS ARM64, and the release workflow
+verifies each before a release is published. Windows is not a tier-1 platform: its releases come later, on their own
+track. After v1.0, the v1.x releases only add to it:
+Postgres and relations, a package registry, full dependency injection and more kits.
 
 ## Learn more
 

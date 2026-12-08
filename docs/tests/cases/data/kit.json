@@ -1,0 +1,284 @@
+[
+  {
+    "name": "open_connect",
+    "input": {
+      "source": "import fortis.host { FileSystem }\nimport fortis.data.sqlite { Sqlite }\ntry func open(files: FileSystem) {\n  let database = Sqlite.open(files, \"shop.db\") or fail\n  let db = database.connect() or fail\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "forgotten_commit",
+    "input": {
+      "source": "import fortis.data { Db }\ntry func forgotten(db: Db) {\n  let tx = db.transaction() or fail\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "database_shareable",
+    "input": {
+      "source": "import fortis.data { Database }\nfunc share[T](value: T) where T implements Shareable {}\nfunc database(value: Database) { share(value) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "db_not_shareable",
+    "input": {
+      "source": "import fortis.data { Db }\nfunc share[T](value: T) where T implements Shareable {}\nfunc connection(value: Db) { share(value) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "tx_not_shareable",
+    "input": {
+      "source": "import fortis.data { Tx }\nfunc share[T](value: T) where T implements Shareable {}\nfunc transaction(value: Tx) { share(value) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "aliased_db_not_shareable",
+    "input": {
+      "source": "import fortis.data as data\nfunc share[T](value: T) where T implements Shareable {}\nfunc connection(value: data.Db) { share(value) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "same_named_types_unchanged",
+    "input": {
+      "source": "class Db { value: Int }\nclass Tx { value: Int }\nfunc share[T](value: T) where T implements Shareable {}\nfunc local(db: Db, tx: Tx) {\n  share(db)\n  share(tx)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "db_not_copyable",
+    "input": {
+      "source": "import fortis.data { Db }\nfunc duplicate(db: Db) { let other = copy db }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-002"
+      ]
+    }
+  },
+  {
+    "name": "private_execute",
+    "input": {
+      "source": "import fortis.data { execute }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "private_query",
+    "input": {
+      "source": "import fortis.data { query }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "errors",
+    "input": {
+      "source": "import fortis.data { Busy, Conflict, BadRow }\ntry func errors(n: Int) {\n  if n == 0 { fail Busy(message: \"locked\") }\n  if n == 1 { fail Conflict(message: \"duplicate\") }\n  fail BadRow(column: \"stock\", message: \"negative\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "database_mints_transaction",
+    "input": {
+      "source": "import fortis.data { Database }\ntry func transact(database: Database) {\n  let db = database.connect() or fail\n  let tx = db.transaction() or fail\n  move tx.commit() or fail\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "receiver_mints_transaction",
+    "input": {
+      "source": "import fortis.data { Database }\nclass Shop {\n  database: Database\n  try func transact(self) {\n    let db = self.database.connect() or fail\n    let tx = db.transaction() or fail\n    move tx.rollback()\n  }\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "db_does_not_authorise_other_io",
+    "input": {
+      "source": "import fortis.data { Db }\nimport fortis.host { Console }\nclass Holder { export console: Console }\nfunc wrong(db: Db, h: Holder) { h.console.print(\"no\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "connect_blocks",
+    "input": {
+      "source": "import fortis.data { Database, Db }\nasync try func connect(database: Database) Db => database.connect() or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "transaction_blocks",
+    "input": {
+      "source": "import fortis.data { Db, Tx }\nasync try func begin(db: Db) Tx => db.transaction() or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "reachable_blocks",
+    "input": {
+      "source": "import fortis.data { Database }\nasync func reachable(database: Database) Bool => database.reachable()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "commit_blocks",
+    "input": {
+      "source": "import fortis.data { Tx }\nasync try func commit(tx: owned Tx) { move tx.commit() or fail }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "rollback_blocks",
+    "input": {
+      "source": "import fortis.data { Tx }\nasync func rollback(tx: owned Tx) { move tx.rollback() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "state_holds_unshared_connection",
+    "input": {
+      "source": "import fortis.data { Db }\nclass State { db: Db }\nfunc share[T](value: T) where T implements Shareable {}\nfunc wrong(state: State) { share(state) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "database_not_copyable",
+    "input": {
+      "source": "import fortis.data { Database }\nfunc duplicate(database: Database) { let other = copy database }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-002"
+      ]
+    }
+  },
+  {
+    "name": "cannot_forge_database",
+    "input": {
+      "source": "import fortis.data { Database }\nfunc main() { let database = Database() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-010",
+        "E-EFF-010"
+      ]
+    }
+  },
+  {
+    "name": "aliased_private_query",
+    "input": {
+      "source": "import fortis.data as data\ntry func query(db: data.Db, params: ListView[String]) List[String] => data.query(db, \"SELECT 1\", params) or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "lambda_inherits_minting_authority",
+    "input": {
+      "source": "import fortis.data { Database }\ntry func work(database: Database) {\n  let db = database.connect() or fail\n  let job = try fn[alias db]() {\n    let tx = db.transaction() or fail\n    move tx.rollback()\n  }\n  job() or fail\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "authority_cannot_hide_connection",
+    "input": {
+      "source": "import fortis.data { Db }\nimport fortis.host { FileSystem }\nclass Holder implements Authority {\n  source: Shared[FileSystem]\n  db: Db\n}\nfunc share[T](value: T) where T implements Shareable {}\nfunc wrong(holder: Holder) { share(holder) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "authority_cannot_hide_mutable_closure",
+    "input": {
+      "source": "import fortis.host { FileSystem }\nclass Holder implements Authority {\n  source: Shared[FileSystem]\n  callback: fn mut() Int\n}\nfunc share[T](value: T) where T implements Shareable {}\nfunc wrong(holder: Holder) { share(holder) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "authority_can_hold_database",
+    "input": {
+      "source": "import fortis.data { Database }\nimport fortis.host { FileSystem }\nclass Holder implements Authority {\n  source: Shared[FileSystem]\n  database: Database\n}\nfunc share[T](value: T) where T implements Shareable {}\nfunc good(holder: Holder) { share(holder) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

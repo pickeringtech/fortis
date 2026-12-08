@@ -24,6 +24,9 @@ The LR rule text is authoritative; the statements here are condensed (LR 0).
 | LANG-04-04 | LR 4.1 | distinct nominal types per package version and per module | [04](04-modules.md) |
 | LANG-04-05 | LR 4.5 | shadowing a visible binding rejected | [04](04-modules.md) |
 | LANG-04-06 | LR 4.6 | entry = the `main` of the manifest's entry module, exported or not, one of the four heads (each optionally `recovers`); each parameter `List[String]` or a capability type, each type once, supplied by its type | [04](04-modules.md) |
+| LANG-04-07 | LR 4.7 | opt-in hexagonal layers: inward imports, kits at the edge, authority-free inner declarations, unambiguous module assignment | [04](04-modules.md) |
+| LANG-04-10 | LR 4.1 | a manifest of `fortis.project/v1`'s keys, each once and in its shape, each section's keys once; a UTF-8, readable package tree; else refused at load | [04](04-modules.md) |
+| LANG-04-11 | LR 4.8 | optional `edition` (absent is 1), unknown editions refused before checking, each module checked under its own package's edition | [04](04-modules.md) |
 | LANG-05-01 | LR 5.1 | `let` declares, and its pattern matches every value; `=` assigns only a visible mutable target | [05](05-statements.md) |
 | LANG-05-02 | LR 5.1 | block exit: end loans, run defers LIFO, drop locals in reverse initialisation order | [05](05-statements.md) |
 | LANG-05-03 | LR 5.2 | `if`/`while` conditions are `Bool` | [05](05-statements.md) |

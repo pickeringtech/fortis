@@ -16,7 +16,7 @@
 | LANG-14-04 | `expect` and `console.printed()` appear only in test, property and cases bodies and lambdas written there; elsewhere `E-TYP-120`. | LR 14 |
 | LANG-14-05 | Generate from resolved types and refinements through visible constructors; unsupported or bounded-uninhabited domains are `E-TST-001` before execution. The three runners share the versioned generation and replay protocol. | LR 14 |
 | LANG-14-07 | `expect value matches snapshot "name"` compares a `String`, a `List[String]` (lines joined by `\n`) or a `Displayable` value's display text with the runner's file: `snapshots/STEM.NAME.txt` beside a single file, `tests/snapshots/MODULE.NAME.txt` in a package. A missing file fails (never created implicitly); a mismatch fails with a line diff; `--update-snapshots` writes every compared value. Refused in `cases`, `property` and `examples`, and for an invalid or repeated name (`E-TST-003`); another type is `E-TYP-040` (X-858 to X-861). | LR 14 |
-| LANG-14-06 | A test names capability parameters after its title: `test "t" (clock: Clock) { … }`, also before `cases` and in `examples`. Each is a distinct core capability type from `Clock`, `Random`, `Console`, `FileSystem`, `Environment`, with no mode, default, optional or refinement; anything else is `E-TST-002`. Properties take none. Each test and each row gets fresh state. | LR 14 (R25, X-817, X-818) |
+| LANG-14-06 | A test names capability parameters after its title: `test "t" (clock: Clock) { … }`, also before `cases` and in `examples`. Each is a distinct core capability type from `Clock`, `Random`, `Console`, `FileSystem`, `Environment`, `Network` (loopback only, X-932), with no mode, default, optional or refinement; anything else is `E-TST-002`. Properties take none. Each test and each row gets fresh state. | LR 14 (R25, X-817, X-818) |
 
 Further statements of LR 14:
 
@@ -35,7 +35,9 @@ Further statements of LR 14:
   a program. Program code that uses a test-only import is `E-TYP-120` at the use (LR 4.2, LR 4.3, X-815, X-816).
 - The runner's capabilities in a test: `Clock` at the Unix epoch whose `sleep` advances virtual time at once; `Random`
   seeded from the test's seed (`--seed S` repeats it); `Console` that records lines, read by `console.printed()`;
-  `Environment` with no variables; `FileSystem` in an empty confined folder removed after the test (LR 14, X-817).
+  `Environment` with no variables; `FileSystem` in an empty confined folder removed after the test; `Network` limited
+  to loopback, so `Orders.start(network, port: 0, state: …)` listens on `127.0.0.1` and `server.client()` sends real
+  requests to it (LR 14, X-817, X-932).
 - `fuzz` and `bench` are reserved words (LR A); fuzzing is `--fuzz` over every property (X-131).
 
 ## Commands
@@ -82,7 +84,8 @@ Either of the last two enables coverage. JSON: one `coverage` record per module 
 `if` (both, `else` or not), `match` arms, a `when` guard's false outcome, both sides of `??`, `or fail` and
 `or recover`, and a `catch` handler running or not. A written `fails` identity is hit only when it escapes the
 function. Excluded: tests, properties, `examples`, `tests/` modules, the standard library. `fortisc native
---tests` does not measure coverage. Raise coverage with tests; never lower `--coverage-min` to pass.
+--tests` does not measure coverage and refuses the three options (exit 2). Raise coverage with tests; never lower
+`--coverage-min` to pass.
 
 Mutation testing, `fortis test --mutants TARGET` and `fortisc test --mutants TARGET` only (R29, X-852 to X-854).
 One file or package. Each mutant is one change to program code (the code coverage counts), checked and tested
@@ -108,7 +111,7 @@ parameter defaults, `${...}` holes. Order: file, line, column, operator; id `FIL
 | `survived` | every test passed; listed, with a hint for a boundary |
 | `no-coverage` | no test runs the line (coverage of the unchanged run); not run |
 | `stillborn` | the checker refuses the mutant; discarded, not killable |
-| `timeout` | over 3 x the unchanged run + 2 s; counts as killed |
+| `timeout` | over 20 x the unchanged run + 120 s, a backstop behind the step allowance (D-1069); counts as killed |
 
 | Option | Effect |
 |---|---|
@@ -162,7 +165,7 @@ output. A native test executable writes records to standard error and its summar
 | E-REF-001 | a row literal outside the refinement of the position its field reaches | fix the row, or widen the parameter's type | LR 14, LR 3.5 |
 | E-TST-003 | a snapshot assertion in a `cases` body, a `property` or `examples`; an invalid snapshot name; a name repeated in a module | compare rows with `==`; use an ordinary `test`; rename | LR 14 |
 | E-TYP-040 | `expect … matches snapshot` of a value that is not a `String`, `List[String]` or `Displayable` | snapshot the text you mean: interpolate the fields, or call the function | LR 14 |
-| E-TST-002 | a test capability parameter that is duplicated, unsupported (`Network`, `Process`, `RawSql`, `SecretAccess`, `Supervisor`) or not a capability | name each supported capability once, with no mode or default; build data in the body | LR 14 |
+| E-TST-002 | a test capability parameter that is duplicated, unsupported (`Process`, `RawSql`, `SecretAccess`, `Supervisor`) or not a capability | name each supported capability once, with no mode or default; build data in the body | LR 14 |
 | E-TYP-120 | a test-only import (from `tests/`) used in program code | use it only in `test`, `property` and `examples` bodies, or move the helper into `src/` | LR 14, LR 4.3 |
 | E-NAM-008 | warning: a `.ft` file outside `src/` and `tests/` is ignored | move it into `src/` (program code) or `tests/` (tests) | LR 4.2 |
 | E-NAM-011 | `tests/` and `src/tests/` both exist, or a test-only module path is also an ordinary module | keep one: move the files into `tests/` and rename the ordinary `tests` module | LR 4.2 |

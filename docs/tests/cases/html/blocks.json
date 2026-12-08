@@ -1,0 +1,3340 @@
+[
+  {
+    "name": "flow_structure",
+    "input": {
+      "segments": [
+        "<main><h1>Title</h1><p>Hello</p></main>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <main><h1>Title</h1><p>Hello</p></main>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<main><h1>Title</h1><p>Hello</p></main>",
+      "records": []
+    }
+  },
+  {
+    "name": "phrasing",
+    "input": {
+      "segments": [
+        "<span><strong>bold</strong> plain</span>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Phrasing",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Phrasing] {\n  return ```html\n    <span><strong>bold</strong> plain</span>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<span><strong>bold</strong> plain</span>",
+      "records": []
+    }
+  },
+  {
+    "name": "items",
+    "input": {
+      "segments": [
+        "<li>one</li><li>two</li>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Items",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Items] {\n  return ```html\n    <li>one</li><li>two</li>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<li>one</li><li>two</li>",
+      "records": []
+    }
+  },
+  {
+    "name": "rows",
+    "input": {
+      "segments": [
+        "<tr><td>one</td><th>two</th></tr>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Rows",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Rows] {\n  return ```html\n    <tr><td>one</td><th>two</th></tr>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<tr><td>one</td><th>two</th></tr>",
+      "records": []
+    }
+  },
+  {
+    "name": "body_form",
+    "input": {
+      "segments": [
+        "<form action=\"/save\" method=\"post\"><label>Name<input name=\"name\"></label><button>Save</button></form>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Body",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Body] {\n  return ```html\n    <form action=\"/save\" method=\"post\"><label>Name<input name=\"name\"></label><button>Save</button></form>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<form action=\"/save\" method=\"post\"><label>Name<input name=\"name\"></label><button>Save</button></form>",
+      "records": []
+    }
+  },
+  {
+    "name": "text_hostile",
+    "input": {
+      "segments": [
+        "<p>",
+        "</p>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "\"'<&</script>\u0000\r😀"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <p>${v0}</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<p>\"'&lt;&amp;&lt;/script&gt;�&#13;😀</p>",
+      "records": []
+    }
+  },
+  {
+    "name": "attribute_hostile",
+    "input": {
+      "segments": [
+        "<input value=\"",
+        "\">"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "\"'<&\u0000\r😀"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <input value=\"${v0}\">\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<input value=\"&quot;&#39;&lt;&amp;�&#13;😀\">",
+      "records": []
+    }
+  },
+  {
+    "name": "attribute_single_quoted",
+    "input": {
+      "segments": [
+        "<input value='",
+        "'>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "\"'<&"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <input value='${v0}'>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<input value=\"&quot;&#39;&lt;&amp;\">",
+      "records": []
+    }
+  },
+  {
+    "name": "attribute_unquoted",
+    "input": {
+      "segments": [
+        "<input value=",
+        ">"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "a b\"<"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <input value=${v0}>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<input value=\"a b&quot;&lt;\">",
+      "records": []
+    }
+  },
+  {
+    "name": "optional_present",
+    "input": {
+      "segments": [
+        "<p>",
+        "</p>"
+      ],
+      "types": [
+        "String?"
+      ],
+      "values": [
+        "<present>"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String?) Html[Flow] {\n  return ```html\n    <p>${v0}</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<p>&lt;present&gt;</p>",
+      "records": []
+    }
+  },
+  {
+    "name": "optional_absent",
+    "input": {
+      "segments": [
+        "<p>",
+        "</p>"
+      ],
+      "types": [
+        "String?"
+      ],
+      "values": [
+        null
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String?) Html[Flow] {\n  return ```html\n    <p>${v0}</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<p></p>",
+      "records": []
+    }
+  },
+  {
+    "name": "list_scalars",
+    "input": {
+      "segments": [
+        "<p>",
+        "</p>"
+      ],
+      "types": [
+        "List[Int]"
+      ],
+      "values": [
+        [
+          1,
+          2,
+          3
+        ]
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: List[Int]) Html[Flow] {\n  return ```html\n    <p>${v0}</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<p>123</p>",
+      "records": []
+    }
+  },
+  {
+    "name": "list_nested",
+    "input": {
+      "segments": [
+        "<p>",
+        "</p>"
+      ],
+      "types": [
+        "List[List[String?]]"
+      ],
+      "values": [
+        [
+          [
+            "x",
+            null
+          ],
+          [
+            "<&"
+          ]
+        ]
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: List[List[String?]]) Html[Flow] {\n  return ```html\n    <p>${v0}</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<p>x&lt;&amp;</p>",
+      "records": []
+    }
+  },
+  {
+    "name": "phrasing_hole",
+    "input": {
+      "segments": [
+        "<p>",
+        "</p>"
+      ],
+      "types": [
+        "Html[Phrasing]"
+      ],
+      "values": [
+        "<em>safe</em>"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Phrasing]) Html[Flow] {\n  return ```html\n    <p>${v0}</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<p><em>safe</em></p>",
+      "records": []
+    }
+  },
+  {
+    "name": "flow_hole",
+    "input": {
+      "segments": [
+        "<div>",
+        "</div>"
+      ],
+      "types": [
+        "Html[Flow]"
+      ],
+      "values": [
+        "<p>safe</p>"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Flow]) Html[Flow] {\n  return ```html\n    <div>${v0}</div>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<div><p>safe</p></div>",
+      "records": []
+    }
+  },
+  {
+    "name": "body_hole",
+    "input": {
+      "segments": [
+        "<main>",
+        "</main>"
+      ],
+      "types": [
+        "Html[Body]"
+      ],
+      "values": [
+        "<form></form>"
+      ],
+      "category": "Body",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Body]) Html[Body] {\n  return ```html\n    <main>${v0}</main>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<main><form></form></main>",
+      "records": []
+    }
+  },
+  {
+    "name": "items_hole",
+    "input": {
+      "segments": [
+        "<ul>",
+        "</ul>"
+      ],
+      "types": [
+        "List[Html[Items]]"
+      ],
+      "values": [
+        [
+          "<li>one</li>",
+          "<li>two</li>"
+        ]
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: List[Html[Items]]) Html[Flow] {\n  return ```html\n    <ul>${v0}</ul>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<ul><li>one</li><li>two</li></ul>",
+      "records": []
+    }
+  },
+  {
+    "name": "rows_hole",
+    "input": {
+      "segments": [
+        "<table><tbody>",
+        "</tbody></table>"
+      ],
+      "types": [
+        "Html[Rows]"
+      ],
+      "values": [
+        "<tr><td>safe</td></tr>"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Rows]) Html[Flow] {\n  return ```html\n    <table><tbody>${v0}</tbody></table>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<table><tbody><tr><td>safe</td></tr></tbody></table>",
+      "records": []
+    }
+  },
+  {
+    "name": "csrf_hole",
+    "input": {
+      "segments": [
+        "<form>",
+        "</form>"
+      ],
+      "types": [
+        "CsrfToken"
+      ],
+      "values": [
+        "<token&\""
+      ],
+      "category": "Body",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: CsrfToken) Html[Body] {\n  return ```html\n    <form>${v0}</form>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<form><input type=\"hidden\" name=\"_csrf\" value=\"&lt;token&amp;&quot;\"></form>",
+      "records": []
+    }
+  },
+  {
+    "name": "safe_url",
+    "input": {
+      "segments": [
+        "<a href=\"",
+        "\">link</a>"
+      ],
+      "types": [
+        "SafeUrl"
+      ],
+      "values": [
+        "https://example.test/?a=1&b=\"2"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: SafeUrl) Html[Flow] {\n  return ```html\n    <a href=\"${v0}\">link</a>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<a href=\"https://example.test/?a=1&amp;b=&quot;2\">link</a>",
+      "records": []
+    }
+  },
+  {
+    "name": "static_entity_boundary",
+    "input": {
+      "segments": [
+        "<p>&",
+        ";</p>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "lt"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <p>&${v0};</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<p>&amp;lt;</p>",
+      "records": []
+    }
+  },
+  {
+    "name": "attribute_entity_boundary",
+    "input": {
+      "segments": [
+        "<input value=\"&",
+        ";\">"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "quot"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <input value=\"&${v0};\">\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<input value=\"&amp;quot;\">",
+      "records": []
+    }
+  },
+  {
+    "name": "pre_leading_lf",
+    "input": {
+      "segments": [
+        "<pre>",
+        "</pre>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "\nx"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <pre>${v0}</pre>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<pre>\n\nx</pre>",
+      "records": []
+    }
+  },
+  {
+    "name": "pre_static_reference",
+    "input": {
+      "segments": [
+        "<pre>&#10;x</pre>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <pre>&#10;x</pre>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<pre>\n\nx</pre>",
+      "records": []
+    }
+  },
+  {
+    "name": "pre_list_leading_empty",
+    "input": {
+      "segments": [
+        "<pre>",
+        "</pre>"
+      ],
+      "types": [
+        "List[String]"
+      ],
+      "values": [
+        [
+          "",
+          "\nx"
+        ]
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: List[String]) Html[Flow] {\n  return ```html\n    <pre>${v0}</pre>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<pre>\n\nx</pre>",
+      "records": []
+    }
+  },
+  {
+    "name": "textarea_leading_lf",
+    "input": {
+      "segments": [
+        "<textarea>",
+        "</textarea>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "\n</textarea><script>x</script>"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <textarea>${v0}</textarea>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<textarea>\n\n&lt;/textarea&gt;&lt;script&gt;x&lt;/script&gt;</textarea>",
+      "records": []
+    }
+  },
+  {
+    "name": "static_text_entities",
+    "input": {
+      "segments": [
+        "<p>&copy; &#x1F600; &notanentity;</p>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <p>&copy; &#x1F600; &notanentity;</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<p>© 😀 ¬anentity;</p>",
+      "records": []
+    }
+  },
+  {
+    "name": "static_attr_entities",
+    "input": {
+      "segments": [
+        "<input value=\"&quot; &amp; &apos;\">"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <input value=\"&quot; &amp; &apos;\">\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<input value=\"&quot; &amp; &#39;\">",
+      "records": []
+    }
+  },
+  {
+    "name": "quoted_equals",
+    "input": {
+      "segments": [
+        "<input value=\"a=b<c`d\">"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <input value=\"a=b<c`d\">\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<input value=\"a=b&lt;c`d\">",
+      "records": []
+    }
+  },
+  {
+    "name": "unclosed",
+    "input": {
+      "segments": [
+        "<div>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <div>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 5,
+      "line": 5,
+      "column": 10,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 10,
+          "message": "unclosed element <div>",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "misnested",
+    "input": {
+      "segments": [
+        "<div><span></div></span>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <div><span></div></span>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 11,
+      "line": 5,
+      "column": 16,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 16,
+          "message": "stray or mis-nested end tag",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "stray_end",
+    "input": {
+      "segments": [
+        "</p>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    </p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 0,
+      "line": 5,
+      "column": 5,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 5,
+          "message": "stray or mis-nested end tag",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate_attribute",
+    "input": {
+      "segments": [
+        "<input value=\"x\" value=\"y\">"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <input value=\"x\" value=\"y\">\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 17,
+      "line": 5,
+      "column": 22,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 22,
+          "message": "duplicate attribute",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "foreign_element",
+    "input": {
+      "segments": [
+        "<svg></svg>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <svg></svg>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 0,
+      "line": 5,
+      "column": 5,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 5,
+          "message": "<svg> is outside the v0.4 element set",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "script_element",
+    "input": {
+      "segments": [
+        "<script>alert(1)</script>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <script>alert(1)</script>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 0,
+      "line": 5,
+      "column": 5,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 5,
+          "message": "<script> is outside the v0.4 element set",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "div_in_span",
+    "input": {
+      "segments": [
+        "<span><div>x</div></span>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <span><div>x</div></span>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 6,
+      "line": 5,
+      "column": 11,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 11,
+          "message": "<div> is not admitted by span",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "div_in_p",
+    "input": {
+      "segments": [
+        "<p><div>x</div></p>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <p><div>x</div></p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 3,
+      "line": 5,
+      "column": 8,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 8,
+          "message": "<div> is not admitted by p",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "row_in_body",
+    "input": {
+      "segments": [
+        "<tr><td>x</td></tr>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <tr><td>x</td></tr>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 0,
+      "line": 5,
+      "column": 5,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 5,
+          "message": "<tr> is not admitted by Flow",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "row_without_tbody",
+    "input": {
+      "segments": [
+        "<table><tr><td>x</td></tr></table>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <table><tr><td>x</td></tr></table>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 7,
+      "line": 5,
+      "column": 12,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 12,
+          "message": "<tr> is not admitted by table",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "text_in_table",
+    "input": {
+      "segments": [
+        "<table>x</table>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <table>x</table>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 7,
+      "line": 5,
+      "column": 12,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 12,
+          "message": "this content model admits no non-whitespace text",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "text_in_ul",
+    "input": {
+      "segments": [
+        "<ul>x</ul>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <ul>x</ul>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 4,
+      "line": 5,
+      "column": 9,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 9,
+          "message": "this content model admits no non-whitespace text",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "nested_anchor",
+    "input": {
+      "segments": [
+        "<a><span><a>x</a></span></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <a><span><a>x</a></span></a>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 9,
+      "line": 5,
+      "column": 14,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 14,
+          "message": "<a> cannot nest inside itself",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "nested_button",
+    "input": {
+      "segments": [
+        "<button><span><button>x</button></span></button>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <button><span><button>x</button></span></button>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 14,
+      "line": 5,
+      "column": 19,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 19,
+          "message": "<button> cannot nest inside itself",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "nested_form",
+    "input": {
+      "segments": [
+        "<form><div><form></form></div></form>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Body",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Body] {\n  return ```html\n    <form><div><form></form></div></form>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 11,
+      "line": 5,
+      "column": 16,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 16,
+          "message": "a form requires Body and cannot be nested in a form",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "form_in_flow",
+    "input": {
+      "segments": [
+        "<form></form>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <form></form>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 0,
+      "line": 5,
+      "column": 5,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 5,
+          "message": "<form> is not admitted by Flow",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "body_under_form",
+    "input": {
+      "segments": [
+        "<form>",
+        "</form>"
+      ],
+      "types": [
+        "Html[Body]"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Body",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Body]) Html[Body] {\n  return ```html\n    <form>${v0}</form>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 6,
+      "line": 5,
+      "column": 11,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 5,
+          "column": 11,
+          "message": "Html[Body] is not insertion-stable in this content model",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "flow_under_p",
+    "input": {
+      "segments": [
+        "<p>",
+        "</p>"
+      ],
+      "types": [
+        "Html[Flow]"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Flow]) Html[Flow] {\n  return ```html\n    <p>${v0}</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 3,
+      "line": 5,
+      "column": 8,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 5,
+          "column": 8,
+          "message": "Html[Flow] is not insertion-stable in this content model",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "fragment_under_anchor",
+    "input": {
+      "segments": [
+        "<a>",
+        "</a>"
+      ],
+      "types": [
+        "Html[Phrasing]"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Phrasing]) Html[Flow] {\n  return ```html\n    <a>${v0}</a>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 3,
+      "line": 5,
+      "column": 8,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 5,
+          "column": 8,
+          "message": "Html[Phrasing] is not insertion-stable in this content model",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "fragment_under_button",
+    "input": {
+      "segments": [
+        "<button>",
+        "</button>"
+      ],
+      "types": [
+        "Html[Phrasing]"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Phrasing]) Html[Flow] {\n  return ```html\n    <button>${v0}</button>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 8,
+      "line": 5,
+      "column": 13,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 5,
+          "column": 13,
+          "message": "Html[Phrasing] is not insertion-stable in this content model",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "flow_under_ul",
+    "input": {
+      "segments": [
+        "<ul>",
+        "</ul>"
+      ],
+      "types": [
+        "Html[Flow]"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Flow]) Html[Flow] {\n  return ```html\n    <ul>${v0}</ul>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 4,
+      "line": 5,
+      "column": 9,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 5,
+          "column": 9,
+          "message": "Html[Flow] is not insertion-stable in this content model",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "text_hole_in_ul",
+    "input": {
+      "segments": [
+        "<ul>",
+        "</ul>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <ul>${v0}</ul>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 4,
+      "line": 5,
+      "column": 9,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 9,
+          "message": "this element admits no text hole",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "text_hole_in_table",
+    "input": {
+      "segments": [
+        "<table>",
+        "</table>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <table>${v0}</table>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 7,
+      "line": 5,
+      "column": 12,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 12,
+          "message": "this element admits no text hole",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "text_hole_in_select",
+    "input": {
+      "segments": [
+        "<select>",
+        "</select>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <select>${v0}</select>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 8,
+      "line": 5,
+      "column": 13,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 13,
+          "message": "this element admits no text hole",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "fragment_in_textarea",
+    "input": {
+      "segments": [
+        "<textarea>",
+        "</textarea>"
+      ],
+      "types": [
+        "Html[Phrasing]"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Phrasing]) Html[Flow] {\n  return ```html\n    <textarea>${v0}</textarea>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 10,
+      "line": 5,
+      "column": 15,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 5,
+          "column": 15,
+          "message": "Html[Phrasing] is not insertion-stable in this content model",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_tag",
+    "input": {
+      "segments": [
+        "<",
+        "></x>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "x"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <${v0}></x>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 1,
+      "line": 5,
+      "column": 6,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 6,
+          "message": "a hole cannot form a tag or attribute name",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_attribute_name",
+    "input": {
+      "segments": [
+        "<input ",
+        "=\"x\">"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "value"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <input ${v0}=\"x\">\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 7,
+      "line": 5,
+      "column": 12,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 12,
+          "message": "a hole cannot form a tag or attribute name",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_comment",
+    "input": {
+      "segments": [
+        "<!-- ",
+        " -->"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "x"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <!-- ${v0} -->\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 5,
+      "line": 5,
+      "column": 10,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 10,
+          "message": "a hole cannot occur in a comment",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_script",
+    "input": {
+      "segments": [
+        "<script>",
+        "</script>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "x"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <script>${v0}</script>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 8,
+      "line": 5,
+      "column": 13,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 13,
+          "message": "a hole cannot occur in script or style",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_style",
+    "input": {
+      "segments": [
+        "<style>",
+        "</style>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "x"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <style>${v0}</style>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 7,
+      "line": 5,
+      "column": 12,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 12,
+          "message": "a hole cannot occur in script or style",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_native_event",
+    "input": {
+      "segments": [
+        "<button onclick=\"",
+        "\">x</button>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "x"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <button onclick=\"${v0}\">x</button>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 17,
+      "line": 5,
+      "column": 22,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 22,
+          "message": "a hole cannot occur in a script or style attribute",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_css_attribute",
+    "input": {
+      "segments": [
+        "<p style=\"",
+        "\">x</p>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "x"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <p style=\"${v0}\">x</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 10,
+      "line": 5,
+      "column": 15,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 15,
+          "message": "a hole cannot occur in a script or style attribute",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "partial_unquoted",
+    "input": {
+      "segments": [
+        "<input value=prefix",
+        ">"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "x"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <input value=prefix${v0}>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 13,
+      "line": 5,
+      "column": 18,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 18,
+          "message": "an unquoted hole must be the whole attribute value",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "string_url",
+    "input": {
+      "segments": [
+        "<a href=\"",
+        "\">x</a>"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "/"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <a href=\"${v0}\">x</a>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 9,
+      "line": 5,
+      "column": 14,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 5,
+          "column": 14,
+          "message": "a URL attribute hole must be one SafeUrl value",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "partial_safe_url",
+    "input": {
+      "segments": [
+        "<a href=\"javascript:",
+        "\">x</a>"
+      ],
+      "types": [
+        "SafeUrl"
+      ],
+      "values": [
+        "/"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: SafeUrl) Html[Flow] {\n  return ```html\n    <a href=\"javascript:${v0}\">x</a>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-003"
+      ],
+      "offset": 9,
+      "line": 5,
+      "column": 14,
+      "records": [
+        {
+          "code": "E-EMB-003",
+          "line": 5,
+          "column": 14,
+          "message": "a SafeUrl hole must be the whole URL attribute value",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "javascript_url",
+    "input": {
+      "segments": [
+        "<a href=\"javascript:alert(1)\">x</a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <a href=\"javascript:alert(1)\">x</a>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 9,
+      "line": 5,
+      "column": 14,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 14,
+          "message": "unsafe literal URL scheme",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "encoded_javascript_url",
+    "input": {
+      "segments": [
+        "<a href=\"java&#x09;script:alert(1)\">x</a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <a href=\"java&#x09;script:alert(1)\">x</a>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 9,
+      "line": 5,
+      "column": 14,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 14,
+          "message": "unsafe literal URL scheme",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "data_url",
+    "input": {
+      "segments": [
+        "<img src=\"data:text/html,x\">"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <img src=\"data:text/html,x\">\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 10,
+      "line": 5,
+      "column": 15,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 15,
+          "message": "unsafe literal URL scheme",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "attribute_fragment",
+    "input": {
+      "segments": [
+        "<input value=\"",
+        "\">"
+      ],
+      "types": [
+        "Html[Phrasing]"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Phrasing]) Html[Flow] {\n  return ```html\n    <input value=\"${v0}\">\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 14,
+      "line": 5,
+      "column": 19,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 5,
+          "column": 19,
+          "message": "an attribute hole takes only scalars, strings, optionals and lists of them",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "unsupported_object",
+    "input": {
+      "segments": [
+        "<p>",
+        "</p>"
+      ],
+      "types": [
+        "Account"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nclass Account {}\nfunc example(v0: Account) Html[Flow] {\n  return ```html\n    <p>${v0}</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 3,
+      "line": 6,
+      "column": 8,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 6,
+          "column": 8,
+          "message": "a text hole takes scalars, strings, optionals, lists, a fitting Html category or CsrfToken",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown_category",
+    "input": {
+      "segments": [
+        "<p>x</p>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Unknown",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nclass Other {}\nfunc example() Html[Other] {\n  return ```html\n    <p>x</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 0,
+      "line": 5,
+      "column": 10,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 5,
+          "column": 10,
+          "message": "a block needs an Html category as its expected type",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "ruby_refused",
+    "input": {
+      "segments": [
+        "<ruby><rt><rt>x</rt></rt></ruby>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <ruby><rt><rt>x</rt></rt></ruby>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 0,
+      "line": 5,
+      "column": 5,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 5,
+          "message": "<ruby> is outside the v0.4 element set",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "fragment_under_label",
+    "input": {
+      "segments": [
+        "<label>",
+        "</label>"
+      ],
+      "types": [
+        "Html[Phrasing]"
+      ],
+      "values": [
+        ""
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: Html[Phrasing]) Html[Flow] {\n  return ```html\n    <label>${v0}</label>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 7,
+      "line": 5,
+      "column": 12,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 5,
+          "column": 12,
+          "message": "Html[Phrasing] is not insertion-stable in this content model",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate_summary",
+    "input": {
+      "segments": [
+        "<details><summary>x</summary><summary>y</summary></details>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <details><summary>x</summary><summary>y</summary></details>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 49,
+      "line": 5,
+      "column": 54,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 54,
+          "message": "summary must be the first element, and occur at most once",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "late_summary",
+    "input": {
+      "segments": [
+        "<details><p>x</p><summary>y</summary></details>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <details><p>x</p><summary>y</summary></details>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 37,
+      "line": 5,
+      "column": 42,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 42,
+          "message": "summary must be the first element, and occur at most once",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate_thead",
+    "input": {
+      "segments": [
+        "<table><thead></thead><thead></thead></table>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <table><thead></thead><thead></thead></table>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 37,
+      "line": 5,
+      "column": 42,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 42,
+          "message": "table children must be caption, colgroups, one thead, tbodies and one tfoot, in that order",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "late_caption",
+    "input": {
+      "segments": [
+        "<table><tbody></tbody><caption>x</caption></table>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <table><tbody></tbody><caption>x</caption></table>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 42,
+      "line": 5,
+      "column": 47,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 47,
+          "message": "table children must be caption, colgroups, one thead, tbodies and one tfoot, in that order",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate_legend",
+    "input": {
+      "segments": [
+        "<fieldset><legend>x</legend><legend>y</legend></fieldset>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <fieldset><legend>x</legend><legend>y</legend></fieldset>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 46,
+      "line": 5,
+      "column": 51,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 51,
+          "message": "legend must be the first element, and occur at most once",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "middle_figcaption",
+    "input": {
+      "segments": [
+        "<figure><p>x</p><figcaption>y</figcaption><p>z</p></figure>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html\n    <figure><p>x</p><figcaption>y</figcaption><p>z</p></figure>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "offset": 50,
+      "line": 5,
+      "column": 55,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 5,
+          "column": 55,
+          "message": "figcaption occurs at most once, first or last",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "comments_and_dollars",
+    "input": {
+      "segments": [
+        "<p>$${literal}<!-- keep --> &</p>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example() Html[Flow] {\n  return ```html$$$\n    <p>$${literal}<!-- keep --> &</p>\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<p>$${literal}<!-- keep --> &amp;</p>",
+      "records": []
+    }
+  },
+  {
+    "name": "boolean_attributes_before_value",
+    "input": {
+      "segments": [
+        "<input required disabled title=\"ok\">"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc example() Html[Flow] { return ```html <input required disabled title=\"ok\">``` }\n"
+    },
+    "expect": {
+      "codes": [],
+      "markup": "<input required disabled title=\"ok\">",
+      "records": []
+    }
+  },
+  {
+    "name": "longdesc_string",
+    "input": {
+      "segments": [
+        "<img longdesc=\"",
+        "\">x"
+      ],
+      "types": [
+        "String"
+      ],
+      "values": [
+        "/"
+      ],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow, Phrasing, Items, Rows, Body, SafeUrl }\nimport fortis.http.server { CsrfToken }\nfunc example(v0: String) Html[Flow] {\n  return ```html\n    <img longdesc=\"${v0}\">x\n    ```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "offset": 15,
+      "line": 5,
+      "column": 20,
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 5,
+          "column": 20,
+          "message": "a URL attribute hole must be one SafeUrl value",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "keyword_member_or",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nclass Box {\n  func or(self, other: Int) Int { return other }\n}\nfunc page(box: Box) Html[Flow] => ```html <p>${box.or(1)}</p>```\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "keyword_member_fail",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nclass Box {\n  func fail(self, other: Int) Int { return other }\n}\nfunc page(box: Box) Html[Flow] => ```html <p>${box.fail(1)}</p>```\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "keyword_member_await",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nclass Box {\n  func await(self, other: Int) Int { return other }\n}\nfunc page(box: Box) Html[Flow] => ```html <p>${box.await(1)}</p>```\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "outcome_operator",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page(x: Int?) Html[Flow] => ```html <p>${x or fail}</p>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-SYN-013"
+      ],
+      "records": [
+        {
+          "code": "E-SYN-013",
+          "line": 2,
+          "column": 49,
+          "message": "an interpolated expression may not await or handle an outcome",
+          "fields": {
+            "expected_tokens": [],
+            "found_token": "or"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "await_operator",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <p>${await f()}</p>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-SYN-013"
+      ],
+      "records": [
+        {
+          "code": "E-SYN-013",
+          "line": 2,
+          "column": 40,
+          "message": "an interpolated expression may not await or handle an outcome",
+          "fields": {
+            "expected_tokens": [],
+            "found_token": "await"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "fallible_hole",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nexport error Bad {\n  code: \"demo.bad\"\n}\ntry func boom() Int { fail Bad() }\nfunc page() Html[Flow] => ```html <p>${boom()}</p>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 6,
+          "column": 38,
+          "message": "a text hole takes scalars, strings, optionals, lists, a fitting Html category or CsrfToken",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "async_hole",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nasync func later() Int => 1\nfunc page() Html[Flow] => ```html <p>${later()}</p>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 3,
+          "column": 38,
+          "message": "a text hole takes scalars, strings, optionals, lists, a fitting Html category or CsrfToken",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_a_direct",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><a href=\"/y\">go</a></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><a href=\"/y\">go</a></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 48,
+      "offset": 13,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 48,
+          "message": "<a> cannot nest inside itself",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_a_deep",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><span><a href=\"/y\">go</a></span></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><span><a href=\"/y\">go</a></span></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 54,
+      "offset": 19,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 54,
+          "message": "<a> cannot nest inside itself",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_button_direct",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><button type=\"button\">go</button></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><button type=\"button\">go</button></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 48,
+      "offset": 13,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 48,
+          "message": "an anchor cannot contain interactive content",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_button_deep",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><span><button type=\"button\">go</button></span></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><span><button type=\"button\">go</button></span></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 54,
+      "offset": 19,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 54,
+          "message": "an anchor cannot contain interactive content",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_input_direct",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><input name=\"q\"></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><input name=\"q\"></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 48,
+      "offset": 13,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 48,
+          "message": "an anchor cannot contain interactive content",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_input_deep",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><span><input name=\"q\"></span></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><span><input name=\"q\"></span></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 54,
+      "offset": 19,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 54,
+          "message": "an anchor cannot contain interactive content",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_select_direct",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><select><option>one</option></select></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><select><option>one</option></select></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 48,
+      "offset": 13,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 48,
+          "message": "an anchor cannot contain interactive content",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_select_deep",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><span><select><option>one</option></select></span></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><span><select><option>one</option></select></span></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 54,
+      "offset": 19,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 54,
+          "message": "an anchor cannot contain interactive content",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_textarea_direct",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><textarea>text</textarea></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><textarea>text</textarea></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 48,
+      "offset": 13,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 48,
+          "message": "an anchor cannot contain interactive content",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_textarea_deep",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><span><textarea>text</textarea></span></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><span><textarea>text</textarea></span></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 54,
+      "offset": 19,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 54,
+          "message": "an anchor cannot contain interactive content",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_details_direct",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><details><summary>more</summary></details></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><details><summary>more</summary></details></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 48,
+      "offset": 13,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 48,
+          "message": "<details> is not admitted by a",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_details_deep",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><span><details><summary>more</summary></details></span></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><span><details><summary>more</summary></details></span></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 54,
+      "offset": 19,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 54,
+          "message": "<details> is not admitted by span",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_label_direct",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><label>name <input name=\"q\"></label></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><label>name <input name=\"q\"></label></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 48,
+      "offset": 13,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 48,
+          "message": "an anchor cannot contain interactive content",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "anchor_label_deep",
+    "input": {
+      "segments": [
+        "<a href=\"/x\"><span><label>name <input name=\"q\"></label></span></a>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <a href=\"/x\"><span><label>name <input name=\"q\"></label></span></a>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-002"
+      ],
+      "line": 2,
+      "column": 54,
+      "offset": 19,
+      "records": [
+        {
+          "code": "E-EMB-002",
+          "line": 2,
+          "column": 54,
+          "message": "an anchor cannot contain interactive content",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "label_own_control",
+    "input": {
+      "segments": [
+        "<label>name <input name=\"q\"></label>"
+      ],
+      "types": [],
+      "values": [],
+      "category": "Flow",
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```html <label>name <input name=\"q\"></label>```\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": [],
+      "markup": "<label>name <input name=\"q\"></label>"
+    }
+  },
+  {
+    "name": "unimported_binding",
+    "input": {
+      "source": "func page() { discard ```html <p>x</p>``` }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-001"
+      ],
+      "records": [
+        {
+          "code": "E-EMB-001",
+          "line": 1,
+          "column": 23,
+          "message": "block tag `html` names no imported binding; import fortis.web.ssr for html",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "other_binding",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Html[Flow] => ```other <p>x</p>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-001"
+      ],
+      "records": [
+        {
+          "code": "E-EMB-001",
+          "line": 2,
+          "column": 27,
+          "message": "block tag `other` names no imported binding; import fortis.web.ssr for html",
+          "fields": {
+            "binding": "other",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "wrong_expected_type",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc page() Int => ```html <p>x</p>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 2,
+          "column": 20,
+          "message": "a block needs an Html category as its expected type",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "guide_url_record",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\n\nfunc link(url: String) Html[Flow] {\n  return ```html <a href=\"${url}\">link</a>```\n}\nfunc main() {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 4,
+          "column": 27,
+          "message": "a URL attribute hole must be one SafeUrl value",
+          "fields": {
+            "binding": "html",
+            "context": "html block"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "syntax_untagged",
+    "input": {
+      "source": "func page() => ``` x```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-SYN-010"
+      ],
+      "records": [
+        {
+          "code": "E-SYN-010",
+          "line": 1,
+          "column": 16,
+          "message": "expected a block tag",
+          "fields": {
+            "expected_tokens": [],
+            "found_token": ""
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "syntax_unclosed",
+    "input": {
+      "source": "func page() => ```html\n"
+    },
+    "expect": {
+      "codes": [
+        "E-SYN-010"
+      ],
+      "records": [
+        {
+          "code": "E-SYN-010",
+          "line": 1,
+          "column": 16,
+          "message": "unclosed block",
+          "fields": {
+            "expected_tokens": [],
+            "found_token": ""
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "syntax_margin",
+    "input": {
+      "source": "func page() => ```html\n x\n  ```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-SYN-011"
+      ],
+      "records": [
+        {
+          "code": "E-SYN-011",
+          "line": 2,
+          "column": 1,
+          "message": "text does not start with the closing fence margin",
+          "fields": {
+            "expected_tokens": [],
+            "found_token": ""
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "syntax_mark",
+    "input": {
+      "source": "func page() => ```html$ x```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-SYN-012"
+      ],
+      "records": [
+        {
+          "code": "E-SYN-012",
+          "line": 1,
+          "column": 23,
+          "message": "a hole mark needs at least two dollar signs",
+          "fields": {
+            "expected_tokens": [],
+            "found_token": ""
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "syntax_empty_hole",
+    "input": {
+      "source": "func page() => ```html ${}```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-SYN-013"
+      ],
+      "records": [
+        {
+          "code": "E-SYN-013",
+          "line": 1,
+          "column": 26,
+          "message": "a block hole needs an expression",
+          "fields": {
+            "expected_tokens": [],
+            "found_token": ""
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "closure_obligation_is_retained",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow, SafeUrl }\n\nexport error Bad {\n  code: \"demo.bad\"\n}\ntry func boom() Int {\n  fail Bad()\n}\n\nfunc page() Html[Flow] => ```html <p>${(fn(ignored: Outcome[Int]) String => \"ok\")(boom())}</p>```\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ],
+      "records": [
+        {
+          "code": "E-OBL-001",
+          "line": 10,
+          "column": 83,
+          "message": "the linear value passed to `p0` is only loaned for the call and dropped afterwards; the parameter must be `owned`",
+          "fields": {
+            "obligation_origin": "10:83",
+            "unconsumed_path": "argument p0"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_effect_fail",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nerror Bad {\n  code: \"demo.bad\"\n}\ntry func page(flag: Bool) Html[Flow] {\n  if flag { fail Bad() }\n  return ```html <p>${fail Bad()}</p>```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 7,
+          "column": 23,
+          "message": "a block hole is infallible and non-suspending",
+          "fields": {
+            "context": "html block",
+            "binding": "html"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_effect_branch",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nerror Bad {\n  code: \"demo.bad\"\n}\ntry func page(flag: Bool) Html[Flow] {\n  if flag { fail Bad() }\n  return ```html <p>${if flag { give 1 } else { fail Bad() }}</p>```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 7,
+          "column": 23,
+          "message": "a block hole is infallible and non-suspending",
+          "fields": {
+            "context": "html block",
+            "binding": "html"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_effect_string",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nerror Bad {\n  code: \"demo.bad\"\n}\ntry func page(flag: Bool) Html[Flow] {\n  if flag { fail Bad() }\n  return ```html <p>${\"x${if flag { give 1 } else { fail Bad() }}\"}</p>```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040",
+        "E-EMB-004"
+      ],
+      "records": [
+        {
+          "code": "E-TYP-040",
+          "line": 7,
+          "column": 23,
+          "message": "interpolated `if flag { give 1 } else { fail Bad() }` may fail: an interpolated expression is evaluated once, in order, and is neither fallible nor suspending (3.6)",
+          "fields": {
+            "actual_type": "fail",
+            "expected_type": "an infallible, non-suspending expression",
+            "primary_span": "${if flag { give 1 } else { fail Bad() }}"
+          }
+        },
+        {
+          "code": "E-EMB-004",
+          "line": 7,
+          "column": 23,
+          "message": "a block hole is infallible and non-suspending",
+          "fields": {
+            "context": "html block",
+            "binding": "html"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_effect_attribute",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nerror Bad {\n  code: \"demo.bad\"\n}\ntry func page(flag: Bool) Html[Flow] {\n  if flag { fail Bad() }\n  return ```html <p title=\"${fail Bad()}\">x</p>```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 7,
+          "column": 30,
+          "message": "a block hole is infallible and non-suspending",
+          "fields": {
+            "context": "html block",
+            "binding": "html"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_effect_two_blocks",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nerror Bad {\n  code: \"demo.bad\"\n}\ntry func page() Html[Flow] {\n  let bad = ```html <p>${fail Bad()}</p>```\n  return ```html <p>${fail Bad()}</p>```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004",
+        "E-EMB-004"
+      ],
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 6,
+          "column": 26,
+          "message": "a block hole is infallible and non-suspending",
+          "fields": {
+            "context": "html block",
+            "binding": "html"
+          }
+        },
+        {
+          "code": "E-EMB-004",
+          "line": 7,
+          "column": 23,
+          "message": "a block hole is infallible and non-suspending",
+          "fields": {
+            "context": "html block",
+            "binding": "html"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_effect_only_failure",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nerror Bad {\n  code: \"demo.bad\"\n}\ntry func page() Html[Flow] {\n  return ```html <p>${fail Bad()}</p>```\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EMB-004"
+      ],
+      "records": [
+        {
+          "code": "E-EMB-004",
+          "line": 6,
+          "column": 23,
+          "message": "a block hole is infallible and non-suspending",
+          "fields": {
+            "context": "html block",
+            "binding": "html"
+          }
+        }
+      ]
+    }
+  }
+]

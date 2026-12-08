@@ -1,0 +1,53 @@
+// execute: stopped|0|0|1|data.busy
+// requires: runtime
+import fortis.data
+import fortis.data { Busy }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+import fortis.data { Db }
+export error Stop {
+  code: "model.stop"
+}
+export model Item { table: "items"
+  key id: Int
+  name: String
+}
+try func abandon(db: Db) Int {
+  let mut tx = db.transaction() or fail
+  let row = Item.create(editable tx, id: 1, name: "abandoned") or fail
+  fail Stop()
+}
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "abandon.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  abandon(db) catch e {
+    match move e {
+      is Stop => console.print("stopped")
+      otherwise(other) => fail move other
+    }
+    recover 0
+  }
+  let observed1 = Item.where().count(db) or fail
+  console.print("${observed1}")
+  let mut rolled = db.transaction() or fail
+  let row = Item.create(editable rolled, id: 2, name: "rolled back") or fail
+  move rolled.rollback()
+  let observed2 = Item.where().count(db) or fail
+  console.print("${observed2}")
+  let mut committed = db.transaction() or fail
+  let saved = Item.create(editable committed, id: 3, name: "committed") or fail
+  move committed.commit() or fail
+  let observed3 = Item.where().count(db) or fail
+  console.print("${observed3}")
+  let tx = db.transaction() or fail
+  let busy = Item.find(db, 3) catch e {
+    recover match move e {
+      is Busy(message: detail) => { console.print("data.busy")
+        give null }
+      otherwise(other) => fail move other
+    }
+  }
+  move tx.rollback()
+}

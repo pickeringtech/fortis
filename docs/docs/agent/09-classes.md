@@ -32,14 +32,19 @@
 - `derive Default` on a class gives `Name.default()`, no arguments: each field at its initialiser, a field without
   one at its type's default (`false`, `0`, empty, `null`, a class's own derived default, the `default()` of a type
   that implements `Default`, a newtype's representation's); a field with neither is `E-TYP-090` (a class without
-  `Default`, a capability, `Int<1..10>`, an `Array`, `FixedList`, `FixedMap` or `OrderedMap`, also behind a
-  newtype, a type parameter `T`). On an enum it is `E-TYP-090`: the enum `implements Default` and its `default()`
-  returns the variant. Use it instead of a hand-written `create()` that sets every field empty (LR 6.10, LR 9.2,
-  X-345).
+  `Default`, a capability, `Int<1..10>`, an `Array` or `OrderedMap`, also behind a newtype, a type parameter
+  `T`); a `FixedList` or `FixedMap` field is empty at its type's capacity (X-1178). On an enum it is `E-TYP-090`:
+  the enum `implements Default` and its `default()` returns the variant. Use it instead of a hand-written
+  `create()` that sets every field empty (LR 6.10, LR 9.2, X-345).
 - Receivers: `self` (read; call `v.m()`), `editable self` (exclusive; call `p.m()` on a `let mut` binding, an
   `editable` parameter or the method's own `editable self`, as `self.items.push(x)`; elsewhere `E-OWN-001`, LR 7.5), `owned self` (call
   `move p.m()`); fields as `self.field`; associated constants `const c = …` read as `Name.c` (LR 9.3). Older code
   writes `editable p.m()`, which stays accepted.
+- An associated constant of a class or an enum is a constant like a module's: typed as written or by its
+  initialiser, folded to its value in its module's constant expressions, private unless `export`. Read it only
+  as `Name.c`: `value.c` and `self.c` are `E-NAM-001`, corrected to `Name.c`. A constant whose initialiser
+  reaches back to it (`const a: Int = Box.b`, `const b: Int = Box.a`) is `E-TYP-040` (LR 5.1, LR 9.3; X-1317,
+  X-1318).
 - A `pure` method may write through `editable self` (its footprint), nothing else (LR 9.3).
 - `cleanup(editable self)` runs at destruction before fields drop; not `try`, not `async`, not callable; its
   effects join every function that may drop the type (LR 9.4).
@@ -112,6 +117,9 @@
 | E-TYP-050 | constructor call missing a field with no default and no spread source | pass the field | LR 9.2 |
 | E-OBL-007 | `...move p` would drop a linear field the target lacks | consume the field first (destructure), or give the target a field for it | LR 9.2 |
 | E-TYP-040 | `cleanup` called directly | let destruction run it; expose an explicit method for fallible finalisation | LR 9.4 |
+| E-NAM-001 | an associated constant read through a value (`box.limit`, `self.limit`) | read it through its type, `Box.limit` (the record's correction) | LR 9.3 |
+| E-TYP-040 | a constant whose initialiser reaches back to it, in any module (`const a: Int = Box.b` with `const b: Int = Box.a`) | build one of them from neither | LR 5.1, LR 9.3 |
+| E-NAM-004 | an associated constant without `export` read from another module | `export const c = …`, or keep the read in the type's module | LR 4.4 |
 | E-TYP-080 | missing member, incompatible signature (a dropped `pure`, an added `try`), an associated constant of another type, unmet `requires` (by identity and type arguments), an unmet interface `where` at an implementation, unmet mixin requirement | provide the member with the interface's exact contract | LR 9.5 |
 | E-TYP-060 | interface requirement cycle | break the cycle | LR 9.5 |
 | E-TYP-171 | an `implement` block whose target is not a non-generic class or enum the program declares: a core type, a newtype, an optional, a generic class or enum (X-180) | wrap the value in a class the program declares and implement for that, or list the interface in the type's own `implements` | LR 9.5 |
@@ -347,6 +355,36 @@ test "cell" {
     let c = Cell(value: 1)
     expect c.value == 1
   }
+}
+```
+
+### E-NAM-001: an associated constant read through a value (LR 9.3)
+
+```fortis
+// reject: E-NAM-001
+class Gauge {
+  export level: Int<0..100>
+  const limit: Int<0..100> = 90
+
+  pure func over(self) Bool => self.level > self.limit       // reject: E-NAM-001
+}
+
+test "gauge" {
+  expect Gauge(level: 95).over()
+}
+```
+
+```fortis
+// accept
+class Gauge {
+  export level: Int<0..100>
+  const limit: Int<0..100> = 90
+
+  pure func over(self) Bool => self.level > Gauge.limit
+}
+
+test "gauge" {
+  expect Gauge(level: 95).over()
 }
 ```
 

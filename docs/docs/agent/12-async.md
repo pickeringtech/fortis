@@ -3,12 +3,9 @@
 <!-- covers: LR 12 -->
 *Agent mode. Human mode: [Cleanup, async and concurrency](../guide/12-async.md). Source of truth: LR 12.*
 
-> Preview: async, cancellation, scopes and sharing (LR 12.3, 12.4, 12.5, 12.6 and 12.7) arrive in v0.7. `defer` and destruction order (LR 12.1, 12.2) are in v0.0.1.
 
-The v0.2 checker already checks deferred future effects and contract-supplied `async`. Creating a static future
-charges its arguments now; polling and destruction carry their own effects through bindings, joins and returns.
-See [Effects and contracts](11-effects.md) for the checked examples (LR 11.3, LR 11.5, X-760, X-764). This does
-not bring the wider concurrency release forward.
+Creating a future evaluates its arguments now; polling and destruction carry their own effects through
+bindings, joins and returns. See [Effects and contracts](11-effects.md) (LR 11.3, LR 11.5).
 
 ## Rules
 
@@ -55,8 +52,21 @@ At every block exit, including cancellation and `or fail`:
   closure whose environment's destruction may block become a `dynamic fn` (LR 11.3, X-881). Destroy it in
   synchronous code, or keep the concrete type. So an `async` function may own any `dynamic I` or `dynamic fn`.
 - A future holds its arguments' loans (LR 7.3).
+- A synchronous call that may reach `checkpoint()` is also checked as a cancellation point, transitively.
+  Opaque callbacks and dynamic methods may cancel even when `pure`; a known target keeps its summary.
+  Constructing a cold async future does not execute it (LR 12.4).
 - Cancellation points: `await` (cooperative); `await` and `checkpoint()` (parallel and blocking pools). Cancellation
   is not a failure: not catchable, recoverable or matchable.
+- Native `launchBlocking` work whose captures are owned (`copy`, `move`) and hold plain data, as does its result,
+  runs on OS threads, one checkpoint to the next at its task's turn; output and traces keep the logical order.
+  Work holding `Shared`, `Weak`, `Mutex`, `dynamic` or a function value, or capturing a failure or a value with a
+  `cleanup`, runs on the scheduler's thread. Work run
+  early while the scheduler waits on its sibling is speculative: cancelled at its turn, or never started, its
+  output, records and ending are dropped and it ends as on the interpreter; its calls, file writes and changes to
+  shared values stay done (LR 12.4, 12.5; X-1251 to X-1253, X-1321, D-1526).
+- The interpreter and the VM run blocking work one task at a time, deterministically; only native code overlaps it.
+  Evidence: `examples/showcase/v1.0.0-prices` (three blocking client calls; natively each scripted supplier answers
+  only once all three requests are in flight) prints the same lines on every backend (LR 12.5).
 - No linear value live across a cancellation point unless it implements `Abandonable`
   (`func abandon(owned self)`: synchronous, non-failing, non-suspending). An `Abandonable` local may also be
   live at `or fail` (the unwind abandons it); a normal exit must still consume it. `Task` implements it.
@@ -68,16 +78,26 @@ At every block exit, including cancellation and `or fail`:
 |---|---|---|
 | `s.launch(f)` → `Task[T]` | same cooperative executor and thread | may borrow any binding declared in or before the scope |
 | `s.launchParallel(f)` → `Task[T]` | CPU worker pool | `Shareable`, no loans; cancellation at `await` and `checkpoint()` |
-| `s.launchBlocking(work)` → `Task[T]` | bounded blocking pool | `work: fn once() T`, `Shareable` environment; the only place `block` is allowed in async code; cancellation at `checkpoint()` |
-| `s.detach(move task, supervisor)` | — | moves the join obligation to a `Supervisor`; removes the task from the scope |
+| `s.launchBlocking(work)` → `Task[T]` | bounded blocking pool: OS threads natively, the scheduler's thread on the interpreter and the VM (LR 12.5; D-1526) | `work: fn once() T`, `Shareable` environment; the only place `block` is allowed in async code; cancellation at `checkpoint()` |
+| `s.detach(move task, supervisor)` | — | moves the join obligation to a `Supervisor`; removes the task from the scope, so its future holds no loan but of a capability (`E-ASY-003`, D-1123); takes the task where it is launched: `s.launch(call(…))` or `s.launchBlocking(fn once[…] …)` written there, or `move t` of an immutable `let t` one initialised on `s`, else `E-ASY-003` (X-956) |
 | `join(a, b)` → `(A, B)` | polled inside the parent | consumes both futures; loans allowed; never returns early; failures stay in the tuple |
 
-A `Task` is awaited inside its scope or detached. A scope exiting by `fail`, `return`, `break` or cancellation
-cancels and joins its running tasks before its deferred blocks run; results never awaited are consumed by the
+A `Task` is awaited inside its scope, detached or abandoned. `fail` or cancellation may leave a scope holding a
+`Task`; `return`, `break`, `continue` or the block's end must consume each one first (`E-OBL-001`). Any exit cancels and joins
+the scope's running tasks before its deferred blocks run; results never awaited are consumed by the
 scope (a failure inside one is reported, labelled as abandoned by the scope) (LR 12.5).
 
 `TaskCompletion[T]` = `Completed(value: T)` | `Cancelled(reason: Cancellation)` | `Defect(info: TaskDefect)`;
 observed only by the supervisor of a detached task; linear when `T` is; consumed with `match` (LR 12.6).
+
+The first defect raised terminates its scope tree immediately up to its supervisor. No other task in that
+tree resumes and remaining joins and cleanups do not run; the record keeps the originating task's name
+(LR 10.8, LR 12.5). Cancellation instead unwinds. A cancelled `join` consumes completed results in operand
+order, reports failures as abandoned and destroys owned results, including nested joins. `join(join(a, b), c)`
+returns `((A, B), C)` on success (LR 12.5).
+
+Task names follow the async function through returns and future fields. Async closures use `lambda`, blocking
+work `work`, with `#` and the executor's launch number appended (LR 12.5).
 
 ## Shareable (LR 12.7)
 
@@ -85,6 +105,8 @@ observed only by the supervisor of a detached task; linear when `T` is; consumed
   `FixedList`, `FixedMap` of shareables; classes, enums, tuples and records whose fields are all shareable;
   `Shared[T]`, `Weak[T]`, `Mutex[T]` with `T: Shareable`; `AtomicInt`, `AtomicBool`; `fn` / `fn once` closures
   capturing only `copy`/`move` of shareables; capability values.
+- `Database` is shareable; `Db` and `Tx` are not. A `dynamic I` is shareable only when `I` requires
+  `Shareable`, directly or transitively (LR 12.7).
 - Not shareable: loans and views, `MutexGuard`, `fn mut` closures, `Future`, `Task`, thread-bound resources.
 
 `List.of("a", "b")` would infer `List[StringView]`, a stored loan rejected with `E-OWN-053`; annotate
@@ -92,7 +114,7 @@ observed only by the supervisor of a detached task; linear when `T` is; consumed
 
 Mutation between tasks: `Mutex[T]`. Async: `await m.lock()`; sync: `m.lockBlocking()` (`block`). Both return
 `Outcome[MutexGuard[T]] from mutex`; the guard is an exclusive loan of `T`, not `Shareable`, unlocks when
-destroyed, and cannot cross `await`. Atomics: `AtomicInt`, `AtomicBool` (LR 12.7).
+destroyed, and cannot cross `await`. Atomics: `AtomicInt`, `AtomicBool` (LR 12.7), with the operation-specific orderings below.
 
 ## Diagnostics
 
@@ -102,10 +124,10 @@ destroyed, and cannot cross `await`. Atomics: `AtomicInt`, `AtomicBool` (LR 12.7
 | E-DEF-002 | a place the `defer` names is moved out before an exit | keep it owned until every exit (lend it instead of moving it), or do the deferred work before the move and drop the `defer`; registering the `defer` later does not help, since the place is still moved at the exit | LR 12.1 |
 | E-OWN-052 | a `defer` uses a loan-holding binding of its own block | use the owner (or a parameter), or copy the value into a non-loan binding | LR 12.1 |
 | E-OBL-001 | a future, task or outcome dropped at block exit; an outcome unconsumed inside `defer` | `await` it, launch it, or consume it | LR 6.12, 12.1, 12.3 |
-| E-OBL-005 | a linear value live across `await` whose type is not `Abandonable` | consume it before the `await` (`let v = e or fail`), or pass it into the awaited call | LR 12.4 |
+| E-OBL-005 | a linear value live across `await`, `checkpoint()` or a synchronous call that may reach it, without `Abandonable` | consume it before the `await` (`let v = e or fail`), or pass it into the awaited call | LR 12.4 |
 | E-ASY-001 | a `Task` leaves its scope block (`return`, `give`, assignment to an outer binding) | `await` it inside the scope, or `detach` it to a `Supervisor` | LR 12.3 |
-| E-ASY-002 | a `MutexGuard` live across `await` | end the guard's block before the `await` | LR 12.3 |
-| E-ASY-003 | a pool launch whose future arguments or closure captures include a loan or a non-`Shareable` value | pass owned shareable data (`copy`/`move`); use cooperative `launch` for borrowed data | LR 12.7 |
+| E-ASY-002 | a `MutexGuard`, or a tuple, record, optional, outcome or pattern binding holding one, live across `await` (D-1157) | end the guard's block before the `await` | LR 12.3 |
+| E-ASY-003 | a pool launch whose whole environment, including a bound future or method receiver, includes a loan or a non-`Shareable` value, a detached task whose future holds a loan, or a detached task not taken where it is launched (X-956) | pass owned shareable data (`copy`/`move`, a `Shared` handle by `retain()`); use cooperative `launch` without `detach` for borrowed data | LR 12.5, LR 12.7 |
 | E-EFF-020 | `block` inside an `async` function or anything it calls | `await m.lock()`, or `launchBlocking` | LR 11.1 |
 
 ## Correction patterns
@@ -436,6 +458,151 @@ async func main() {
 }
 ```
 
+
+### Whole environments at pool and detach boundaries (LANG-12-05; LR 12.5, LR 12.7)
+
+A bound future keeps the loans of the call that made it. Move the argument into the future, or use cooperative
+`launch` and keep the task in its owner's scope (LR 12.5, LR 12.7).
+
+```fortis
+// reject: E-ASY-003
+async func size(text: String) Int => text.scalarCount()
+async func main() {
+  let text = String.from("abc")
+  scope tasks {
+    let pending = size(text)
+    let task = tasks.launchParallel(move pending) // reject: E-ASY-003
+    discard await task
+  }
+}
+```
+
+```fortis
+// accept
+async func size(text: owned String) Int => text.scalarCount()
+async func main() {
+  let text = String.from("abc")
+  scope tasks {
+    let pending = size(move text)
+    let task = tasks.launchParallel(move pending)
+    discard await task
+  }
+}
+```
+
+A method's receiver is part of that environment. A read loan of `self` cannot cross a pool boundary; an owned,
+shareable receiver can (LR 12.5).
+
+```fortis
+// reject: E-ASY-003
+class Word {
+  text: String
+  async func size(self) Int => self.text.scalarCount()
+}
+async func main() {
+  let word = Word(text: "abc")
+  scope tasks {
+    let task = tasks.launchParallel(word.size()) // reject: E-ASY-003
+    discard await task
+  }
+}
+```
+
+```fortis
+// accept
+class Word {
+  text: String
+  async func size(owned self) Int => self.text.scalarCount()
+}
+async func main() {
+  let word = Word(text: "abc")
+  scope tasks {
+    let task = tasks.launchParallel(move word.size())
+    discard await task
+  }
+}
+```
+
+Moving a closure does not turn its captured loans into owned data. Copy the shareable value into the inner
+closure too (LR 8.3, LR 12.7).
+
+```fortis
+// reject: E-ASY-003
+async func main() {
+  let text = String.from("abc")
+  let read = fn[alias text]() => text.scalarCount()
+  scope tasks {
+    let task = tasks.launchBlocking(fn once[move read]() => read()) // reject: E-ASY-003
+    discard await task
+  }
+}
+```
+
+```fortis
+// accept
+async func main() {
+  let text = String.from("abc")
+  let read = fn[copy text]() => text.scalarCount()
+  scope tasks {
+    let task = tasks.launchBlocking(fn once[move read]() => read())
+    discard await task
+  }
+}
+```
+
+Cooperative tasks may borrow within a scope, but detaching removes that bound. Pass owned data, keep the direct
+launch provenance and supply the `Supervisor` capability. Only capability loans have the exception described
+above (LR 12.5).
+
+```fortis
+// reject: E-ASY-003
+import fortis.host { Supervisor }
+async func size(text: String) Int => text.scalarCount()
+async func main(supervisor: Supervisor) {
+  let text = String.from("abc")
+  scope tasks {
+    let task = tasks.launch(size(text))
+    tasks.detach(move task, supervisor) // reject: E-ASY-003
+  }
+}
+```
+
+```fortis
+// accept
+import fortis.host { Supervisor }
+async func size(text: owned String) Int => text.scalarCount()
+async func main(supervisor: Supervisor) {
+  let text = String.from("abc")
+  scope tasks {
+    let task = tasks.launch(size(move text))
+    tasks.detach(move task, supervisor)
+  }
+}
+```
+
+### A linear value across `checkpoint()` (LR 12.4)
+
+Consume the outcome before the cancellation point. This check also applies when a synchronous callee may
+reach a checkpoint; `Abandonable` is the exception, as at `await`.
+
+```fortis
+// reject: E-OBL-005
+try func main() {
+  let pending = Outcome[Int].success(3)
+  checkpoint() // reject: E-OBL-005
+  discard pending or fail
+}
+```
+
+```fortis
+// accept
+try func main() {
+  let value = Outcome[Int].success(3) or fail
+  checkpoint()
+  discard value
+}
+```
+
 ## Facts used when writing code
 
 - `main` may be `async func main` or `async try func main`; it runs as the root task on the core cooperative
@@ -476,5 +643,61 @@ func work() {
 
 func main() {
   work()
+}
+```
+
+
+## Atomic orderings (LR 12.7)
+
+Omitting `order:` means `SeqCst`. The parameter's enum rules out unsupported orderings, including through a
+binding: a store cannot take `Acquire`, and a load cannot take `Release` (`E-TYP-040`).
+
+| Operation | Ordering type | Values |
+|---|---|---|
+| `load(order:)` | `LoadOrder` | `SeqCst`, `Acquire` |
+| `store(value, order:)` | `StoreOrder` | `SeqCst`, `Release` |
+| `fetchAdd(delta, order:)`, `compareExchange(expected:, new:, order:)` | `UpdateOrder` | `SeqCst`, `Acquire`, `Release` |
+
+`AtomicInt.fetchAdd` wraps and returns the previous value. Both atomics have `compareExchange`: it returns
+`true` when the value matched `expected` and was replaced with `new`, otherwise `false` and leaves it unchanged.
+A retry loop reloads with `load()`. The VM and native code use the corresponding Rust orderings; the interpreter
+executes them sequentially consistently. On a failed compare-exchange the read ordering is `SeqCst`, `Acquire`
+or `Relaxed` for the requested `SeqCst`, `Acquire` or `Release`; `Relaxed` is not a source option (LR 12.7).
+
+```fortis
+// accept
+import fortis.host { Console }
+func main(console: Console) {
+  let count = AtomicInt.create(0)
+  let previous = count.fetchAdd(2, order: SeqCst)
+  let changed = count.compareExchange(expected: 2, new: 7, order: Acquire)
+  let missed = count.compareExchange(expected: 2, new: 9, order: Release)
+  let ready = AtomicBool.create(false)
+  ready.store(true, order: Release)
+  let seen = ready.load(order: Acquire)
+  let reset = ready.compareExchange(expected: true, new: false)
+  console.print("${previous}|${changed}|${missed}|${count.load()}|${seen}|${reset}")
+}
+```
+
+```output
+0|true|false|7|true|true
+```
+
+```fortis
+// reject: E-TYP-040
+func main() {
+  let ready = AtomicBool.create(false)
+  let order: StoreOrder = Release
+  discard ready.load(order: order) // reject: E-TYP-040
+}
+```
+
+```fortis
+// accept
+func main() {
+  let ready = AtomicBool.create(false)
+  let order: LoadOrder = Acquire
+  discard ready.load(order: order)
 }
 ```

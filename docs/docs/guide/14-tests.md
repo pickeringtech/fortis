@@ -342,13 +342,14 @@ What each capability is in a test:
 | `Console` | a console that records lines instead of printing. `console.printed()` returns them so far, as a list. |
 | `Environment` | an empty environment: every `get` finds nothing. |
 | `FileSystem` | an empty folder of its own, confined to that folder, removed when the test ends, also after a failure. |
+| `Network` | loopback only: `resolve` finds `localhost` and nothing else, and an application the test starts with it listens on `127.0.0.1` only (X-932). |
 
 `console.printed()` is test code, like `expect`: anywhere else it is `E-TYP-120` (LR 14). A failed test result keeps the
 printed lines, so the report shows what the code said before it failed.
 
 Every test, and every row of a table, starts with fresh capabilities, so one row cannot leave state for the next.
 The same list works before `cases` and inside `examples`. Each capability type is named once. Properties do not
-take capability parameters in v0.2. `Network`, `Process`, `RawSql`, `SecretAccess` and `Supervisor` are not
+take capability parameters. `Process`, `RawSql`, `SecretAccess` and `Supervisor` are not
 available in tests, and naming one, or naming a type twice, is `E-TST-002` before anything runs (LR 14):
 
 ```fortis
@@ -647,8 +648,8 @@ fortis test guide.orders --coverage-min 90 --coverage-out cover.lcov
 The run prints the same report, writes `cover.lcov` and exits with status 1, because 80% of the lines is below 90%.
 The comparison uses the exact ratio, not the rounded percentage, and a package with no executable lines is at
 100%. Either option turns coverage on. `--format json` writes one `coverage` record per module and one for the
-total. `fortisc test` gives the same report on the development VM. The native test runner does not measure
-coverage in v0.2, and it ignores these options rather than refusing them (D-872).
+total. `fortisc test` gives the same report on the development VM. Native code does not measure coverage:
+`fortisc native --tests` refuses these options and names the two commands that measure it.
 
 ## Mutation testing
 
@@ -710,7 +711,9 @@ Each mutant gets one verdict (X-854):
   unchanged program, before any mutant runs. The report lists these lines after `no coverage:`.
 - **stillborn**: the checker refuses the mutant, for example `10` -> `11` where the value is an `Int<0..10>`.
   It is discarded: it says nothing about the tests.
-- **timed out**: the run took longer than three times the unchanged run plus two seconds. It counts as killed.
+- **timed out**: the run took longer than twenty times the unchanged run plus two minutes. It counts as killed.
+  The step count above ends a mutant that never finishes long before that, the same on every runner, so the
+  clock is only a backstop and a busy machine does not change a verdict (D-1069).
 
 The percentage is the share of mutants that were killed or timed out, of all mutants except the stillborn ones.
 Mutants without coverage count against it. If the tests fail before any change, the command says so and exits 1.

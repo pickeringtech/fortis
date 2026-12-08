@@ -35,8 +35,8 @@ interpolations nested more than 256 deep, is `E-LIM-002` and is not parsed at al
 
 A newline ends a statement. There is no semicolon in Fortis, and no rule that inserts one behind your back: a `;`
 anywhere outside a string, a comment or a raw template region (a kit's template text, [chapter 16](16-kits.md)) is
-`E-SYN-001` (LR 3.2, LR 16). The checker's record for it carries a correction,
-the edit that deletes the semicolon:
+`E-SYN-001` (LR 3.2, LR 16). The checker's record for it carries a correction: the edit that deletes the
+semicolon, or, where it separates two statements, the edit that puts the second on a line of its own:
 
 ```fortis
 // reject: E-SYN-001
@@ -49,8 +49,8 @@ func main() {
 example.ft:3:12: error E-SYN-001 [LANG-03-01] (Syntax, violated): ';' is not a token
     expected_tokens: []
     found_token: ";"
-    correction: delete the semicolon
-      example.ft:3:12-3:13 -> ""
+    correction: break the line at the semicolon
+      example.ft:3:12-3:14 -> "\n  "
 ```
 
 A statement continues onto the next line in exactly three situations (LR 3.2):
@@ -153,8 +153,9 @@ func main() {
 ```
 
 The reserved words include the declaration heads that kits add, such as `model`, `component`, `context` and
-`state`, so that no module in any kit can collide with them (LR 3.4, LR 16). That surprises people when the
-natural name for a local is `state` or `view`; the checker reports it like any other keyword.
+`view`, so that no module in any kit can collide with them (LR 3.4, LR 16). That surprises people when the
+natural name for a local is `view` or `model`; the checker reports it like any other keyword. `state` is not
+reserved: it is an ordinary name, which the `application` head's `state:` key uses too (LR A).
 
 There is one relaxation. After a `.`, and as the name of a method or associated function, a keyword is an
 ordinary name (LR 3.4). That is how the standard library spells `String.from(view)`, and your own types may do the

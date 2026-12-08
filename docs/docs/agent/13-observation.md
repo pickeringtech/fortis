@@ -3,13 +3,13 @@
 <!-- covers: LR 13 -->
 *Agent mode. Human mode: [Observation](../guide/13-observation.md). Source of truth: LR 13.*
 
-> Preview: observation schemas, `capture` and `record` (LR 13) arrive in v0.5. Log statements, `log.info`, `log.warn` and `log.error` (LR 13), are in v0.0.2.
+> `capture`, `@observe`, observation schemas and `record` ship now (LR 13). v0.5 adds activation timing and OTLP export; [production](production.md) explains the policy, spans and counted schemas.
 
 ## Rules
 
 | Rule | Statement | LR |
 |---|---|---|
-| LANG-13-01 | `capture field = e` snapshots `e` at the statement, copying it into the activation's frame; `e` is pure, infallible, non-suspending and of the field's declared type; it takes a read loan for the statement only. `record Name(field: v, …)` has the same requirement for its arguments. | LR 13 |
+| LANG-13-01 | `capture field = e` is written only in the observed function or method body, outside any closure; it snapshots `e` at the statement, copying it into the activation's frame; `e` is pure, infallible, non-suspending and of the field's declared type; it takes a read loan for the statement only. `record Name(field: v, …)` has the same requirement for its arguments. | LR 13 |
 | LANG-13-02 | Each `required: all` field is assigned on every path before every exit; `required: success` / `failure` before every exit of that class; at most one `capture` per field per path; no `capture` in a loop body. Exits include `fail`, `return`, `await` (a cancellation edge) and cancellation. | LR 13 |
 | LANG-13-03 | Frame contents are bounded by the schema: a `String` field declares a bound; a longer value is truncated or omitted as the schema declares, and the frame records which. | LR 13 |
 | LANG-13-04 | `log.info(m)`, `log.warn(m)` and `log.error(m)` write one `log` record (level, message, function) to the diagnostic plane, standard error, never standard output; `m` is a `StringView`; no capability is needed, and the statement has the `io` effect, so a `pure` function cannot log. `log` is not a keyword: where a binding or declaration named `log` is in scope, `log.info(...)` is an ordinary call. Record a failure with `report e`, not a log; log what is not a failure (X-345, X-147). | LR 13 |
@@ -18,7 +18,7 @@
 
 | Form | Meaning | LR |
 |---|---|---|
-| `observation Name { … }` with one item per line: `version: n` (optional), each `field: T required: all\|success\|failure\|none`, and `encoding: bounded(n)` | schema; `version` defaults to 1; every field type `Encodable` (recursively, as derivation) | LR 13, LR 6.10 |
+| `observation Name { … }` with one item per line: `version: n` (optional), each `field: T required: all\|success\|failure\|none`, and `encoding: bounded(n)` | schema; `version` defaults to 1; `required:` defaults to `all`; every field type `Encodable` (recursively, as derivation) | LR 13, LR 6.10 |
 | `@observe(Name)` above a function head | the core aspect attaching the schema; the frame's fields are the schema's | LR 13, LR 11.8 |
 | `capture field = e` | assign the frame field once | LR 13 |
 | `record Name(field: v, …)` | emit one event per execution; allowed in loops | LR 13 |
@@ -36,10 +36,10 @@ stream under the development plan `FORTIS_TELEMETRY=permit-all` (LR 15).
 
 | Code | Trigger | Correction | LR |
 |---|---|---|---|
-| E-OBS-001 | a required field unassigned on an applicable exit (`return`, `fail`, an `await`, the end) | `capture` the field before that exit; for an `await`, before the `await` | LR 13 |
-| E-OBS-010 | a second `capture` of one field on one path | keep one `capture`; compute the value first | LR 13 |
+| E-OBS-001 | a required field unassigned on an applicable exit (`return`, `fail`, an `await`, the end, a hook's `return` or `fail`) | `capture` the field before that exit, or in a `defer` that runs there; for an `await`, before the `await` | LR 13 |
+| E-OBS-010 | a second `capture` of one field on one path, a deferred block's counted where the block runs | keep one `capture`; compute the value first | LR 13 |
 | E-OBS-011 | `capture` inside a loop body | capture once after the loop, or use `record` for per-iteration events | LR 13 |
-| E-OBS-012 | `capture`/`record` whose expression has an effect; a field the schema lacks; `capture` with no schema attached | bind the fallible or suspending value on its own line and capture the binding; fix the field name; attach `@observe(Schema)` | LR 13 |
+| E-OBS-012 | `capture` in a lambda or aspect hook; `capture`/`record` whose expression has an effect; a field the schema lacks; `capture` with no schema attached | bind the closure's result in the observed body, then `capture`; use `record` with a schema in a hook or closure; bind the fallible or suspending value first; fix the field name; attach `@observe(Schema)` | LR 13 |
 | E-TYP-090 | a schema field type that is not `Encodable` (`Secret[T]`, an authority, a loan, a closure, …) | capture an `Encodable` projection, never the secret or resource | LR 13, LR 6.10 |
 
 ## Correction patterns
@@ -232,6 +232,32 @@ test "sum" {
 }
 ```
 
+### E-OBS-012: capture inside a closure (LR 13)
+
+A lambda has no observation frame of its own. Bind its result in the observed body, then capture the value there.
+
+```fortis
+// reject: E-OBS-012
+observation Seen { value: Bool required: none }
+@observe(Seen)
+func visit() {
+  let f = fn() { capture value = true } // reject: E-OBS-012
+  discard f()
+}
+```
+
+```fortis
+// accept
+observation Seen { value: Bool required: none }
+@observe(Seen)
+func visit() {
+  let f = fn() Bool => true
+  let value = f()
+  capture value = value
+}
+test "capture the closure result in the observed body" { visit() }
+```
+
 ### E-OBS-012: an effectful capture expression (LR 13)
 
 ```fortis
@@ -328,12 +354,15 @@ test "login" {
 - A `String` field must be bounded: `String<scalars: 0..n>` (LR 13).
 - `capture` takes a read loan for its statement and copies; later mutation does not change the frame (LR 13).
 - `required: success` fields need not be assigned on failure exits, and the reverse (LR 13).
-- A mapped failure (an aspect's `on failure` that returns a value) is a success exit of the outer function; the
-  frame is shared by hooks and body (LR 11.8).
+- Only the observed function or method body, outside any closure, may write `capture`. In a lambda at any depth,
+  or in a hook, `capture` is E-OBS-012 (LR 11.8, 13). A lambda is its own activation and has no observation frame
+  of its own. Bind its result in the observed body, then `capture` there; `record` with an explicit schema stays
+  allowed in a hook or closure.
+- A mapped failure (an aspect's `on failure` that returns a value) is a success exit of the outer function
+  (LR 11.8); the current backends still record failure for a mapped method-body failure (D-1393).
 - Optimisation preserves required records (trace equivalence); non-required instrumentation may be elided
   (LR 11.7).
 - Logs (LR 13) are for what is not a failure: progress, a summary, a fallback taken. A failure is recorded with
   `report e` alone, never logged as well. The program's own output stays `console.print`. `m` is a `StringView`: a literal, an interpolated literal or a `String`.
 - `log` is not a keyword: where a binding or declaration named `log` is in scope, `log.info(…)` is an ordinary
   call; `log` used any other way with nothing declared is `E-NAM-001` (LR 13).
-- Open defects: no backend supplies the duration (D-28); native writes no `not_started` frame (D-27).

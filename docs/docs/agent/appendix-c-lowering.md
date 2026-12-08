@@ -26,15 +26,16 @@ compiler defect only inside the Rust-checked fragment (LR 7.10, LR C.1).
 | `move p` | move | use after move | | LR C.1 |
 | `from` return | `fn f<'a>(x: &'a T) -> &'a U` | lifetime | single origin | LR C.1 |
 | standard view / cursor | `&'a str`, `&'a [T]`, `Cursor<'a, T>` owned by its holder | lifetime | standard types only (X-137) | LR C.1 |
-| `Shared[T]` / `Weak[T]` | `Arc<T>` / `Weak<T>` | `Send`/`Sync` | `retain` visibility | LR C.1 |
-| `Mutex[T]` | `std::sync::Mutex` wrapper | `Send`/`Sync` | guard across `await` | LR C.1 |
+| `Shared[T]` / `Weak[T]` | `Rc<RefCell<T>>` / `Weak<RefCell<T>>`, one thread's (D-1809) | not `Send`: work holding one is not pooled | `retain` visibility | LR C.1 |
+| `Mutex[T]` | an `Rc`-shared cell and a held flag, one thread's (D-1809) | not `Send`: work holding one is not pooled | guard across `await` | LR C.1 |
 | interface / `dynamic I` | trait + generics / `Box<dyn I>`, `&dyn I`, `Arc<dyn I>` | trait bounds; object safety | substitutability, coherence; dynamic eligibility, allocation | LR C.1 |
 | mixin | generated inherent methods | | conflicts, required methods | LR C.1 |
 | lambda | closure, concrete environment | `Fn`/`FnMut`/`FnOnce` | declared kind ≥ needed kind; capture list | LR C.1 |
 | `try func` / `catch` | `Result<T, Failure>` / `match` | | linearity; recover/return semantics | LR C.1 |
 | `T?` / `match` | `Option<T>` / `match` | exhaustiveness (both) | binding ownership | LR C.1 |
 | `async func` / `scope` | `async fn` state machine / join set polled by the parent | | linear futures, cancellation at `await`; join on exit | LR C.1 |
-| `launchParallel` | pool spawn with `'static + Send` | `Send` | `Shareable` | LR C.1 |
+| `launchParallel` | `'static` future on the scheduler's thread (D-1810) | `'static` | `Shareable` | LR C.1 |
+| `launchBlocking` | owned plain work: a `Send + 'static` closure making its future on a pool thread, a segment at a time; other work: a future on the scheduler's thread | `Send`, `'static` | `Shareable`; which work is pooled (LR 12.5) | LR C.1, LR 12.5 |
 | `defer` | body inlined at every exit (not `Drop`) | each inlined copy's borrows | places initialised at every exit | LR C.1 |
 | `cleanup` | `impl Drop` calling the method | drop order | effects contributed | LR C.1 |
 | `noalloc`, effects | no representation | | whitelist (C.3); summaries | LR C.1 |
@@ -64,8 +65,8 @@ Built natively since v0.2, with the interpreter's and VM's output: a mutex guard
 (D-346); a generic optional result borrowed from a read parameter, nested layers included (D-831, X-823); an
 `Optional.map` callback returning unannotated `null` into a concrete optional type (D-832, X-824); a generic call
 mixing a borrowed and an owned optional of one type, with no copy or move (D-186). Still refused natively, with
-no checker code: a tuple argument holding a loan (D-360), a binding that is a loan on one path and owned on
-another (D-361), a class with a `Future[T]` field (D-864). Use the interpreter or VM for those, or the
+no checker code: a tuple argument holding a loan (D-360), a class with a `Future[T]` field (D-864). A binding that
+is a loan on one path and owned on another builds since v0.3 (D-361). Use the interpreter or VM for those, or the
 workaround in [known limitations](known-limitations.md); never add a `copy` only to satisfy the native backend.
 
 ## Allocation whitelist (C.3)

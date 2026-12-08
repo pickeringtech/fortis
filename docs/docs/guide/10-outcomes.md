@@ -457,7 +457,7 @@ package has an error with the same public code (LR 10.3, LR 10.5, X-774, X-805).
 
 The library's own failures
 (`numeric.overflow`, `collection.index`, `text.index`, …) have no declared error a program can name in an `is`
-pattern yet (D-58), so test their code instead: `if e.code == "numeric.overflow" { … }` inside a `catch e`
+pattern yet; declared kinds for them come in v1.1 (D-58.10), so test their code instead: `if e.code == "numeric.overflow" { … }` inside a `catch e`
 block, or after `match f` (a read loan) and before the failure is consumed (LR 10.3, LR 10.5). Payload fields are bound by copy.
 For the same reason a `fails` list cannot name them. A conversion such as `text.trim() as Int<1..9> or fail` lets
 an open set of library failures escape, so `fails BadLine` on that function is `E-EFF-060`, whose message marks
@@ -808,6 +808,13 @@ func main() {
 }
 ```
 
+Linear values live in a `List`, filled with `push` and emptied with `pop` or a consuming loop. A `Map`, an
+`OrderedMap`, a `Set` or a fixed collection of linear values can be declared, lent and consumed, but not filled:
+`set` on any collection, `remove` on a map or a set and `Set.add` are `E-OBL-003` at a linear element, key or value,
+because replacing or removing one would drop it silently (LR 10.7). Handle a failure where it is produced
+(`await t or fail`), or map it to a domain value before you store it. This is the owner's decision for 1.0, revisited
+in v1.1 (X-1160).
+
 A generic function may hold values of a type parameter in linear positions only if it declares
 `T: linear`, and must then consume them (LR 10.7, LR 6.12). A user generic class or enum follows the same
 declaration rule for a linear type argument: without `where T: linear` its instantiation is `E-OBL-003`, and
@@ -852,6 +859,11 @@ already broken. The list is closed (LR 10.8):
 | stack exhaustion | unbounded recursion | abort | task terminated |
 | out of memory | the allocator fails | abort | task terminated |
 | runtime invariant | a bug in the VM or the runtime | abort | task terminated |
+
+Recursion is stack exhaustion only past one bound, the same on every backend: 2,000 calls live at once in one
+task, counting `main` (LR 10.8). Every backend stops at exactly that depth, whatever the shape of the code, so a
+program that runs on one backend runs on the others. The one exception is native code running tasks nested inside
+each other that are each deep in recursion: they share one stack, and it may stop them sooner, with the same defect.
 
 Ordinary Fortis code cannot cause a defect: there is no `unwrap`, no unchecked index and no assertion that aborts
 (LR 10.8). Expected conditions, such as a bound, a parse error, I/O or arithmetic overflow, are always outcomes. A

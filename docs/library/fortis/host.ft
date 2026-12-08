@@ -9,23 +9,23 @@ export class SecretAccess implements Authority {}
 // intrinsic: the secret value (a copy); requires the SecretAccess capability (15); O(size)
 export trusted func reveal[T](secret: Secret[T], cap: SecretAccess) T
 export class FileSystem implements Authority {
-  // intrinsic: the UTF-8 contents of path below this root; fails `fs.outside_root` when the path is absolute or escapes the root, `fs.not_found`, `fs.not_a_file` or `fs.invalid_text`. Development adapter: the root is a fresh empty temporary directory per run, or FORTIS_DEV_ROOT when set; blocks the calling thread (the `block` effect, 11.1)
+  // intrinsic: the UTF-8 contents of path below this root; fails `fs.outside_root` when the path is absolute, escapes the root (through `..` or a symbolic link, and through a link that does not resolve, wherever it points) or has no root, `fs.not_found` for a missing path or an operating-system read error, `fs.not_a_file` or `fs.invalid_text`. Development adapter: an unset or empty FORTIS_DEV_ROOT makes a fresh private directory under non-empty TMPDIR, otherwise the platform temporary directory; a non-empty FORTIS_DEV_ROOT must name an existing directory. An invalid root or failed allocation gives no root; blocks the calling thread (the `block` effect, 11.1)
   export trusted try func readText(self, path: Path) String
-  // intrinsic: replaces the contents of path with text, creating the file; fails `fs.outside_root` or `fs.not_found` (missing parent directory); blocks the calling thread (the `block` effect, 11.1)
+  // intrinsic: replaces the contents of path with text, creating the file; fails `fs.outside_root` or `fs.not_found` (missing parent or an operating-system write error); blocks the calling thread (the `block` effect, 11.1)
   export trusted try func writeAll(self, path: Path, text: StringView)
-  // intrinsic: the bytes of path; fails `fs.outside_root`, `fs.not_found` or `fs.not_a_file`; blocks the calling thread (the `block` effect, 11.1)
+  // intrinsic: the bytes of path; fails `fs.outside_root`, `fs.not_found` (a missing path or an operating-system read error) or `fs.not_a_file`; blocks the calling thread (the `block` effect, 11.1)
   export trusted try func readAll(self, path: Path) Bytes
-  // intrinsic: an open file for reading; fails `fs.outside_root` or `fs.not_found`; blocks the calling thread (the `block` effect, 11.1)
+  // intrinsic: an operating-system handle opened for reading; fails `fs.outside_root` or `fs.not_found` (including an operating-system open error); blocks the calling thread (the `block` effect, 11.1)
   export trusted try func open(self, path: Path) File
-  // intrinsic: an open file for writing, created or truncated; fails `fs.outside_root` or `fs.not_found`; blocks the calling thread (the `block` effect, 11.1)
+  // intrinsic: an operating-system handle opened for writing, created or truncated; fails `fs.outside_root` or `fs.not_found` (including an operating-system open error); blocks the calling thread (the `block` effect, 11.1)
   export trusted try func create(self, path: Path) File
-  // intrinsic: a FileSystem confined below path; a path that escapes this root yields a confinement that refuses every operation with `fs.outside_root` (attenuation never widens)
+  // intrinsic: a FileSystem confined below path; a path that escapes this root or whose directory cannot be created yields a confinement that refuses every operation with `fs.outside_root` (attenuation never widens)
   export trusted func subtree(self, path: Path) FileSystem
 }
 export class File {
-  // intrinsic: the remaining bytes of a file opened for reading; fails `fs.closed` after close and `fs.wrong_mode` on a file opened for writing; blocks the calling thread (the `block` effect, 11.1)
+  // intrinsic: the remaining bytes of a file opened for reading; an operating-system handle error is a `runtime_invariant` defect; fails `fs.closed` after close and `fs.wrong_mode` on a file opened for writing; blocks the calling thread (the `block` effect, 11.1)
   export trusted try func readAll(editable self) Bytes
-  // intrinsic: appends data to a file opened for writing; fails `fs.closed` after close and `fs.wrong_mode` on a file opened for reading; blocks the calling thread (the `block` effect, 11.1)
+  // intrinsic: appends data to a file opened for writing; an operating-system handle error is a `runtime_invariant` defect; fails `fs.closed` after close and `fs.wrong_mode` on a file opened for reading; blocks the calling thread (the `block` effect, 11.1)
   export trusted try func writeAll(editable self, data: BytesView)
   // intrinsic: closes the file; closing twice has no effect; dropping an open file closes it
   export trusted func close(editable self)

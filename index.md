@@ -2,7 +2,11 @@
 
 Fortis is a statically checked, compiled language for software written mostly by AI agents. **People can read, review and trust it because every decision is written in the source.** Ownership, changes, failures and effects are explicit.
 
-Latest: Trust effects and test properly (v0.2.0). Language 1.0 is still being built and is not released.
+Latest: Rely on it (v1.0.0).
+
+## Stability
+
+A package that states edition 1 and checks with Fortis 1.0 keeps checking, and keeps computing the same results on the interpreter, the VM and native code, with every later 1.x toolchain. There are three exceptions. A soundness fix may refuse a program the Language Reference always rejected, with a diagnostic and a correction. What the Language Reference leaves unspecified may change: the timing of interleavings (LR 12.7), performance and the wording of messages. Anything marked as a preview may change. Incompatible changes come only in a new edition, which `fortis migrate` reaches mechanically, and every 1.x and 2.x toolchain builds edition 1 packages together with packages of later editions. Diagnostic codes, the record schemas and `fortis.project/v1` keep their meaning: fields may be added, never removed or changed. The core modules (LR 15) only grow within 1.x. Kits (`fortis.http`, `fortis.data`, `fortis.security` and the rest) follow semantic versioning within published compatibility sets (Platform Specification 1.3).
 
 ## Examples
 
@@ -190,13 +194,14 @@ The same program runs on the definitional interpreter (`bin/fortis run`), the de
 - **v0.0.1**: write, check, run, build, format and test programs. Modules, functions, classes, enums, ownership and failures.
 - **v0.0.2**: code that says only what matters. Fewer markers, capabilities as parameters and built-in logging.
 - **v0.1.0**: model a domain. Refinements, newtypes, conversions, interfaces, generics, contracts, text and collections.
-- **v0.2.0 (latest)**: trust effects and test properly. Checked effects and capabilities, and property tests.
-- **v0.3**: build a web service. An HTTP server with health, readiness and metrics built in, SQLite and typed queries.
-- **v0.4**: build web apps. HTML, forms, sessions, authentication, Postgres and migrations.
-- **v0.5**: run it in production. Telemetry, connection pools, timeouts, rate limits and containers.
-- **v0.6**: organise and extend code. Packages with dependencies, checked architecture and extensions.
-- **v0.7–0.9**: async in your own code, a complete standard library, and tooling for large code bases.
-- **v1.0**: stability. Editions, migration and a stability promise. Performance judged against Rust.
+- **v0.2.0**: trust effects and test properly. Checked effects and capabilities, and property tests.
+- **v0.3.0**: build a web service. An HTTP server with health, readiness and metrics built in, typed configuration and secrets, authentication and authorisation.
+- **v0.3.1**: keep a web service's data. SQLite and typed queries.
+- **v0.4.0**: build web apps. Checked HTML, typed forms, cookie sessions with CSRF protection, and migrations.
+- **v0.5.0**: run it in production. OpenTelemetry traces, timeouts, rate limits and readiness.
+- **v0.6.0**: organise code. Packages with dependencies and lockfiles, and checked architecture.
+- **v0.7.0 to v0.9.0**: async in your own code, a complete standard library, and the review, editor and agent tools for large code bases.
+- **v1.0.0 (latest)**: rely on it. Edition 1 and the stability promise, `fortis migrate`, and blocking work on OS threads in native code.
 
 ## Licence
 

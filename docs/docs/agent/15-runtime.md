@@ -3,8 +3,6 @@
 <!-- covers: LR 15 -->
 *Agent mode. Human mode: [The core runtime](../guide/15-runtime.md). Source of truth: LR 15.*
 
-> Preview: the core runtime inventory (LR 15) arrives in v0.8.
-
 LR 15 has no rule table of its own; its components are bound by rules elsewhere: LANG-04-06 (LR 4.6),
 LANG-11-07 (LR 11.6), LANG-12-04 (LR 12.5), LANG-13-01 (LR 13). A conforming implementation ships these so that a
 program importing no kit runs; kits add adapters and policy and never replace them (LR 15).
@@ -18,7 +16,7 @@ program importing no kit runs; kits add adapters and policy and never replace th
 | Authorities | `Authority`; the ten capabilities, supplied to the entry `main`'s parameters by type; `Host.capabilities()` in `fortis.host`; the rule for per-activation authorities | minting adapters, attenuation helpers, sandboxing | LR 15, LR 11.6 |
 | Observation schemas | the `observation` head | registry and pipelines (Telemetry kit) | LR 15, LR 13 |
 | Entry | `main` in four forms, its parameters supplied by type; one report and exit status 1 on failure | the `application` head and lifecycle (Runtime host kit) | LR 15, LR 4.6 |
-| Standard modules | `fortis.prelude`, `fortis.text`, `fortis.collections`, `fortis.numeric`, `fortis.time`, `fortis.money`, `fortis.host` | everything else under `fortis.*` | LR 15 |
+| Standard modules | `fortis.prelude`, `fortis.text`, `fortis.collections`, `fortis.numeric`, `fortis.numeric.math`, `fortis.time`, `fortis.money`, `fortis.host` | everything else under `fortis.*` | LR 15 |
 | Secrets | `Secret[T]` (no codec, no capture, fingerprint display), `reveal(secret, cap: SecretAccess)` | `declassify`, `Sanitiser`, authentication adapters (Security kit) | LR 15 |
 
 ## Capabilities and their core operations
@@ -46,8 +44,9 @@ the returned `Capabilities` are `fileSystem`, `network`, `clock`, `random`, `env
 `Tx`, `TaskContext`, `Mail`) are minted by their kit's adapter from a capability (LR 15, LR 11.6).
 
 Development adapters of the reference toolchain (library contracts in `fortis.host`, not language rules): file
-system rooted in a fresh empty directory per run or `FORTIS_DEV_ROOT` (relative to the working directory; every
-backend); network offline except `localhost`;
+system rooted in a fresh empty directory per run, removed when the run ends, or `FORTIS_DEV_ROOT` (relative to the
+working directory; every backend; no operation follows a link swapped in while it runs, Platform 10.1); network
+offline except `localhost`;
 `Random` SplitMix64 from seed 0 or `FORTIS_DEV_SEED`; `Process` simulates `true` (0) and `false` (1); `RawSql`
 fails `sql.unavailable`.
 
@@ -58,14 +57,18 @@ fails `sql.unavailable`.
 | `fortis.money` | `Decimal` amount with run-time `Currency`; `Money.of`, `zero`, `add`, `subtract`, `multiply(money, factor: Int)`, `divide(money, divisor: Int<1..>)`, `greaterThan`; arithmetic fails on currency mismatch | LR 15 |
 | `fortis.time` | `Duration.days/hours/minutes/seconds/milliseconds`, fallible `Duration.add/sub/multiply`, `d.nanoseconds()`, comparisons on `Duration`, display in the largest exact unit (`150s`, `1h`, `250ms`, `0s`); `Timestamp.epoch()`, fallible `Timestamp.add(t, d)`, `Timestamp.after`, `Timestamp.before` | LR 15 |
 | `fortis.host` | capabilities, `Path`, `Secret[T]`, `reveal` | LR 15 |
+| `fortis.text` | `Builder`, `Scalar`, `graphemes`, `Text.words`; `Text.upper`, `Text.lower`, `Text.nfc`, `Text.nfd` (`StringView` → `String`, allocating, Unicode 15.1, no locale; X-1167) | LR 6.6 |
+| `fortis.numeric.math` | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `sinh`, `cosh`, `tanh`, `exp`, `ln`, `log2`, `log10`, `pow(x, y)`, `hypot(x, y)`, `cbrt`: `Float` → `Float`, pure, total (NaN outside the domain, signed infinity on overflow; X-1171), radians; not bit-exact: within 4 ULP of the correctly rounded value, 8 ULP between backends (X-1170), so round before comparing or printing; no `Float32` versions, no constants | LR 6.5 |
 
-## Text and collections in v0.1
+## Text and collections
 
 `String`/`StringView`: `lines`, `trim`/`trimStart`/`trimEnd`, `split`, `find`, `contains`, `startsWith`,
-`endsWith`, `replace`, `asciiUpper`/`asciiLower`, `repeat`; `String.join` (LR 6.6). Parse with `as`
-(LR 6.13). `List`/`ListView`: loops and functional methods; `Map.each/keys/values`;
-`Set.each/union/intersection/difference`; import `Deque` and `SortedSet` from `fortis.collections`;
-`Array.get/asView` (LR 6.7). Full signatures and effects: [generated library reference](library.md).
+`endsWith`, `replace`, `asciiUpper`/`asciiLower`, `repeat`; `String.join` (LR 6.6); Unicode case mapping and
+normalisation are `fortis.text`'s `Text` functions. Parse with `as` (LR 6.13). `List`/`ListView`: loops and
+functional methods; `Map.each/keys/values`; `Set.each/union/intersection/difference`; `OrderedMap`, `FixedList`,
+`FixedMap` and `VariantMap.get` in the prelude ([Types](06-types.md)); import `Deque` and `SortedSet` from
+`fortis.collections`; `Array.get/asView` (LR 6.7). Full signatures and effects: [generated library
+reference](library.md).
 
 ## Diagnostics
 
@@ -171,6 +174,24 @@ func main(environment: Environment, secretAccess: SecretAccess, console: Console
 
 ```output
 true
+```
+
+Mathematical functions, rounded before printing (LR 6.5):
+
+```fortis
+// accept
+import fortis.host { Console }
+import fortis.numeric.math { hypot, pow }
+
+try func main(console: Console) {
+  let growth = Decimal.fromFloat(pow(1.05, 10.0), 6, HalfEven) or fail
+  let distance = Decimal.fromFloat(hypot(3.0, 4.0), 6, HalfEven) or fail
+  console.print("${growth} ${distance}")
+}
+```
+
+```output
+1.628895 5.000000
 ```
 
 Time arithmetic (LR 15):

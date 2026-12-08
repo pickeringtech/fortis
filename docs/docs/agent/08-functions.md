@@ -77,6 +77,7 @@ fn(params) => expression
 | Code | Trigger | Correction | LR |
 |---|---|---|---|
 | E-TYP-040 | incomplete function or enum constructor signature, instance method used as a value, or callback parameter mode differing from the function type | fix all type parameters through written arguments or a complete expected type; call directly or wrap a typed lambda with the required captures; match parameter modes exactly | LR 8.1, LR 8.4, LR 9.7 |
+| E-SYN-014 | single-word modifiers out of the canonical order, or one written twice | apply the record's correction, or run `fortis fmt` | LR 8.1 |
 | E-FUN-010 | the body needs a stronger kind than declared (a `fn` mutates a capture, a `fn mut` moves one out); reported at the use, with a `correction` edit to the kind | strengthen the kind (`fn` → `fn mut` → `fn once`) | LR 8.2 |
 | E-FUN-011 | a name used in the body is not in the written or inferred capture list | add the capture with the right marker | LR 8.3 |
 | E-OWN-010 | two captures of one owner where one is `editable` | capture once, or narrow to disjoint field paths read-only | LR 8.3 |
@@ -85,9 +86,8 @@ fn(params) => expression
 | E-OWN-020 | a `fn once` called a second time (the first call moved it) | call it once; restructure | LR 7.4 |
 | E-OWN-011 | a captured place used while the closure holds an exclusive loan of it | end the closure's block before using the place | LR 8.3 |
 
-Modifiers appear in exactly the order of LR 8.1; any other order is a canonicalisation error that the formatter
-fixes (LR 8.1). Today's tools disagree with that rule: both checkers report an out-of-order head as `E-SYN-000`
-(LR 3.2) and `fortis fmt` refuses the file, a disagreement recorded in X-153 and D-59. Write modifiers in order.
+Modifiers appear in exactly the order of LR 8.1; any other order, or a word written twice, is the canonicalisation
+error `E-SYN-014`, whose correction writes them in canonical order, and `fortis fmt` does the same (LR 8.1, D-59.4).
 
 ## Correction patterns
 

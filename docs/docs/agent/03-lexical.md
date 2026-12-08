@@ -7,7 +7,7 @@
 
 | Rule | Statement | LR |
 |---|---|---|
-| LANG-03-01 | A `;` outside strings, comments and raw template regions is a parse error (`E-SYN-001`). There is no semicolon token and no automatic insertion. | LR 3.2 |
+| LANG-03-01 | A `;` outside strings, comments, fenced blocks and raw template regions is a parse error (`E-SYN-001`). There is no semicolon token and no automatic insertion. | LR 3.2 |
 | LANG-03-02 | A newline ends a statement unless (a) it is inside `(…)`, `[…]` or `{…}` of the same expression or argument list, (b) the line ends with a trailing continuation token, or (c) the next line starts with a leading continuation token. Refinement `<` `>` are not continuation tokens. | LR 3.2 |
 | LANG-03-03 | Uppercase first letter: type, interface, mixin, enum, variant, contract, error kind, observation schema. Lowercase or `_`: value, function, method, field, parameter, module alias, label. Decided lexically, no symbol table. | LR 3.3 |
 | LANG-03-04 | Every keyword of LR Appendix A is reserved in every declaration and binding position (`E-SYN-002`), including the kit heads; a keyword is a valid name after `.` and as a method or associated-function name. | LR 3.4 |
@@ -34,9 +34,9 @@
 
 | Code | Trigger | Correction | LR |
 |---|---|---|---|
-| E-SYN-001 | `;` in code | delete it (the record carries the edit) | LR 3.2 |
+| E-SYN-001 | `;` in code | delete it; between two statements, break the line there instead (the record carries the edit); inside an expression (an argument list, a hole) the record carries none (D-1769) | LR 3.2 |
 | E-SYN-000 | not a sentence of the grammar: a line starting with a binary operator, `/* */`, a byte-order mark, a top-level statement | move the operator to the end of the previous line; use `//`; remove the mark | LR 3.2 |
-| E-SYN-002 | keyword used as a declaration, binding or parameter name (`match`, `state`, `view`, `model`, …) | rename; keywords are valid only after `.` and as method or associated-function names | LR 3.4 |
+| E-SYN-002 | keyword used as a declaration, binding or parameter name (`match`, `view`, `model`, …) | rename; keywords are valid only after `.` and as method or associated-function names | LR 3.4 |
 | E-REF-001 | literal outside its target type or refinement | change the literal or widen the declared type | LR 3.5 |
 | E-TYP-040 | interpolated expression not `Displayable` (including an `Outcome` from a fallible call); interpolated literal bound to a `StringView` | bind the result first (`let v = f() or fail`, then `${v}`); annotate `String` | LR 3.5 |
 | E-LIM-002 | source over the size, token or nesting quota | split the file or reduce nesting | LR 3.1 |
@@ -45,7 +45,8 @@
 
 ### E-SYN-001: semicolon (LR 3.2)
 
-The record carries a correction, an edit that deletes the semicolon; apply it as given.
+The record carries a correction, an edit that deletes the semicolon or, between two statements as here, puts the
+second on a line of its own; apply it as given.
 
 ```fortis
 // reject: E-SYN-001
@@ -63,8 +64,8 @@ test "pair" {
 example.ft:3:12: error E-SYN-001 [LANG-03-01] (Syntax, violated): ';' is not a token
     expected_tokens: []
     found_token: ";"
-    correction: delete the semicolon
-      example.ft:3:12-3:13 -> ""
+    correction: break the line at the semicolon
+      example.ft:3:12-3:14 -> "\n  "
 ```
 
 ```fortis
@@ -135,12 +136,12 @@ test "pipeline" {
 
 ### E-SYN-002: keyword as a name (LR 3.4)
 
-Kit head words (`state`, `view`, `model`, `component`, `context`, `action`, `resource`, `inject`, `provide`, …)
-are reserved like every other keyword.
+Kit head words (`view`, `model`, `component`, `context`, `action`, `resource`, `inject`, `provide`, …)
+are reserved like every other keyword; `state` is not (LR A).
 
 ```fortis
 // reject: E-SYN-002
-pure func size(state: Int) Int => state     // reject: E-SYN-002
+pure func size(view: Int) Int => view       // reject: E-SYN-002
 
 test "size" {
   expect size(1) == 1
@@ -148,7 +149,7 @@ test "size" {
 ```
 
 ```records
-{"class": "Syntax", "code": "E-SYN-002", "column": 16, "fields": {"expected_tokens": ["lowerIdent"], "found_token": "state"}, "file": "example.ft", "line": 2, "message": "keyword 'state' used as an identifier", "rule": "LANG-03-04", "severity": "error", "status": "violated"}
+{"class": "Syntax", "code": "E-SYN-002", "column": 16, "fields": {"expected_tokens": ["lowerIdent"], "found_token": "view"}, "file": "example.ft", "line": 2, "message": "keyword 'view' used as an identifier", "rule": "LANG-03-04", "severity": "error", "status": "violated"}
 ```
 
 ```fortis
@@ -261,3 +262,7 @@ test "greeting" {
 - A byte string literal `b"…"` is a `BytesView from static`; read bytes with `get(index) Byte?` and
   `byteCount()` (LR 3.5, LR 6.6).
 - Documentation comments are `//` runs directly above a declaration; `fortis view --decls` lists them (LR 3.7).
+
+Fenced blocks are one token with typed holes (LR 3.8). The [embedded-language rules and corrections](embedded-languages.md) cover `E-SYN-010` to `E-SYN-013`.
+Raw template regions keep their brace-counted extent, then check holes within it (LR 16). A hole cut by that
+extent is `E-SYN-013`; correct the braces or the hole. Backticks outside holes are literal region text.

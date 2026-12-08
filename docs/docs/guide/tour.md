@@ -106,16 +106,23 @@ Then use the `fortis` command from the repository root (`bin/fortis`, or `fortis
 |---|---|
 | `fortis check FILE.ft` or `fortis check DIR` | every static check: syntax, names, types, ownership, obligations, effects, contracts |
 | `fortis run FILE.ft [ARGS…]` | check, then run `main` on the definitional interpreter, passing `ARGS` to it |
+| `fortis run --vm FILE.ft [ARGS…]` | the same on the development VM |
 | `fortis test FILE.ft` | check, then run the module's tests |
 | `fortis build FILE.ft --out APP` | check, then compile to a native executable through safe Rust |
 | `fortis view PATH` | read Fortis source as the compiler sees it (`--decls`, `--symbol NAME`, `--query Q`) |
 | `fortis fmt --check PATH` / `--write PATH` | the canonical layout |
+| `fortis diff`, `review`, `trace`, `lsp`, `mcp` | review a change, trace a feature to its spec, and serve editors and agents ([Work at scale](scale.md)) |
 
 A directory with a `project.yaml` is a package, and every command accepts it in place of a file. The production
 compiler `fortisc`, which `fortis build`, `view` and `fmt` run for you, also runs programs on the development VM:
-`fortisc vm FILE.ft` runs `main` there (it prints the program's output lines joined by `|`, in the form the
-conformance tools compare). Add `--stdout` for the exact console output, with harness metadata on
-standard error, and put the program's own arguments after `--`; `fortisc test FILE.ft` runs the tests there.
+`fortis run --vm FILE.ft` runs `main` there, with only the program's own output on standard output and its
+records on standard error, each when the program writes it, as `fortis run` does; `fortisc test FILE.ft` runs the tests there. (`fortisc vm FILE.ft`
+prints the program's output lines joined by `|`, in the form the conformance tools compare.)
+
+Whichever backend runs it, a program ends with its own exit status, the same on all three: 0 when `main` returns,
+1 when a failure escapes `main`, 2 when the implementation stops it at a dynamic check that the static checks
+should have excluded, and 3 when a defect ends it (LR 10.8). The commands' own statuses are the toolchain's: a
+check that finds an error exits 1, and a command line the tool cannot read exits 2.
 
 `fortis build --emit-only FILE.ft` (or a package) stops once the compiler has generated the crate: it writes the
 generated Rust crate where a build would compile it (under `build/native-build/`), prints where it wrote it, and
@@ -150,7 +157,7 @@ files are read through the `FileSystem` capability, from a fresh empty directory
 `FORTIS_DEV_ROOT` names one (relative to where you run the command); a built executable reads the same variable.
 Keep a program's input files in a
 directory of their own and run it as `FORTIS_DEV_ROOT=data fortis run app` ([The core runtime](15-runtime.md)).
-On the development VM, words after `--` are the program's arguments: `fortisc vm --stdout app -- orders.txt`.
+On the development VM, words after `--` are the program's arguments: `fortis run --vm app -- orders.txt`.
 While you iterate on tests, `fortisc test` on the development VM is much faster than the interpreter's
 `fortis test` ([Tests](14-tests.md)).
 Three things already show the language's character:
@@ -340,7 +347,7 @@ which means read-only loans that end when `show` returns (LR 7.5).
 
 Read the chapters in order, starting with [Lexical structure](03-lexical.md); each follows one section of the LR.
 Some everyday words are keywords and cannot name a variable, a parameter or a field: `before`, `after`, `from`,
-`once`, `owned`, `error`, `record`, `test`, `cases`, `view`, `state`, `model` and `action` among them, all
+`once`, `owned`, `error`, `record`, `test`, `cases`, `view`, `model` and `action` among them, all
 listed in [Keywords](appendix-a-keywords.md) (LR 3.4). The [core library](library.md) lists every
 operation of the standard modules, generated from their declarations.
 If you already know Rust, TypeScript or Python, the notes for readers coming from [Rust](from-rust.md),

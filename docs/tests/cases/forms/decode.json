@@ -1,0 +1,880 @@
+[
+  {
+    "name": "string_valid",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string",
+          "lo": "1",
+          "hi": "80"
+        }
+      ],
+      "body": "x=Ada+Lovelace"
+    },
+    "expect": {
+      "values": [
+        "Ada Lovelace"
+      ],
+      "text": [
+        "Ada Lovelace"
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"text\" value=\"Ada Lovelace\" required>"
+    }
+  },
+  {
+    "name": "string_short",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string",
+          "lo": "1",
+          "hi": "80"
+        }
+      ],
+      "body": "x="
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Enter 1 to 80 characters"
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"text\" value=\"\" required aria-invalid=\"true\" aria-describedby=\"x-error\"><span id=\"x-error\">Enter 1 to 80 characters</span>"
+    }
+  },
+  {
+    "name": "string_missing",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string"
+        }
+      ],
+      "body": ""
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Enter text"
+      ]
+    }
+  },
+  {
+    "name": "string_unicode",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string",
+          "lo": "1",
+          "hi": "2"
+        }
+      ],
+      "body": "x=%F0%9F%98%80"
+    },
+    "expect": {
+      "values": [
+        "😀"
+      ],
+      "text": [
+        "😀"
+      ],
+      "errors": [
+        null
+      ]
+    }
+  },
+  {
+    "name": "string_long",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string",
+          "lo": "1",
+          "hi": "2"
+        }
+      ],
+      "body": "x=abc"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "abc"
+      ],
+      "errors": [
+        "Enter 1 to 2 characters"
+      ]
+    }
+  },
+  {
+    "name": "string_minimum",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string",
+          "lo": "2"
+        }
+      ],
+      "body": "x=a"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "a"
+      ],
+      "errors": [
+        "Enter at least 2 characters"
+      ]
+    }
+  },
+  {
+    "name": "string_maximum",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string",
+          "hi": "2"
+        }
+      ],
+      "body": "x=abc"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "abc"
+      ],
+      "errors": [
+        "Enter at most 2 characters"
+      ]
+    }
+  },
+  {
+    "name": "integer_valid",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int",
+          "lo": "1",
+          "hi": "100"
+        }
+      ],
+      "body": "x=42"
+    },
+    "expect": {
+      "values": [
+        "42"
+      ],
+      "text": [
+        "42"
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"number\" value=\"42\" required>"
+    }
+  },
+  {
+    "name": "integer_range",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int",
+          "lo": "1",
+          "hi": "100"
+        }
+      ],
+      "body": "x=101"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "101"
+      ],
+      "errors": [
+        "Enter a whole number from 1 to 100"
+      ]
+    }
+  },
+  {
+    "name": "integer_bad",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int"
+        }
+      ],
+      "body": "x=abc"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "abc"
+      ],
+      "errors": [
+        "Enter a whole number"
+      ]
+    }
+  },
+  {
+    "name": "integer_leading_zero",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int"
+        }
+      ],
+      "body": "x=01"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "01"
+      ],
+      "errors": [
+        "Enter a whole number"
+      ]
+    }
+  },
+  {
+    "name": "integer_space",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int"
+        }
+      ],
+      "body": "x=+1"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        " 1"
+      ],
+      "errors": [
+        "Enter a whole number"
+      ]
+    }
+  },
+  {
+    "name": "integer_negative_zero",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int"
+        }
+      ],
+      "body": "x=-0"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "-0"
+      ],
+      "errors": [
+        "Enter a whole number"
+      ]
+    }
+  },
+  {
+    "name": "integer_unicode",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int"
+        }
+      ],
+      "body": "x=١"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "١"
+      ],
+      "errors": [
+        "Enter a whole number"
+      ]
+    }
+  },
+  {
+    "name": "integer_overflow",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int",
+          "min": "-128",
+          "max": "127"
+        }
+      ],
+      "body": "x=128"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "128"
+      ],
+      "errors": [
+        "Enter a whole number"
+      ]
+    }
+  },
+  {
+    "name": "integer_minimum",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int",
+          "lo": "1"
+        }
+      ],
+      "body": "x=0"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "0"
+      ],
+      "errors": [
+        "Enter a whole number of at least 1"
+      ]
+    }
+  },
+  {
+    "name": "integer_maximum",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int",
+          "hi": "100"
+        }
+      ],
+      "body": "x=101"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "101"
+      ],
+      "errors": [
+        "Enter a whole number of at most 100"
+      ]
+    }
+  },
+  {
+    "name": "bool_present",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "bool"
+        }
+      ],
+      "body": "x=false"
+    },
+    "expect": {
+      "values": [
+        true
+      ],
+      "text": [
+        "false"
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"checkbox\" checked>"
+    }
+  },
+  {
+    "name": "bool_empty",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "bool"
+        }
+      ],
+      "body": "x="
+    },
+    "expect": {
+      "values": [
+        true
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"checkbox\" checked>"
+    }
+  },
+  {
+    "name": "bool_absent",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "bool"
+        }
+      ],
+      "body": ""
+    },
+    "expect": {
+      "values": [
+        false
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"checkbox\">"
+    }
+  },
+  {
+    "name": "enum_valid",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "enum",
+          "variants": [
+            "Small",
+            "Large"
+          ]
+        }
+      ],
+      "body": "x=Large"
+    },
+    "expect": {
+      "values": [
+        "Large"
+      ],
+      "text": [
+        "Large"
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><select id=\"x\" name=\"x\" required><option value=\"\"></option><option value=\"Small\">Small</option><option value=\"Large\" selected>Large</option></select>"
+    }
+  },
+  {
+    "name": "enum_case",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "enum",
+          "variants": [
+            "Small",
+            "Large"
+          ]
+        }
+      ],
+      "body": "x=large"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "large"
+      ],
+      "errors": [
+        "Choose Small or Large"
+      ]
+    }
+  },
+  {
+    "name": "optional_missing",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int",
+          "optional": true
+        }
+      ],
+      "body": ""
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ]
+    }
+  },
+  {
+    "name": "optional_empty",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int",
+          "optional": true
+        }
+      ],
+      "body": "x="
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"number\" value=\"\">"
+    }
+  },
+  {
+    "name": "optional_bool_empty",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "bool",
+          "optional": true
+        }
+      ],
+      "body": "x="
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"checkbox\">"
+    }
+  },
+  {
+    "name": "optional_invalid",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "int",
+          "optional": true
+        }
+      ],
+      "body": "x=no"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "no"
+      ],
+      "errors": [
+        "Enter a whole number"
+      ]
+    }
+  },
+  {
+    "name": "secret_valid",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "secret"
+        }
+      ],
+      "body": "x=unrepeatable"
+    },
+    "expect": {
+      "values": [
+        "unrepeatable"
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"password\" required>"
+    }
+  },
+  {
+    "name": "secret_missing",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "secret"
+        }
+      ],
+      "body": ""
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Enter a password"
+      ]
+    }
+  },
+  {
+    "name": "secret_repeated",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "secret"
+        }
+      ],
+      "body": "x=one&x=two"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Enter this field once"
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"password\" required aria-invalid=\"true\" aria-describedby=\"x-error\"><span id=\"x-error\">Enter this field once</span>"
+    }
+  },
+  {
+    "name": "duplicate",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string"
+        }
+      ],
+      "body": "x=one&x=two"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        "one"
+      ],
+      "errors": [
+        "Enter this field once"
+      ]
+    }
+  },
+  {
+    "name": "unknown_ignored",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string"
+        }
+      ],
+      "body": "other=a&other=b&_csrf=token&x=ok"
+    },
+    "expect": {
+      "values": [
+        "ok"
+      ],
+      "text": [
+        "ok"
+      ],
+      "errors": [
+        null
+      ]
+    }
+  },
+  {
+    "name": "hostile",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string"
+        }
+      ],
+      "body": "x=%22%27%3C%26%00%0D"
+    },
+    "expect": {
+      "values": [
+        "\"'<&\u0000\r"
+      ],
+      "text": [
+        "\"'<&\u0000\r"
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"text\" value=\"&quot;&#39;&lt;&amp;�&#13;\" required>"
+    }
+  },
+  {
+    "name": "secret_refined_min",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "secret",
+          "lo": "2",
+          "hi": "4"
+        }
+      ],
+      "body": "x=😀é"
+    },
+    "expect": {
+      "values": [
+        "😀é"
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ]
+    }
+  },
+  {
+    "name": "secret_refined_max",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "secret",
+          "lo": "2",
+          "hi": "4"
+        }
+      ],
+      "body": "x=abcd"
+    },
+    "expect": {
+      "values": [
+        "abcd"
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ]
+    }
+  },
+  {
+    "name": "secret_refined_short",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "secret",
+          "lo": "2",
+          "hi": "4"
+        }
+      ],
+      "body": "x=a"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Enter 2 to 4 characters"
+      ]
+    }
+  },
+  {
+    "name": "secret_refined_long",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "secret",
+          "lo": "2",
+          "hi": "4"
+        }
+      ],
+      "body": "x=unrepeatable"
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Enter 2 to 4 characters"
+      ]
+    }
+  }
+]

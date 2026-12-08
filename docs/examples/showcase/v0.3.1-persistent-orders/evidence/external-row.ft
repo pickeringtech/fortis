@@ -1,0 +1,25 @@
+// execute: stock
+// data_service_check.py supplies a SQLite file with stock = -1, written outside Fortis.
+import fortis.data { BadRow }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int<0..>
+}
+
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "external.db") or fail
+  let db = database.connect() or fail
+  let row = Item.find(db, 1) catch problem {
+    recover match move problem {
+      is BadRow(column: column, message: detail) => {
+        console.print(column)
+        give null
+      }
+      otherwise(other) => fail move other
+    }
+  }
+}

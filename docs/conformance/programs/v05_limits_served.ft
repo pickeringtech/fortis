@@ -1,0 +1,282 @@
+// accept
+// covers: PLAT-02-07, PLAT-04-01, PLAT-04-06
+// R5–R8: the external request-policy harness runs this on all three backends.
+import fortis.config { Config }
+import fortis.data
+import fortis.data { Database, Tx }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Clock, Environment, FileSystem, Network, Secret }
+import fortis.http.server { HttpLimits, PublicApi, Rate, RequestContext, get, post, operations }
+import fortis.http.client { Client, Response }
+import fortis.security { Authenticator, Authorisation, Identity }
+import fortis.security.sessions { Sessions }
+import fortis.web.ssr as web
+
+error Unexpected {
+  code: "test.unexpected"
+}
+
+class Reader derive Codec implements Identity {
+  export name: String
+}
+enum Signed implements Authorisation[Reader] {
+  In
+  export pure func grantedTo(self, who: Reader) Bool => true
+}
+
+class Settings {
+  export port: Int<1..65535>
+  export sessionKey: Secret[String]
+  export trust: Bool = true
+  export slowPort: Int<1..65535> = 1
+}
+export model Item { table: "items"
+  key id: String
+}
+try func blockedWrite(database: Database) Int {
+  let mut other = database.connect() or fail
+  let item = Item.create(editable other, id: "blocked") or fail
+  return 1
+}
+
+async func deadlineSleep(clock: Clock, request: RequestContext) {
+  defer { request.log.info("inner deferred") }
+  await clock.sleep(10s)
+}
+
+observation TransactionCleanup {
+  done: Bool
+}
+
+try func openTransaction(database: Shared[Database]) Tx {
+  let db = database.connect() or fail
+  let mut tx = db.transaction() or fail
+  let item = Item.create(editable tx, id: "async-rollback") or fail
+  return move tx
+}
+
+const routeRate: HttpLimits = HttpLimits(rate: Rate(requests: 3, per: 1h))
+const routeTimeout: HttpLimits = HttpLimits(timeout: 1s)
+
+// D-1513: the transaction survives a checkpoint inside a synchronous helper.
+func cancellableWrite(database: Shared[Database]) Outcome[Int] {
+  let db = database.connect() catch e { return Outcome[Int].failure(move e) }
+  let mut tx = db.transaction() catch e { return Outcome[Int].failure(move e) }
+  let item = Item.create(editable tx, id: "async-rollback") catch e {
+    move tx.rollback()
+    return Outcome[Int].failure(move e)
+  }
+  defer { record TransactionCleanup(done: true) }
+  loop { checkpoint() }
+}
+
+// D-1531: cancellation crosses recursive synchronous frames in request pool work.
+func recursiveDeadline(n: Int) Int {
+  if n > 0 { return recursiveDeadline(n - 1) }
+  loop { checkpoint() }
+}
+
+func deadlineBurn(n: Int) Int {
+  let counter = AtomicInt.create(0)
+  let mut i = 0
+  while i < n {
+    discard counter.fetchAdd(1)
+    i = Int.wrappingAdd(i, 1)
+  }
+  return 4
+}
+
+class State {
+  database: data.Database
+  background: Shared[Database]
+  locked: Database
+  client: Client
+  slowUrl: String
+  clock: Clock
+  gate: Mutex[Int]
+
+  @get("/nap", limits: { timeout: 1s })
+  export PublicApi async func nap(self, request: RequestContext) Int {
+    request.log.info("nap start")
+    defer { request.log.info("nap defer") }
+    await self.clock.sleep(3s)
+    request.log.info("nap done")
+    return 1
+  }
+
+  // The queued request expires while nap still holds the program thread (D-1584).
+  @get("/nap-queued", limits: { timeout: 50ms })
+  export PublicApi async func napQueued(self, request: RequestContext) Int => await self.nap(request)
+
+  @get("/deadline-block/{n}", limits: { timeout: 300ms })
+  export PublicApi async func deadlineBlock(self, request: RequestContext, n: Int) Int {
+    defer { request.log.info("block defer") }
+    scope work {
+      let t = work.launchBlocking(fn once[copy n]() Int => deadlineBurn(n))
+      let v = await t
+      request.log.info("block joined")
+      return v
+    }
+  }
+
+  @get("/deadline-lock/{n}", limits: { timeout: 300ms })
+  export PublicApi async try func deadlineLock(self, request: RequestContext, n: Int) Int {
+    request.log.info("lock start")
+    defer { request.log.info("lock defer") }
+    discard deadlineBurn(n)
+    let guard = await self.gate.lock() or fail
+    request.log.info("lock joined")
+    return guard.get()
+  }
+
+  @get("/deadline-sleep/{n}", limits: { timeout: 300ms })
+  export PublicApi async func deadlineSleep(self, request: RequestContext, n: Int) Int {
+    request.log.info("sleep start")
+    defer { request.log.info("sleep defer") }
+    discard deadlineBurn(n)
+    await self.clock.sleep(0ms)
+    request.log.info("sleep joined")
+    return 1
+  }
+
+  @get("/deadline-recursive", limits: { timeout: 300ms })
+  export PublicApi async func deadlineRecursive(self, request: RequestContext) Int {
+    defer { request.log.info("recursive defer") }
+    scope work {
+      let t = work.launchBlocking(fn once() Int => recursiveDeadline(3))
+      let v = await t
+      request.log.info("recursive joined")
+      return v
+    }
+  }
+
+  @get("/deadline-cpu/{n}", limits: { timeout: 300ms })
+  export PublicApi async func deadlineCpu(self, request: RequestContext, n: Int) Int {
+    defer { request.log.info("cpu defer") }
+    return deadlineBurn(n)
+  }
+
+  @get("/deadline-sync-cpu/{n}", limits: { timeout: 300ms })
+  export PublicApi func deadlineSyncCpu(self, request: RequestContext, n: Int) Int {
+    defer { request.log.info("sync cpu defer") }
+    return deadlineBurn(n)
+  }
+
+  @get("/login")
+  export PublicApi func login(self, request: RequestContext) web.Html[web.Flow] => ```html <p>Sign in</p>```
+
+  @post("/login/{name}")
+  export PublicApi try func signIn(self, name: String, request: RequestContext) web.Page {
+    request.session.start(Reader(name: copy name)) or fail
+    return web.Page.redirect("/login")
+  }
+
+  @get("/who", auth: Signed.In, limits: { rate: { requests: 3, per: (1h) } })
+  export PublicApi func who(self, who: Reader) String => copy who.name
+
+  @get("/global")
+  export PublicApi func global(self) Int => 1
+
+  @get("/wide", limits: { timeout: 30s })
+  export PublicApi try func wide(self) Int => blockedWrite(self.locked) or fail
+
+  @get("/page", limits: { timeout: 1s })
+  export PublicApi try func page(self) web.Page {
+    let n = blockedWrite(self.locked) or fail
+    return web.Page.redirect("/login")
+  }
+
+  @get("/client", limits: { timeout: 1s })
+  export PublicApi try func clientCall(self, request: RequestContext) Int {
+    let answer = self.client.get(self.slowUrl) catch e {
+      request.log.info(e.code)
+      fail move e
+    }
+    return answer.status
+  }
+
+  @get("/async-write", limits: { timeout: 1s })
+  export PublicApi async try func asyncWrite(self, request: RequestContext) Int {
+    let database = self.background.retain()
+    scope tasks {
+      let work = tasks.launchBlocking(fn once[move database]() Outcome[Int] {
+        let result = cancellableWrite(database)
+        return result
+      })
+      defer { request.log.info("async deferred") }
+      await deadlineSleep(self.clock, request)
+      return await work or fail
+    }
+  }
+
+  @get("/async-held-write", limits: { timeout: 1s })
+  export PublicApi async try func heldWrite(self, request: RequestContext) Int {
+    let database = self.background.retain()
+    scope tasks {
+      let work = tasks.launchBlocking(fn once[move database]() Outcome[Tx] => openTransaction(database))
+      let tx = await work or fail
+      defer { record TransactionCleanup(done: true) }
+      defer { request.log.info("held async deferred") }
+      await deadlineSleep(self.clock, request)
+      fail Unexpected()
+    }
+  }
+
+  @get("/fanout")
+  export PublicApi async try func fanout(self) (Int, Int) {
+    let prices = copy self.client
+    let first = "${self.slowUrl}/first"
+    let second = "${self.slowUrl}/second"
+    scope calls {
+      let a = calls.launchBlocking(fn once[copy prices, copy first]() Outcome[Response] => prices.get(first))
+      let b = calls.launchBlocking(fn once[copy prices, copy second]() Outcome[Response] => prices.get(second))
+      let ra = await a or fail
+      let rb = await b or fail
+      return (ra.status, rb.status)
+    }
+  }
+
+  @get("/limited", limits: (routeRate))
+  export PublicApi func limited(self) Int => 7
+
+  @get("/write", limits: (routeTimeout))
+  export PublicApi try func write(self, request: RequestContext) Int {
+    let db = self.database.connect() or fail
+    let mut tx = db.transaction() or fail
+    let item = Item.create(editable tx, id: "rollback") or fail
+    request.log.info("transaction started")
+    let blocked = blockedWrite(self.locked) catch e {
+      request.log.info(e.code)
+      report e
+      let later = self.database.connect() catch expired {
+        request.log.info(expired.code)
+        fail move expired
+      }
+      fail Unexpected()
+    }
+    move tx.commit() or fail
+    return 1
+  }
+}
+application Probe {
+  state: State
+  caller: Reader
+  routes: [State.nap, State.napQueued, State.deadlineBlock, State.deadlineLock, State.deadlineSleep, State.deadlineRecursive, State.deadlineCpu, State.deadlineSyncCpu, State.asyncWrite, State.heldWrite, State.fanout, State.limited, State.write, State.login, State.signIn, State.who, State.global, State.page, State.wide, State.clientCall, operations]
+  shutdownDeadline: 3s
+}
+try func main(network: Network, files: FileSystem, environment: Environment, clock: Clock) {
+  let settings: Settings = Config.load(environment, files, List.of()) or fail
+  let database = Sqlite.open(files, "main.db") or fail
+  let locked = Sqlite.open(files, "locked.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  let mut other = locked.connect() or fail
+  Item.createTable(editable other) or fail
+  Sessions.createTable(editable db) or fail
+  let sessions: Authenticator[Reader] = Sessions.cookie(database, key: settings.sessionKey, sessionLifetime: 1h, loginPage: "/login")
+  let mut proxies: List[String] = List.of()
+  if settings.trust { proxies = List.of("127.0.0.0/8", "::1/128") }
+  let background = Shared.create(Sqlite.open(files, "main.db") or fail)
+  let handlerClock = clock.frozen(clock.now())
+  Probe.run(network, clock, port: settings.port, authenticate: move sessions, state: State(database: move database, background: move background, locked: move locked, client: Client.create(network), slowUrl: "http://127.0.0.1:${settings.slowPort}/slow", clock: move handlerClock, gate: Mutex.create(1)), limits: HttpLimits(timeout: 2s, rate: Rate(requests: 5, per: 1h)), trustedProxies: proxies) or fail
+}

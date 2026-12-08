@@ -3,7 +3,7 @@
 <!-- covers: LR 11 -->
 *Agent mode. Human mode: [Effects and contracts](../guide/11-effects.md). Source of truth: LR 11.*
 
-> v0.2 checks effect claims and authority paths (LR 11.1 to 11.6). The observation plane and general aspects (LR 11.7, 11.8) remain previews for v0.5; diagnostic reporting, logging and `@ignorable` already ship.
+> Effect claims, authority paths, the observation plane and user-declared aspects ship now (LR 11). v0.5 adds aspects on class and enum methods; LR 11.8 states the remaining ownership and grammar restrictions.
 
 ## Rules
 
@@ -553,7 +553,7 @@ test "concrete callable" {
 ```fortis
 // reject: E-EFF-001
 class Resource {
-  cleanup(editable self) { discard String.from("cleanup") }
+  cleanup(editable self) { discard "cleanup" as String }
 }
 noalloc func consume(callback: owned pure noalloc fn() Void) {}
 func use() {
@@ -567,7 +567,7 @@ If only invocation is needed, borrow the callback; its owner remains responsible
 ```fortis
 // accept
 class Resource {
-  cleanup(editable self) { discard String.from("cleanup") }
+  cleanup(editable self) { discard "cleanup" as String }
 }
 pure noalloc func invoke(callback: pure noalloc fn() Void) { callback() }
 

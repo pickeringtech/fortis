@@ -44,12 +44,13 @@
   `expect half(4) == 2` (LR 14).
 - `Failure`: stable `code` (`StringView from static`), typed payload, origin, optional cause chain; linear, not
   copyable; created in a `pure` function it reads no clock and allocates no identifier; bounded payload (64 bytes
-  inline) satisfies `noalloc` (LR 10.3).
+  inline) satisfies `noalloc` (LR 10.3). No constructor of its own: `Failure(…)` is `E-TYP-040`; a failure is made
+  by an `error` declaration's constructor (X-1306, D-2015).
 - `error Name { … }` with the lines `code: "…"`, optionally `payload { … }` and `message: "…${field}…"`, one per
   line: constructor `Name(…)` producing a `Failure`,
   pattern `is Name(…)`, display template over payload fields only (not rendered in records yet, and `Failure` is
   not `Displayable`: read `e.code` and payloads, X-154, D-57). Constructor calls are accepted wherever `Failure`
-  is expected (D-52.1, X-806); library failures without a declared error kind are tested by `e.code` (D-58); codes unique per package and stable; payload
+  is expected (D-52.1, X-806); library failures without a declared error kind are tested by `e.code` (D-58.10; kinds in v1.1, X-1179); codes unique per package and stable; payload
   fields trivial or length-bounded `String`/`Bytes` (LR 10.3).
 - `catch`: `return`/`fail` leave the function; `recover v` is the expression's value; `give` not allowed; covers
   only its left operand; `recover` after the failure was consumed (`report`, `fail`, `move`, `match`) adds
@@ -69,9 +70,12 @@
   (in order, no early exit), `clear()` on a linear element type and dropping a collection of that linear element type are
   rejected (`E-OBL-001`, X-522), `count()`/`isEmpty()` borrow;
   `Outcome.collect(move list) Outcome[List[T]]`; a generic function holding `T` linearly declares `T: linear`
-  and consumes it, and a user generic class or enum is instantiated at a linear argument only with `where T:
+  and consumes it, an `editable` parameter holding `T` by value (`editable List[T]`) counting as holding it, at a
+  call or as a function value (X-1189; D-1890), and a user generic class or enum is instantiated at a linear argument only with `where T:
   linear` on the corresponding parameter (`E-OBL-003` otherwise; with the bound its owned contents must be
-  consumed and dropping the instance is `E-OBL-001`; inference cannot bypass either rule, X-611). A consuming
+  consumed and dropping the instance is `E-OBL-001`; inference cannot bypass either rule, X-611); its members are
+  judged as generic functions are, the owner's `T` counting as their own, at every call, constructor expression and
+  function value (`Wiper[Outcome[Int]].wipe(editable xs)`, inferred `Wiper.wipe(editable xs)`; X-1305, D-2010). A consuming
   `for` (`for item in move xs`, LR 5.3) binds each element owned with its obligation. Consume it before body
   end or `continue` (`E-OBL-001`); `_` cannot discard it. The hidden remainder cannot be extracted in v0.1:
   `break`, `return`, outward `give`/`recover` are `E-OBL-001`; `fail`, `or fail`, `await` and `checkpoint` are
@@ -89,7 +93,9 @@
   (LR 10.7).
 - Defects (contract violation in trusted code, stack exhaustion, out of memory, runtime invariant): native aborts,
   the VM terminates the task; never a `Failure`, never caught, no completion value; observed only as
-  `TaskCompletion.Defect` by a supervisor (LR 10.8).
+  `TaskCompletion.Defect` by a supervisor (LR 10.8). Stack exhaustion exactly at the 2,001st live activation in one
+  task, `main`'s or a test body's included, on every backend alike; an aspect's hooks are not activations; natively,
+  tasks nested inside each other and each deep in recursion share one stack and may stop sooner (LR 10.8).
 
 ## A closed failure set (LR 8.1, LR 10.5)
 

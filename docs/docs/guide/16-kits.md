@@ -4,7 +4,7 @@
 *Human mode. Agent mode: [Reserved declaration heads for kits, by rule](../agent/16-kits.md). Source of truth:
 LR 16.*
 
-> Preview: declaration heads and kits (LR 16) arrive in v0.5.
+> Preview: the `application` head and the kits a web service uses (`fortis.http.server`, `fortis.http.client`, `fortis.runtime`, `fortis.security`, `fortis.config`, `fortis.codec.json`; LR 16) are in v0.3, with the kit's aspects. v0.3.1's `model` head checks and elaborates now; [Keep a service's data](data.md) states its forms and SQLite execution. v0.4 adds [HTML pages, forms and cookie sessions](web-apps.md). User-declared aspects ship, with class and enum method applications in v0.5; the `context` head in v1.2, `explore` in v1.6, and `view` and `component` in v1.8 (X-741, X-993). The other kits remain previews for later versions.
 
 The core language has no HTTP server, no database layer, no web components and no dependency injection. Those
 come in **kits**: named, versioned bundles of packages that ship with Fortis, such as the HTTP kit, the Data kit
@@ -57,7 +57,7 @@ identifier in any module can ever collide with a head in any kit (LR 16):
 
 | Head | Kit | Elaborates to |
 |---|---|---|
-| `application` | Runtime host | a generated `main`, capability acquisition and lifecycle ordering |
+| `application` | Runtime host | a class of its name whose `run` and `start` start the host; `main` stays the entry and calls one |
 | `explore` | Developer tooling | an exploration declaration |
 | `context` (with `provide` inside its body) and the `inject` class member | Dependency injection | constructor parameters and a generated scope struct |
 | `model` | Data | a nominal data class, schema, codecs, query metadata |
@@ -75,9 +75,9 @@ grammar rules (LR 16): the set of heads is fixed by the core.
 
 ### Head words are reserved
 
-Every head word, the prefixes `server`, `client` and `hybrid`, and the words used inside head bodies (`inject`,
-`provide`, `state`, `action`, `resource`) are reserved words, even in a module that imports no kit (LR 16,
-LR A). Using one as the name of a binding, a parameter, a field or a function is `E-SYN-002`, as for any keyword
+Every head word and the words used inside head bodies (`inject`, `provide`, `action`, `resource`) are reserved
+words, even in a module that imports no kit (LR 16, LR A). The prefixes `server`, `client` and `hybrid` are not:
+they are read by their place before a head word, so `let server = ...` is an ordinary binding. Using a reserved one as the name of a binding, a parameter, a field or a function is `E-SYN-002`, as for any keyword
 (LR 3.4):
 
 ```fortis
@@ -119,8 +119,12 @@ imported by name like any other declaration (LR 16).
 
 ## Raw template regions
 
-A head body is a balanced sequence of ordinary Fortis tokens, with one exception: a **raw template region**
-(LR 16). A statement made of `view` (optionally after `export` and one of `server`, `client` or `hybrid`), an
+The `application` head's body is entries the core grammar reads, one per line: a key, `:` and a constant
+expression or a bracketed list of them, such as `state: OrderBook` or `routes: [OrderBook.getOrder]` (LR 16).
+The `model` head also has a grammar body: `table:`, a `key` column, other columns with optional constant defaults,
+and ordinary methods ([Keep a service's data](data.md), LR 16). Every other head body is a balanced sequence of
+ordinary Fortis tokens, with one exception: a **raw template
+region** (LR 16). A statement made of `view` (optionally after `export` and one of `server`, `client` or `hybrid`), an
 optional name and parameter group, and a `{`, opens a region; the lexer takes the text from that `{` to the `}`
 that balances it, counting every brace including those of `${…}` interpolations, and hands the whole text to the
 Web UI kit unlexed, as one token (LR 16). The region is recognised by its lexical shape alone, with no knowledge

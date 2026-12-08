@@ -148,7 +148,7 @@ the author's choice, so they are left alone.
 | Length-refined collections are immutable; mutate an unrefined one and `validate` it | A length refinement is a property of a value. | LR 6.3 |
 | One cooperative thread per scope tree; the parallel and blocking pools need `Shareable` | Cooperative tasks can borrow; only data that may cross threads goes to a pool. | LR 12.5 |
 | Blocking in async code is forbidden; `launchBlocking` takes a synchronous `fn once` | The cooperative executor has one thread, so a blocked call would stall every task. | LR 11.1, LR 12.5 |
-| Atomics are `AtomicInt` and `AtomicBool`, with `seqcst` and `acquire`/`release` only | A small set of orderings a reader can reason about. | LR 12.7 |
+| Atomics are `AtomicInt` and `AtomicBool`, with `seqcst` and `acquire`/`release` only (v0.3 has `load`, `store` and `fetchAdd`, `seqcst`; D-1138) | A small set of orderings a reader can reason about. | LR 12.7 |
 | `defer` has only a block form, and `defer await` is not in v1 | A deferred block lowers to cleanup code at each exit and cannot suspend. | LR 12.1 |
 | Entry point: `main` in the manifest's entry module | The program's start is named in one place. | LR 4.6 |
 | Negative examples are marked `// reject: E-XXX-NNN` | Every example says what the checker must do with it. | LR 0 |

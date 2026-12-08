@@ -37,7 +37,9 @@ wider rules are a later edition (X-146).
 - Length facts: `i < p.count()` true branch gives `i` below `p`'s length; in `for i in a..<p.count()` the index is
   below the length throughout a body that neither assigns nor exclusively loans `p` (X-93); `i <= p.count()` does
   not permit indexing; `i >= p.count()` / `i > p.count()` give the bound in their `else`. Upper bound only: the
-  lower bound comes from `i`'s type or `i >= 0`.
+  lower bound comes from `i`'s type or `i >= 0`. An element write (`p[0] = v`) keeps `p`'s length facts (D-1892);
+  on an `Array[T, N]` the test also gives `i < N`, which no write or loan of the array discards, and proves
+  `a.set(i, v)`, whose index is proof-required (`E-REF-002`, LR 6.7; X-1282, D-1891).
 - Length-refined collections (`List[T]<length: …>`) are immutable: no `editable` loan, no mutation.
 
 ## Operators and indexing (LR 6.4, 6.7)

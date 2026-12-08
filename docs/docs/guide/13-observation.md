@@ -3,7 +3,7 @@
 <!-- covers: LR 13 -->
 *Human mode. Agent mode: [Observation, by rule](../agent/13-observation.md). Source of truth: LR 13.*
 
-> Preview: observation schemas, `capture` and `record` (LR 13) arrive in v0.5. Log statements, `log.info`, `log.warn` and `log.error` (LR 13), are in v0.0.2.
+> `capture`, `@observe`, observation schemas and `record` ship now (LR 13). v0.5 adds activation timing and OTLP export; [production](production.md) explains the policy, spans and counted schemas.
 
 Logs and metrics are usually an afterthought: a line printed here, a counter bumped there, and nobody can say
 which facts every request is guaranteed to record. Fortis makes observation part of the language. A function
@@ -61,6 +61,8 @@ total 465
 | `success` | before every successful exit |
 | `failure` | before every failing exit |
 | `none` | never; it is optional |
+
+A field written without `required:` is `required: all`, the strictest (LR 13).
 
 Every field type must be `Encodable`, checked recursively like any derivation (LR 13, LR 6.10). Secrets,
 authorities, loans, resources, closures, futures and tasks are not `Encodable`, so none of them can ever appear

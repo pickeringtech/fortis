@@ -5,8 +5,6 @@
 operators and indexing (LR 6.3, 6.4, 6.7) are in [Proofs](06-proofs.md), the complete reference for Language 1.0's
 interval domain; SP-18's further rules are a later edition (X-146).*
 
-> Preview: normalisation, Unicode case mapping and the collections `OrderedMap`, `FixedList`, `FixedMap` and `VariantMap` beyond their syntax (LR 6.6, LR 6.7) arrive in v0.8. Refinements (LR 6.3), newtypes (LR 6.9), generics (LR 6.10) and conversions (LR 6.13) are in v0.1; `derive Default` (LR 6.10) is in v0.0.2.
-
 ## Rules
 
 | Rule | Statement | LR |
@@ -36,6 +34,8 @@ interval domain; SP-18's further rules are a later edition (X-146).*
 | E-TYP-040 | `?.method()` calls an editable, consuming or `try` method | test for null, then call with the required mode and handle any outcome | LR 6.8 |
 | E-TYP-090 | enum text derivation has payloads, type parameters, ASCII-case-clashing names or a source other than `String` | use a non-generic payload-free enum with distinct names, or write the conversion | LR 6.13 |
 | E-TYP-040 | an interpolated string bound to a `StringView` binding | annotate the binding `String`, or drop the annotation | LR 3.5 |
+| E-TYP-040 | a binary `Decimal` operator outside `or fail`/`or recover`/`catch`, or an integer operand of one (`price * 2`) | apply the record's correction: `(a + b or fail)`; `2d` for a literal, `n as Decimal` for another integer (X-1164) | LR 6.4, 6.5 |
+| E-TYP-050, E-TYP-070, E-NAM-001 | a `VariantMap` literal with a variant left out, a variant twice, or a key naming no variant | give each variant of the enum exactly one entry | LR 6.9 |
 | E-TYP-040 | a container or view whose type argument differs only in its refinement, in any direction (`List[Int<0..5>]` as a `List[Int]`, or the reverse as `E-REF-001`) | keep one refinement per container type; convert element by element with `map`, or validate each element (X-514) | LR 6.3 |
 | E-REF-001 | a literal outside its target refinement, a value the interval rules do not prove, or a `List[Int]` where a `List[Int<0..5>]` is expected (its elements are never proved) | widen the declared type, or convert with `x as T` and handle the outcome | LR 3.5, 6.3 |
 | E-TYP-020 | a refinement that is not of its base: a float base (`Float<0..1>`), a base the forms do not name, a measure the base lacks, a bound that does not fold at compile time, an empty or inverted range (`Int<5..1>`), or one outside the base's own range (`UInt8<0..300>`) | refine an integer representation (for example a count of thousandths), fix the range, or use a `const` bound of the base type (X-512) | LR 6.3 |
@@ -84,15 +84,22 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
 - Integer arithmetic (LR 6.4): an operator the checker cannot prove safe is written as the left operand of an
   outcome operator, `a * b + c or fail`, and is the checked operation, failing `numeric.overflow`,
   `numeric.divide_by_zero`, `numeric.shift_range` (X-345). The named families, on `Int` only (the
-  sized integer types have none yet; v0.4): checked `Int.add/sub/mul/div/rem/shiftLeft` → `Outcome` (the same
+  sized integer types have none yet; v1.1, X-1179: compute in `Int` and narrow with `wide as Int32 or fail`,
+  failing `conversion.out_of_range`): checked `Int.add/sub/mul/div/rem/shiftLeft` → `Outcome` (the same
   operations; `fortis fmt` writes the operator where the two are equivalent); `wrapping…` and `saturating…` are total. Division truncates toward zero; `%` has the dividend's sign; `>>` arithmetic on signed, logical on unsigned.
 - The success value of a checked intrinsic has the interval of the operation on its operands (LR 6.3, X-93), so
   `Int.div(-7, 2) or recover 0` is `E-REF-001` (0 is outside `[-3, -3]`); annotate the binding `Int`.
 - Floats (LR 6.5): no `Equatable`/`Hashable`/`Comparable`; `==` is IEEE; keys via `Float.totalOrder(x)` or
   `Float.bitsEqual(a, b)`; display is shortest round-trip with a fractional part (`2000.0`), `NaN`, `Infinity`.
-- `Decimal` (LR 6.5): no operators; `Decimal.add/sub/mul/div/rem` → `Outcome[Decimal]`; scale rules: add/sub larger
-  scale, mul sum of scales, div largest that fits, half-even when over 28 digits; `Decimal.round(v, scale, mode)`
-  with `RoundingMode.HalfEven|HalfAwayFromZero|TowardZero|AwayFromZero`; displays with exactly its scale.
+- `Decimal` (LR 6.4, 6.5, X-1164): binary `+ - * / %` on two `Decimal` operands are checked operators only, under
+  `or fail`/`or recover`/`catch` (implied in `test`/`property` bodies): one region per handler, left to right, the
+  first failure ends it (`numeric.overflow`, `numeric.divide_by_zero`); unary `-` total; no shifts. Both operands
+  `Decimal`: a literal is `2d`, another integer `n as Decimal` (total); `price * 2` and an operator outside a handler
+  are `E-TYP-040` with a correction. `Decimal.add/sub/mul/div/rem` → `Outcome[Decimal]` mean the same and stay
+  accepted; `fortis fmt` writes the operator (X-1165). Scale: `+ - %` larger operand scale (`%` dividend's sign),
+  `*` sum of scales, `/` largest that fits, half-even past 28 digits; `Decimal.round(v, scale, mode)` →
+  `Outcome[Decimal]` (`numeric.overflow` when the coefficient does not fit), with
+  `RoundingMode.HalfEven|HalfAwayFromZero|TowardZero|AwayFromZero`; displays with exactly its scale.
 - Text (LR 6.6): literal is `StringView from static`; implicit literal-to-`String` conversion allocates (refused
   in `noalloc`); `view as String` is the explicit copy (`String.from(view)` retired, accepted, fmt rewrites it);
   no integer indexing; `byteCount()` O(1), `scalarCount()` O(n),
@@ -107,10 +114,20 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
   X-596), `repeat(times: Int<0..>)` → `String`, `String.join(parts, sep)` → `String`; split, lines, replace,
   case, repeat and join allocate. Parsing is the conversion `text as Int or fail` (LR 6.13), never a text
   method.
+- Unicode text in `fortis.text` (LR 6.6, X-1167): `Text.upper(text)`, `Text.lower(text)`, `Text.nfc(text)`,
+  `Text.nfd(text)`, each `StringView` → `String`, pure, allocating (refused in `noalloc`), O(n); Unicode 15.1's
+  tables on every backend. `upper`/`lower` are the full default case mappings, language independent, with
+  SpecialCasing's unconditional mappings (`straße` → `STRASSE`; the length may change); `lower` gives the final
+  `ς` in the Final_Sigma context, `σ` elsewhere (X-1168). `nfc`/`nfd` are UAX #15's canonical forms. No titlecase,
+  case folding, NFKC or NFKD.
 - Collections (LR 6.7): `list[i]` needs a proof ([Proofs](06-proofs.md)); otherwise `get(i)` → `(alias T from
   self)?`, `at(i)` → `Outcome[T]`; `set(i, v)` → `Outcome[Void]`; `push(item)` → `Void`; `pop()` → `T?`;
-  `clear()` empties the list and is rejected for linear elements (`E-OBL-001`, LR 10.7). `Map.set/get/count`,
-  `Set.add` (→ `Bool`, true when new) `/contains/count`; iteration in first-insertion order, replacement keeps the
+  `clear()` empties the list and is rejected for linear elements (`E-OBL-001`, LR 10.7); `set` on any collection,
+  `remove` on a map or set and `Set.add` are `E-OBL-003` at a linear element, key or value, so linear values live in a
+  `List` (X-1181). `Array.set(i, v)` cannot fail, so its index needs the proof `a[i]` needs (`E-REF-002`;
+  X-1282). An index write `xs[0] = v` needs the read's proof (`0 < xs.count()`; `E-REF-002`), and only a `List`,
+  `Array` or `FixedList` has index places: `m[k]` on a map is `E-TYP-040`, written `m.get(k)` (X-1181).
+  `Map.set/get/count`, `Set.add` (→ `Bool`, true when new) `/contains/count`; iteration in first-insertion order, replacement keeps the
   position; both provide `for` and `each`, with no public `iterate()` or cursor type (X-782); `for entry in map` binds a
   `(key, value)` tuple by read loan. `get` on a `Map[String, V]` takes a `StringView` key, so `counts.get(word)`
   takes a view or a `String` with no `copy`; `set` takes an owned key.
@@ -149,8 +166,28 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
   null test. Only read receivers and non-`try` methods in v0.1 (`E-TYP-040` otherwise). Effects still count;
   returned loans and views retain the receiver's owner through optional injection and chaining (LR 7.6,
   LR 7.7). The formatter keeps `?.m()` and `map(fn(x) => x.m())` as written.
+- Ordered maps (LR 6.7, X-1174): `OrderedMap[K, V]` needs `K implements Comparable` and has `Map`'s operations;
+  it finds a key by `compare` and visits, displays and encodes its entries in ascending key order; `get` and
+  `containsKey` are O(log n), `set` and `remove` O(n) in the entries after the one they change.
+- Fixed collections (LR 6.7, X-1176 to X-1178): `FixedList[T, N]`, `FixedMap[K, V, N]` (`N` a literal capacity;
+  `default()` empty, also by `derive Default`); storage inline, and the operations themselves never allocate
+  (callable in `noalloc`), but a copy of an element that allocates does (`keys` of a `FixedMap[String, V, N]`,
+  `values` of `String` values, display: `E-EFF-001` in `noalloc`; D-1906).
+  `FixedList`: `push` (`try`; full → `collection.full`, list unchanged), `pop`, `get`, `at` (read loan;
+  `collection.index`), `set`, `count`, `isEmpty`, `first`, `asView`, `each`, `for`; `xs[i]` proved against the
+  count, never the capacity. `FixedMap`: `K implements Equatable` (`E-TYP-090`), linear search, `Map`'s operations
+  in first-insertion order; `set` is `try` (`collection.full` only for a new key; replacing never fails);
+  `keys`/`values` → `FixedList` at the capacity; `StringView` read keys on `FixedMap[String, V, N]`. Display,
+  equality, copy and codec as `List`/`Map`; decoding more than `N` is `codec.invalid`; an operation that could drop
+  a linear value is `E-OBL-003`.
 - Tuples `t.0`; records `{ name: a }`; `VariantMap[E, V]` literal `{ Found: 200, NotFound: 404 }` with one entry
   per variant; `(fn(Int) Bool)?` is an optional function (LR 6.9).
+- Variant maps (LR 6.9, X-1173): the literal is written where a `VariantMap[E, V]` is expected; a key naming no
+  variant of `E` is `E-NAM-001`, a variant twice `E-TYP-070`, a variant with no entry `E-TYP-050`, a value not a
+  `V` `E-TYP-040`, and the literal where no `VariantMap` is expected `E-TYP-040`. An HTTP `responses:` map gives
+  every variant of the route's result a status from 100 to 599, `fallback:` included (`E-TYP-150` otherwise, LR 11.8), and an
+  aspect's argument of another `VariantMap` type is judged as any (X-1182). `map.get(Found)` reads an entry by read
+  loan and is total. Not `Displayable` and not copyable (LR 6.11).
 - Newtypes (LR 6.9): `type Name = Repr` is always nominal with a private representation. Build with `raw as
   Name` (fallible unless proved, LR 6.13) or `Name(x)`, judged as a call: a literal proved in range, a value of
   the representation type, or a value whose interval is proved; unproved is `E-REF-001`, another type
@@ -185,7 +222,7 @@ generics over `N`. `List.of(...items: T)` is the only variadic form (standard li
 - Canonical codec (LR 6.10): `toText()`/`fromText(input)` (JSON, declaration order), `toBytes()`/
   `fromBytes(input)`; failures `codec.invalid`, `codec.unknown_field`, or the refinement's own failure. Encodable
   derivation needs exported, encodable fields; secrets, authorities, loans, closures, futures and tasks are never
-  encodable.
+  encodable, and neither is a class or enum that holds one at any depth, even with a hand-written `encode` (D-1130).
 - Trivial (LR 6.11): primitives, `Decimal`, `Scalar`, time types, newtypes over trivial, enums/optionals/tuples/
   records of trivial, `trivial class`. Copyable: trivial, `String`, `Bytes`, `BigInt`, collections and
   aggregates of copyable. Not copyable: `Shared`, `Weak`, `Mutex`, atomics, loans, views, resources, `Future`,
@@ -557,6 +594,79 @@ pure func label(n: Int) Int {
 
 test "label" {
   expect label(3) == 7
+}
+```
+
+### E-TYP-040: `Decimal` arithmetic with an integer operand or no handler (LR 6.4, LR 6.5)
+
+```fortis
+// reject: E-TYP-040
+pure try func doubled(price: Decimal) Decimal {
+  return price * 2 or fail         // reject: E-TYP-040
+}
+
+pure func withTax(price: Decimal, tax: Decimal) Decimal {
+  return price + tax               // reject: E-TYP-040
+}
+
+test "decimal arithmetic" {
+  expect doubled(1.25d) == 2.50d
+  expect withTax(1.00d, 0.20d) == 1.20d
+}
+```
+
+```fortis
+// accept
+pure try func doubled(price: Decimal) Decimal {
+  return price * 2d or fail
+}
+
+pure try func withTax(price: Decimal, tax: Decimal) Decimal {
+  return price + tax or fail
+}
+
+test "decimal arithmetic" {
+  expect doubled(1.25d) == 2.50d
+  expect withTax(1.00d, 0.20d) == 1.20d
+}
+```
+
+### E-TYP-050: a variant map with a variant left out (LR 6.9)
+
+```fortis
+// reject: E-TYP-050
+enum Lookup {
+  Found
+  NotFound
+}
+
+pure func status(result: Lookup) Int {
+  let statuses: VariantMap[Lookup, Int] = { Found: 200 }      // reject: E-TYP-050
+  let code = statuses.get(result)
+  return code
+}
+
+test "status" {
+  expect status(Found) == 200
+}
+```
+
+```fortis
+// accept
+enum Lookup {
+  Found
+  NotFound
+}
+
+pure func status(result: Lookup) Int {
+  let statuses: VariantMap[Lookup, Int] = { Found: 200, NotFound: 404 }
+  let code = statuses.get(result)
+  return code
+}
+
+test "status" {
+  expect status(Found) == 200
+  expect status(NotFound) == 404
 }
 ```
 

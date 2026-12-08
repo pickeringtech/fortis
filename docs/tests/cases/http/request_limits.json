@@ -1,0 +1,601 @@
+[
+  {
+    "name": "burst_then_refill",
+    "input": {
+      "kind": "bucket",
+      "capacity": 10000,
+      "rates": [
+        {
+          "requests": 3,
+          "per_ns": 3600000000000
+        }
+      ],
+      "calls": [
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          1199999999999
+        ],
+        [
+          "a",
+          1200000000000
+        ],
+        [
+          "a",
+          1200000000000
+        ]
+      ]
+    },
+    "expect": [
+      0,
+      0,
+      0,
+      1200,
+      1,
+      0,
+      1200
+    ]
+  },
+  {
+    "name": "both_ceilings",
+    "input": {
+      "kind": "bucket",
+      "capacity": 10000,
+      "rates": [
+        {
+          "requests": 1,
+          "per_ns": 2000000000
+        },
+        {
+          "requests": 3,
+          "per_ns": 3600000000000
+        }
+      ],
+      "calls": [
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          0
+        ],
+        [
+          "a",
+          2000000000
+        ],
+        [
+          "a",
+          4000000000
+        ],
+        [
+          "a",
+          6000000000
+        ]
+      ]
+    },
+    "expect": [
+      0,
+      2,
+      0,
+      0,
+      1194
+    ]
+  },
+  {
+    "name": "lru_refusal_refreshes",
+    "input": {
+      "kind": "bucket",
+      "capacity": 2,
+      "rates": [
+        {
+          "requests": 1,
+          "per_ns": 10000000000
+        }
+      ],
+      "calls": [
+        [
+          "a",
+          0
+        ],
+        [
+          "b",
+          0
+        ],
+        [
+          "a",
+          0
+        ],
+        [
+          "c",
+          0
+        ],
+        [
+          "a",
+          0
+        ],
+        [
+          "b",
+          0
+        ]
+      ]
+    },
+    "expect": [
+      0,
+      0,
+      10,
+      0,
+      10,
+      0
+    ]
+  },
+  {
+    "name": "clock_does_not_refill_backwards",
+    "input": {
+      "kind": "bucket",
+      "capacity": 2,
+      "rates": [
+        {
+          "requests": 1,
+          "per_ns": 10000000000
+        }
+      ],
+      "calls": [
+        [
+          "a",
+          100
+        ],
+        [
+          "a",
+          99
+        ]
+      ]
+    },
+    "expect": [
+      0,
+      10
+    ]
+  },
+  {
+    "name": "untrusted_headers_ignored",
+    "input": {
+      "kind": "proxy",
+      "peer": "127.0.0.1",
+      "secure": false,
+      "headers": [
+        [
+          "X-Forwarded-For",
+          "198.51.100.7"
+        ],
+        [
+          "X-Forwarded-Proto",
+          "https"
+        ]
+      ],
+      "blocks": []
+    },
+    "expect": [
+      "127.0.0.1",
+      false
+    ]
+  },
+  {
+    "name": "trusted_rightmost_outside",
+    "input": {
+      "kind": "proxy",
+      "peer": "127.0.0.1",
+      "secure": false,
+      "headers": [
+        [
+          "X-Forwarded-For",
+          "192.0.2.1, 198.51.100.7, 10.1.2.3"
+        ],
+        [
+          "X-Forwarded-Proto",
+          "https"
+        ]
+      ],
+      "blocks": [
+        "127.0.0.0/8",
+        "10.0.0.0/8"
+      ]
+    },
+    "expect": [
+      "198.51.100.7",
+      true
+    ]
+  },
+  {
+    "name": "trusted_ipv6",
+    "input": {
+      "kind": "proxy",
+      "peer": "::1",
+      "secure": false,
+      "headers": [
+        [
+          "x-forwarded-for",
+          "2001:db8:1234:5678::9, fd00::8"
+        ],
+        [
+          "x-forwarded-proto",
+          "https"
+        ]
+      ],
+      "blocks": [
+        "::1/128",
+        "fd00::/8"
+      ]
+    },
+    "expect": [
+      "2001:db8:1234:5678::9",
+      true
+    ]
+  },
+  {
+    "name": "malformed_chain_ignored",
+    "input": {
+      "kind": "proxy",
+      "peer": "127.0.0.1",
+      "secure": true,
+      "headers": [
+        [
+          "x-forwarded-for",
+          "198.51.100.7, nope"
+        ],
+        [
+          "x-forwarded-proto",
+          "http"
+        ]
+      ],
+      "blocks": [
+        "127.0.0.1/32"
+      ],
+      "warning": true
+    },
+    "expect": [
+      "127.0.0.1",
+      false
+    ]
+  },
+  {
+    "name": "duplicate_scheme_ignored",
+    "input": {
+      "kind": "proxy",
+      "peer": "127.0.0.1",
+      "secure": false,
+      "headers": [
+        [
+          "x-forwarded-proto",
+          "https"
+        ],
+        [
+          "X-Forwarded-Proto",
+          "https"
+        ]
+      ],
+      "blocks": [
+        "127.0.0.0/8"
+      ]
+    },
+    "expect": [
+      "127.0.0.1",
+      false
+    ]
+  },
+  {
+    "name": "all_trusted_peer_fallback",
+    "input": {
+      "kind": "proxy",
+      "peer": "127.0.0.1",
+      "secure": false,
+      "headers": [
+        [
+          "x-forwarded-for",
+          "127.0.0.2"
+        ]
+      ],
+      "blocks": [
+        "127.0.0.0/8"
+      ]
+    },
+    "expect": [
+      "127.0.0.1",
+      false
+    ]
+  },
+  {
+    "name": "bad_cidr_0",
+    "input": {
+      "kind": "cidr",
+      "value": "nope"
+    },
+    "expect": false
+  },
+  {
+    "name": "bad_cidr_1",
+    "input": {
+      "kind": "cidr",
+      "value": "127.0.0.1"
+    },
+    "expect": false
+  },
+  {
+    "name": "bad_cidr_2",
+    "input": {
+      "kind": "cidr",
+      "value": "127.0.0.1/33"
+    },
+    "expect": false
+  },
+  {
+    "name": "bad_cidr_3",
+    "input": {
+      "kind": "cidr",
+      "value": "::1/129"
+    },
+    "expect": false
+  },
+  {
+    "name": "bad_cidr_4",
+    "input": {
+      "kind": "cidr",
+      "value": "::1/-1"
+    },
+    "expect": false
+  },
+  {
+    "name": "bad_cidr_5",
+    "input": {
+      "kind": "cidr",
+      "value": "127.0.0.1/255.255.255.0"
+    },
+    "expect": false
+  },
+  {
+    "name": "bad_cidr_6",
+    "input": {
+      "kind": "cidr",
+      "value": "fe80::1%lo/64"
+    },
+    "expect": false
+  },
+  {
+    "name": "bad_cidr_7",
+    "input": {
+      "kind": "cidr",
+      "value": "127.0.0.1/+8"
+    },
+    "expect": false
+  },
+  {
+    "name": "cidr_0",
+    "input": {
+      "kind": "cidr",
+      "value": "0.0.0.0/0"
+    },
+    "expect": true
+  },
+  {
+    "name": "cidr_1",
+    "input": {
+      "kind": "cidr",
+      "value": "::/0"
+    },
+    "expect": true
+  },
+  {
+    "name": "cidr_2",
+    "input": {
+      "kind": "cidr",
+      "value": "127.1.2.3/8"
+    },
+    "expect": true
+  },
+  {
+    "name": "cidr_3",
+    "input": {
+      "kind": "cidr",
+      "value": "2001:db8::1/64"
+    },
+    "expect": true
+  },
+  {
+    "name": "key_0",
+    "input": {
+      "kind": "key",
+      "value": "192.0.2.1"
+    },
+    "expect": "192.0.2.1"
+  },
+  {
+    "name": "key_1",
+    "input": {
+      "kind": "key",
+      "value": "2001:db8:1:2::9"
+    },
+    "expect": "2001:db8:1:2::/64"
+  },
+  {
+    "name": "key_2",
+    "input": {
+      "kind": "key",
+      "value": "2001:db8:1:2:ffff::1"
+    },
+    "expect": "2001:db8:1:2::/64"
+  },
+  {
+    "name": "mapped_key_0",
+    "input": {
+      "kind": "key",
+      "value": "::ffff:198.51.100.7"
+    },
+    "expect": "198.51.100.7"
+  },
+  {
+    "name": "mapped_key_1",
+    "input": {
+      "kind": "key",
+      "value": "::ffff:10.0.0.1"
+    },
+    "expect": "10.0.0.1"
+  },
+  {
+    "name": "mapped_key_2",
+    "input": {
+      "kind": "key",
+      "value": "::ffff:7f00:1"
+    },
+    "expect": "127.0.0.1"
+  },
+  {
+    "name": "mapped_peer",
+    "input": {
+      "kind": "proxy",
+      "peer": "::ffff:7f00:1",
+      "secure": false,
+      "headers": [
+        [
+          "X-Forwarded-For",
+          "198.51.100.7"
+        ]
+      ],
+      "blocks": [
+        "127.0.0.0/8",
+        "10.0.0.0/8"
+      ]
+    },
+    "expect": [
+      "198.51.100.7",
+      false
+    ]
+  },
+  {
+    "name": "mapped_hop",
+    "input": {
+      "kind": "proxy",
+      "peer": "127.0.0.1",
+      "secure": false,
+      "headers": [
+        [
+          "X-Forwarded-For",
+          "198.51.100.7, ::ffff:10.0.0.1"
+        ]
+      ],
+      "blocks": [
+        "127.0.0.0/8",
+        "10.0.0.0/8"
+      ]
+    },
+    "expect": [
+      "198.51.100.7",
+      false
+    ]
+  },
+  {
+    "name": "unread_left_hop",
+    "input": {
+      "kind": "proxy",
+      "peer": "127.0.0.1",
+      "secure": false,
+      "headers": [
+        [
+          "X-Forwarded-For",
+          "garbage, 198.51.100.7"
+        ]
+      ],
+      "blocks": [
+        "127.0.0.0/8",
+        "10.0.0.0/8"
+      ]
+    },
+    "expect": [
+      "198.51.100.7",
+      false
+    ]
+  },
+  {
+    "name": "repeated_hops",
+    "input": {
+      "kind": "proxy",
+      "peer": "127.0.0.1",
+      "secure": false,
+      "headers": [
+        [
+          "X-Forwarded-For",
+          "garbage"
+        ],
+        [
+          "X-Forwarded-For",
+          "198.51.100.7"
+        ]
+      ],
+      "blocks": [
+        "127.0.0.0/8",
+        "10.0.0.0/8"
+      ]
+    },
+    "expect": [
+      "198.51.100.7",
+      false
+    ]
+  },
+  {
+    "name": "ipv4_port",
+    "input": {
+      "kind": "proxy",
+      "peer": "127.0.0.1",
+      "secure": false,
+      "headers": [
+        [
+          "X-Forwarded-For",
+          "198.51.100.7:1234"
+        ]
+      ],
+      "blocks": [
+        "127.0.0.0/8",
+        "10.0.0.0/8"
+      ]
+    },
+    "expect": [
+      "198.51.100.7",
+      false
+    ]
+  },
+  {
+    "name": "ipv6_port",
+    "input": {
+      "kind": "proxy",
+      "peer": "127.0.0.1",
+      "secure": false,
+      "headers": [
+        [
+          "X-Forwarded-For",
+          "[2001:db8::7]:1234"
+        ]
+      ],
+      "blocks": [
+        "127.0.0.0/8",
+        "10.0.0.0/8"
+      ]
+    },
+    "expect": [
+      "2001:db8::7",
+      false
+    ]
+  }
+]

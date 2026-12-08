@@ -1,0 +1,12 @@
+{
+  "about": "v0.3.1 release items 1 and 2; enforced by data_service_check.py from the showcase gate on every backend.",
+  "jwtKey": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAn1Db4Oa6uJFssxwoXSjs\nn4wWH+9MiAvCxsJRx9KK9gH1KzeTS1Htn2zRjA1xFpRV082EzMi5k5VoEyNJCqF/\njotk4VBFBEfwOpO2P4FZcFRHMJ/5q7xXEK/Ja1AaYLQeFX7fz/2NrPGS4c7zTCR7\nLLYGDRxEN0cFkceFw+0TRzbs2Ei+Au9lKeKmX735h1/7A1MWsP6VzIu1qj7OtgJ/\n4sPxAsy5cDg2AtdWnez0UsXj/P6nsvhOPf939F6qwrJ64+KOSnDP/RGOAYgQpd5k\nIZbROKh8yO0FIOzD8ySrgOUs3kSwg1a/6+i4ecQ2LYAL4JOt0tr5840R7ugpNpRW\nwQIDAQAB\n-----END PUBLIC KEY-----\n",
+  "item": "tea",
+  "stock": 100,
+  "firstQuantity": 2,
+  "refusedQuantity": 100,
+  "burst": 24,
+  "burstQuantity": 3,
+  "remainingStock": 26,
+  "orderCount": 25
+}
