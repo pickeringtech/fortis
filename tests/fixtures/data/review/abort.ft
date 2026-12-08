@@ -1,0 +1,65 @@
+// accept
+// The data review harness supplies a database with a trigger and compares all three backends.
+import fortis.data { Db, Unavailable }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+
+recovers func show(problem: owned Failure, console: Console) {
+  match move problem {
+    is Unavailable(message: detail) => console.print(detail)
+    otherwise(other) => {
+      console.print("unexpected ${other.code}")
+      report other
+    }
+  }
+}
+
+try func unwind(db: Db) {
+  let mut tx = db.transaction() or fail
+  let first = Item.create(editable tx, id: 0, stock: 10) or fail
+  let rejected = Item.create(editable tx, id: 1, stock: 10) or fail
+  move tx.commit() or fail
+}
+
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "hostile.db") or fail
+  let db = database.connect() or fail
+  let mut tx = db.transaction() or fail
+  let first = Item.create(editable tx, id: 0, stock: 10) or fail
+  let rejected = Item.create(editable tx, id: 1, stock: 10) catch e {
+    show(move e, console)
+    recover null
+  }
+  let second = Item.create(editable tx, id: 2, stock: 20) catch e {
+    show(move e, console)
+    recover null
+  }
+  let read = Item.where().count(tx) catch e {
+    show(move e, console)
+    recover -1
+  }
+  move tx.rollback()
+  let rows = Item.where().count(db) or fail
+  console.print("${rows}")
+  unwind(db) catch e {
+    recover show(move e, console)
+  }
+  let remaining = Item.where().count(db) or fail
+  console.print("${remaining}")
+  let mut committing = db.transaction() or fail
+  let another = Item.create(editable committing, id: 1, stock: 10) catch e {
+    show(move e, console)
+    recover null
+  }
+  move committing.commit() catch e {
+    recover show(move e, console)
+  }
+  let finalCount = Item.where().count(db) or fail
+  console.print("${finalCount}")
+}

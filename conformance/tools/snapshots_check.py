@@ -79,7 +79,7 @@ def check(expect, vm_test, fortis_test, native_tests):
                all(code == 0 and all(x["status"] == "pass" for x in recs) for code, recs in updated.values())
                and all(w == committed for w in written.values()), (updated, written))
         for r in RUNNERS:
-            with open(os.path.join(tmp, r, "acme.snapshots", "tests", "snapshots", "report.summary.txt"), "w", encoding="utf-8") as f:
+            with open(os.path.join(tmp, r, "acme.snapshots", "tests", "snapshots", "report.summary.txt"), "w", encoding="utf-8", newline="") as f:
                 f.write("order total 12\norder total 31\n")
         changed = {r: run(r, copy(r)) for r in RUNNERS}
         same, recs = agree(changed)

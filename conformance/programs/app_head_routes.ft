@@ -1,0 +1,29 @@
+// reject: E-APP-002 (at the marked lines)
+// covers: PLAT-02-07
+// Every route is a method of the state's type (`self` is the shared state), a function that takes no state, or a
+// route group (Platform 2.3; MM-Q2).
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get }
+
+export class Other {
+  export func ping(self) Int => 1
+}
+
+export class Tally {
+  count: Int
+
+  @get("/hits")
+  export PublicApi func hit(self) Int => self.count
+  export func make() Tally => Tally(count: 0)
+}
+
+func peek(tally: Tally) Int => tally.count
+
+application Counter {
+  state: Tally
+  routes: [Tally.hit, Other.ping, Tally.make, peek]    // reject: E-APP-002 — Other.ping, Tally.make and peek
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally(count: 0)) or fail
+}

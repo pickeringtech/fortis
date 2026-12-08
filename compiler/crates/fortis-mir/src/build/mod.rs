@@ -10,6 +10,7 @@ mod aspect;
 mod expr;
 pub use expr::{may_own_opaque, never_bottom, optional_depth, success_layers};
 mod fb;
+pub mod http;
 mod pat;
 mod stmt;
 
@@ -36,7 +37,7 @@ pub struct LibIndex {
     pub qualify: crate::names::Qualify,
 }
 
-pub const LIBRARY_MODULES: &[&str] = &["prelude", "text", "collections", "numeric", "time", "money", "host"];
+pub const LIBRARY_MODULES: &[&str] = &["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security"];
 
 /// A module of a kit package (fortis.data, fortis.http, ...) rather than the core library.
 pub fn is_kit_module(m: &str) -> bool {
@@ -121,6 +122,11 @@ pub struct Builder<'t, 'a> {
     /// the classes and newtypes whose derived defaults are being built, as ((module, name), name): one met again is a
     /// cycle, which the checkers reject (E-TYP-090; D-335, D-336), so the build stops with an error, not a stack overflow
     pub defaulting: Vec<((String, String), String)>,
+    /// the declarations other modules see, by module key: a default written in another module is built in its scope
+    /// (D-859)
+    homes: HashMap<String, fortis_types::decls::DeclChecker<'a>>,
+    /// Compiler-private kit constructors reached only from checked HTML elaboration/category widening.
+    html_constructors: std::cell::RefCell<BTreeMap<String, Type>>,
 }
 
 pub fn line_of(n: N) -> u32 {
@@ -138,7 +144,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         let source_modules = ty.dc.sess.libs.libs.iter().flat_map(|l| l.modules.iter()).map(|(key,m)| {
             (m.parsed.toks.as_ptr() as usize, std::sync::Arc::from(lib.qualify.module(key, &m.package)))
         }).collect();
-        Builder { source_modules, ty, types, module: module.to_string(), ir_module, lib, prog: Program::default(), fbs: vec![], consts: HashSet::new(), errors: vec![], consuming: false, mixin_scope: None, defaulting: vec![] }
+        Builder { source_modules, ty, types, module: module.to_string(), ir_module, lib, prog: Program::default(), fbs: vec![], consts: HashSet::new(), errors: vec![], consuming: false, mixin_scope: None, defaulting: vec![], homes: HashMap::new(), html_constructors: Default::default() }
     }
 
     pub fn source_point(&self, n: N<'_>) -> SourcePoint {
@@ -148,6 +154,29 @@ impl<'t, 'a> Builder<'t, 'a> {
                 .unwrap_or_else(|| std::sync::Arc::from(self.lib.qualify.module(&self.ty.dc.module_name, &self.ty.dc.package))),
             line: t.line as u32, column: t.col as u32,
         }
+    }
+
+    /// The module that wrote `n`, by its key and package, when that is another module the library holds.
+    fn home_module(&self, n: N<'_>) -> Option<(String, String)> {
+        let ptr = n.toks.as_ptr() as usize;
+        let (key, m) = self.ty.dc.sess.libs.libs.iter().flat_map(|l| l.modules.iter()).find(|(_, m)| m.parsed.toks.as_ptr() as usize == ptr)?;
+        (key != &self.ty.dc.module_name && self.ty.dc.library().modules.contains_key(key)).then(|| (key.clone(), m.package.clone()))
+    }
+
+    /// Run `f` with the declarations of the module that wrote `n` in scope. A parameter's default and a field's
+    /// initialiser are written in the declaring module and name its declarations, wherever the call or construction
+    /// that takes them is built (D-859).
+    pub fn in_home<T>(&mut self, n: N<'_>, f: impl FnOnce(&mut Self) -> T) -> T {
+        let Some((module, package)) = self.home_module(n) else { return f(self) };
+        let home = match self.homes.remove(&module) {
+            Some(h) => h,
+            None => self.ty.dc.module_context(&module, &package),
+        };
+        let saved = std::mem::replace(&mut self.ty.dc, home);
+        let out = f(self);
+        let home = std::mem::replace(&mut self.ty.dc, saved);
+        self.homes.insert(module, home);
+        out
     }
 
     /// The type the checker gave a node in its final pass.
@@ -181,6 +210,15 @@ impl<'t, 'a> Builder<'t, 'a> {
     /// Core enums keep their core name; a shadowing program declaration has its own qualified name.
     pub fn enum_ir_name(&self, d: &DeclRef<'a>) -> String {
         self.tname(&d.name, &d.type_identity())
+    }
+
+    /// The declaration a type renamed by `rename_shadow` names: `RoundingMode@main` is this module's `RoundingMode`
+    /// when the standard library declares one too, so a variant path's value finds its methods (D-142, D-990).
+    pub fn shadowed_decl(&self, t: &Type) -> Option<DeclRef<'a>> {
+        let Type::Named(n) = t else { return None };
+        let (bare, _) = n.name.split_once('@')?;
+        let d = self.ty.dc.table.get(bare)?;
+        (self.enum_ir_name(d) == n.name).then(|| d.clone())
     }
 
     /// The root nominal of `t` spelled as `ir_name`, when that name disambiguates a shadowed standard enum.
@@ -334,7 +372,7 @@ impl<'t, 'a> Builder<'t, 'a> {
                     continue;
                 }
                 let label = format!("method {}.{}", d.name, sig.name);
-                self.function(&sig, &label, Some(self_t.clone()), vec![])?;
+                self.function(&sig, &label, Some(self_t.clone()), sig.aspects.clone())?;
                 methods.push((sig.name.clone(), self.qualified(&self.ir_module, &label)));
             }
         }
@@ -361,7 +399,7 @@ impl<'t, 'a> Builder<'t, 'a> {
                         continue;
                     }
                     let label = format!("method {}.{mname}", d.name);
-                    self.function(sig, &label, Some(self_t.clone()), vec![])?;
+                    self.function(sig, &label, Some(self_t.clone()), sig.aspects.clone())?;
                 }
                 // a `convert` member's body becomes a function too (6.13, X-551): `x as T` lowers to its call. The
                 // `from` member has no receiver; its source is its one parameter
@@ -465,7 +503,32 @@ impl<'t, 'a> Builder<'t, 'a> {
         self.fbs.pop();
         let value = value?;
         let ty = declared.unwrap_or_else(|| fortis_types::literals::concrete(&value.ty));
+        // a written type converts the value where it is made, as a binding's does: `const c: dynamic I = C(...)` (9.5)
+        let value = if matches!(strip(&ty), Type::Dynamic(_)) { self.coerce(value, &ty) } else { value };
         self.prog.consts.push(ConstDef { name: d.name.clone(), module: self.ir_module.clone(), ty, value });
+        Ok(())
+    }
+
+    /// A class's or an enum's associated constants, each a program constant named `Type.name` (9.3). An enum's member
+    /// is the class member `enumMember` wraps, so the constant is found inside it (D-2029).
+    fn associated_constants(&mut self, d: &DeclRef<'a>) -> BResult<()> {
+        let Some(node) = d.node else { return Ok(()) };
+        for m in node.kids().into_iter().filter_map(|c| c.node()) {
+            if let Some(cd) = m.find("constDecl") {
+                let cname = cd.direct_tokens().iter().find(|t| t.kind == Kind::Lower).map(|t| t.text.clone()).unwrap_or_default();
+                if let Some(ce) = cd.child_node("constExpr") {
+                    let declared = d.constants.get(&cname).cloned().filter(known);
+                    self.fbs.push(Fb::new(&format!("const {}.{cname}", d.name), &self.ir_module, declared.clone().unwrap_or_else(|| unknown("")), false));
+                    let v = self.const_expr(ce);
+                    self.fbs.pop();
+                    let v = v?;
+                    let cty = declared.unwrap_or_else(|| fortis_types::literals::concrete(&v.ty));
+                    // a written `dynamic` type converts the value where it is made (9.5, DQ3)
+                    let v = if matches!(strip(&cty), Type::Dynamic(_)) { self.coerce(v, &cty) } else { v };
+                    self.prog.consts.push(ConstDef { name: format!("{}.{cname}", d.name), module: self.ir_module.clone(), ty: cty, value: v });
+                }
+            }
+        }
         Ok(())
     }
 
@@ -491,25 +554,13 @@ impl<'t, 'a> Builder<'t, 'a> {
             }
         }
         let self_t = named_of_decl(d, vec![]);
+        if d.kind == "class" || d.kind == "enum" {
+            // associated constants (`const step = 1` in a class's or an enum's body) are constants named `Type.step`,
+            // which every backend reads by that name (9.3; an enum's, D-2029)
+            self.associated_constants(d)?;
+        }
         let kind = match d.kind.as_str() {
             "class" => {
-                // class constants (`const step = 1` in a class body) are constants named `Class.step`
-                if let Some(node) = d.node {
-                    for m in node.kids().into_iter().filter_map(|c| c.node()) {
-                        if let Some(cd) = m.find("constDecl") {
-                            let cname = cd.direct_tokens().iter().find(|t| t.kind == Kind::Lower).map(|t| t.text.clone()).unwrap_or_default();
-                            if let Some(ce) = cd.child_node("constExpr") {
-                                let declared = d.constants.get(&cname).cloned().filter(known);
-                                self.fbs.push(Fb::new(&format!("const {}.{cname}", d.name), &self.ir_module, declared.clone().unwrap_or_else(|| unknown("")), false));
-                                let v = self.const_expr(ce);
-                                self.fbs.pop();
-                                let v = v?;
-                                let cty = declared.unwrap_or_else(|| fortis_types::literals::concrete(&v.ty));
-                                self.prog.consts.push(ConstDef { name: format!("{}.{cname}", d.name), module: self.ir_module.clone(), ty: cty, value: v });
-                            }
-                        }
-                    }
-                }
                 let mut fields = Vec::new();
                 for (fname, (ft, exported, _)) in d.fields.iter() {
                     let default = match self.field_default(d, fname) {
@@ -584,7 +635,8 @@ impl<'t, 'a> Builder<'t, 'a> {
         };
         self.prog.types.push(TypeDef {
             name: self.tname(&d.name, &d.type_identity()),
-            module: self.ir_module.clone(),
+            // An on-demand kit declaration retains its defining module (and core failure identity).
+            module: if is_kit_module(&d.module) { d.module.clone() } else { self.ir_module.clone() },
             type_params: d.type_params.clone(),
             bounds: self.ir_bounds(&d.where_),
             kind,
@@ -605,7 +657,7 @@ impl<'t, 'a> Builder<'t, 'a> {
 
     fn error_message(&self, d: &DeclRef<'a>) -> String {
         d.node
-            .and_then(|n| n.tokens().into_iter().skip_while(|t| t.text != "message").nth(2).map(|t| t.text.clone()))
+            .and_then(|n| n.direct_tokens().into_iter().skip_while(|t| t.text != "message").nth(2).map(|t| t.text.clone()))
             .map(|t| if t.len() >= 2 { t[1..t.len() - 1].to_string() } else { t })
             .unwrap_or_default()
     }
@@ -852,12 +904,30 @@ impl<'t, 'a> Builder<'t, 'a> {
     /// resolved by identity, not by its spelling (11.8; D-314).
     pub fn core_aspect(&self, aname: &str) -> bool {
         (aname == "observe" || aname == "ignorable") && self.ty.dc.table.get(aname).map_or(true, |d| d.module == "fortis.prelude")
+            || self.http_aspect(aname)
+    }
+
+    /// The HTTP kit's `http` and its specialisations (`@get`, `@post`, ...) are metadata: they have no hooks, and the
+    /// host reads them into the route table (`http_app`), so an endpoint is built as a plain function (v0.3 R5;
+    /// X-923), as the interpreter calls it.
+    pub fn http_aspect(&self, aname: &str) -> bool {
+        self.ty.dc.table.get(aname).map_or(false, |d| d.kind == "aspect" && d.module == http::KIT)
     }
 
     /// `@observe(Schema)` among a function's aspects names its observation schema (13).
     fn observe_schema(&self, aspects: &[N<'a>]) -> Option<String> {
         for a in aspects {
             let ts = a.direct_tokens();
+            if ts.get(1).and_then(|t| self.ty.dc.table.get(&t.text)).is_some_and(|d| d.module == "fortis.http.server" && matches!(d.name.as_str(), "http" | "get" | "post" | "put" | "patch" | "delete")) {
+                if let Some(al) = a.find("argList") {
+                    for arg in al.child_nodes("arg") {
+                        if arg.direct_tokens().first().is_some_and(|t| t.text == "observe") {
+                            let schema = arg.find("expr")?.tokens().into_iter().find(|t| t.kind == Kind::Upper)?.text.clone();
+                            return Some(self.ty.dc.table.get(&schema).map(|d| self.tname(&d.name, &d.type_identity())).unwrap_or(schema));
+                        }
+                    }
+                }
+            }
             if ts.get(1).map_or(false, |t| t.text == "observe" && self.core_aspect("observe")) {
                 if let Some(al) = a.find("argList") {
                     let schema = al.tokens().into_iter().find(|t| t.kind == Kind::Upper).map(|t| t.text.clone())?;
@@ -893,8 +963,28 @@ impl<'t, 'a> Builder<'t, 'a> {
     }
 }
 
+/// Runtime declarations of a kit whose executable operations remain intrinsics.
+pub fn build_error_module<'a>(ty: &mut Typer<'a>, module: &str, lib: &LibIndex) -> Result<Program, Vec<BuildError>> {
+    let decls: Vec<_> = ty.dc.table.decls.values().filter(|d| d.module == module && d.kind == "error").cloned().collect();
+    let mut b = Builder::new(ty, module, lib);
+    for d in decls {
+        if let Err(e) = b.type_def(&d) { b.errors.push(e); }
+    }
+    if b.errors.is_empty() { Ok(b.prog) } else { Err(b.errors) }
+}
+
 /// Build the typed IR of one checked module. The typer must have run with `record_types` set.
 pub fn build_module<'a>(ty: &mut Typer<'a>, root: N<'a>, module: &str, lib: &LibIndex) -> Result<Program, Vec<BuildError>> {
+    build_module_in(ty, root, module, lib, false)
+}
+
+/// `build_module` for a module of a package, which also builds its own endpoints' routes when it has no `application`
+/// head, for the head of another module of the package to route to (D-1056).
+pub fn build_member_module<'a>(ty: &mut Typer<'a>, root: N<'a>, module: &str, lib: &LibIndex) -> Result<Program, Vec<BuildError>> {
+    build_module_in(ty, root, module, lib, true)
+}
+
+fn build_module_in<'a>(ty: &mut Typer<'a>, root: N<'a>, module: &str, lib: &LibIndex, package: bool) -> Result<Program, Vec<BuildError>> {
     let mut lib = lib.clone();
     lib.core_types.extend(ty.dc.prelude_decls.decls.values().map(|d| d.name.clone()));
     lib.core_types.extend(ty.dc.table.decls.values().filter(|d| fortis_types::decls::is_standard(&d.module)).map(|d| d.name.clone()));
@@ -905,6 +995,42 @@ pub fn build_module<'a>(ty: &mut Typer<'a>, root: N<'a>, module: &str, lib: &Lib
     }
     let mut b = Builder::new(ty, module, &lib);
     b.module(root);
+    let heads = fortis_di::application::heads_of_tree(root);
+    // a module without the head builds its own endpoints' routes, for the head's module to route to (D-1056)
+    if package && heads.is_empty() && b.errors.is_empty() {
+        b.prog.http_endpoints = b.http_endpoints();
+    }
+    // the schemas the module's `application` head lists in `metrics:` (X-930): the elaborated text keeps the head
+    for (h, _) in heads {
+        b.prog.metrics.extend(h.metrics.iter().map(|r| r.parts[r.parts.len() - 1].clone()));
+        // the route table the VM and native code serve (X-923); the module declares at most one head
+        if b.prog.http.is_none() && b.errors.is_empty() {
+            match b.http_app(&h) {
+                Ok(app) => b.prog.http = Some(app),
+                Err(e) => b.errors.push(e),
+            }
+        }
+    }
+    b.finish_html_constructors();
+    // The v0.4 seed's refused calls still carry ordinary declared result/parameter types. Materialise only
+    // the signature types this program reaches, so native refusal never becomes an undeclared Rust type.
+    let mut seen = HashSet::new();
+    loop {
+        let mut pending = Vec::new();
+        crate::names::map_types(&mut b.prog, &mut |t| seed_type_names(t, &mut pending));
+        let before = b.prog.types.len();
+        for n in pending {
+            if !seen.insert((n.package.clone(), n.name.clone())) { continue; }
+            let Some(d) = b.decl_of_named(&n) else { continue };
+            let seed = d.module == "fortis.web.forms"
+                || d.module == "fortis.web.ssr" && d.name != "SafeHtml"
+                || d.module == "fortis.http.server" && matches!(d.name.as_str(), "LocalPath" | "Session" | "CsrfToken" | "HttpLimits" | "Rate");
+            if seed && !b.prog.types.iter().any(|t| t.name == b.tname(&d.name, &d.type_identity())) {
+                if let Err(e) = b.type_def(&d) { b.errors.push(e); }
+            }
+        }
+        if b.prog.types.len() == before { break; }
+    }
     if b.errors.is_empty() {
         crate::names::map_types(&mut b.prog, &mut |t| lib.qualify.apply(t));
         Ok(b.prog)
@@ -915,3 +1041,21 @@ pub fn build_module<'a>(ty: &mut Typer<'a>, root: N<'a>, module: &str, lib: &Lib
 
 #[allow(dead_code)]
 fn _unused(_: BTreeMap<String, String>) {}
+
+// Collect nominal types through wrappers, generic arguments and callable signatures.
+fn seed_type_names(t: &Type, out: &mut Vec<NamedT>) {
+    match t {
+        Type::Named(n) | Type::Dynamic(n) | Type::Refined { base: n, .. } => {
+            out.push(n.clone());
+            for a in &n.args { seed_type_names(a, out); }
+        }
+        Type::Optional(t) | Type::Loan { inner: t, .. } => seed_type_names(t, out),
+        Type::Tuple(ts) => for t in ts { seed_type_names(t, out); },
+        Type::Record(fs) => for (_, t) in fs { seed_type_names(t, out); },
+        Type::Fn { params, ret, .. } => {
+            for t in params { seed_type_names(t, out); }
+            seed_type_names(ret, out);
+        }
+        _ => {}
+    }
+}

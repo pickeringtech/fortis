@@ -1,0 +1,9 @@
+// D-2021: after. An exported constant removed, changed or made private, and an exported conversion removed, break
+// their users (`Colour.count`, `c as Int`); a private constant added to an exported enum is a member added.
+export enum Colour {
+  Red
+  Green
+  export const limit = 5
+  const shown = 1
+  const secret = 3
+}

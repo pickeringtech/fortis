@@ -1,0 +1,6 @@
+// accept
+import shop.domain { Boxed }
+export class Edge {
+  export func authority[T](self, value: T) where T implements Authority {}
+  export func plain[T](self, value: T) { let box: Boxed[T]? = null }
+}

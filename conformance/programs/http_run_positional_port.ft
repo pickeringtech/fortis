@@ -1,0 +1,27 @@
+// accept
+// covers: PLAT-02-07
+// X-950: `address` is the last parameter of the elaborated `run` and `start`, as of the kit's `serve` and `start`, so a
+// call that gives its port by position keeps meaning its port.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Book {
+  mark: Int
+
+  @get("/mark")
+  export PublicApi func read(self) Int => self.mark
+}
+
+application App {
+  state: Book
+  routes: [Book.read, operations]
+}
+
+try func main(network: Network) {
+  App.run(network, null, 18099, state: Book(mark: 1)) or fail
+}
+
+test "a positional port, and an address by name" (network: Network) {
+  let server = App.start(network, null, 0, address: "127.0.0.1", state: Book(mark: 2))
+  expect server.client().get("/mark").body == "2"
+}

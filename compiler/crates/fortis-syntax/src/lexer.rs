@@ -19,6 +19,7 @@ pub enum Kind {
     Raw,
     Bytes,
     Template,
+    Block,
     Punct,
     RefOpen,
     RefClose,
@@ -41,6 +42,7 @@ impl Kind {
             Kind::Raw => "RAW",
             Kind::Bytes => "BYTES",
             Kind::Template => "TEMPLATE",
+            Kind::Block => "BLOCK",
             Kind::Punct => "PUNCT",
             Kind::RefOpen => "REF_OPEN",
             Kind::RefClose => "REF_CLOSE",
@@ -51,6 +53,8 @@ impl Kind {
 
 #[derive(Clone, Debug)]
 pub struct Token {
+    /// In-memory provenance set only on the checked HTML elaborator's generated tokens.
+    pub html_generated: bool,
     pub kind: Kind,
     pub text: String,
     pub line: usize,
@@ -88,7 +92,7 @@ impl std::fmt::Debug for Holes {
 
 impl Token {
     pub fn new(kind: Kind, text: &str, line: usize, col: usize) -> Token {
-        Token { kind, text: text.to_string(), line, col, interps: Vec::new(), closes_type_args: false, holes: Holes::default() }
+        Token { html_generated: false, kind, text: text.to_string(), line, col, interps: Vec::new(), closes_type_args: false, holes: Holes::default() }
     }
     pub fn is(&self, kind: Kind, text: &str) -> bool {
         self.kind == kind && self.text == text
@@ -101,6 +105,9 @@ pub struct LexError {
     pub line: usize,
     pub col: usize,
     pub code: &'static str,
+    /// the source text the record's `found_token` names, rendered as its message quotes it (`characters::render`;
+    /// X-1298): the character no token starts with, the `;`, or nothing
+    pub found: String,
 }
 
 impl std::fmt::Display for LexError {
@@ -110,7 +117,7 @@ impl std::fmt::Display for LexError {
 }
 
 fn err(message: &str, line: usize, col: usize) -> LexError {
-    LexError { message: message.to_string(), line, col, code: "E-SYN-000" }
+    LexError { message: message.to_string(), line, col, code: "E-SYN-000", found: String::new() }
 }
 
 pub const KEYWORD_LIST: &[&str] = &[
@@ -121,9 +128,11 @@ pub const KEYWORD_LIST: &[&str] = &[
     "continue", "return", "fail", "give", "recover", "match", "when", "otherwise", "is", "or", "catch", "discard", "defer",
     "await", "scope", "true", "false", "null", "present", "success", "failure", "self", "Self", "capture", "record", "report",
     "observation", "required", "version", "encoding", "test", "cases", "property", "forall", "fuzz", "bench", "expect",
-    "application", "context", "model", "component", "view", "explore", "server", "client", "hybrid", "inject", "provide",
-    "state", "action", "resource",
+    "application", "context", "model", "component", "view", "explore", "inject", "provide",
+    "action", "resource", "embed",
 ];
+// `state` is not reserved (X-890): the `application` head's key and its `run(state:)` argument are ordinary names.
+// Nor are the head prefixes `server`, `client` and `hybrid` (X-893): the grammar reads them by position, before a head word.
 
 pub fn keywords() -> &'static HashSet<&'static str> {
     static K: OnceLock<HashSet<&'static str>> = OnceLock::new();
@@ -182,13 +191,13 @@ thread_local! {
 
 /// Index just past a double-quoted string starting at src[i] == '"' (escapes and `${ }` interpolation); strings
 /// nested inside interpolations deeper than the nesting budget are refused (`E-LIM-002`).
-fn scan_string(src: &[char], i: usize, line: usize, col: usize, interps: Option<&mut Vec<(String, usize, usize)>>) -> Result<usize, LexError> {
+pub(crate) fn scan_string(src: &[char], i: usize, line: usize, col: usize, interps: Option<&mut Vec<(String, usize, usize)>>) -> Result<usize, LexError> {
     let depth = STRING_DEPTH.with(|d| {
         d.set(d.get() + 1);
         d.get()
     });
     let r = if depth > crate::limits::MAX_NESTING {
-        Err(LexError { message: format!("string interpolation nested {depth} deep exceeds the budget of nesting depth {}", crate::limits::MAX_NESTING), line, col, code: "E-LIM-002" })
+        Err(LexError { message: format!("string interpolation nested {depth} deep exceeds the budget of nesting depth {}", crate::limits::MAX_NESTING), line, col, code: "E-LIM-002", found: String::new() })
     } else {
         scan_string_at(src, i, line, col, interps)
     };
@@ -301,7 +310,7 @@ fn opens_template(out: &[Token], stack: &[&'static str]) -> bool {
         return false;
     }
     k -= 1;
-    if k >= 0 && at(k).kind == Kind::Kw && ["server", "client", "hybrid"].contains(&at(k).text.as_str()) {
+    if k >= 0 && matches!(at(k).kind, Kind::Kw | Kind::Lower) && ["server", "client", "hybrid"].contains(&at(k).text.as_str()) {
         k -= 1;
     }
     if k >= 0 && at(k).kind == Kind::Kw && at(k).text == "export" {
@@ -478,7 +487,19 @@ fn raw_tokens(text: &str) -> Result<Vec<Token>, LexError> {
             continue;
         }
         if c == ';' {
-            return Err(LexError { message: "';' is not a token".into(), line, col, code: "E-SYN-001" });
+            return Err(LexError { message: "';' is not a token".into(), line, col, code: "E-SYN-001", found: ";".into() });
+        }
+        if starts_with(&src, i, "```") {
+            let block = crate::blocks::scan_chars(&src, i, line, col)?;
+            let raw = text_of(&src, i, block.end);
+            let mut token = Token::new(Kind::Block, &raw, line, col);
+            token.holes = Holes::sized(block.holes.len());
+            token.interps = block.holes;
+            push!(token);
+            line += raw.matches('\n').count();
+            if let Some(last) = src[i..block.end].iter().rposition(|&c| c == '\n') { line_start = i+last+1; }
+            i = block.end;
+            continue;
         }
         if starts_with(&src, i, "\"\"\"") {
             let j = match find(&src, i + 3, "\"\"\"") {
@@ -559,7 +580,9 @@ fn raw_tokens(text: &str) -> Result<Vec<Token>, LexError> {
             }
             push!(Token::new(Kind::Punct, "{", line, col));
             let t = text_of(&src, i + 1, j - 1);
-            push!(Token::new(Kind::Template, &t, line, col + 1));
+            let mut token = Token::new(Kind::Template, &t, line, col + 1);
+            token.interps = crate::blocks::scan_region_holes(&t, line, col + 1)?;
+            push!(token);
             let nls = t.matches('\n').count();
             line += nls;
             if nls > 0 {
@@ -616,7 +639,9 @@ fn raw_tokens(text: &str) -> Result<Vec<Token>, LexError> {
             break;
         }
         if !handled {
-            return Err(err(&format!("unexpected character {:?}", c.to_string()).replace('"', "'"), line, col));
+            // the character rendered one way, in the message and as the record's found token (X-1298)
+            let found = crate::characters::render(c);
+            return Err(LexError { message: format!("unexpected character '{found}'"), line, col, code: "E-SYN-000", found });
         }
     }
     out.push(Token::new(Kind::Newline, "\n", line, i - line_start + 1));

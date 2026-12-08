@@ -1,0 +1,41 @@
+// execute: 0.000000029802322387695312 -0.000000029802322387695312|0.00000002980232238769532 0.00000002980232238769531|0.000000029802322387695312|0.000000029802322387695312000|0.0000000298023223876953120000|-0.0000000298023223876953120000|0.00000002980232238769531|0.0000000298023223876953200000|0.00000005960464477539063 0.0000005960464477539062 0.0000010728836059570312 0.0000015497207641601562|0.30000000000000004 0.3333333333333333 100000000000000000000000.0 -0.0|0.00024414062 -0.00024414062 0.33333334|[0.000000029802322387695312,-0.000000029802322387695312,0.00000005960464477539063]|3 true
+// requires: runtime
+// covers: LANG-06-04
+// 6.5 (D-2003): a `Float` displays as its shortest round-trip digits: the fewest significant digits that read back as
+// it; of those, the nearest; of two equally near, the one whose last digit is even. `Decimal.fromFloat` rounds those
+// digits. 2^-25 is exactly 2.98023223876953125e-8, halfway between the 17-digit `…312` and `…313`: the interpreter
+// chose `…312` and the VM and native code `…313`, so display and `fromFloat` differed. 2^-24 is the lopsided case: only
+// `…063` of its 16-digit neighbours reads back. The tie, its negative and neighbours, other ties, a `Float32` tie and
+// the canonical text agree on every backend.
+import fortis.host { Console }
+
+recovers func fromFloat(x: Float, scale: Int<0..28>) String {
+  let d = Decimal.fromFloat(x, scale, HalfEven) catch f {
+    return f.code as String
+  }
+  return "${d}"
+}
+
+recovers func main(console: Console) {
+  let tie = 2.9802322387695312e-8
+  console.print("${tie} ${-tie}")
+  console.print("${2.980232238769532e-8} ${2.980232238769531e-8}")
+  console.print(fromFloat(tie, 24))
+  console.print(fromFloat(tie, 27))
+  console.print(fromFloat(tie, 28))
+  console.print(fromFloat(-tie, 28))
+  console.print(fromFloat(tie, 23))
+  console.print(fromFloat(2.980232238769532e-8, 28))
+  console.print("${5.960464477539063e-8} ${5.960464477539062e-7} ${1.0728836059570312e-6} ${1.5497207641601562e-6}")
+  console.print("${0.1 + 0.2} ${1.0 / 3.0} ${1e23} ${-0.0}")
+  let small: Float32 = 0.00024414062f32
+  let third: Float32 = 0.33333334f32
+  console.print("${small} ${-small} ${third}")
+  let xs: List[Float] = List.of(tie, -tie, 5.960464477539063e-8)
+  console.print(xs.toText())
+  let back = List[Float].fromText(xs.toText()) catch f {
+    report f
+    recover List.of()
+  }
+  console.print("${back.count()} ${back.toText() == xs.toText()}")
+}

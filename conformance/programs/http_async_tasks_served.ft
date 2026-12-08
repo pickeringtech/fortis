@@ -1,0 +1,53 @@
+// accept
+// covers: PLAT-04-01, PLAT-04-06
+// v0.3 R1, R4, R5, R11 (X-923): a small service the interpreter, the VM and native code serve alike. A path
+// parameter, a whole-body class, a failure mapped to 404, shared state behind a `Mutex`, and a record written through
+// the request's `Logger`. tests/cases/http/serve.json sends it real requests on a loopback port (the Rust harness
+// compiler/crates/fortisc/tests/http_backends.rs, and tests/python/http_kit/test_backends.py for the interpreter).
+import fortis.host { Network }
+import fortis.http.server { PublicApi, RequestContext, get, operations, post }
+
+export error NoSuchCounter {
+  code: "counters.no_such_counter"
+  payload { name: String }
+}
+
+export class Increment derive Codec {
+  export by: Int<1..100>
+}
+
+export class Counters {
+  counts: Mutex[Map[String, Int]]
+
+  @get("/counters/{name}", failures: { NoSuchCounter: 404 })
+  export PublicApi async try func read(self, name: String<scalars: 1..20>) Int {
+    let guard = await self.counts.lock() or fail
+    let counts = guard.get()
+    return counts.get(name) or fail NoSuchCounter(name: name)
+  }
+
+  @post("/counters/{name}", status: 201)
+  export PublicApi async try func add(self, request: RequestContext, name: String<scalars: 1..20>, change: Increment) Int {
+    let guard = await self.counts.lock() or fail
+    let mut counts = guard.get()
+    let now = (counts.get(name) ?? 0) + change.by or fail
+    counts.set(copy name, now)
+    guard.set(move counts)
+    request.log.info("counted", name: name, now: now)
+    return now
+  }
+
+  export func loaded(self) Bool => true
+}
+
+application Tally {
+  state: Counters
+  routes: [Counters.read, Counters.add, operations]
+  readiness: [Counters.loaded]
+}
+
+func fresh() Counters => Counters(counts: Mutex.create(Map.default()))
+
+try func main(network: Network) {
+  Tally.run(network, state: fresh()) or fail
+}

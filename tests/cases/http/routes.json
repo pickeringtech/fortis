@@ -1,0 +1,1134 @@
+[
+ {
+  "name": "template_root",
+  "input": {
+   "op": "template",
+   "path": "/"
+  },
+  "expect": {
+   "segments": []
+  }
+ },
+ {
+  "name": "template_literals",
+  "input": {
+   "op": "template",
+   "path": "/orders/all"
+  },
+  "expect": {
+   "segments": [
+    [
+     "literal",
+     "orders"
+    ],
+    [
+     "literal",
+     "all"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "template_param",
+  "input": {
+   "op": "template",
+   "path": "/orders/{id}"
+  },
+  "expect": {
+   "segments": [
+    [
+     "literal",
+     "orders"
+    ],
+    [
+     "param",
+     "id"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "template_no_slash",
+  "input": {
+   "op": "template",
+   "path": "orders"
+  },
+  "expect": {
+   "problem": true
+  }
+ },
+ {
+  "name": "template_empty_segment",
+  "input": {
+   "op": "template",
+   "path": "/orders//all"
+  },
+  "expect": {
+   "problem": true
+  }
+ },
+ {
+  "name": "template_trailing_slash",
+  "input": {
+   "op": "template",
+   "path": "/orders/"
+  },
+  "expect": {
+   "problem": true
+  }
+ },
+ {
+  "name": "template_dot",
+  "input": {
+   "op": "template",
+   "path": "/a/./b"
+  },
+  "expect": {
+   "problem": true
+  }
+ },
+ {
+  "name": "template_dot_dot",
+  "input": {
+   "op": "template",
+   "path": "/a/../b"
+  },
+  "expect": {
+   "problem": true
+  }
+ },
+ {
+  "name": "template_percent",
+  "input": {
+   "op": "template",
+   "path": "/a%2Fb"
+  },
+  "expect": {
+   "problem": true
+  }
+ },
+ {
+  "name": "template_question",
+  "input": {
+   "op": "template",
+   "path": "/a?b"
+  },
+  "expect": {
+   "problem": true
+  }
+ },
+ {
+  "name": "template_upper_param",
+  "input": {
+   "op": "template",
+   "path": "/a/{Id}"
+  },
+  "expect": {
+   "problem": true
+  }
+ },
+ {
+  "name": "template_empty_param",
+  "input": {
+   "op": "template",
+   "path": "/a/{}"
+  },
+  "expect": {
+   "problem": true
+  }
+ },
+ {
+  "name": "template_twice",
+  "input": {
+   "op": "template",
+   "path": "/a/{id}/{id}"
+  },
+  "expect": {
+   "problem": true
+  }
+ },
+ {
+  "name": "bind_get_query",
+  "input": {
+   "op": "bind",
+   "method": "GET",
+   "path": "/orders",
+   "params": [
+    [
+     "page",
+     false
+    ]
+   ]
+  },
+  "expect": {
+   "places": [
+    [
+     "page",
+     "query"
+    ]
+   ],
+   "problems": []
+  }
+ },
+ {
+  "name": "bind_post_body",
+  "input": {
+   "op": "bind",
+   "method": "POST",
+   "path": "/orders",
+   "params": [
+    [
+     "quantity",
+     false
+    ]
+   ]
+  },
+  "expect": {
+   "places": [
+    [
+     "quantity",
+     "body"
+    ]
+   ],
+   "problems": []
+  }
+ },
+ {
+  "name": "bind_delete_query",
+  "input": {
+   "op": "bind",
+   "method": "DELETE",
+   "path": "/orders/{id}",
+   "params": [
+    [
+     "id",
+     false
+    ],
+    [
+     "reason",
+     false
+    ]
+   ]
+  },
+  "expect": {
+   "places": [
+    [
+     "id",
+     "path"
+    ],
+    [
+     "reason",
+     "query"
+    ]
+   ],
+   "problems": []
+  }
+ },
+ {
+  "name": "bind_put_body",
+  "input": {
+   "op": "bind",
+   "method": "PUT",
+   "path": "/orders/{id}",
+   "params": [
+    [
+     "id",
+     false
+    ],
+    [
+     "quantity",
+     false
+    ]
+   ]
+  },
+  "expect": {
+   "places": [
+    [
+     "id",
+     "path"
+    ],
+    [
+     "quantity",
+     "body"
+    ]
+   ],
+   "problems": []
+  }
+ },
+ {
+  "name": "bind_patch_body",
+  "input": {
+   "op": "bind",
+   "method": "PATCH",
+   "path": "/orders/{id}",
+   "params": [
+    [
+     "id",
+     false
+    ],
+    [
+     "note",
+     false
+    ]
+   ]
+  },
+  "expect": {
+   "places": [
+    [
+     "id",
+     "path"
+    ],
+    [
+     "note",
+     "body"
+    ]
+   ],
+   "problems": []
+  }
+ },
+ {
+  "name": "bind_context_first",
+  "input": {
+   "op": "bind",
+   "method": "POST",
+   "path": "/orders",
+   "params": [
+    [
+     "request",
+     true
+    ],
+    [
+     "quantity",
+     false
+    ]
+   ]
+  },
+  "expect": {
+   "places": [
+    [
+     "request",
+     "context"
+    ],
+    [
+     "quantity",
+     "body"
+    ]
+   ],
+   "problems": []
+  }
+ },
+ {
+  "name": "bind_template_names_context",
+  "input": {
+   "op": "bind",
+   "method": "GET",
+   "path": "/trace/{request}",
+   "params": [
+    [
+     "request",
+     true
+    ]
+   ]
+  },
+  "expect": {
+   "places": [
+    [
+     "request",
+     "context"
+    ]
+   ],
+   "problems": [
+    [
+     "E-HTTP-004",
+     "request"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "bind_template_names_nothing",
+  "input": {
+   "op": "bind",
+   "method": "GET",
+   "path": "/orders/{id}",
+   "params": [
+    [
+     "key",
+     false
+    ]
+   ]
+  },
+  "expect": {
+   "places": [
+    [
+     "key",
+     "query"
+    ]
+   ],
+   "problems": [
+    [
+     "E-HTTP-003",
+     "id"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "conflict_same_literals",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "literal": "health"
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "health"
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_other_method",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "literal": "health"
+     }
+    ]
+   ],
+   "b": [
+    "POST",
+    [
+     {
+      "literal": "health"
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_other_length",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "literal": "a"
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "a"
+     },
+     {
+      "literal": "b"
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_int_and_word",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "literal": "customers"
+     },
+     {
+      "domain": {
+       "int": [
+        1,
+        null
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "customers"
+     },
+     {
+      "literal": "new"
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_int_and_number",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "literal": "customers"
+     },
+     {
+      "domain": {
+       "int": [
+        1,
+        null
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "customers"
+     },
+     {
+      "literal": "42"
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_int_and_zero",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "int": [
+        1,
+        null
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "0"
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_int_leading_zero",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "int": [
+        1,
+        null
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "007"
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_negative_literal",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "int": [
+        -5,
+        5
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "-3"
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_disjoint_ints",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "int": [
+        1,
+        9
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "domain": {
+       "int": [
+        10,
+        20
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_touching_ints",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "int": [
+        1,
+        10
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "domain": {
+       "int": [
+        10,
+        20
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_string_and_word",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "string": [
+        null,
+        null
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "new"
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_short_string_and_word",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "string": [
+        1,
+        2
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "new"
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_literals_in_two_normal_forms",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "literal": "café"
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "café"
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_literal_counted_in_nfc",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "string": [
+        1,
+        1
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "é"
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_literals_other_text",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "literal": "café"
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "cafe"
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_string_and_int",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "string": [
+        1,
+        40
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "domain": {
+       "int": [
+        1,
+        null
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_long_string_and_small_int",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "string": [
+        5,
+        9
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "domain": {
+       "int": [
+        1,
+        999
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_two_strings",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "string": [
+        1,
+        3
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "domain": {
+       "string": [
+        3,
+        8
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_disjoint_strings",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "string": [
+        1,
+        2
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "domain": {
+       "string": [
+        3,
+        8
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_bool_and_true",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "bool": true
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "true"
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_bool_and_int",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "bool": true
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "domain": {
+       "int": [
+        1,
+        null
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_enum_and_variant",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "enum": [
+        "Bottom",
+        "Top"
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "Top"
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_enum_and_word",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "enum": [
+        "Bottom",
+        "Top"
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "literal": "all"
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_enums_shared_variant",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "enum": [
+        "A",
+        "B"
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "domain": {
+       "enum": [
+        "B",
+        "C"
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  "expect": true
+ },
+ {
+  "name": "conflict_enum_and_short_string",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "enum": [
+        "Bottom"
+       ]
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "domain": {
+       "string": [
+        1,
+        3
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  "expect": false
+ },
+ {
+  "name": "conflict_bool_and_string",
+  "input": {
+   "op": "conflict",
+   "a": [
+    "GET",
+    [
+     {
+      "domain": {
+       "bool": true
+      }
+     }
+    ]
+   ],
+   "b": [
+    "GET",
+    [
+     {
+      "domain": {
+       "string": [
+        4,
+        4
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  "expect": true
+ }
+]

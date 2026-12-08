@@ -1,11 +1,12 @@
 # Fortis examples
 
-Runnable programs for the reference toolchain. Every example is checked statically and then run on the
-definitional interpreter; nothing here compiles to native code yet (the first native slice is delivery chunk DEL-25).
+Small programs, each showing one part of the language. `bin/fortis run` checks a program and then runs it on the
+interpreter; `bin/fortis build examples/01_hello.ft --out hello` compiles it to a native executable that prints the same.
+Larger programs are in [apps/](apps/) and [showcase/](showcase/README.md).
 
 ```
 bin/fortis run  examples/01_hello.ft
-bin/fortis run  examples/02_outcomes.ft      # exits 1: main propagates a failure (one record on stderr)
+bin/fortis run  examples/02_outcomes.ft      # reports one failure: its record is on stderr
 bin/fortis run  examples/03_ownership.ft
 bin/fortis run  examples/04_collections.ft
 bin/fortis run  examples/05_types.ft
@@ -18,7 +19,7 @@ bin/fortis check examples/10_rejected.ft     # the checker's findings, one recor
 
 | Example | What it shows |
 |---|---|
-| `01_hello` | `main`, capabilities from `Host.capabilities()`, console output, interpolation, ranges |
+| `01_hello` | `main`, the capabilities it asks for as parameters, console output, interpolation, ranges |
 | `02_outcomes` | `try` functions, declared errors with payloads, `or fail`, `or recover`, `catch`, `match` over outcomes, `report`, the `recovers` modifier |
 | `03_ownership` | `editable` and `alias` loans at the call, `move`, `owned` parameters, `cleanup` in reverse declaration order |
 | `04_collections` | `List` operations, `fn` callbacks, `fn mut` with an editable capture, `??` on an optional |

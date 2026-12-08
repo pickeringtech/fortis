@@ -1,0 +1,69 @@
+// execute: 1 passed, 3 failed
+// tests: run
+// reports: runtime-failure:t.top|test-result:fail|runtime-failure:t.inner|runtime-failure:t.outer|test-result:fail|runtime-failure:t.lambda|test-result:fail|runtime-failure:t.body|runtime-failure:t.after|test-result:pass
+// requires: runtime
+// covers: LANG-12-01, LANG-12-02, LANG-14-02
+// D-1000: a test case that ends on a failed `expect` runs its deferred blocks first, on every backend: at the top of
+// the test, inside a nested block (its block's, then the test's), and in a lambda the test calls (the lambda's own).
+// Each deferred block reports, so the order of the records is the order they ran in.
+export error Top {
+  code: "t.top"
+}
+
+export error Inner {
+  code: "t.inner"
+}
+
+export error Outer {
+  code: "t.outer"
+}
+
+export error Lambda {
+  code: "t.lambda"
+}
+
+export error Body {
+  code: "t.body"
+}
+
+export error After {
+  code: "t.after"
+}
+
+test "a top-level failure with a defer" {
+  defer {
+    report Top()
+  }
+  expect 8 == 9
+}
+
+test "a failure in a nested block" {
+  defer {
+    report Outer()
+  }
+  {
+    defer {
+      report Inner()
+    }
+    expect 1 + 1 == 3
+  }
+}
+
+test "a lambda's own defer" {
+  let g = fn(n: Int) Int {
+    defer {
+      report Lambda()
+    }
+    expect n == 0
+    return n
+  }
+  expect g(5) == 5
+}
+
+test "after" {
+  defer {
+    report After()
+  }
+  report Body()
+  expect 7 == 7
+}

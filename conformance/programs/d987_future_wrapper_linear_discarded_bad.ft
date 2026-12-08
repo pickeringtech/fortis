@@ -8,48 +8,48 @@
 import fortis.host { Console }
 
 export error A {
-    code: "rv.a"
+  code: "rv.a"
 }
 
 pure try func riskyA(x: Int) Int {
-    if x > 0 {
-        fail A()
-    }
-    return x
+  if x > 0 {
+    fail A()
+  }
+  return x
 }
 
 class OP {
-    o: Outcome[Int]
-    n: Int
+  o: Outcome[Int]
+  n: Int
 }
 
 async func settle(op: owned OP) Int {
-    let OP(o: o, n: k) = move op
-    return o catch e {
-        report e
-        recover k
-    }
+  let OP(o: o, n: k) = move op
+  return o catch e {
+    report e
+    recover k
+  }
 }
 
 func wrap(op: owned OP) Future[Int] => settle(move op)
 func pass[T](v: owned T) T where T: linear => move v
 
 func viaWrapper(x: Int) Int {
-    discard wrap(OP(o: riskyA(x), n: 5))                  // reject: E-OBL-001 — a non-async function's future
-    return 3
+  discard wrap(OP(o: riskyA(x), n: 5))                  // reject: E-OBL-001 — a non-async function's future
+  return 3
 }
 
 func viaGeneric(x: Int) Int {
-    discard pass(settle(OP(o: riskyA(x), n: 5)))          // reject: E-OBL-001 — a generic call's future
-    return 3
+  discard pass(settle(OP(o: riskyA(x), n: 5)))          // reject: E-OBL-001 — a generic call's future
+  return 3
 }
 
 func viaLambda(x: Int) Int {
-    let g = fn(op: owned OP) Future[Int] => settle(move op)
-    discard g(OP(o: riskyA(x), n: 5))                     // reject: E-OBL-001 — a lambda's future
-    return 3
+  let g = fn(op: owned OP) Future[Int] => settle(move op)
+  discard g(OP(o: riskyA(x), n: 5))                     // reject: E-OBL-001 — a lambda's future
+  return 3
 }
 
 func main(out: Console) {
-    out.print("v ${viaWrapper(1)} ${viaGeneric(1)} ${viaLambda(1)}")
+  out.print("v ${viaWrapper(1)} ${viaGeneric(1)} ${viaLambda(1)}")
 }

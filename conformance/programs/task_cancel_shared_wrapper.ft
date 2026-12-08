@@ -1,0 +1,42 @@
+// execute: 5 -1 4
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// execute-trace: launch work#1 on blocking|suspend main|start work#1|complete work#1|resume main|join work#1|loans-end|launch work#2 on blocking|launch bad#3|suspend main|start work#2|checkpoint work#2|start bad#3|complete bad#3|resume main|join bad#3|loans-end|cancel work#2|suspend main|resume work#2|cancelled work#2|loans-end|defer|loans-end|defer|loans-end|defer|loans-end|defer|complete work#2|resume main|join work#2
+// D-1616: one identity wrapper serves synchronous code and pool work. A call of the wrapper's result may block
+// (D-1509; X-1257), so the synchronous caller `plain` runs as blocking work of its own.
+import fortis.host { Console }
+error Broken {
+  code: "stream.stop"
+}
+func recursive(n: Int, count: Shared[AtomicInt]) Int {
+  defer { discard count.fetchAdd(1) }
+  if n > 0 { return recursive(n - 1, count) }
+  loop { checkpoint() }
+}
+func pick(work: owned fn once() Int) fn once() Int { return move work }
+func plain() Int {
+  let f = pick(fn once() Int => 5)
+  return move f()
+}
+async func first() Int {
+  scope tasks {
+    let synchronous = tasks.launchBlocking(fn once() Int => plain())
+    return await synchronous
+  }
+}
+async try func bad() Int { fail Broken() }
+async try func run(count: Shared[AtomicInt]) Int {
+  let ownedCount = count.retain()
+  scope tasks {
+    let work = tasks.launchBlocking(pick(fn once[move ownedCount]() Int => recursive(3, ownedCount)))
+    let b = tasks.launch(bad())
+    let n = await b or fail
+    return await work
+  }
+}
+async recovers func main(console: Console) {
+  let count = Shared.create(AtomicInt.create(0))
+  let p = await first()
+  let n = await run(count) or recover -1
+  console.print("${p} ${n} ${count.load()}")
+}

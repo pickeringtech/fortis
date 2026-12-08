@@ -1,0 +1,76 @@
+[
+  {
+    "name": "instant_less_refused",
+    "input": {
+      "source": "import fortis.time { Instant }\nfunc lt(a: Instant, b: Instant) Bool => a < b"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "`<` needs Comparable"
+    }
+  },
+  {
+    "name": "instant_compare_refused",
+    "input": {
+      "source": "import fortis.time { Instant }\nfunc cmp(a: Instant, b: Instant) Ordering => a.compare(b)"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "`compare` needs Comparable"
+    }
+  },
+  {
+    "name": "instant_bound_refused",
+    "input": {
+      "source": "import fortis.time { Instant }\nfunc sorted[T](a: T, b: T) Bool where T implements Comparable => a < b\nfunc f(a: Instant, b: Instant) Bool => sorted(a, b)"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "instant_equality_accepted",
+    "input": {
+      "source": "import fortis.time { Instant }\nfunc eq(a: Instant, b: Instant) Bool => a == b"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "duration_order_accepted",
+    "input": {
+      "source": "func lt(a: Duration, b: Duration) Bool => a < b\nfunc cmp(a: Duration, b: Duration) Ordering => a.compare(b)"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "timestamp_order_accepted",
+    "input": {
+      "source": "import fortis.time { Timestamp }\nfunc lt(a: Timestamp, b: Timestamp) Bool => a < b"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "money_compare_refused",
+    "input": {
+      "source": "import fortis.money { Money }\nfunc cmp(a: Money, b: Money) Ordering => a.compare(b)"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "`compare` needs Comparable"
+    }
+  }
+]

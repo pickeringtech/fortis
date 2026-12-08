@@ -479,6 +479,9 @@ def soak(pkg_dir, seed, cycles=10, forward=500, plan=None):
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "conformance", "tools"))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     args = sys.argv[1:]
     d = args[0]
     seed = int(args[args.index("--seed") + 1]) if "--seed" in args else 12

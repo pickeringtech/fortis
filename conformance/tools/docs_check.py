@@ -79,20 +79,20 @@ def as_package(fid, src):
                     text = "\n".join(open(os.path.join(ROOT, "conformance", "corpus", m.group(1) + ".ft"), encoding="utf-8").read().split("\n")[1:])
                 dest = os.path.join(search, os.path.relpath(os.path.join(root, f), PACKAGES))
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
-                open(dest, "w", encoding="utf-8").write(text)
+                open(dest, "w", encoding="utf-8", newline="").write(text)
     uses = sorted({m.group(1) for m in re.finditer(r"^import\s+(acme\.[a-z]+)", src, re.M)})
     module = "app" if "src/app.ft" in src.split("\n")[0] else "example"
     root = os.path.join(search, "doc.example")
     os.makedirs(os.path.join(root, "src"))
     entry = f"entry: {module}\n" if re.search(r"func\s+main\s*\(", src) else ""
     deps = "".join(f'  {u}: "1.0.0"\n' for u in uses)
-    open(os.path.join(root, "project.yaml"), "w", encoding="utf-8").write(f'schema: fortis.project/v1\nname: doc.example\nversion: 1.0.0\n{entry}exports: [{module}]\ndependencies:\n  fortis: "1.0"\n{deps}')
-    open(os.path.join(root, "src", module + ".ft"), "w", encoding="utf-8").write(src)
+    open(os.path.join(root, "project.yaml"), "w", encoding="utf-8", newline="").write(f'schema: fortis.project/v1\nname: doc.example\nversion: 1.0.0\n{entry}exports: [{module}]\ndependencies:\n  fortis: "1.0"\n{deps}')
+    open(os.path.join(root, "src", module + ".ft"), "w", encoding="utf-8", newline="").write(src)
     return root
 
 
 def fortisc(*args):
-    r = subprocess.run([FORTISC] + list(args), capture_output=True, text=True, cwd=ROOT, timeout=1800)
+    r = subprocess.run([FORTISC] + list(args), capture_output=True, text=True, cwd=ROOT, timeout=1800, encoding="utf-8")
     return r.returncode, r.stdout, r.stderr
 
 
@@ -112,7 +112,7 @@ def main(argv):
         elif set(feats) & excluded:
             row["status"] = f"core, outside G1 ({', '.join(sorted(set(feats) & excluded))}): DEL-40's parity run"
         else:
-            head = subprocess.run([FORTISC, "syntax", path], capture_output=True, text=True, cwd=ROOT).stdout.split("\t")
+            head = subprocess.run([FORTISC, "syntax", path], capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout.split("\t")
             form = head[2].strip() if len(head) > 2 else ""
             target, offset, where = path, 0, ""
             if "package" in feats:
@@ -126,7 +126,7 @@ def main(argv):
                 text, offset = placed
                 target = os.path.join(ROOT, "build", "doc-contexts", fx["id"] + ".ft")
                 os.makedirs(os.path.dirname(target), exist_ok=True)
-                open(target, "w", encoding="utf-8").write(text)
+                open(target, "w", encoding="utf-8", newline="").write(text)
                 where = " (in its context)"
             code, out, _ = fortisc("check", "--format", "json", target)
             recs = [json.loads(l) for l in out.splitlines() if l.startswith("{")]
@@ -174,10 +174,12 @@ def main(argv):
           + "; ".join(f"{k}: {v}" for k, v in sorted(by.items()) if k != "run"))
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
-        json.dump({"rule": "PROG-TST-08", "blocks": rows}, open(os.path.join(ROOT, "build", "docs.json"), "w"), indent=1)
+        json.dump({"rule": "PROG-TST-08", "blocks": rows}, open(os.path.join(ROOT, "build", "docs.json"), "w", encoding="utf-8", newline=""), indent=1)
     print("docs check: " + ("OK" if problems == 0 else "FAILED"))
     return 1 if problems else 0
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

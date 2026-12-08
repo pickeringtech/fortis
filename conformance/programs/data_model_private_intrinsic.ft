@@ -1,0 +1,12 @@
+// reject: E-NAM-004
+// covers: PLAT-05-02
+import fortis.data as fortisDataKit
+
+export model Item {
+  table: "items"
+  key id: Int
+}
+
+try func bypass(db: fortisDataKit.Db, params: ListView[String]) List[String] {
+  return fortisDataKit.query(db, "SELECT 1", params) or fail
+}

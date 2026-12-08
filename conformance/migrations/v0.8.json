@@ -1,0 +1,97 @@
+{
+ "schema": 2,
+ "base": "09d6c4cc7fb9b6887a6eb941d63660557c425ca9",
+ "scanned": 11,
+ "preserved": [],
+ "refused": [],
+ "cases": [
+  {
+   "id": "conformance/programs/exec_decimal_failures.ft",
+   "target": "conformance/programs/exec_decimal_failures.ft",
+   "changed": [
+    "conformance/programs/exec_decimal_failures.ft"
+   ],
+   "files": {
+    "conformance/programs/exec_decimal_failures.ft": "3a4e2514f77a5c815a7e6258f5ba28808704184ef4f6260630b814b62bf2797e"
+   }
+  },
+  {
+   "id": "conformance/programs/exec_decimal_scale.ft",
+   "target": "conformance/programs/exec_decimal_scale.ft",
+   "changed": [
+    "conformance/programs/exec_decimal_scale.ft"
+   ],
+   "files": {
+    "conformance/programs/exec_decimal_scale.ft": "29df7691766b669c1f9fe117441f98528fd8ccdbdc6589d0519cddcfb9c9ae70"
+   }
+  },
+  {
+   "id": "conformance/programs/exec_runtime_inventory_decimal.ft",
+   "target": "conformance/programs/exec_runtime_inventory_decimal.ft",
+   "changed": [
+    "conformance/programs/exec_runtime_inventory_decimal.ft"
+   ],
+   "files": {
+    "conformance/programs/exec_runtime_inventory_decimal.ft": "f5c02aeda69f92f3d9fb0d7a4911bb285ee1c56153ed5d9c3a8dfa2d0fd672e0"
+   }
+  },
+  {
+   "id": "examples/06_numeric.ft",
+   "target": "examples/06_numeric.ft",
+   "changed": [
+    "examples/06_numeric.ft"
+   ],
+   "files": {
+    "examples/06_numeric.ft": "6a2765c2847e4f00faf052f9dd45d3bf798d0c51e4c829cd78e1f4a8dbe8170d"
+   }
+  },
+  {
+   "id": "docs/guide/06-types.md#11",
+   "target": "documentation/docs_guide_06_types_733365/example_11.ft",
+   "changed": [
+    "docs/guide/06-types.md#11"
+   ],
+   "files": {
+    "documentation/docs_guide_06_types_733365/example_11.ft": "db28d7faf052635fa7d328288dbd455bb41d5ff851fec386d5f12cfc580254fb"
+   }
+  },
+  {
+   "id": "docs/guide/from-typescript.md#6",
+   "target": "documentation/docs_guide_from_typescript_562a55/example_6.ft",
+   "changed": [
+    "docs/guide/from-typescript.md#6"
+   ],
+   "files": {
+    "documentation/docs_guide_from_typescript_562a55/example_6.ft": "1953e8ac81146f3abcf502ae9864dc0c365a2e1d695238bfc4bc293087bc4d75"
+   }
+  }
+ ],
+ "select": "\\bDecimal\\.(add|sub|mul|div|rem)\\s*\\(",
+ "document_refusals": [],
+ "sources": {
+  "3a4e2514f77a5c815a7e6258f5ba28808704184ef4f6260630b814b62bf2797e": {
+   "before": "// execute: numeric.divide_by_zero|numeric.overflow|0.30\n// requires: runtime\n// covers: LANG-06-04\nimport fortis.host { Console }\n\ntry recovers func main(console: Console) {\n  let q = Decimal.div(1d, 0d) catch e {\n    console.print(e.code)\n    recover 0d\n  }\n  discard q\n  let big = Decimal.mul(79228162514264337593543950335d, 10d) catch e {\n    console.print(e.code)\n    recover 0d\n  }\n  discard big\n  let r1 = Decimal.fromFloat(0.3, 2, HalfEven) or fail\n  console.print(\"${r1}\")\n}\n",
+   "after": "// execute: numeric.divide_by_zero|numeric.overflow|0.30\n// requires: runtime\n// covers: LANG-06-04\nimport fortis.host { Console }\n\ntry recovers func main(console: Console) {\n  let q = 1d / 0d catch e {\n    console.print(e.code)\n    recover 0d\n  }\n  discard q\n  let big = 79228162514264337593543950335d * 10d catch e {\n    console.print(e.code)\n    recover 0d\n  }\n  discard big\n  let r1 = Decimal.fromFloat(0.3, 2, HalfEven) or fail\n  console.print(\"${r1}\")\n}\n"
+  },
+  "29df7691766b669c1f9fe117441f98528fd8ccdbdc6589d0519cddcfb9c9ae70": {
+   "before": "// execute: 20.00|3.000|0.3333333333333333333333333333|2.34|2.36|2.35|1.50|true|0.5\n// requires: runtime\n// covers: LANG-06-04\nimport fortis.host { Console }\n\ntry func main(console: Console) {\n  let r1 = Decimal.add(19.99d, 0.01d) or fail\n  console.print(\"${r1}\")\n  let r2 = Decimal.mul(1.5d, 2.00d) or fail\n  console.print(\"${r2}\")\n  let r3 = Decimal.div(1d, 3d) or fail\n  console.print(\"${r3}\")\n  let h1 = Decimal.round(2.345d, 2, HalfEven) or fail\n  console.print(\"${h1}\")\n  let h2 = Decimal.round(2.355d, 2, HalfEven) or fail\n  console.print(\"${h2}\")\n  let h3 = Decimal.round(2.345d, 2, HalfAwayFromZero) or fail\n  console.print(\"${h3}\")\n  let r4 = Decimal.sub(2.00d, 0.5d) or fail\n  console.print(\"${r4}\")\n  console.print(\"${1.50d == 1.5d}\")\n  let r5 = Decimal.rem(7.5d, 3.5d) or fail\n  console.print(\"${r5}\")\n}\n",
+   "after": "// execute: 20.00|3.000|0.3333333333333333333333333333|2.34|2.36|2.35|1.50|true|0.5\n// requires: runtime\n// covers: LANG-06-04\nimport fortis.host { Console }\n\ntry func main(console: Console) {\n  let r1 = 19.99d + 0.01d or fail\n  console.print(\"${r1}\")\n  let r2 = 1.5d * 2.00d or fail\n  console.print(\"${r2}\")\n  let r3 = 1d / 3d or fail\n  console.print(\"${r3}\")\n  let h1 = Decimal.round(2.345d, 2, HalfEven) or fail\n  console.print(\"${h1}\")\n  let h2 = Decimal.round(2.355d, 2, HalfEven) or fail\n  console.print(\"${h2}\")\n  let h3 = Decimal.round(2.345d, 2, HalfAwayFromZero) or fail\n  console.print(\"${h3}\")\n  let r4 = 2.00d - 0.5d or fail\n  console.print(\"${r4}\")\n  console.print(\"${1.50d == 1.5d}\")\n  let r5 = 7.5d % 3.5d or fail\n  console.print(\"${r5}\")\n}\n"
+  },
+  "f5c02aeda69f92f3d9fb0d7a4911bb285ee1c56153ed5d9c3a8dfa2d0fd672e0": {
+   "before": "// execute: 42 12.50 54.50 54\n// requires: runtime\n// covers: LANG-06-04\n// LR 15: standard modules; D-58.8 for Decimal construction.\nimport fortis.host { Console }\n\ntry func main(console: Console) {\n  let n: Int = 42\n  let d = n as Decimal\n  let t = \"12.50\" as Decimal or fail\n  let s = Decimal.add(d, t) or fail\n  let whole = Decimal.round(s, 0, HalfEven) or fail\n  let back = whole as Int or fail\n  console.print(\"${d} ${t} ${s} ${back}\")\n}\n",
+   "after": "// execute: 42 12.50 54.50 54\n// requires: runtime\n// covers: LANG-06-04\n// LR 15: standard modules; D-58.8 for Decimal construction.\nimport fortis.host { Console }\n\ntry func main(console: Console) {\n  let n: Int = 42\n  let d = n as Decimal\n  let t = \"12.50\" as Decimal or fail\n  let s = d + t or fail\n  let whole = Decimal.round(s, 0, HalfEven) or fail\n  let back = whole as Int or fail\n  console.print(\"${d} ${t} ${s} ${back}\")\n}\n"
+  },
+  "6a2765c2847e4f00faf052f9dd45d3bf798d0c51e4c829cd78e1f4a8dbe8170d": {
+   "before": "// Numeric: an Int operator the checker cannot prove safe is checked, and handled like a fallible call\n// (`big + 1 catch e`); Decimal and Duration are exact.\n// Run: bin/fortis run examples/06_numeric.ft\nimport fortis.host { Console }\n\nrecovers func main(console: Console) {\n  let big = 9_223_372_036_854_775_807\n  let overflow = big + 1 catch e {\n    console.print(\"checked add failed: ${e.code}\")\n    recover 0\n  }\n  console.print(\"wrapping: ${Int.wrappingAdd(big, 1)}\")\n  console.print(\"saturating: ${Int.saturatingAdd(big, 1)}\")\n  let price = Decimal.mul(19.99d, 3d) or recover 0d\n  console.print(\"price ${price}\")\n  let third = Decimal.div(1d, 3d) catch e {\n    console.print(\"inexact division: ${e.code}\")\n    recover 0d\n  }\n  let span = Duration.add(90s, 1500ms) or recover 0s\n  console.print(\"span ${span}\")\n  console.print(\"float ${1.5 * 4.0}\")\n}\n",
+   "after": "// Numeric: an Int operator the checker cannot prove safe is checked, and handled like a fallible call\n// (`big + 1 catch e`); Decimal and Duration are exact.\n// Run: bin/fortis run examples/06_numeric.ft\nimport fortis.host { Console }\n\nrecovers func main(console: Console) {\n  let big = 9_223_372_036_854_775_807\n  let overflow = big + 1 catch e {\n    console.print(\"checked add failed: ${e.code}\")\n    recover 0\n  }\n  console.print(\"wrapping: ${Int.wrappingAdd(big, 1)}\")\n  console.print(\"saturating: ${Int.saturatingAdd(big, 1)}\")\n  let price = 19.99d * 3d or recover 0d\n  console.print(\"price ${price}\")\n  let third = 1d / 3d catch e {\n    console.print(\"inexact division: ${e.code}\")\n    recover 0d\n  }\n  let span = Duration.add(90s, 1500ms) or recover 0s\n  console.print(\"span ${span}\")\n  console.print(\"float ${1.5 * 4.0}\")\n}\n"
+  },
+  "db28d7faf052635fa7d328288dbd455bb41d5ff851fec386d5f12cfc580254fb": {
+   "before": "// accept\nimport fortis.host { Console }\n\ntry func main(console: Console) {\n  let price = 1.50d\n  let total = Decimal.add(price, 2.25d) or fail\n  let product = Decimal.mul(1.5d, 1.25d) or fail\n  let rounded = Decimal.round(2.345d, 2, HalfEven) or fail\n  console.print(\"${price} ${total} ${product} ${rounded}\")\n}\n",
+   "after": "// accept\nimport fortis.host { Console }\n\ntry func main(console: Console) {\n  let price = 1.50d\n  let total = price + 2.25d or fail\n  let product = 1.5d * 1.25d or fail\n  let rounded = Decimal.round(2.345d, 2, HalfEven) or fail\n  console.print(\"${price} ${total} ${product} ${rounded}\")\n}\n"
+  },
+  "1953e8ac81146f3abcf502ae9864dc0c365a2e1d695238bfc4bc293087bc4d75": {
+   "before": "// accept\nimport fortis.host { Console }\n\nrecovers func main(console: Console) {\n  console.print(\"${0.1 + 0.2}\")\n  let price = Decimal.add(0.1d, 0.2d) or recover 0d\n  console.print(\"${price}\")\n  console.print(\"${7 / 2}\")\n}\n",
+   "after": "// accept\nimport fortis.host { Console }\n\nrecovers func main(console: Console) {\n  console.print(\"${0.1 + 0.2}\")\n  let price = 0.1d + 0.2d or recover 0d\n  console.print(\"${price}\")\n  console.print(\"${7 / 2}\")\n}\n"
+  }
+ }
+}

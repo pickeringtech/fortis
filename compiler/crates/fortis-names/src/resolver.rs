@@ -20,14 +20,20 @@ use crate::reading;
 pub const ENTRY_FORMS: &[&str] = &["", "async", "try", "async try", "recovers", "async recovers", "try recovers", "async try recovers"];
 
 /// The declaration heads whose kit this toolchain does not install (LR 16, Platform 1.2; X-231): (head word,
-/// kit, the package that defines it). The Dependency injection kit's `context` is installed (fortis-di).
+/// kit, the package that defines it). The Dependency injection kit's `context` is installed (fortis-di), and so is
+/// the Runtime host kit's `application` (fortis-di `application`; v0.3 R2, X-895).
 const UNINSTALLED_HEADS: &[(&str, &str, &str)] = &[
-    ("application", "Runtime host", "fortis.runtime"),
     ("model", "Data", "fortis.data"),
     ("explore", "Developer tooling", ""),
     ("view", "Web UI", "fortis.web.ssr"),
     ("component", "Web UI", "fortis.web.components"),
 ];
+
+/// A top-level `application` head (Platform 2.3), whose name the class it elaborates to declares.
+pub fn is_application(d: &DeclInfo) -> bool {
+    // the `application` head's word is a direct token of the head (X-891)
+    d.kind == "head" && fortis_di::application::is_application(d.node)
+}
 
 thread_local! {
     static IMPORT_LINTS: RefCell<Option<(bool, Vec<Record>)>> = const { RefCell::new(None) };
@@ -93,8 +99,9 @@ pub struct Resolver<'l> {
     test_scope: bool,
     pub defer_import_lints: bool,
     class_patterns: Vec<(usize, Token, bool)>,
-    /// undeclared bare names the typer may read as variants of their expected enum (9.7, D-905)
-    bare_names: Vec<((usize, usize), Record)>,
+    /// bare names the typer may read as variants of their expected enum (9.7): each with whether a variant of an enum
+    /// in scope declared the name, which the typer may still read as another enum's (D-905, D-917)
+    bare_names: Vec<((usize, usize), Record, bool)>,
     test_module: bool,
     import_bindings: Vec<(String, String, Token, Rc<Cell<bool>>)>,
 }
@@ -273,6 +280,7 @@ impl<'l> Resolver<'l> {
 
     // ---- module level -----------------------------------------------------
     pub fn resolve_module(&mut self, mtree: N) -> Vec<Record> {
+        fortis_di::models::authorize_tree(&self.file, mtree);
         let m = self.scope(None);
         self.module_scope = m;
         if let Some(p) = self.lib.prelude() {
@@ -284,18 +292,30 @@ impl<'l> Resolver<'l> {
             }
         }
         let mut bound: BTreeMap<String, String> = BTreeMap::new();   // the names the imports bind: importing one name twice is an error (LR 4.3, D-51.4)
+        // a file beside a package, outside its `src/` and `tests/`, is no module of it (4.2): its imports of the package
+        // or of a dependency of the package can never resolve (X-1293; D-1954)
+        let outside = if self.file.is_empty() { None } else { crate::project::outside_package(std::path::Path::new(&self.file)) };
         for imp in imports(mtree) {
             let path = imp.path.join(".");
             let libmod: Option<Arc<LibraryModule>> = self.lib.modules.get(&path).cloned();
             let test_only = self.lib.test_modules.contains(&path);
             // a program projection strips the test bodies that use a test-only import, and program code may not use
             // one (E-TYP-120), so it is not linted there: the full check judges it (D-914)
-            let linted = !(test_only && !crate::project::test_modules_included());
+            // the import the `application` head's elaboration writes so that a test reads what a running server's
+            // client answers (R13, X-932): the generated class does not name it, so it is never reported unused
+            let elaborated = path == "fortis.http.client" && imp.alias.as_deref() == Some(fortis_di::application::CLIENT_ALIAS);
+            let linted = !(test_only && !crate::project::test_modules_included()) && !elaborated;
             if libmod.is_none() && !test_only && imp.path.first().is_some_and(|p| p == "fortis") {
                 // every program depends on the standard library, and the toolchain holds all of it: a module path in the
                 // `fortis` package that names none of its modules imports nothing (4.3; D-953, X-863)
                 let cands = self.lib.modules.keys().filter(|k| k.starts_with("fortis.")).cloned().collect();
                 self.rec("E-NAM-001", format!("there is no module {path}: the fortis package does not declare it (4.3)"), "LANG-04-03", imp.token, Self::nf(&path, cands));
+            }
+            if let Some(package) = outside.as_ref().filter(|_| libmod.is_none() && !test_only) {
+                if let Some(owner) = crate::project::outside_import(&imp.path, package) {
+                    let message = format!("{path} is in package {owner}, which this file cannot import: the file lies outside the `src/` and `tests/` of package {}, so it is no module of it (4.2)", package.0);
+                    self.rec("E-NAM-001", message, "LANG-04-01", imp.token, Self::nf(&path, vec![]));
+                }
             }
             match &imp.members {
                 None => {
@@ -329,9 +349,18 @@ impl<'l> Resolver<'l> {
                 }
             }
         }
+        // Importing SSR brings its html binding as well as the named members (LR 16).
+        if mtree.tokens().iter().any(|t| t.kind == Kind::Block && fortis_syntax::blocks::scan_block(&t.text, 0, t.line, t.col).is_ok_and(|b| b.tag == "html")) {
+            let mut bindings = self.import_bindings.iter().filter(|(_, path, _, _)| path == "fortis.web.ssr");
+            let anchor = bindings.clone().find(|(name, _, _, _)| name == "Html").or_else(|| bindings.next());
+            if let Some((_, _, _, used)) = anchor {
+                used.set(true);
+            }
+        }
         let decls = declarations(mtree);
         for d in &decls {
-            if let Some(n) = &d.name {
+            // the class an `application` head elaborates to declares its name (Platform 2.3)
+            if let Some(n) = d.name.as_ref().filter(|_| !is_application(d)) {
                 if let Some(existing) = self.scopes[m].names.get(n) {
                     if existing.origin != "prelude" {
                         self.rec("E-NAM-001", format!("{n} is declared twice or collides with an import"), "LANG-04-03", d.token.unwrap(), Self::nf(n, vec![]));
@@ -369,8 +398,20 @@ impl<'l> Resolver<'l> {
     /// or `!=` (`compared`) takes its enum from the other operand, so it is declared whether or not this module
     /// imports the enum (D-905).
     pub fn finish_bare_variants(&mut self, resolved: &BTreeMap<(usize, usize), (String, String)>, compared: &BTreeSet<(usize, usize)>) -> Vec<Record> {
-        for (at, record) in std::mem::take(&mut self.bare_names) {
-            if !compared.contains(&at) {
+        for (at, mut record, in_scope) in std::mem::take(&mut self.bare_names) {
+            if compared.contains(&at) {
+                continue;
+            }
+            if !in_scope {
+                self.records.push(record);
+            } else if let Some((module, enum_name)) = resolved.get(&at).filter(|(m, e)| !self.binds_enum(m, e)) {
+                // an enum in scope declares the name, but the typer read it as a variant of the expected enum, which this
+                // module neither declares nor imports: 9.7 lets the bare form out only where that enum is in scope (D-917)
+                let n = record.fields.get("name").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+                record.message = format!("`{n}` is read as a variant of {enum_name}, the expected type, but {enum_name} is not declared or imported here: import {enum_name} from {module} (9.7)");
+                if let Json::Obj(fields) = Self::nf(&n, vec![format!("{module}.{enum_name}")]) {
+                    record.fields = fields;
+                }
                 self.records.push(record);
             }
         }
@@ -388,6 +429,23 @@ impl<'l> Resolver<'l> {
         std::mem::take(&mut self.records)
     }
 
+    /// The module scope binds the enum `module`.`enum_name` by its name: this module declares it, the prelude does, or
+    /// an import binds it, by identity (9.7, D-917). An import of a module the library does not hold is already an error.
+    fn binds_enum(&self, module: &str, enum_name: &str) -> bool {
+        let Some(info) = self.scopes[self.module_scope].names.get(enum_name) else { return false };
+        if info.kind == "imported" {
+            return true;
+        }
+        if info.kind != "enum" {
+            return false;
+        }
+        if info.origin == "module" || info.origin == "prelude" {
+            return true;
+        }
+        let bound = self.lib.modules.get(&info.origin);
+        info.origin == module || bound.zip(self.lib.modules.get(module)).is_some_and(|(a, b)| Arc::ptr_eq(a, b))
+    }
+
     /// Only the typed class identity distinguishes a destructure from a variant (D-855).
     pub fn finish_class_patterns(&mut self, resolved: &BTreeSet<(usize, usize)>) -> Vec<Record> {
         let saved = self.test_scope;
@@ -402,11 +460,30 @@ impl<'l> Resolver<'l> {
         std::mem::take(&mut self.records)
     }
 
+    /// The names an `application` head writes (Platform 2.3): its state's type, its routes, its readiness checks and its counted schemas (X-930),
+    /// each a use of the declaration, import or module alias it starts with; the kit's validator judges what each
+    /// one is (fortis-types `heads`).
+    fn resolve_application(&mut self, node: N, scope: usize) {
+        if !fortis_di::application::is_application(node) {
+            return;
+        }
+        let (h, _) = fortis_di::application::head_of_node(node, false);
+        for r in h.state.iter().chain(h.caller.iter()).chain(h.routes.iter()).chain(h.readiness.iter()).chain(h.metrics.iter()) {
+            let first = &r.parts[0];
+            let kind = if first.starts_with(|c: char| c.is_ascii_uppercase()) { Kind::Upper } else { Kind::Lower };
+            let tok = Token { html_generated: false, kind, text: first.clone(), line: r.line, col: r.col, interps: vec![], closes_type_args: false, holes: Default::default() };
+            self.check_root(&tok, scope);
+        }
+    }
+
     /// A head whose kit this toolchain does not install cannot be validated or elaborated, so it is rejected,
     /// naming the kit (LR 16, E-NAM-034; D-90, X-231). `context` is the Dependency injection kit's, which the
     /// toolchain elaborates before the check (fortis-di).
     fn check_head(&mut self, node: N) {
-        let Some(word) = node.child_node("headWord").and_then(|h| h.tokens().first().copied()) else { return };
+        // Structured heads have direct head-word tokens (application: X-891; model: X-970).
+        let word = node.child_node("headWord").and_then(|h| h.tokens().first().copied()).or_else(|| node.direct_tokens().into_iter().find(|t| t.text == "application" || t.text == "model"));
+        let Some(word) = word else { return };
+        if word.text == "model" { return; } // validated and elaborated by fortis-di::models before core checking
         let prefix = node.direct_tokens().into_iter().find(|t| ["server", "client", "hybrid"].contains(&t.text.as_str()));
         if let (true, Some(prefix)) = (word.text == "context", prefix) {
             // the installed kit defines `context` without a prefix, and elaborates only that form
@@ -455,7 +532,11 @@ impl<'l> Resolver<'l> {
             }
         }
         if kind == "head" {
-            self.check_head(node);
+            if is_application(d) {
+                self.resolve_application(node, scope);
+            } else {
+                self.check_head(node);
+            }
             return;
         }
         let member_rules: BTreeSet<&str> = ["classMember", "enumMember", "interfaceMember", "mixinMember", "implementMember"].into_iter().collect();
@@ -520,10 +601,21 @@ impl<'l> Resolver<'l> {
     }
 
     fn use_aspect(&mut self, node: N, scope: usize) {
-        if let Some(tok) = node.direct_tokens().iter().find(|t| t.kind == Kind::Lower) {
-            self.use_name(scope, tok);
+        let route = node.direct_tokens().iter().find(|t| t.kind == Kind::Lower).is_some_and(|tok| {
+            self.use_name(scope, tok).is_some_and(|binding| binding.origin == "fortis.http.server"
+                && ["http", "get", "post", "put", "patch", "delete"].contains(&tok.text.as_str()))
+        });
+        for arg in node.find_all("arg") {
+            self.resolve_expr(C::N(arg), scope);
+            // HTTP failure-map keys name errors; ordinary record labels name no binding (D-1200).
+            if route && arg.direct_tokens().first().is_some_and(|t| t.text == "failures") {
+                if let Some(record) = arg.find("recordLit") {
+                    for key in record.child_nodes("ident") {
+                        if let Some(tok) = key.tokens().first() { self.use_name(scope, tok); }
+                    }
+                }
+            }
         }
-        for arg in node.find_all("arg") { self.resolve_expr(C::N(arg), scope); }
     }
 
     fn resolve_member(&mut self, m: N, scope: usize) {
@@ -585,6 +677,7 @@ impl<'l> Resolver<'l> {
 
     fn resolve_aspect(&mut self, node: N, scope: usize) {
         let s = self.scope(Some(scope));
+        self.declare(s, "self", info("param")); // receiver checked at each application (LR 11.8)
         if let Some(ap) = node.find("aspectParams") {
             self.declare_params(ap, s);
         }
@@ -604,6 +697,10 @@ impl<'l> Resolver<'l> {
             for b in part.child_nodes("block") {
                 self.resolve_block(b, s2);
             }
+        }
+        let ts = node.direct_tokens();
+        for pair in ts.windows(2) {
+            if pair[0].text == "=" { self.use_name(scope, pair[1]); break; }
         }
         for al in node.child_nodes("argList") {
             self.resolve_expr(C::N(al), s);
@@ -658,7 +755,7 @@ impl<'l> Resolver<'l> {
         if let Some(mods) = head.find("modifiers") {
             for t in mods.tokens() {
                 if t.kind == Kind::Upper && self.use_name(scope, t).is_none() {
-                    self.rec("E-NAM-001", format!("contract `{}` is not declared", t.text), "LANG-04-05", t, Self::nf(&t.text, vec![]));
+                    self.rec("E-NAM-001", format!("contract `{}` is not declared", t.text), "LANG-04-08", t, Self::nf(&t.text, vec![]));
                 }
             }
         }
@@ -843,7 +940,7 @@ impl<'l> Resolver<'l> {
         let root = ts[0];
         if root.text == "self" {
             if self.lookup(scope, "self").is_none() {
-                self.rec("E-NAM-001", "`self` outside a method".into(), "LANG-04-05", root, Self::nf("self", vec![]));
+                self.rec("E-NAM-001", "`self` outside a method".into(), "LANG-04-08", root, Self::nf("self", vec![]));
             }
             return;
         }
@@ -884,7 +981,7 @@ impl<'l> Resolver<'l> {
         let Some(lm) = self.lib.modules.get(mi.module.as_ref().unwrap()).cloned() else { return };
         match lm.decls.get(&tok.text) {
             None => self.rec("E-NAM-001", format!("{} declares no {}", mi.path, tok.text), "LANG-04-03", tok, Self::nf(&tok.text, Self::exported(&lm))),
-            Some(d) if !d.exported => self.rec("E-NAM-004", format!("{} does not export `{}`", mi.path, tok.text), "LANG-04-05", tok, Self::nf(&tok.text, Self::exported(&lm))),
+            Some(d) if !d.exported && !fortis_di::models::intrinsic_allowed(&self.file, tok, &mi.path, &tok.text) => self.rec("E-NAM-004", format!("{} does not export `{}`", mi.path, tok.text), "LANG-04-09", tok, Self::nf(&tok.text, Self::exported(&lm))),
             _ => {}
         }
     }
@@ -914,7 +1011,7 @@ impl<'l> Resolver<'l> {
         }
         let first = tok.text.chars().next().map(|c| c.to_lowercase().to_string()).unwrap_or_default();
         let cands: Vec<String> = self.scopes[self.module_scope].names.keys().filter(|k| k.to_lowercase().starts_with(&first)).take(6).cloned().collect();
-        self.rec("E-NAM-001", format!("`{}` is not declared", tok.text), "LANG-04-05", tok, Self::nf(&tok.text, cands));
+        self.rec("E-NAM-001", format!("`{}` is not declared", tok.text), "LANG-04-08", tok, Self::nf(&tok.text, cands));
         if let Some(best) = self.closest(scope, &tok.text) {
             let end = tok.col + tok.text.chars().count();
             let edit = Json::obj([
@@ -981,7 +1078,15 @@ impl<'l> Resolver<'l> {
     }
 
     fn check_types_in(&mut self, node: N, scope: usize, skip: &BTreeSet<&str>) {
+        // A lambda's written types name the enclosing generic function's type parameters, as its body's values have
+        // them (8.2; D-1438, D-1610); `dynamic T` of one is then E-TYP-172, not an undeclared name.
         for tr in Self::find_all_skipping(node, "typeRef", skip) {
+            let ts = tr.direct_tokens();
+            if ts.len() == 1 && self.lookup(scope, &ts[0].text).is_none() {
+                if self.lambda_outer(scope).and_then(|s| self.lookup(s, &ts[0].text)).is_some_and(|i| i.kind == "typeparam") {
+                    continue;
+                }
+            }
             self.check_typeref(tr, scope);
         }
         self.check_refinements(node, scope, skip);
@@ -1015,7 +1120,7 @@ impl<'l> Resolver<'l> {
                 self.rec(
                     "E-NAM-001",
                     format!("the message of error {ename} names `${{{nm}}}`, which is not a payload field: a message template may name only the payload's fields (10.3)"),
-                    "LANG-04-05",
+                    "LANG-04-08",
                     &tok,
                     Self::nf(&nm, payload.clone()),
                 );
@@ -1052,10 +1157,23 @@ impl<'l> Resolver<'l> {
             return;
         }
         if let Some(up) = ts.iter().find(|t| t.kind == Kind::Upper) {
-            if up.text != "Self" && self.use_name(scope, up).is_none() {
-                self.rec("E-NAM-001", format!("type `{}` is not declared", up.text), "LANG-04-05", up, Self::nf(&up.text, vec![]));
+            if up.text != "Self" && self.use_name(scope, up).is_none() && !self.outer_type_param(scope, &up.text) {
+                self.rec("E-NAM-001", format!("type `{}` is not declared", up.text), "LANG-04-08", up, Self::nf(&up.text, vec![]));
             }
         }
+    }
+
+    /// `n` names a type parameter of the function around the lambda `scope` is in: a lambda is not generic, and the
+    /// types written in it may name the enclosing function's type parameters, as its omitted ones do (8.2; D-1438).
+    fn outer_type_param(&self, scope: usize, n: &str) -> bool {
+        let mut outer = self.lambda_outer(scope);
+        while let Some(o) = outer {
+            if let Some(info) = self.lookup(o, n) {
+                return info.kind == "typeparam";
+            }
+            outer = self.lambda_outer(o);
+        }
+        false
     }
 
     fn check_origins(&mut self, node: N, scope: usize, skip: &BTreeSet<&str>) {
@@ -1117,7 +1235,7 @@ impl<'l> Resolver<'l> {
                         if let Some(k) = at {
                             places = &places[k + 1..];
                         }
-                        for (pos, r) in &mut self.bare_names[deferred..] {
+                        for (pos, r, _) in &mut self.bare_names[deferred..] {
                             r.line = t.line;
                             r.column = t.col;
                             r.correction = None;
@@ -1234,7 +1352,8 @@ impl<'l> Resolver<'l> {
                     if let Some(ident) = kids.iter().filter_map(|k| k.tok()).find(|t| t.kind == Kind::Lower) {
                         self.declare_binding(ident, s, "catch");
                     }
-                    if let Some(b) = node.find("block") {
+                    // the handler, not a lambda's block in the left operand (D-941)
+                    if let Some(b) = node.child_node("block") {
                         self.resolve_block(b, s);
                     }
                 } else {
@@ -1277,16 +1396,17 @@ impl<'l> Resolver<'l> {
                         }
                         match inf {
                             None => {
-                                if !(member.is_none() && self.enum_variants.contains(&up.text)) {
-                                    let first = up.text.chars().next().unwrap().to_string();
-                                    let cands: Vec<String> = self.enum_variants.iter().filter(|v| v.starts_with(&first)).take(6).cloned().collect();
-                                    let record = Record::new("E-NAM-001", format!("`{}` is not declared", up.text), "LANG-04-05", &self.file, up.line, up.col, Self::nf(&up.text, cands));
-                                    if member.is_none() && self.defer_import_lints {
-                                        // the expected type may name an enum this module does not import (9.7, D-905): the typer decides
-                                        self.bare_names.push(((up.line, up.col), record));
-                                    } else {
-                                        self.records.push(record);
-                                    }
+                                // a bare enum variant in a position where the enum is known (LR 9.7)
+                                let in_scope = member.is_none() && self.enum_variants.contains(&up.text);
+                                let first = up.text.chars().next().unwrap().to_string();
+                                let cands: Vec<String> = self.enum_variants.iter().filter(|v| v.starts_with(&first)).take(6).cloned().collect();
+                                let record = Record::new("E-NAM-001", format!("`{}` is not declared", up.text), "LANG-04-08", &self.file, up.line, up.col, Self::nf(&up.text, cands));
+                                if member.is_none() && self.defer_import_lints {
+                                    // the expected type may name an enum this module does not import (9.7, D-905), or another
+                                    // enum than the one in scope that declares the name (D-917): the typer decides
+                                    self.bare_names.push(((up.line, up.col), record, in_scope));
+                                } else if !in_scope {
+                                    self.records.push(record);
                                 }
                             }
                             Some(i) => {
@@ -1298,7 +1418,7 @@ impl<'l> Resolver<'l> {
                                     // by an implement block outside this declaration's own members (X-552).
                                     if cond && !["validate", "fromText", "fromBytes", "from"].contains(&member.text.as_str()) {
                                         let cands: Vec<String> = i.members.iter().take(8).cloned().collect();
-                                        self.rec("E-NAM-001", format!("`{}` has no member `{}`", up.text, member.text), "LANG-04-05", member, Self::nf(&format!("{}.{}", up.text, member.text), cands));
+                                        self.rec("E-NAM-001", format!("`{}` has no member `{}`", up.text, member.text), "LANG-04-08", member, Self::nf(&format!("{}.{}", up.text, member.text), cands));
                                     }
                                 }
                             }

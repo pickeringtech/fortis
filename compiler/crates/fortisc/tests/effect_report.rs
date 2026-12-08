@@ -14,8 +14,9 @@ fn fortisc() -> Command {
     c
 }
 
+/// The reference toolchain, through the found interpreter (`python3` on Unix; D-1770).
 fn fortis() -> Command {
-    let mut c = Command::new("python3");
+    let mut c = Command::new(fortis_testkit::process::python());
     c.arg("-I").arg(root().join("bin/fortis")).current_dir(root());
     c
 }
@@ -77,7 +78,7 @@ fn claims_check_lists_and_write_counts() {
     std::fs::write(&path, "func total(a: Int, b: Int) Int => Int.wrappingAdd(a, b)\n\nexport func twice(x: Int) Int => Int.wrappingMul(x, 2)\n").unwrap();
     let check = fortisc().args(["fmt", "--claims", "--check"]).arg(&path).output().unwrap();
     assert_eq!(check.status.code(), Some(1));
-    assert_eq!(String::from_utf8_lossy(&check.stdout), format!("{}:1:1: total: add pure noalloc\n", path.display()));
+    assert_eq!(String::from_utf8_lossy(&check.stdout), format!("{}:1:1: total: add pure noalloc\n", fortis_diag::paths::shown(&path)));
     let write = fortisc().args(["fmt", "--claims=all", "--write"]).arg(&path).output().unwrap();
     assert_eq!((write.status.code(), String::from_utf8_lossy(&write.stdout).to_string()), (Some(0), "4 claims added\n".to_string()));
     let again = fortisc().args(["fmt", "--claims=all", "--check"]).arg(&path).output().unwrap();

@@ -1,0 +1,55 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-09-07
+// DQ2 (X-894): every branch of a `dynamic I` join converts with the conversion rule's checks, so a class that does not
+// implement the interface is refused at its branch, in either order.
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+class Lone {
+  k: Int
+}
+
+func dyn() dynamic Getter => Other(z: 7)
+
+func first(c: Bool) dynamic Getter {
+  let g = if c { give dyn() } else { give Lone(k: 1) }                                // reject: E-TYP-040 — Lone is not a Getter
+  return move g
+}
+
+func second(c: Bool) dynamic Getter {
+  let g = if c { give Lone(k: 1) } else { give dyn() }                                // reject: E-TYP-040 — in either order
+  return move g
+}

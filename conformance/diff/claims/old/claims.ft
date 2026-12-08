@@ -1,0 +1,10 @@
+// Before: three heads and a contract.
+export contract Lean {
+  noalloc
+}
+
+export func gains(x: Int) Int => x
+
+export pure func swaps(x: Int) Int => x
+
+export Lean func drops(x: Int) Int => x

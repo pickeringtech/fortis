@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "fingerprint": "1545c120e6a181af89205cdabc6490148f19c202eb8c5e44802257107a971ed7",
+ "fingerprint": "7aab00789337136ed52e0facda45a62d18cf655b419e143ae37d5df51b56001c",
  "modules": {
   "prelude": [
    [
@@ -101,9 +101,9 @@
    ],
    [
     "expr",
-    1304,
+    1398,
     16,
-    1304,
+    1398,
     19,
     1
    ]
@@ -130,6 +130,25 @@
   "numeric": [],
   "time": [],
   "money": [],
-  "host": []
+  "host": [],
+  "config": [],
+  "security": [
+   [
+    "expr",
+    193,
+    33,
+    193,
+    38,
+    1
+   ],
+   [
+    "expr",
+    193,
+    55,
+    193,
+    60,
+    1
+   ]
+  ]
  }
 }

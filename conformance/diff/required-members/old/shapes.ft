@@ -1,0 +1,20 @@
+// X-1291: members of exported types, before.
+export interface Shape {
+  func area(self) Int
+}
+
+export interface Named {
+  func name(self) Int
+}
+
+export class Box {
+  export width: Int
+}
+
+export class Plain {
+  export n: Int
+}
+
+export class Held {
+  export n: Int
+}

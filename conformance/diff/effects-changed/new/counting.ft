@@ -1,0 +1,2 @@
+// After: `count` allocates and can no longer fail.
+export func count(x: Int) Int => List.of(x).count()

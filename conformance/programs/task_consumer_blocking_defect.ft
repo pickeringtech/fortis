@@ -1,0 +1,15 @@
+// execute-trace: launch work#1 on blocking|detach work#1|suspend main|start work#1|complete work#1|time 5ms|resume main
+// execute: end
+// reports: task-completion:task=work#1,outcome=Defect
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-10-06
+import fortis.host { Console, Clock, Supervisor }
+async func main(console: Console, clock: Clock, sup: Supervisor) {
+  scope tasks {
+    tasks.detach(tasks.launchBlocking(fn once() Int {
+      injectDefect("contract_violation")
+    }), sup)
+  }
+  await clock.sleep(5ms)
+  console.print("end")
+}

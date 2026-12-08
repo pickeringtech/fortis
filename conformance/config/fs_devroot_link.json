@@ -1,0 +1,15 @@
+{
+  "exit": 0,
+  "stdout": [
+    "done"
+  ],
+  "stderr_contains": [],
+  "dev_root": "link",
+  "still_absent": [],
+  "files": {
+    "marker": "keep"
+  },
+  "unchanged": {
+    "marker": "keep"
+  }
+}

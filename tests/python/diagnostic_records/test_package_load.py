@@ -13,14 +13,14 @@ import project, resolve
 def write_manifest(folder, data):
     path = Path(folder) / 'project.yaml'
     if isinstance(data, str):
-        path.write_text(data)
+        path.write_text(data, encoding='utf-8', newline='')
     elif data is not None:
         path.write_bytes(bytes(data['bytes']) if 'bytes' in data else (data['repeat'] * data['count']).encode())
     return path
 
 
 def shown_path(path):
-    return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+    return (path.relative_to(ROOT) if path.is_relative_to(ROOT) else path).as_posix()   # as a record names it (D-2200)
 
 
 def expected(expect, path):
@@ -56,7 +56,7 @@ class PackageLoadCommands(unittest.TestCase):
             path = write_manifest(folder, 'name: acme.bad\nversion: 1.0.0\npolicy: strict\n')
             (Path(folder) / 'src').mkdir()
             module = Path(folder) / 'src/main.ft'
-            module.write_text('func main() {}\n')
+            module.write_text('func main() {}\n', encoding='utf-8', newline='')
             reference = None
             for target in [folder, str(module)]:
                 for cmd, flags in [('check', []), ('check', ['--lint-level', 'strict']), ('run', []), ('test', [])]:

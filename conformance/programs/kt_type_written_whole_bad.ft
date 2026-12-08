@@ -1,0 +1,32 @@
+// reject: E-TYP-160, E-TYP-040 (at the marked lines)
+// covers: LANG-06-11, LANG-06-01
+// D-2062, D-2080, D-2085 (X-1319): a type is written with exactly the type arguments its declaration takes, wherever
+// a type is written and at every depth. Written without them (`List`, `Map[String]`, `List[List]`), a generic type's
+// arguments were erased, so it was assignable to every instantiation and from it: a `List[List[String]]` passed as a
+// `List[List[Int]]`, and the interpreter and the VM added strings as integers; a decoder `List[List].fromText` stopped
+// the interpreter on an internal error and decoded a list as a Boolean on the VM. Written with more than its
+// declaration takes (`List[String, Int]`), a type was read as its own first arguments and accepted any list. Written
+// whole, each runs (conformance/programs/exec_kt_type_written_whole.ft).
+class Box[T] {
+  export n: T
+}
+
+type Rows = List  // reject: E-TYP-160
+
+func total(xs: List[List]) Int => xs.count()  // reject: E-TYP-160
+func size(b: Box) Int => 1  // reject: E-TYP-160
+func keys(m: Map[String]) Int => m.count()  // reject: E-TYP-160
+func pick(f: fn(Set) Int) Int => 0  // reject: E-TYP-160
+func first(xs: List[String, Int]) Int => xs.count()  // reject: E-TYP-040
+func plain(n: Int[String]) Int => 0  // reject: E-TYP-040
+
+try func decode() Int {
+  let xs: List[List[Int]] = List[List].fromText("[[1,9]]") or fail  // reject: E-TYP-160
+  let m: Map[String, List[Int]] = Map[String, List].default()  // reject: E-TYP-160
+  return xs.count() + m.count() or fail
+}
+
+func main() {
+  let a: (List, Int)? = null  // reject: E-TYP-160
+  discard a
+}

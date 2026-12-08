@@ -1,0 +1,12 @@
+import fortis.host { Console }
+
+import shop.domain { OrderStore }
+
+export class MemoryOrders implements OrderStore {
+  export func price(self) Int => 7
+}
+
+export class ConsoleOrders implements OrderStore {
+  console: Console
+  export func price(self) Int => 8
+}

@@ -63,4 +63,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main())

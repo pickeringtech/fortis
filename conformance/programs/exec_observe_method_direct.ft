@@ -1,0 +1,49 @@
+// execute: 4|6|6|6|12|3
+// reports: observation-frame:schema=Seen,function=read|observation-frame:schema=Seen,function=set|observation-frame:schema=Empty,function=take|observation-frame:schema=Empty,function=size|observation-frame:schema=Empty,function=number
+// requires: runtime
+// covers: LANG-13-02
+// D-1345 (13): `@observe` directly on a method, with no other aspect, runs and emits its frame on every backend,
+// whatever the receiver's mode: read, editable, owned, on a generic class, on an enum, and on a `try` method.
+import fortis.host { Console }
+
+observation Seen {
+  n: Int
+}
+observation Empty {}
+
+class Counter {
+  value: Int
+  @observe(Seen)
+  try func read(self) Int {
+    capture n = self.value
+    return self.value
+  }
+  @observe(Seen)
+  func set(editable self, to: Int) Int {
+    capture n = to
+    self.value = to
+    return self.value
+  }
+  @observe(Empty)
+  func take(owned self) Int => self.value
+}
+class Box[T] {
+  value: T
+  @observe(Empty)
+  func size(self) Int => 12
+}
+enum Colour {
+  Red
+  @observe(Empty)
+  func number(self) Int => 3
+}
+try func main(console: Console) {
+  let mut counter = Counter(value: 4)
+  let first = counter.read() or fail
+  console.print("${first}")
+  console.print("${counter.set(6)}")
+  console.print("${counter.value}")
+  console.print("${move counter.take()}")
+  console.print("${Box(value: 1).size()}")
+  console.print("${Colour.Red.number()}")
+}

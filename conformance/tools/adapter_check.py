@@ -145,7 +145,7 @@ def refused(v, native_out):
     if not os.path.exists(path):
         return False, f"{v['fixture']} does not exist"
     if v["refused_by"] == "static":
-        r = subprocess.run([FORTISC, "check", path], capture_output=True, text=True, cwd=ROOT, timeout=600)
+        r = subprocess.run([FORTISC, "check", path], capture_output=True, text=True, cwd=ROOT, timeout=600, encoding="utf-8")
         ok = r.returncode != 0 and v["expect"] in (r.stdout + r.stderr)
         return ok, f"fortisc check {'reports' if ok else 'does not report'} {v['expect']}"
     if v["refused_by"] == "native":
@@ -173,7 +173,7 @@ def main(argv):
     native_out = {}
     natives = sorted({m["violation"]["fixture"] for m in manifests.values() if isinstance(m.get("violation"), dict) and m["violation"].get("refused_by") == "native"})
     if natives and "--no-native" not in argv:
-        res = subprocess.run([FORTISC, "native"] + natives, capture_output=True, text=True, cwd=ROOT, timeout=3600).stdout
+        res = subprocess.run([FORTISC, "native"] + natives, capture_output=True, text=True, cwd=ROOT, timeout=3600, encoding="utf-8").stdout
         cur = None
         for line in res.splitlines():
             if line.startswith("=== "):
@@ -210,9 +210,12 @@ def main(argv):
     if "--json" in argv:
         out = os.path.join(ROOT, "conformance", "adapters", "results.json")
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        json.dump({"rule": "PROG-ARC-02", "manifests": rows, "rejections": rejects}, open(out, "w", encoding="utf-8"), indent=2)
+        json.dump({"rule": "PROG-ARC-02", "manifests": rows, "rejections": rejects}, open(out, "w", encoding="utf-8", newline=""), indent=2)
     return 1 if problems else 0
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

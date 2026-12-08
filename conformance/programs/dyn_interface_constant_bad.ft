@@ -1,0 +1,51 @@
+// reject: E-TYP-080 (at the marked line)
+// covers: LANG-09-03
+// DQ3 (X-894): an interface constant of type `dynamic I` is met only by a value that converts to it.
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+interface HasFallback {
+  const fallback: dynamic Getter
+}
+
+class Lone {
+  k: Int
+}
+
+class Shelf implements HasFallback {
+  const fallback: Lone = Lone(k: 4)                                                   // reject: E-TYP-080 — Lone is not a Getter
+  n: Int
+}

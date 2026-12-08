@@ -1,0 +1,5 @@
+import modelimports as rows
+
+func query() {
+  let selected = rows.Item.where(name: "tea")
+}

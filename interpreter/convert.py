@@ -42,21 +42,28 @@ def to_int(x: int, target: str, origin: str):
     return x
 
 
-def parse_decimal(text: str, origin: str):
+def canonical_decimal(text: str):
+    """The `Decimal` whose canonical text (its display) is `text`, else None: the one grammar of `as Decimal` and of
+    every codec that reads a `Decimal` from text (LR 6.13; D-1689), as fortis-runtime's `canonical_decimal`."""
     if not DEC_TEXT.fullmatch(text):
-        return failure("conversion.parse", {"text": text}, origin)
+        return None
     neg = text.startswith("-")
     body = text.lstrip("-")
     ip, _, fp = body.partition(".")
     # Bound the work before int(): arbitrary input must not hit Python's digit limit.
     if len(ip) + len(fp) > 29 or len(fp) > numeric.MAX_SCALE:
-        return failure("conversion.parse", {"text": text}, origin)
+        return None
     coeff, scale = int(ip + fp), len(fp)
     # a Decimal displays no negative zero, more than 28 fractional digits or a coefficient beyond 96 bits: such a
     # text is the canonical form of no Decimal
     if (neg and coeff == 0) or coeff > numeric.MAX_COEFF or scale > numeric.MAX_SCALE:
-        return failure("conversion.parse", {"text": text}, origin)
+        return None
     return numeric.Dec(neg, coeff, scale)
+
+
+def parse_decimal(text: str, origin: str):
+    d = canonical_decimal(text)
+    return failure("conversion.parse", {"text": text}, origin) if d is None else d
 
 
 def convert(v: Any, target: str, origin: str, scalar: Callable[[str], Any], bytes_of: Callable[[bytes], Any]):

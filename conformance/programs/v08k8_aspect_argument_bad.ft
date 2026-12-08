@@ -1,0 +1,28 @@
+// reject: E-TYP-040, E-TYP-150 (at the marked lines)
+// covers: LANG-11-09, LANG-06-01
+// D-1661 (X-1182): an aspect's argument has its parameter's type, whatever that type is, and a variant-keyed
+// literal is checked as one everywhere; only the HTTP kit's own `responses:` and `failures:` take the kit's forms.
+// An argument not of its parameter's type is the aspect rule's E-TYP-150 (D-57.9).
+enum Colour {
+  Red
+  Green
+}
+
+aspect weigh(weight: Int? = null, weights: VariantMap[Colour, Int]? = null, names: List[String]? = null) {
+  before {}
+}
+
+@weigh(weight: { Red: 1, Green: 2 })  // reject: E-TYP-040
+func a() Int => 1
+
+@weigh(weights: { Red: "heavy", Green: 2 })  // reject: E-TYP-040
+func b() Int => 1
+
+@weigh(weight: "heavy")  // reject: E-TYP-150
+func c() Int => 1
+
+@weigh(names: "one")  // reject: E-TYP-150
+func d() Int => 1
+
+@weigh(weight: 3, weights: { Red: 1, Green: 2 })
+func e() Int => 1

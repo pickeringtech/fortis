@@ -122,6 +122,8 @@ impl<'a> Typer<'a> {
                 cov.extend(c);
                 is_catch = is_catch || k;
             }
+            let guard_tok = pats.first().map(|p| ftok(*p).clone()).unwrap_or_else(|| ftok(*arm).clone());
+            let arm_guards = self.note_guards(&bound, &e, &guard_tok); // an arm's guard (12.3; D-1157)
             let arm_ivs: Vec<Interval> = pats.iter().filter_map(|p| self.pattern_interval(*p, &st)).collect(); // the arm's ranges (9.8)
             let irrefutable = pats.iter().any(|p| self.irrefutable(*p));
             let mut arm_holders = Vec::new();
@@ -235,6 +237,7 @@ impl<'a> Typer<'a> {
                 None => continue,
             };
             let mut completes = false;
+            let mut arm_frame = None; // the frame the arm leaves with, at its `give`s and its end (13; D-1823)
             let break_at: Vec<usize> = self.break_frames.iter().map(|f| f.2.len()).collect();
             if body_node.name() == "block" {
                 self.ctx.push("arm".into());
@@ -242,6 +245,7 @@ impl<'a> Typer<'a> {
                 self.arm_loans.push(vec![]);
                 self.arm_owned.push(false);
                 self.exit_frames.push((self.depth, vec![]));
+                self.give_captures.push(vec![]);
                 self.give_seen.push(false);
                 self.branch_expected.push(expected.cloned());
                 self.walk_block(body_node, &e);
@@ -250,9 +254,16 @@ impl<'a> Typer<'a> {
                 handed.extend(self.arm_loans.pop().unwrap_or_default());
                 owned_arm = self.arm_owned.pop().unwrap_or(false) || owned_arm;
                 let gave = self.exit_frames.pop().map(|f| f.1).unwrap_or_default();
+                let mut gave_frames = self.give_captures.pop().unwrap_or_default();
                 self.ctx.pop();
                 self.give_seen.pop();
                 let falls = !self.terminates(body_node); // D-76: an early `give` does not stop the arm falling through
+                if !gave_frames.is_empty() {
+                    if falls {
+                        gave_frames.push(self.own.captured.clone());
+                    }
+                    arm_frame = Some(Self::frame_meet(&gave_frames));
+                }
                 if !as_statement {
                     if falls {
                         self.typ("E-TYP-110", "match arm block in expression position does not end in `give`".into(), ftok(body_node), "give value", "no give", "match arm", "LANG-05-05");
@@ -287,6 +298,7 @@ impl<'a> Typer<'a> {
                 arm_results.push((t, ftok(body_node).clone()));
             }
             self.scrub_arm_breaks(&break_at, &bound, &outer);
+            self.guards.retain(|g| !arm_guards.iter().any(|a| a.0 == g.0 && a.1 == g.1 && a.2.line == g.2.line && a.2.col == g.2.col)); // an arm's guard ends with it
             for b in &arm_holders {
                 self.own.loans.retain(|l| l.borrow().holder.as_deref() != Some(b.as_str()));
                 self.own.holders.remove(b);
@@ -297,7 +309,11 @@ impl<'a> Typer<'a> {
                 }
             }
             if completes {
-                own_ends.push(Self::snapshot_own(&self.own));
+                let mut arm_end = Self::snapshot_own(&self.own);
+                if let Some(frame) = arm_frame {
+                    arm_end.captured = frame;
+                }
+                own_ends.push(arm_end);
             }
         }
         let mat = |missing: Vec<String>, arm: &str| Json::obj([("missing_variants", Json::strs(missing)), ("arm_set", Json::str(arm))]);
@@ -309,8 +325,13 @@ impl<'a> Typer<'a> {
                 let missing: Vec<String> = closed.iter().filter(|v| !self.covers(v, &covered, &st)).cloned().collect();
                 exhaustive = missing.is_empty();
                 let corr = if as_statement { self.missing_arms(node, &st, &missing, &kw) } else { None };
-                for (i, v) in missing.iter().enumerate() {
-                    self.rec_c("E-MAT-001", format!("match over {} does not cover `{v}`", st.show()), "LANG-09-05", &kw, mat(missing.clone(), &st.show()), if i == 0 { corr.clone() } else { None });
+                // a failure's case is its error, named as the program names it, never by its identity key
+                // (`B@<single>/main`); its arm is `is B` (10.5; D-2016)
+                let failure = core_name(&st) == Some("Failure");
+                let names: Vec<String> = missing.iter().map(|v| if failure { v.split('@').next().unwrap_or(v).to_string() } else { v.clone() }).collect();
+                for (i, v) in names.iter().enumerate() {
+                    let case = if failure { format!("is {v}") } else { v.clone() };
+                    self.rec_c("E-MAT-001", format!("match over {} does not cover `{case}`", st.show()), "LANG-09-05", &kw, mat(names.clone(), &st.show()), if i == 0 { corr.clone() } else { None });
                 }
             }
         } else if scrut_iv.is_some() && catch_all.is_none() && !self.irrefutable_present(&arms) {
@@ -660,19 +681,23 @@ impl<'a> Typer<'a> {
             return (icov.iter().map(|c| format!("{}/{c}", head.text)).collect(), false);
         }
         if head.text == "is" {
+            let ei = if ts.len() > 3 && ts[1].kind == Kind::Lower && ts[2].text == "." { 3 } else { 1 };
+            let ename = ts[1..=ei].iter().map(|t| t.text.as_str()).collect::<String>();
+            let unlent = match st { Type::Loan { inner, .. } => inner.as_ref(), t => t };
+            if let Type::Dynamic(iface) = unlent.clone() {
+                return self.dynamic_is_pattern(pat, &ts, &words, ei, &ename, &iface, env, moving);
+            }
             if known(st) && core_name(st) != Some("Failure") {
                 let displays = diagnostic_types(&[&st, &named("Failure")]);
                 self.typ("E-TYP-040", format!("`is` pattern against {}, which is not a {expected}", displays[0], expected = displays[1]), head, &displays[1], &displays[0], "is", "LANG-06-01");
             }
-            let ei = if ts.len() > 3 && ts[1].kind == Kind::Lower && ts[2].text == "." { 3 } else { 1 };
-            let ename = ts[1..=ei].iter().map(|t| t.text.as_str()).collect::<String>();
             let ed = self.dc.table.get(&ename).cloned();
             let payload: BTreeMap<String, Type> = match &ed {
                 Some(ed) if ed.kind == "error" => ed.payload.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
                 _ => {
                     let mut cands: Vec<String> = self.dc.table.decls.iter().filter(|(_, v)| v.kind == "error").map(|(k, _)| k.clone()).collect();
                     cands.sort();
-                    self.rec("E-NAM-001", format!("`{ename}` is not a declared error"), "LANG-04-05", ts[1], Self::nam(&ename, cands));
+                    self.rec("E-NAM-001", format!("`{ename}` is not a declared error"), "LANG-04-08", ts[1], Self::nam(&ename, cands));
                     ed.as_ref().map(|ed| ed.payload.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()
                 }
             };
@@ -953,6 +978,91 @@ impl<'a> Typer<'a> {
     }
 
     /// The pattern of each field of a variant or class pattern.
+    /// DQ1 (X-889, X-894): `is Class` over a `dynamic I` is the checked way out of `dynamic`. It matches when the value
+    /// behind the interface is that class: a non-generic class that implements I. `as p` binds the value as the class,
+    /// owned in a moving match and lent otherwise; field patterns destructure it as a class pattern does (9.8), so they
+    /// need a moving match and name every field. It covers no case of its own: a `_` arm takes the rest.
+    #[allow(clippy::too_many_arguments)]
+    fn dynamic_is_pattern(&mut self, pat: N<'a>, ts: &[&Token], words: &[String], ei: usize, ename: &str, iface: &NamedT, env: &Env, moving: bool) -> (BTreeSet<String>, bool) {
+        let head = ts[0];
+        let binding = words.iter().position(|w| w == "as").map(|i| ts[i + 1].text.clone());
+        let dyn_show = Type::Dynamic(iface.clone()).show();
+        let unbound = |this: &mut Self| {
+            for fp in this.field_patterns(pat) {
+                this.pattern(fp, &unknown(""), env, moving);
+            }
+            if let Some(b) = &binding {
+                env_set(env, b, unknown(""), false, "pattern");
+            }
+            (BTreeSet::new(), false)
+        };
+        let decl = self.dc.table.get(ename).cloned();
+        let d = match decl {
+            Some(d) if d.kind == "class" => d,
+            other => {
+                let what = match &other {
+                    None => "is not declared".to_string(),
+                    Some(d) => format!("is {} {}", if d.kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" }, d.kind),
+                };
+                self.typ("E-TYP-040", format!("`is {ename}` against {dyn_show}: {ename} {what}; the checked pattern out of `dynamic` names a class (9.8)"), head, "a class", ename, "is", "LANG-09-06");
+                return unbound(self);
+            }
+        };
+        if !d.type_params.is_empty() {
+            self.typ("E-TYP-040", format!("`is {ename}` against {dyn_show}: {ename} is generic, and a `dynamic` value does not carry its type arguments (9.8)"), head, "a non-generic class", ename, "is", "LANG-09-06");
+            return unbound(self);
+        }
+        let ct = named_of_decl(&d, vec![]);
+        if self.bound_holds(&ct, iface) == Some(false) {
+            let names = diagnostic_types(&[&ct, &iface.as_type()]);
+            self.typ("E-TYP-040", format!("`is {ename}` against {dyn_show}: {} does not implement {}, so no such value is ever one (9.8)", names[0], names[1]), head, &names[1], &names[0], "is", "LANG-09-06");
+            return unbound(self);
+        }
+        let mat = |arm: &str| Json::obj([("missing_variants", Json::Arr(vec![])), ("arm_set", Json::str(arm))]);
+        if !self.field_patterns(pat).is_empty() || pat.find("patternFields").is_some() {
+            if let Some(b) = &binding {
+                self.rec("E-MAT-002", format!("`is {ename}(…) as {b}` destructures the value, so nothing whole is left to bind: write the fields or `as`, not both (9.8)"), "LANG-09-06", head, mat(&d.name));
+                return unbound(self);
+            }
+            let refutable = self.field_patterns(pat).into_iter().find(|fp| {
+                let ts = fp.tokens();
+                !(ts.len() == 1 && (ts[0].text == "_" || ts[0].kind == Kind::Lower))
+            });
+            if let Some(fp) = refutable {
+                let at = fp.tokens()[0];
+                self.rec("E-MAT-002", format!("`is {ename}(…)` against {dyn_show}: each field binds a name or `_`; test a field in the arm's `when` (9.8)"), "LANG-09-06", at, mat(&d.name));
+                return unbound(self);
+            }
+            self.class_pattern_uses.insert((head.line, head.col));
+            if !moving {
+                self.rec("E-MAT-002", format!("destructuring class {} needs `match move` / `let … = move` (9.8)", d.name), "LANG-09-06", head, mat(&d.name));
+            }
+            if d.has_cleanup {
+                self.rec("E-MAT-002", format!("class {} has a cleanup and cannot be destructured", d.name), "LANG-09-06", head, mat(&d.name));
+            }
+            if self.foreign(&d) {
+                let hidden: Vec<String> = d.fields.iter().filter(|(_, (_, exp, _))| !exp).map(|(f, _)| f.clone()).collect();
+                if !hidden.is_empty() {
+                    let s = if hidden.len() > 1 { "s" } else { "" };
+                    let list = hidden.iter().map(|h| format!("`{h}`")).collect::<Vec<_>>().join(", ");
+                    self.rec("E-NAM-004", format!("class pattern {}(…) is not usable here: field{s} {list} not exported ({} is declared in {})", d.name, d.name, d.module), "LANG-09-02", head, Self::nam(&d.name, hidden));
+                }
+            }
+            let fields: Vec<(String, Type)> = d.fields.iter().map(|(k, v)| (k.clone(), v.0.clone())).collect();
+            let saved_owner = self.pattern_owner;
+            if !moving || d.has_cleanup {
+                self.pattern_owner = (false, None); // the destructure is refused already (E-MAT-002)
+            }
+            self.pattern_fields(pat, &fields, env, moving, ts[ei], &d.name.clone(), true, None);
+            self.pattern_owner = saved_owner;
+            return (BTreeSet::new(), false);
+        }
+        if let Some(b) = &binding {
+            env_set(env, b, ct.clone(), false, "pattern");
+        }
+        (BTreeSet::new(), false)
+    }
+
     pub fn field_patterns(&self, pat: N<'a>) -> Vec<N<'a>> {
         match pat.find("patternFields") {
             Some(pfs) => pfs.child_nodes("patternField").into_iter().filter_map(|pf| pf.find("pattern")).collect(),
@@ -1060,12 +1170,15 @@ impl<'a> Typer<'a> {
         let entry = self.facts.clone();
         self.arm_loans.push(vec![]);
         self.arm_owned.push(false);
-        let ends = self.if_expr_paths(node, env, expected, &mut results);
+        let entry_frame = self.own.captured.clone();
+        let mut frames = Vec::new();
+        let ends = self.if_expr_paths(node, env, expected, &mut results, &mut frames);
         let handed = self.arm_loans.pop().unwrap_or_default();
         let owned = self.arm_owned.pop().unwrap_or(false);
         // D-76: each branch runs from its condition's state, and the expression's value comes from one of them; the state
         // after is the join of the branches that complete, never the last branch walked
         self.facts = if ends.is_empty() { entry } else { Facts::join_all(&ends) };
+        self.own.captured = if frames.is_empty() { entry_frame } else { Self::frame_meet(&frames) }; // the observation frame too (13; D-1823)
         self.take_handed(handed); // the branches' loans go to the expression's consumer (7.3; D-355)
         let res = self.unify_branches(&results, "if-expression branch", expected);
         self.note_owned_part(node, &res, owned); // a branch's own value beside a lent one (7.9; D-389)
@@ -1073,11 +1186,12 @@ impl<'a> Typer<'a> {
     }
 
     /// Walk an if-expression's branches, each from the state its condition gives; return the end states of those that
-    /// complete (D-76).
-    fn if_expr_paths(&mut self, node: N<'a>, env: &Env, expected: Option<&Type>, results: &mut Vec<(Type, Token)>) -> Vec<Facts> {
+    /// complete (D-76), and add their observation frames to `frames` (13; D-1823).
+    fn if_expr_paths(&mut self, node: N<'a>, env: &Env, expected: Option<&Type>, results: &mut Vec<(Type, Token)>, frames: &mut Vec<crate::owners::Ordered<String>>) -> Vec<Facts> {
         let mut ends: Vec<Facts> = vec![];
         let mut nxt = self.facts.clone(); // the state the next block starts from
         let mut other = self.facts.clone(); // the state when every condition so far was false
+        let mut other_frame = self.own.captured.clone(); // the frame then: a branch does not see another's captures
         let mut has_else = false;
         for c in node.kids() {
             if c.text_is("else") {
@@ -1088,21 +1202,26 @@ impl<'a> Typer<'a> {
                 Some("expr") => {
                     let cond = c.node().unwrap();
                     self.facts = other.clone();
+                    self.own.captured = other_frame.clone();
                     let (yes, no, _) = self.condition_states(cond, env);
                     nxt = yes;
                     other = no;
+                    other_frame = self.own.captured.clone();
                 }
                 Some("block") => {
                     let b = c.node().unwrap();
                     self.facts = nxt.clone();
+                    self.own.captured = other_frame.clone();
                     self.ctx.push("ifexpr".into());
                     self.arm_types.push(vec![]);
                     self.exit_frames.push((self.depth, vec![]));
+                    self.give_captures.push(vec![]);
                     self.branch_expected.push(expected.cloned());
                     self.walk_block(b, env);
                     self.branch_expected.pop();
                     let gives = self.arm_types.pop().unwrap();
                     let gave = self.exit_frames.pop().map(|f| f.1).unwrap_or_default();
+                    frames.extend(self.give_captures.pop().unwrap_or_default());
                     self.ctx.pop();
                     let falls = !self.terminates(b); // D-76: an early `give` does not stop the branch falling through
                     if falls {
@@ -1112,14 +1231,16 @@ impl<'a> Typer<'a> {
                     ends.extend(gave); // D-76: the state at every `give`, an early one included
                     if falls {
                         ends.push(self.facts.clone());
+                        frames.push(self.own.captured.clone());
                     }
                     nxt = other.clone();
                 }
                 Some("ifExpr") => {
                     let n = c.node().unwrap();
                     self.facts = other.clone();
+                    self.own.captured = other_frame.clone();
                     let mut sub: Vec<(Type, Token)> = Vec::new();
-                    ends.extend(self.if_expr_paths(n, env, expected, &mut sub));
+                    ends.extend(self.if_expr_paths(n, env, expected, &mut sub, frames));
                     let t = self.unify_branches(&sub, "if-expression branch", expected);
                     results.push((t, ftok(n).clone()));
                 }
@@ -1128,6 +1249,7 @@ impl<'a> Typer<'a> {
         }
         if !has_else {
             ends.push(other);
+            frames.push(other_frame);
         }
         ends
     }

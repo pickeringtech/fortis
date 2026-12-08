@@ -106,7 +106,7 @@ class LibraryMetadata(unittest.TestCase):
     def test_parametric_library_metadata_matches_sources(self):
         import hashlib, json
         from support import ROOT
-        data = json.loads((ROOT / 'reference/library/parametric-effects.json').read_text())
+        data = json.loads((ROOT / 'reference/library/parametric-effects.json').read_text(encoding='utf-8'))
         self.assertTrue(data['sources'])
         for path, expected in data['sources'].items():
             self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), expected,

@@ -1,0 +1,24 @@
+// accept
+// execute: [4] {a: 1} 0 1|[] {}|fail:collection.full
+// requires: runtime
+// covers: LANG-06-07
+// LR 6.10: a FixedList or FixedMap field without an initialiser is empty at the capacity its type names, written
+// directly or behind a newtype (X-1178; D-1653), and that capacity still bounds it.
+import fortis.host { Console }
+type Slots = FixedList[Int, 1]
+class State derive Default {
+  xs: FixedList[Int, 2]
+  m: FixedMap[String, Int, 3]
+  n: Int
+  slots: Slots
+}
+try func main(console: Console) {
+  let mut s = State.default()
+  s.xs.push(4) or fail
+  s.m.set("a", 1) or fail
+  console.print("${s.xs} ${s.m} ${s.n} ${s.xs.count()}")
+  let empty = State.default()
+  console.print("${empty.slots} ${empty.m}")
+  s.xs.push(5) or fail
+  s.xs.push(6) or fail
+}

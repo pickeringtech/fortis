@@ -1,0 +1,20 @@
+// execute: 7
+// requires: runtime
+// records: ordered
+// reports: log:message=before|log:message=drop|observation-frame:function=visit,outcome=success,schema=Seen
+import fortis.host { Console }
+observation Seen {}
+class Token {
+  cleanup(editable self) { log.info("drop") }
+}
+aspect mark() {
+  before { log.info("before") }
+}
+class State {
+  @observe(Seen)
+  @mark
+  func visit(self, t: owned Token) Int { return 7 }
+}
+func main(console: Console) {
+  console.print("${State().visit(Token())}")
+}

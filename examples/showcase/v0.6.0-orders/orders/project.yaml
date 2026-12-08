@@ -1,0 +1,13 @@
+schema: fortis.project/v1
+name: orders
+version: 0.6.0
+entry: main
+exports: []
+dependencies:
+  fortis: "1.0"
+  pricing: "1.0.0"
+architecture:
+  style: hexagonal
+  domain: [orders.domain, pricing]
+  application: [orders.application]
+  adapters: [orders.adapters]

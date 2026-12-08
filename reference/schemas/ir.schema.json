@@ -377,6 +377,40 @@
           }
         }
       }
+    },
+    "elaborations": {
+      "description": "Present only for checked embedded html blocks. Each entry anchors its checked core expression to the exact source block; generated local names in facts occur in this core text. No private-access provenance is serialised.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "line",
+          "column",
+          "block",
+          "core"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "block": {
+            "type": "string"
+          },
+          "core": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }

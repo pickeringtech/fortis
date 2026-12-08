@@ -1,0 +1,14 @@
+// execute: detached|end
+// requires: runtime
+// covers: LANG-12-03
+import fortis.host { Console, Supervisor }
+
+async func main(console: Console, sup: Supervisor) {
+  scope tasks {
+    let s = "abc" as String
+    let t = tasks.launchBlocking(fn once[move s]() Int => s.scalarCount())
+    tasks.detach(move t, sup)
+    console.print("detached")
+  }
+  console.print("end")
+}

@@ -1,0 +1,16 @@
+// A package whose `application` head routes to endpoints another of its modules declares (D-1056): a method of the
+// state's type, that module's route group, and a readiness check, each with its aspects and `failures:` errors read
+// where it is declared. tests/cases/http/serve.json serves it on the interpreter, the VM and natively.
+import fortis.host { Network }
+import fortis.http.server { operations }
+import shop.shelf { Shelf, extras }
+
+application Shop {
+  state: Shelf
+  routes: [Shelf.item, extras, operations]
+  readiness: [Shelf.loaded]
+}
+
+try func main(network: Network) {
+  Shop.run(network, state: Shelf.create(3)) or fail
+}

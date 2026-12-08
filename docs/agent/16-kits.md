@@ -3,7 +3,7 @@
 <!-- covers: LR 16 -->
 *Agent mode. Human mode: [Kits and declaration heads](../guide/16-kits.md). Source of truth: LR 16.*
 
-> Preview: declaration heads and kits (LR 16) arrive in v0.5.
+> Preview: the `application` head and the kits a web service uses (`fortis.http.server`, `fortis.http.client`, `fortis.runtime`, `fortis.security`, `fortis.config`, `fortis.codec.json`; LR 16) are in v0.3, with the kit's aspects. v0.3.1's `model` head checks and elaborates now; [Data, by rule](data.md) states its forms and SQLite execution. v0.4 adds [HTML pages, forms and cookie sessions](web-apps.md). User-declared aspects ship, with class and enum method applications in v0.5; the `context` head in v1.2, `explore` in v1.6, and `view` and `component` in v1.8 (X-741, X-993). The other kits remain previews for later versions.
 
 LR 16 has no rule table; the rule that binds it is LANG-03-04 (LR 3.4): every reserved word, head words
 included, is rejected in declaration and binding positions and admitted as a member or method name.
@@ -26,15 +26,15 @@ included, is rejected in declaration and binding positions and admitted as a mem
 
 | Head | Kit | Elaborates to | LR |
 |---|---|---|---|
-| `application` | Runtime host | generated `main`, capability acquisition, lifecycle ordering | LR 16 |
+| `application` | Runtime host | a class of its name whose `run` and `start` start the host; `main` stays the entry; body: one `key: value` entry per line, the value a constant expression or `[...]` list of them (`E-SYN-000` otherwise), keys and values judged by Platform 2.3 (`E-APP-001` to `E-APP-004`) | LR 16; Platform 2.3 |
 | `explore` | Developer tooling | an exploration declaration | LR 16 |
 | `context` (body word `provide`), class member `inject` | Dependency injection | constructor parameters, generated scope struct | LR 16 |
-| `model` | Data | nominal data class, schema, codecs, query metadata | LR 16 |
+| `model` | Data | exported class, column-only codec and equality, generated query members; core grammar body of `table:`, key, columns and methods; [rules and corrections](data.md) | LR 16; Platform 5.1 |
 | `view` (standalone), `component` (body words `state`, `action`, `view`, `resource`) | Web UI | render function; class with explicit state struct, action functions, render function | LR 16 |
 | `observation` | core (LR 13), consumed by Telemetry | frame type and schema | LR 16 |
 
-Reserved also: prefixes `server`, `client`, `hybrid`; body words `inject`, `provide`, `state`, `action`,
-`resource` (LR A). Not reserved (contextual): `lazy`, `launch`, `launchParallel`, `launchBlocking`, `detach`,
+Reserved also: body words `inject`, `provide`, `action`, `resource` (LR A). Not reserved (contextual): the
+prefixes `server`, `client`, `hybrid` (read before a head word), `state`, `lazy`, `launch`, `launchParallel`, `launchBlocking`, `detach`,
 `retain`, `validate`, `checkpoint`, `join`, `annotate`, `cleanup`, `capability` (LR A).
 
 ## Extension slots (exactly four; LR 16)

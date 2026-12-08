@@ -1,0 +1,588 @@
+[
+  {
+    "name": "inline",
+    "input": "```html <p>hello</p>```",
+    "expect": {
+      "text": "<p>hello</p>",
+      "segments": [
+        "<p>hello</p>"
+      ],
+      "holes": []
+    }
+  },
+  {
+    "name": "long_fence",
+    "input": "````html a```b````",
+    "expect": {
+      "text": "a```b",
+      "segments": [
+        "a```b"
+      ],
+      "holes": []
+    }
+  },
+  {
+    "name": "margin",
+    "input": "```html\n  <p>${name}</p>\n  ```",
+    "expect": {
+      "text": "<p>${name}</p>",
+      "segments": [
+        "<p>",
+        "</p>"
+      ],
+      "holes": [
+        [
+          "name",
+          2,
+          8
+        ]
+      ]
+    }
+  },
+  {
+    "name": "tabs_crlf",
+    "input": "```html\t\r\n\tα ${x}\r\n\t```",
+    "expect": {
+      "text": "α ${x}",
+      "segments": [
+        "α ",
+        ""
+      ],
+      "holes": [
+        [
+          "x",
+          2,
+          6
+        ]
+      ]
+    }
+  },
+  {
+    "name": "hole_mark",
+    "input": "```html$$ ${literal} $$${x}```",
+    "expect": {
+      "text": "${literal} $$${x}",
+      "segments": [
+        "${literal} $",
+        ""
+      ],
+      "holes": [
+        [
+          "x",
+          1,
+          26
+        ]
+      ]
+    }
+  },
+  {
+    "name": "nested_hole",
+    "input": "```html ${{x: \"}\"}.x}```",
+    "expect": {
+      "text": "${{x: \"}\"}.x}",
+      "segments": [
+        "",
+        ""
+      ],
+      "holes": [
+        [
+          "{x: \"}\"}.x",
+          1,
+          11
+        ]
+      ]
+    }
+  },
+  {
+    "name": "empty_multiline",
+    "input": "```html\n```",
+    "expect": {
+      "text": "",
+      "segments": [
+        ""
+      ],
+      "holes": []
+    }
+  },
+  {
+    "name": "blank_margin",
+    "input": "```html\n  x  \n\t\n  ```",
+    "expect": {
+      "text": "x  \n",
+      "segments": [
+        "x  \n"
+      ],
+      "holes": []
+    }
+  },
+  {
+    "name": "no_tag",
+    "input": "```",
+    "expect": {
+      "code": "E-SYN-010",
+      "line": 1,
+      "col": 1
+    }
+  },
+  {
+    "name": "no_close",
+    "input": "```html x",
+    "expect": {
+      "code": "E-SYN-010",
+      "line": 1,
+      "col": 1
+    }
+  },
+  {
+    "name": "bad_margin",
+    "input": "```html\n x\n  ```",
+    "expect": {
+      "code": "E-SYN-011",
+      "line": 2,
+      "col": 1
+    }
+  },
+  {
+    "name": "single_mark",
+    "input": "```html$ x```",
+    "expect": {
+      "code": "E-SYN-012",
+      "line": 1,
+      "col": 8
+    }
+  },
+  {
+    "name": "bad_tag",
+    "input": "```Html x```",
+    "expect": {
+      "code": "E-SYN-012",
+      "line": 1,
+      "col": 4
+    }
+  },
+  {
+    "name": "tab_inline",
+    "input": "```html\tx```",
+    "expect": {
+      "code": "E-SYN-012",
+      "line": 1,
+      "col": 8
+    }
+  },
+  {
+    "name": "empty_hole",
+    "input": "```html ${}```",
+    "expect": {
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 11
+    }
+  },
+  {
+    "name": "comment_hole",
+    "input": "```html ${x // c}```",
+    "expect": {
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 13
+    }
+  },
+  {
+    "name": "newline_hole",
+    "input": "```html\n${x\n}\n```",
+    "expect": {
+      "code": "E-SYN-013",
+      "line": 2,
+      "col": 4
+    }
+  },
+  {
+    "name": "fence_in_hole_string",
+    "input": "```html ${\"```\"}```",
+    "expect": {
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 12
+    }
+  },
+  {
+    "name": "nested_string_interpolation",
+    "input": "```html ${\"a${call(\"}\")}\"}```",
+    "expect": {
+      "text": "${\"a${call(\"}\")}\"}",
+      "segments": [
+        "",
+        ""
+      ],
+      "holes": [
+        [
+          "\"a${call(\"}\")}\"",
+          1,
+          11
+        ]
+      ]
+    }
+  },
+  {
+    "name": "raw_string_hole",
+    "input": "```html ${\"\"\"}\"\"\"}```",
+    "expect": {
+      "text": "${\"\"\"}\"\"\"}",
+      "segments": [
+        "",
+        ""
+      ],
+      "holes": [
+        [
+          "\"\"\"}\"\"\"",
+          1,
+          11
+        ]
+      ]
+    }
+  },
+  {
+    "name": "extra_dollar",
+    "input": "```html $$${name}```",
+    "expect": {
+      "text": "$$${name}",
+      "segments": [
+        "$$",
+        ""
+      ],
+      "holes": [
+        [
+          "name",
+          1,
+          13
+        ]
+      ]
+    }
+  },
+  {
+    "name": "astral_position",
+    "input": "```html 😀 ${name}```",
+    "expect": {
+      "text": "😀 ${name}",
+      "segments": [
+        "😀 ",
+        ""
+      ],
+      "holes": [
+        [
+          "name",
+          1,
+          13
+        ]
+      ]
+    }
+  },
+  {
+    "name": "literal_cr",
+    "input": "```html a\rb```",
+    "expect": {
+      "text": "a\rb",
+      "segments": [
+        "a\rb"
+      ],
+      "holes": []
+    }
+  },
+  {
+    "name": "blank_trailing_spaces",
+    "input": "```html\n  x\n    \n  ```",
+    "expect": {
+      "text": "x\n  ",
+      "segments": [
+        "x\n  "
+      ],
+      "holes": []
+    }
+  },
+  {
+    "name": "close_continuation",
+    "input": "```html\n x\n ```.member()",
+    "expect": {
+      "text": "x",
+      "segments": [
+        "x"
+      ],
+      "holes": []
+    }
+  },
+  {
+    "name": "missing_multiline_close",
+    "input": "```html\n x",
+    "expect": {
+      "code": "E-SYN-010",
+      "line": 1,
+      "col": 1
+    }
+  },
+  {
+    "name": "keyword_tag",
+    "input": "```if text```",
+    "expect": {
+      "code": "E-SYN-012",
+      "line": 1,
+      "col": 4
+    }
+  },
+  {
+    "name": "no_separator",
+    "input": "```html<x>```",
+    "expect": {
+      "code": "E-SYN-012",
+      "line": 1,
+      "col": 8
+    }
+  },
+  {
+    "name": "long_close_not_close",
+    "input": "```html x````",
+    "expect": {
+      "code": "E-SYN-010",
+      "line": 1,
+      "col": 1
+    }
+  },
+  {
+    "name": "bad_hole_expression",
+    "input": "```html ${x +}```",
+    "expect": {
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 14,
+      "phase": "parse"
+    }
+  },
+  {
+    "name": "await_hole",
+    "input": "```html ${await call()}```",
+    "expect": {
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 11,
+      "phase": "parse"
+    }
+  },
+  {
+    "name": "outcome_hole",
+    "input": "```html ${call() or fail}```",
+    "expect": {
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 18,
+      "phase": "parse"
+    }
+  },
+  {
+    "name": "invalid_nested_string_hole",
+    "input": "```html ${\"hi ${name +}\"}```",
+    "expect": {
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 23,
+      "phase": "parse"
+    }
+  },
+  {
+    "name": "region_holes",
+    "input": "view Demo {<p>${name}</p>}",
+    "expect": {
+      "region": true,
+      "text": "<p>${name}</p>",
+      "holes": [
+        [
+          "name",
+          1,
+          17
+        ]
+      ]
+    }
+  },
+  {
+    "name": "region_raw_fences",
+    "input": "view Demo {```html raw````; ${value}}",
+    "expect": {
+      "region": true,
+      "text": "```html raw````; ${value}",
+      "holes": [
+        [
+          "value",
+          1,
+          31
+        ]
+      ]
+    }
+  },
+  {
+    "name": "region_balanced_string_braces",
+    "input": "view Demo {${pick(\"{}\", b\"{}\", \"\"\"{}\"\"\")}}",
+    "expect": {
+      "region": true,
+      "text": "${pick(\"{}\", b\"{}\", \"\"\"{}\"\"\")}",
+      "holes": [
+        [
+          "pick(\"{}\", b\"{}\", \"\"\"{}\"\"\")",
+          1,
+          14
+        ]
+      ]
+    }
+  },
+  {
+    "name": "region_short_backticks",
+    "input": "view Demo {${\"``\"}}",
+    "expect": {
+      "region": true,
+      "text": "${\"``\"}",
+      "holes": [
+        [
+          "\"``\"",
+          1,
+          14
+        ]
+      ]
+    }
+  },
+  {
+    "name": "region_crlf_unicode",
+    "input": "view Demo {\r\n\t😀 ${name}\r\n}",
+    "expect": {
+      "region": true,
+      "text": "\r\n\t😀 ${name}\r\n",
+      "holes": [
+        [
+          "name",
+          2,
+          6
+        ]
+      ]
+    }
+  },
+  {
+    "name": "region_extra_dollar",
+    "input": "view Demo {$${value} $$${other}}",
+    "expect": {
+      "region": true,
+      "text": "$${value} $$${other}",
+      "holes": [
+        [
+          "value",
+          1,
+          15
+        ],
+        [
+          "other",
+          1,
+          26
+        ]
+      ]
+    }
+  },
+  {
+    "name": "region_empty_hole",
+    "input": "view Demo {${}}",
+    "expect": {
+      "region": true,
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 14
+    }
+  },
+  {
+    "name": "region_comment_hole",
+    "input": "view Demo {${x // nope}}",
+    "expect": {
+      "region": true,
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 16
+    }
+  },
+  {
+    "name": "region_newline_hole",
+    "input": "view Demo {${x\n}}",
+    "expect": {
+      "region": true,
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 15
+    }
+  },
+  {
+    "name": "region_fence_in_hole_string",
+    "input": "view Demo {${\"```\"}}",
+    "expect": {
+      "region": true,
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 15
+    }
+  },
+  {
+    "name": "region_extent_cuts_hole",
+    "input": "view Demo {${\"}\"}}",
+    "expect": {
+      "region": true,
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 14
+    }
+  },
+  {
+    "name": "region_extent_cuts_string",
+    "input": "view Demo {${\"}}\"} trailing}",
+    "expect": {
+      "region": true,
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 14
+    }
+  },
+  {
+    "name": "region_bad_expression",
+    "input": "view Demo {${x +}}",
+    "expect": {
+      "region": true,
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 17,
+      "phase": "parse"
+    }
+  },
+  {
+    "name": "region_await_hole",
+    "input": "view Demo {${await job}}",
+    "expect": {
+      "region": true,
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 14,
+      "phase": "parse"
+    }
+  },
+  {
+    "name": "region_outcome_hole",
+    "input": "view Demo {${task() or 0}}",
+    "expect": {
+      "region": true,
+      "code": "E-SYN-013",
+      "line": 1,
+      "col": 24,
+      "phase": "parse"
+    }
+  },
+  {
+    "name": "region_bad_expression_crlf",
+    "input": "view Demo {\r\n\t😀 ${value +}\r\n}",
+    "expect": {
+      "region": true,
+      "phase": "parse",
+      "code": "E-SYN-013",
+      "line": 2,
+      "col": 13
+    }
+  }
+]

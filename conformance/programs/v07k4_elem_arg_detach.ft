@@ -1,0 +1,20 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+// D-1593: a tuple's element given to a read parameter of an async call is lent to its future.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+async func szw(console: Console, w: Word) { console.print("late ${w.s}") }
+async func main(console: Console, supervisor: Supervisor) {
+  scope tasks {
+    let t = (Word(s: "abc"), 0)
+    tasks.detach(tasks.launch(szw(console, t.0)), supervisor)
+  }
+  console.print("done")
+}

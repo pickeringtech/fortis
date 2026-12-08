@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-07
+import architecture.dependency.types { Price }
+export func total(price: Price) Int => price.amount

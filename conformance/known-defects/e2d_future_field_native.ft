@@ -1,8 +1,9 @@
 // execute: 1
 // requires: runtime
-// D-864: native lowering declares a future-typed class field as `impl Future`, which Rust does not allow in a field
-// (rustc E0562), so any class with a `Future[T]` field builds on no native target. The interpreter and the VM print 1.
-// Until native has a representation, R4 keeps the conservative opaque-future charges for such fields (X-821).
+// D-864, fixed: a class with a `Future[T]` field builds natively, the field holding a hidden concrete state-machine
+// parameter without allocation (conformance/programs/task_future_field.ft). The interpreter, the VM and native code
+// all print 1. Kept as D-864's original reproduction (D-1837); X-821's conservative opaque-future charges for such
+// fields stand.
 // covers: LANG-12-01
 import fortis.host { Console }
 async func work() Int => 1

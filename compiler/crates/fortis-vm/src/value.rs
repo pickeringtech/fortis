@@ -17,6 +17,12 @@ pub fn shared<T>(v: T) -> Shared<T> {
 #[derive(Clone, Debug)]
 pub enum Value {
     Void,
+    #[cfg(feature = "data")]
+    Database(fortis_runtime::data::Database),
+    #[cfg(feature = "data")]
+    Db(Rc<fortis_runtime::data::Db>),
+    #[cfg(feature = "data")]
+    Tx(Shared<fortis_runtime::data::Tx>),
     Null,
     /// the content of a local whose value was moved out (7.4): never read, never destroyed
     Moved,
@@ -32,6 +38,8 @@ pub enum Value {
     Bytes(Rc<Vec<u8>>),
     List(Shared<Vec<Value>>),
     Array(Shared<Vec<Value>>),
+    // Fixed collections (X-1176): VM bookkeeping; native storage is inline.
+    FixedList(Shared<Vec<Value>>, usize),
     Map(Shared<OrderedMap>),
     Set(Shared<OrderedMap>),
     Tuple(Rc<TupleVal>),
@@ -51,7 +59,7 @@ pub enum Value {
     WeakRef(Rc<SharedBox>),
     Mutex(Shared<MutexVal>),
     Guard(Shared<MutexVal>),
-    Atomic(Rc<str>, Shared<Value>),
+    Atomic(Rc<str>, Rc<std::sync::atomic::AtomicI64>),
     Cursor(Shared<(Vec<Value>, usize)>),
     Cap(Rc<CapVal>),
     Path(Rc<str>),
@@ -219,6 +227,10 @@ pub struct FailureVal {
     pub code: Rc<str>,
     pub payload: Vec<(Rc<str>, Value)>,
     pub origin: Rc<str>,
+    /// where the failure first appeared in the program (LR 10.3; D-57.3): the module of `origin`'s function and the
+    /// line of the expression; empty and 0 until a program expression produces it (`Vm::eval`)
+    pub module: Rc<str>,
+    pub line: u32,
     pub message: Rc<str>,
     pub cause: Option<Shared<FailureVal>>,
     pub annotations: Vec<Value>,
@@ -247,6 +259,10 @@ pub struct SharedBox {
 pub struct MutexVal {
     pub value: Value,
     pub held: bool,
+    /// its holder stopped on a defect while holding it: every later lock fails `concurrency.poisoned` (X-952)
+    pub poisoned: bool,
+    /// the task that holds it while `held`: its executor's identity and its task number (12.7; D-1614)
+    pub holder: (usize, usize),
 }
 
 #[derive(Debug)]
@@ -257,10 +273,8 @@ pub struct CapVal {
 
 #[derive(Debug)]
 pub struct FileVal {
-    pub path: String,
+    pub handle: Option<std::fs::File>,
     pub mode: char,
-    pub closed: bool,
-    pub pos: usize,
 }
 
 /// A structural key: equal keys for values equal under derived Equatable/Hashable (6.10).
@@ -278,13 +292,18 @@ pub enum Key {
     Dec(bool, u128, u32),
     Dur(i64),
     Scalar(String),
+    Bytes(Vec<u8>),
 }
 
 /// `Map` and `Set` storage: first-insertion order, constant-time lookup by structural key.
 #[derive(Debug, Default)]
 pub struct OrderedMap {
+    pub capacity: Option<usize>,
     pub index: HashMap<Key, usize>,
     pub entries: Vec<(Value, Value)>,
+    /// An `OrderedMap` (6.7; X-1174): `entries` in ascending key order by `compare`, which finds a key (the machine's
+    /// `ordered_find`); `index` stays empty.
+    pub sorted: bool,
 }
 
 impl OrderedMap {
@@ -389,6 +408,7 @@ impl Value {
             Value::Bytes(_) => "Bytes",
             Value::List(_) => "List",
             Value::Array(_) => "Array",
+            Value::FixedList(_, _) => "FixedList",
             Value::Map(_) => "Map",
             Value::Set(_) => "Set",
             Value::Tuple(_) => "Tuple",
@@ -410,6 +430,12 @@ impl Value {
             Value::Cap(_) => "Capability",
             Value::Path(_) => "Path",
             Value::Secret(_) => "Secret",
+            #[cfg(feature = "data")]
+            Value::Database(_) => "Database",
+            #[cfg(feature = "data")]
+            Value::Db(_) => "Db",
+            #[cfg(feature = "data")]
+            Value::Tx(_) => "Tx",
             Value::File(_) => "File",
             Value::Cell(_) => "Cell",
             Value::Future(_) => "Future",
@@ -448,6 +474,17 @@ fn tuple_repr(items: &[Value]) -> String {
     }
 }
 
+/// A secret's display (LR 15): `Secret(` and eight hexadecimal digits of a hash keyed once per process, never the
+/// value, so two displays of one secret match within a run and nothing about the value shows; interpreter/intrinsics.py
+/// (`SecretVal.display`) and fortis-native's `Secret` show the same form.
+pub fn secret_fingerprint(text: &str) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    static KEY: std::sync::OnceLock<std::collections::hash_map::RandomState> = std::sync::OnceLock::new();
+    let mut h = KEY.get_or_init(std::collections::hash_map::RandomState::new).build_hasher();
+    h.write(text.as_bytes());
+    format!("Secret({:08x})", h.finish() as u32)
+}
+
 /// The display form (6.10), as the interpreter's `display`.
 pub fn display(v: &Value) -> String {
     match v {
@@ -462,9 +499,16 @@ pub fn display(v: &Value) -> String {
         Value::Dur(ns) => fortis_runtime::time::display_duration(*ns),
         Value::Time(ns) => fortis_runtime::time::display_timestamp(*ns),
         Value::Str(s) | Value::Scalar(s) | Value::Path(s) => s.to_string(),
+        #[cfg(feature = "data")]
+        Value::Database(_) => "Database()".into(),
+        #[cfg(feature = "data")]
+        Value::Db(_) => "Db()".into(),
+        #[cfg(feature = "data")]
+        Value::Tx(_) => "Tx()".into(),
         Value::Report(c) => format!("Report(code='{c}')"),
         Value::Obj(o) => {
             let o = o.borrow();
+            if o.ty.as_ref() == "PasswordHash" { return display(&o.fields[0].1); }
             // the type's source name: a class named like a library type is `Money@main` inside, `Money` shown (D-980)
             let name = o.ty.split('@').next().unwrap_or(&o.ty);
             format!("{}({})", name, o.fields.iter().map(|(k, v)| format!("{k}: {}", display(v))).collect::<Vec<_>>().join(", "))
@@ -476,7 +520,7 @@ pub fn display(v: &Value) -> String {
                 format!("{}({})", e.variant, e.fields.iter().map(|(k, v)| format!("{k}: {}", display(v))).collect::<Vec<_>>().join(", "))
             }
         }
-        Value::List(items) | Value::Array(items) => format!("[{}]", items.borrow().iter().map(display).collect::<Vec<_>>().join(", ")),
+        Value::List(items) | Value::Array(items) | Value::FixedList(items, _) => format!("[{}]", items.borrow().iter().map(display).collect::<Vec<_>>().join(", ")),
         // `{key: value, …}` and `{item, …}` in first-insertion order (6.7, X-850; D-945)
         Value::Map(m) => format!("{{{}}}", m.borrow().entries.iter().map(|(k, x)| format!("{}: {}", display(k), display(x))).collect::<Vec<_>>().join(", ")),
         Value::Set(m) => format!("{{{}}}", m.borrow().entries.iter().map(|(k, _)| display(k)).collect::<Vec<_>>().join(", ")),
@@ -494,7 +538,7 @@ pub fn display(v: &Value) -> String {
         }
         Value::Tuple(items) => tuple_repr(items),
         Value::Record(fs) => format!("{{{}}}", fs.borrow().iter().map(|(k, v)| format!("'{k}': {}", py_repr(v))).collect::<Vec<_>>().join(", ")),
-        Value::Secret(_) => "Secret(********)".into(),
+        Value::Secret(v) => secret_fingerprint(&display(v)),
         Value::Cell(c) => display(&c.borrow()),
         Value::Future(f) => format!("Future({})", f.fname),
         Value::Task(t) => format!("Task({})", t.name),
@@ -510,15 +554,16 @@ pub fn display(v: &Value) -> String {
 /// `copy p` (6.11): a deep copy of every heap part; trivial values are copied by value.
 pub fn deep_copy(v: &Value) -> Value {
     match v {
+        Value::FixedList(items, n) => Value::FixedList(shared(items.borrow().iter().map(deep_copy).collect()), *n),
         Value::List(items) => Value::List(shared(items.borrow().iter().map(deep_copy).collect())),
         Value::Array(items) => Value::Array(shared(items.borrow().iter().map(deep_copy).collect())),
         Value::Map(m) => {
             let m = m.borrow();
-            Value::Map(shared(OrderedMap { index: m.index.clone(), entries: m.entries.iter().map(|(k, v)| (deep_copy(k), deep_copy(v))).collect() }))
+            Value::Map(shared(OrderedMap { capacity: m.capacity, index: m.index.clone(), entries: m.entries.iter().map(|(k, v)| (deep_copy(k), deep_copy(v))).collect(), sorted: m.sorted }))
         }
         Value::Set(m) => {
             let m = m.borrow();
-            Value::Set(shared(OrderedMap { index: m.index.clone(), entries: m.entries.iter().map(|(k, v)| (deep_copy(k), deep_copy(v))).collect() }))
+            Value::Set(shared(OrderedMap { capacity: m.capacity, index: m.index.clone(), entries: m.entries.iter().map(|(k, v)| (deep_copy(k), deep_copy(v))).collect(), sorted: false }))
         }
         // a copy of an aggregate copies the parts it owns and holds the same loans, as a copy of a loan is that loan
         // (7.9; D-349, D-366)
@@ -543,6 +588,8 @@ pub fn deep_copy(v: &Value) -> Value {
                 code: f.code.clone(),
                 payload: f.payload.iter().map(|(k, v)| (k.clone(), deep_copy(v))).collect(),
                 origin: f.origin.clone(),
+                module: f.module.clone(),
+                line: f.line,
                 message: f.message.clone(),
                 cause: f.cause.clone(),
                 annotations: f.annotations.clone(),
@@ -562,16 +609,22 @@ pub fn freeze(v: &Value) -> Result<Key, String> {
         Value::Bool(b) => Key::Bool(*b),
         Value::Int(n) => Key::Int(*n),
         Value::Str(s) => Key::Str(s.to_string()),
-        Value::List(items) => Key::List(items.borrow().iter().map(freeze).collect::<Result<_, _>>()?),
+        Value::List(items) | Value::FixedList(items, _) => Key::List(items.borrow().iter().map(freeze).collect::<Result<_, _>>()?),
         Value::Tuple(items) => Key::Tuple(items.iter().map(freeze).collect::<Result<_, _>>()?),
         Value::Enum(e) => Key::Enum(e.ty.to_string(), e.variant.to_string(), e.fields.iter().map(|(k, v)| Ok((k.to_string(), freeze(v)?))).collect::<Result<_, String>>()?),
         Value::Obj(o) => {
             let o = o.borrow();
             Key::Inst(o.ty.to_string(), o.fields.iter().map(|(k, v)| Ok((k.to_string(), freeze(v)?))).collect::<Result<_, String>>()?)
         }
-        Value::Dec(d) => Key::Dec(d.neg, d.coeff, d.scale),
+        // the value, not its representation: 1.0 and 1.00, -0 and 0 are one key, as `==` says (6.10; D-1672)
+        Value::Dec(d) => {
+            let n = d.normalized();
+            Key::Dec(n.neg, n.coeff, n.scale)
+        }
         Value::Dur(ns) => Key::Dur(*ns),
         Value::Scalar(s) => Key::Scalar(s.to_string()),
+        // by content, as `equals` compares bytes (6.10; D-2056)
+        Value::Bytes(b) => Key::Bytes(b.to_vec()),
         Value::Cell(c) => freeze(&c.borrow())?,
         other => return Err(format!("{} is not Hashable", display(other))),
     })

@@ -11,8 +11,19 @@ import run          # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
+def shown(path):
+    """The file a record names: an absolute path relative to the checkout, written with `/` on every host as a
+    record's file is (D-2200); one on another drive than the checkout (Windows) stays absolute."""
+    if os.path.isabs(path):
+        try:
+            path = os.path.relpath(path, ROOT)
+        except ValueError:
+            pass
+    return path.replace(os.sep, "/")
+
+
 def diagnose(rec, path):
-    run.CURRENT_FILE[0] = os.path.relpath(path, ROOT) if os.path.isabs(path) else path
+    run.CURRENT_FILE[0] = shown(path)
     del run.RECORDS[:]
     src = open(path, encoding="utf-8").read()
     run.judge(rec, src)
@@ -36,4 +47,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

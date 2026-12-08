@@ -1,0 +1,9 @@
+// reject: E-HTTP-001 (at the marked line)
+// covers: PLAT-04-09
+// Platform 4.1: `{id: Int<1..>}` and `{name: String}` both match `/orders/7`, so the two routes conflict.
+import fortis.http.server { PublicApi, Routes, get }
+@get("/orders/{id}")
+export PublicApi func byId(id: Int<1..>) Int => id
+@get("/orders/{name}")
+export PublicApi func byName(name: String<scalars: 1..40>) Int => 1
+const routes: Routes = Routes.of(byId, byName)   // reject: E-HTTP-001 — byId and byName match one request

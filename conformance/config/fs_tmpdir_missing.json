@@ -1,0 +1,17 @@
+{
+  "exit": 1,
+  "stdout": [],
+  "stderr_contains": [
+    "fs.outside_root"
+  ],
+  "dev_root": "fresh",
+  "tmpdir": "missing",
+  "skip_root": false,
+  "still_absent": [
+    "probe.txt",
+    "tmp/missing"
+  ],
+  "payload": {
+    "path": "probe.txt"
+  }
+}

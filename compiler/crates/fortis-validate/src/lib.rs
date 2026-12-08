@@ -18,6 +18,23 @@ pub fn validate(prog: &Program) -> Vec<Violation> {
     ctx.out
 }
 
+/// The violations `validate` finds whose function or type name (`Violation::function`) `keep` selects, sorted,
+/// computed for those functions and types alone (D-2262): a backend or `fortisc validate` that reports the program's
+/// own violations no longer validates the core library's few hundred functions for each program.
+pub fn validate_selected(prog: &Program, keep: &dyn Fn(&str) -> bool) -> Vec<Violation> {
+    let mut ctx = validate::Ctx::new(prog);
+    validate::run_selected(&mut ctx, keep);
+    ctx.out
+}
+
+/// Two sorted reports of disjoint sets of functions and types as the one report `validate` gives for both.
+pub fn merged(mut a: Vec<Violation>, b: Vec<Violation>) -> Vec<Violation> {
+    a.extend(b);
+    a.sort();
+    a.dedup();
+    a
+}
+
 #[cfg(test)]
 mod identity_tests {
     use super::*;

@@ -1,0 +1,22 @@
+// accept
+// covers: LANG-06-04, LANG-14-03
+// X-1164: implied handlers and explicit failure expectations use the same checked regions.
+try func total(a: Decimal, b: Decimal) Decimal => a * b + 1d or fail
+
+test "Decimal operators imply or fail" {
+  let a = 1.50d
+  let b = a * 2d
+  expect b == 3.00d
+  expect a + b * 2d == 7.50d
+  expect -(a + b) == -4.50d
+  expect total(a, 2d) == 4.00d
+  expect 1d / 0d fails
+  expect 1d % 0d fails
+  expect 79228162514264337593543950335d * 2d fails
+  expect Decimal.add(1d, 2d) == 3d
+}
+
+property "Decimal addition and multiplication agree" forall (n: Int<0..100>) {
+  let d = n as Decimal
+  expect d + d == d * 2d
+}

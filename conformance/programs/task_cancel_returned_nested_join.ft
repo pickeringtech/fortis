@@ -1,0 +1,48 @@
+// execute: end
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// execute-trace: launch both#1|suspend main|start both#1|launch fast#2|launch mid#3|launch slow#4|suspend both#1|start fast#2|suspend fast#2|start mid#3|suspend mid#3|start slow#4|suspend slow#4|time 1ms|resume fast#2|complete fast#2|resume both#1|join fast#2|suspend both#1|resume mid#3|complete mid#3|resume both#1|join mid#3|suspend both#1|time 5ms|resume main|cancel both#1|suspend main|resume both#1|cancel slow#4|suspend both#1|resume slow#4|cancelled slow#4|complete slow#4|resume both#1|cancelled both#1|complete both#1|resume main|join both#1|loans-end
+// reports: log:message=fast|log:message=mid
+import fortis.host { Console, Clock }
+class Fast {
+  cleanup(editable self) {
+    log.info("fast")
+  }
+}
+class Mid {
+  cleanup(editable self) {
+    log.info("mid")
+  }
+}
+async func fast(clock: Clock) Fast {
+  await clock.sleep(1ms)
+  return Fast()
+}
+async func mid(clock: owned Clock) Mid {
+  await clock.sleep(1ms)
+  return Mid()
+}
+async func slow(clock: owned Clock) Int {
+  await clock.sleep(20ms)
+  return 2
+}
+func pending(clock: Clock) Future[(Mid, Int)] => join(mid(clock.frozen(clock.now())), slow(clock.frozen(clock.now())))
+class Holder { export future: Future[(Mid, Int)] }
+async recovers func both(clock: Clock) Int {
+  let holder = Holder(future: pending(clock))
+  let Holder(future: inner) = move holder
+  let pair = await join(fast(clock), move inner)
+  let (f, rest) = move pair
+  discard f
+  let (m, n) = move rest
+  discard m
+  return n
+}
+async recovers func main(console: Console, clock: Clock) {
+  scope tasks {
+    let t = tasks.launch(both(clock))
+    await clock.sleep(5ms)
+    move t.abandon()
+  }
+  console.print("end")
+}

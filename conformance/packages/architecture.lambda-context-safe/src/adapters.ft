@@ -1,0 +1,4 @@
+// accept
+import shop.domain { receive }
+func apply(value: Int, callback: fn(Int) Void) { callback(value) }
+export func forward() { apply(1, fn(item) { receive(item) }) }

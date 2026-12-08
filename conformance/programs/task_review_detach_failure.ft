@@ -1,0 +1,22 @@
+// execute: end
+// reports: task-completion:task=work#1,outcome=Completed|runtime-failure:code=probe.bad,reported_by=supervisor,task=work#1
+
+// execute-trace: launch work#1|detach work#1|suspend main|start work#1|suspend work#1|time 1ms|complete work#1|time 5ms|resume main
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1537: review round 1 regression.
+import fortis.host { Console, Clock, Supervisor }
+error Bad {
+  code: "probe.bad"
+}
+async try func work(clock: Clock) Int {
+  await clock.sleep(1ms)
+  fail Bad()
+}
+async func main(console: Console, clock: Clock, sup: Supervisor) {
+  scope tasks {
+    tasks.detach(tasks.launch(work(clock)), sup)
+  }
+  await clock.sleep(5ms)
+  console.print("end")
+}

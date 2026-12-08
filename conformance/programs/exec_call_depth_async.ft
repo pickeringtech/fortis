@@ -1,0 +1,60 @@
+// execute: direct 1998|task 1999|nested 1|mutual true
+// requires: runtime
+// covers: LANG-10-06
+// LR 10.8 (X-1299; D-1976, D-1977): an async function's activation counts in the task that runs it, from when it runs,
+// not when its future is made; and a self-recursive or mutually recursive async function runs to the bound on every
+// backend (natively each future in the cycle is boxed). `main` and 1,999 activations of `deepTask`; a launched task's
+// own 2,000; `main` and 1,999 of `dive`, the last of which makes a task's future and launches it, and that task's own
+// 2,000; `main` and 1,999 of `even` and `odd` taking turns.
+import fortis.host { Console }
+
+async func deepTask(n: Int) Int {
+  if n == 0 {
+    return 0
+  }
+  let d = await deepTask(Int.wrappingSub(n, 1))
+  return Int.wrappingAdd(d, 1)
+}
+
+async func dive(n: Int, levels: Int) Int {
+  if n == 0 {
+    if levels == 0 {
+      return 0
+    }
+    scope tasks {
+      let t = tasks.launch(dive(1999, Int.wrappingSub(levels, 1)))
+      let r = await t
+      return Int.wrappingAdd(r, 1)
+    }
+  }
+  let d = await dive(Int.wrappingSub(n, 1), levels)
+  return d
+}
+
+async func even(n: Int) Bool {
+  if n == 0 {
+    return true
+  }
+  return await odd(Int.wrappingSub(n, 1))
+}
+
+async func odd(n: Int) Bool {
+  if n == 0 {
+    return false
+  }
+  return await even(Int.wrappingSub(n, 1))
+}
+
+async func main(console: Console) {
+  let a = await deepTask(1998)
+  console.print("direct ${a}")
+  scope tasks {
+    let t = tasks.launch(deepTask(1999))
+    let n = await t
+    console.print("task ${n}")
+  }
+  let r = await dive(1998, 1)
+  console.print("nested ${r}")
+  let e = await even(1998)
+  console.print("mutual ${e}")
+}

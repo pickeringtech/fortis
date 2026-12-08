@@ -1,0 +1,17 @@
+// reject: E-TYP-040
+// covers: LANG-06-01
+// 6.9 (X-1173, D-1643): a variant map literal is written where a VariantMap is expected, which names its enum; with
+// no type to check it against, it would pass as any type.
+enum Lookup {
+  Found
+  NotFound
+}
+
+func status(statuses: VariantMap[Lookup, Int]) Int {
+  return 0
+}
+
+func main() {
+  let statuses = { Found: 200 }
+  let n = status(statuses)
+}

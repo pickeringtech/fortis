@@ -1,0 +1,14 @@
+// accept
+// Platform 10.1 (X-905): `.env` is read only in development and test, and only when no other user can read it. Run
+// in stage production with a `.env` present, the load fails before reading it, so its canary never appears.
+import fortis.config { Config }
+import fortis.host { Console, Environment, FileSystem, Secret }
+
+export class AppConfig {
+  export token: Secret[String]?
+}
+
+try func main(console: Console, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: AppConfig = Config.load(environment, files, args) or fail
+  console.print("loaded")
+}

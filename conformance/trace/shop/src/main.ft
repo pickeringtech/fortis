@@ -1,0 +1,9 @@
+import fortis.host { Console }
+import shop.checkout { Checkout, heading }
+import shop.returns { refund }
+
+try func main(console: Console) {
+  let checkout = Checkout(lines: 1)
+  let total = checkout.place(250, 2) or fail
+  console.print("${heading()}: ${total}, refunded ${refund(250)}")
+}

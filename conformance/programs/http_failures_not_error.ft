@@ -1,0 +1,9 @@
+// reject: E-TYP-150 (at the marked line)
+// covers: PLAT-04-01
+// v0.3 R5: each key of `failures:` is a declared error.
+import fortis.http.server { PublicApi, get }
+export enum Colour {
+  Red
+}
+@get("/colours", failures: { Colour: 404 })   // reject: E-TYP-150 — Colour is an enum, not an error
+export PublicApi func colours() Int => 1

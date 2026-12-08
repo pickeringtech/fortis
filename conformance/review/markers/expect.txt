@@ -1,0 +1,46 @@
+     1  // A ledger of named amounts: every kind of marker a review dims or highlights.
+     2  import fortis.host { Console }
+     3
+     4  export class Entry {
+     5    export name: String
+     6    export pence: Int
+     7  }
+     8
+     9  export class Ledger {
+    10    export entries: List[Entry]
+    11
+    12    // Adds an entry, taking it over.
+!   13    export func add(editable self, entry: owned Entry) {
+    14      self.entries.push(move entry)
+    15    }
+    16
+    17    // The entries' names, each an independent copy.
+    18    export func names(self) List[String] {
+    19      let mut out: List[String] = List.of()
+    20      for e in self.entries {
+    21        out.push(copy e.name)
+    22      }
+    23      return out
+    24    }
+    25  }
+    26
+    27  // Moves every entry into the ledger.
+!   28  export func merge(into: editable Ledger, entries: owned List[Entry]) {
+    29    for e in move entries {
+    30      into.add(move e)
+    31    }
+    32  }
+    33
+    34  // An entry as a line of text, reading its name through a loan.
+    35  export func describe(entry: Entry) String {
+    36    let name = alias entry.name
+    37    return "${name}: ${entry.pence}"
+    38  }
+    39
+    40  func main(console: Console) {
+    41    let mut ledger = Ledger(entries: List.of())
+    42    let rent = Entry(name: "rent", pence: 1000)
+    43    console.print(describe(rent))
+!   44    merge(editable ledger, List.of(move rent))
+    45    console.print("${ledger.names().count()} entries")
+    46  }

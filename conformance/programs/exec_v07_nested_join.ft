@@ -1,0 +1,10 @@
+// execute: 1 2 3
+// execute-trace: launch value#1|launch value#2|launch value#3|suspend main|start value#1|complete value#1|resume main|join value#1|suspend main|start value#2|complete value#2|resume main|join value#2|suspend main|start value#3|complete value#3|resume main|join value#3
+// requires: runtime
+import fortis.host { Console }
+async func value(n: Int) Int { return n }
+async func main(console: Console) {
+  let pair = await join(join(value(1), value(2)), value(3))
+  let (inner, last) = move pair
+  console.print("${inner.0} ${inner.1} ${last}")
+}

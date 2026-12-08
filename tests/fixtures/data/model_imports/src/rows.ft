@@ -1,0 +1,10 @@
+import fortis.data
+import modelimports.types { ItemId, Stock, Kind, initialStock }
+
+export model Item {
+  table: "items"
+  key id: ItemId
+  name: String
+  stock: Stock = initialStock
+  kind: Kind
+}

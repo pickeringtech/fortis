@@ -1,0 +1,32 @@
+// execute: task after 10ms|main sees 1
+// reports: task-completion:outcome=Completed
+// requires: runtime
+// covers: LANG-12-04
+// 12.5 (D-1165): a detached task runs whenever the main task is suspended, not only once it has ended, on every
+// backend. Here main sleeps after detaching; the task sleeps less, bumps the shared counter and prints, and main then
+// sees its count. Natively the task ran only after main's body returned, so main saw 0 and the lines came reversed.
+// The sleeps are virtual time on the controlled scheduler (X-103), so the order is the evidence.
+import fortis.host { Clock, Console, Supervisor }
+
+async try func bump(m: owned Shared[Mutex[Int]], console: Console, clock: Clock) Int {
+  await clock.sleep(Duration.milliseconds(10))
+  let g = await m.lock() or fail
+  g.set(Int.wrappingAdd(g.get(), 1))
+  console.print("task after 10ms")
+  return g.get()
+}
+
+async func spawn(m: Shared[Mutex[Int]], console: Console, clock: Clock, supervisor: Supervisor) {
+  scope tasks {
+    let t = tasks.launch(bump(m.retain(), console, clock))
+    tasks.detach(move t, supervisor)
+  }
+}
+
+async try func main(console: Console, clock: Clock, supervisor: Supervisor) {
+  let m = Shared.create(Mutex.create(0))
+  await spawn(m, console, clock, supervisor)
+  await clock.sleep(Duration.milliseconds(50))
+  let g = await m.lock() or fail
+  console.print("main sees ${g.get()}")
+}

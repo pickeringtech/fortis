@@ -1,0 +1,39 @@
+// accept
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): a `dynamic I` field whose interface requires `Shareable` (DQ6), its class
+// holding a `Mutex`.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+export interface Counter requires Shareable {
+  PublicApi try func bump(self) Int
+}
+
+export class Locked implements Counter {
+  n: Mutex[Int]
+
+  export PublicApi try func bump(self) Int {
+    let guard = self.n.lockBlocking() or fail
+    let next = Int.wrappingAdd(guard.get(), 1)
+    guard.set(next)
+    return next
+  }
+}
+
+export class Front {
+  counter: dynamic Counter
+
+  export func create() Front => Front(counter: Locked(n: Mutex.create(0)))
+
+  @post("/bump")
+  export PublicApi try func bump(self) Int => self.counter.bump() or fail
+}
+
+application App {
+  state: Front
+  routes: [Front.bump]
+}
+
+try func main(network: Network) {
+  App.run(network, state: Front.create()) or fail
+}

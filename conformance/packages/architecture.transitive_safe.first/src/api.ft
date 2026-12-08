@@ -1,0 +1,3 @@
+// accept
+import architecture.transitive_safe.second as next
+export func price() Int => next.price()

@@ -1,0 +1,70 @@
+// execute: n codec.invalid|n codec.invalid|n codec.invalid|n codec.invalid|n refinement.out_of_range|n codec.invalid|n refinement.out_of_range|n refinement.out_of_range|n numeric.overflow|n codec.invalid|n codec.invalid|n codec.invalid|n codec.invalid|n codec.invalid|w codec.invalid|w codec.invalid|w codec.invalid|n 1|n codec.invalid|n codec.invalid|n codec.invalid|n codec.invalid|n codec.invalid
+// reports: runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:refinement.out_of_range|runtime-failure:codec.invalid|runtime-failure:refinement.out_of_range|runtime-failure:refinement.out_of_range|runtime-failure:numeric.overflow|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid
+// failure-records: exact
+// requires: runtime
+// covers: LANG-06-10
+// 6.10 (D-2004): a rejected number's, string's, list's, duration's, scalar's and float's failure payload is the same on
+// every backend, whole, in the canonical text and the JSON wire format: an integer past every native type names its
+// text and its type's range, as one that fits a wider type does, where native code named the Rust type; malformed
+// JSON names what it found and where.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised, JsonSerialised }
+
+type Percent = Int<0..100>
+
+class Nums derive Codec with JsonSerialised, JsonDeserialised {
+  export a: Int
+  export b: Int8
+  export c: Percent
+  export d: UInt8
+  export e: String<scalars: 1..3>
+  export f: List[Int]<length: 0..1>
+  export g: Duration
+  export h: Scalar
+  export i: Float
+}
+
+recovers func nums(text: StringView) String {
+  let n = Nums.fromText(text) catch f {
+    let c = f.code
+    report f
+    return "n ${c}"
+  }
+  return "n ${n.a}"
+}
+
+recovers func wire(text: StringView) String {
+  let n = Nums.fromJson(text) catch f {
+    let c = f.code
+    report f
+    return "w ${c}"
+  }
+  return "w ${n.a}"
+}
+
+recovers func main(console: Console) {
+  let ok = "\"b\":1,\"c\":1,\"d\":1,\"e\":\"x\",\"f\":[],\"g\":1,\"h\":\"x\",\"i\":1.5"
+  console.print(nums("{\"a\":99999999999999999999,${ok}}"))
+  console.print(nums("{\"a\":170141183460469231731687303715884105728,${ok}}"))
+  console.print(nums("{\"a\":-9223372036854775809,${ok}}"))
+  console.print(nums("{\"a\":1,\"b\":128,\"c\":1,\"d\":1,\"e\":\"x\",\"f\":[],\"g\":1,\"h\":\"x\",\"i\":1.5}"))
+  console.print(nums("{\"a\":1,\"b\":1,\"c\":101,\"d\":1,\"e\":\"x\",\"f\":[],\"g\":1,\"h\":\"x\",\"i\":1.5}"))
+  console.print(nums("{\"a\":1,\"b\":1,\"c\":1,\"d\":-1,\"e\":\"x\",\"f\":[],\"g\":1,\"h\":\"x\",\"i\":1.5}"))
+  console.print(nums("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":\"xxxx\",\"f\":[],\"g\":1,\"h\":\"x\",\"i\":1.5}"))
+  console.print(nums("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":\"x\",\"f\":[1,2],\"g\":1,\"h\":\"x\",\"i\":1.5}"))
+  console.print(nums("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":\"x\",\"f\":[],\"g\":99999999999999999999,\"h\":\"x\",\"i\":1.5}"))
+  console.print(nums("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":\"x\",\"f\":[],\"g\":1,\"h\":\"xy\",\"i\":1.5}"))
+  console.print(nums("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":\"x\",\"f\":[],\"g\":1,\"h\":\"x\",\"i\":\"nan\"}"))
+  console.print(nums("{\"a\":1.5,${ok}}"))
+  console.print(nums("{\"a\":true,${ok}}"))
+  console.print(nums("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":5,\"f\":[],\"g\":1,\"h\":\"x\",\"i\":1.5}"))
+  console.print(wire("{\"a\":\"99999999999999999999\",${ok}}"))
+  console.print(wire("{\"a\":1,\"b\":\"1\",\"c\":1,\"d\":1,\"e\":\"x\",\"f\":[],\"g\":1,\"h\":\"x\",\"i\":1.5}"))
+  console.print(wire("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":\"x\",\"f\":[],\"g\":\"1\",\"h\":\"x\",\"i\":1.5}"))
+  console.print(nums("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":\"x\",\"f\":[],\"g\":1,\"h\":\"x\",\"i\":1e999}"))
+  console.print(nums("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":\"x\\u12\",\"f\":[],\"g\":1,\"h\":\"x\",\"i\":1.5}"))
+  console.print(nums("{\"a\":1 \"b\":1}"))
+  console.print(nums("{\"a\":1,}"))
+  console.print(nums("[1,]"))
+  console.print(nums("{\"a\":1,\"b\":1,\"c\":1,\"d\":1,\"e\":\"x\",\"f\":[],\"g\":1,\"h\":\"x\",\"i\":1.5} x"))
+}

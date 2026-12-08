@@ -1,0 +1,42 @@
+// reject: E-TYP-160 (at the marked lines)
+// covers: LANG-06-11, LANG-06-10
+// D-1651 (X-1314): a decoder (`fromText`, `fromBytes`, `fromJson`) decodes the type it names, and every backend reads
+// that type's arguments at run time, so a decoder of a generic type writes them all, whatever the expected type: the
+// interpreter stopped on `List.fromText` with an internal error and the VM decoded it as the wrong type. Written in
+// full (`List[Int].fromText`), each decodes (conformance/programs/exec_h2_decoder_written_arguments.ft).
+import fortis.codec.json { JsonDeserialised }
+
+class Holder[T] derive Codec with JsonDeserialised {
+  export item: T
+}
+
+func size(xs: List[Int]) Int => xs.count()
+
+try func lists(data: BytesView) Int {
+  let a: List[Int] = List.fromText("[1]") or fail  // reject: E-TYP-160
+  let b: Set[Int] = Set.fromBytes(data) or fail  // reject: E-TYP-160
+  let c: Map[String, Int] = Map.fromText("{}") or fail  // reject: E-TYP-160
+  let d: OrderedMap[String, Int] = OrderedMap.fromText("[]") or fail  // reject: E-TYP-160
+  return a.count() + b.count() + c.count() + d.count() or fail
+}
+
+try func fixed() Int {
+  let a: FixedList[Int, 2] = FixedList.fromText("[1]") or fail  // reject: E-TYP-160
+  let b: FixedMap[String, Int, 2] = FixedMap.fromText("[]") or fail  // reject: E-TYP-160
+  let c: Array[Int, 2] = Array.fromText("[1,2]") or fail  // reject: E-TYP-160
+  return a.count() + b.count() + c.count() or fail
+}
+
+try func classes() Int {
+  let a: Holder[Int] = Holder.fromText("{\"item\":1}") or fail  // reject: E-TYP-160
+  let b: Holder[Int] = Holder.fromJson("{\"item\":1}") or fail  // reject: E-TYP-160
+  discard a
+  discard b
+  return 2
+}
+
+try func positions() Int {
+  let a = List.fromText("[1]") or fail  // reject: E-TYP-160
+  discard a
+  return size(List.fromText("[1]") or fail)  // reject: E-TYP-160
+}

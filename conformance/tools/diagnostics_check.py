@@ -20,10 +20,15 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 GOLDEN = os.path.join(ROOT, "conformance", "diagnostics", "golden")
 NEGATIVE = os.path.join(ROOT, "conformance", "diagnostics", "negative")
 PINNED = {   # code -> fixture that produces exactly one record of that code
+    "E-SYN-010": "conformance/programs/html_b2_reject_fence.ft",
+    "E-SYN-011": "conformance/programs/html_b2_reject_margin.ft",
+    "E-SYN-012": "conformance/programs/html_b2_reject_info.ft",
+    "E-SYN-013": "conformance/programs/html_b2_reject_hole.ft",
     "E-SYN-000": "conformance/programs/syntax_missing_return_type.ft",
     "E-SYN-001": "conformance/programs/syntax_semicolon.ft",
     "E-SYN-002": "conformance/programs/syntax_keyword_binding.ft",
     "E-SYN-004": "conformance/programs/syntax_logical_then_coalesce.ft",
+    "E-SYN-014": "conformance/programs/head_bad_order.ft",
 }
 
 
@@ -66,8 +71,8 @@ def main(argv):
             errors.append(f"{code} record invalid: {e}")
         gpath = os.path.join(GOLDEN, code + ".json")
         if "--regenerate" in argv or not os.path.exists(gpath):
-            json.dump(recs[0], open(gpath, "w", encoding="utf-8"), indent=2, sort_keys=True)
-            open(os.path.join(GOLDEN, code + ".txt"), "w", encoding="utf-8").write(diagnostics.render_text(recs[0]) + "\n")
+            json.dump(recs[0], open(gpath, "w", encoding="utf-8", newline=""), indent=2, sort_keys=True)
+            open(os.path.join(GOLDEN, code + ".txt"), "w", encoding="utf-8", newline="").write(diagnostics.render_text(recs[0]) + "\n")
         golden = json.load(open(gpath, encoding="utf-8"))
         if golden != recs[0]:
             errors.append(f"{code}: produced record differs from golden (regenerate deliberately with --regenerate)")
@@ -91,7 +96,7 @@ def main(argv):
         neg["rule"] = "-"
         npath = os.path.join(NEGATIVE, c["name"].replace(" ", "_") + ".json")
         if "--regenerate" in argv or not os.path.exists(npath):
-            json.dump(neg, open(npath, "w", encoding="utf-8"), indent=2, sort_keys=True)
+            json.dump(neg, open(npath, "w", encoding="utf-8", newline=""), indent=2, sort_keys=True)
         if not diagnostics.validate(json.load(open(npath, encoding="utf-8"))):
             errors.append(f"negative record for class {c['name']} was accepted")
         pos = diagnostics.make(code, "positive record", "LANG-00-00", "x.ft", 1, 1, {f: f"<{f}>" for f in c["fields"]})
@@ -104,7 +109,7 @@ def main(argv):
     json_set = {(r["file"], str(r["line"]), str(r["column"]), r["code"]) for r in recs}
     if text_set != json_set:
         errors.append("text and JSON renderings carry different (file, line, column, code) sets")
-    tty = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "conformance", "tools", "diagnose.py"), PINNED["E-SYN-001"]], capture_output=True, text=True, cwd=ROOT).stdout
+    tty = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "conformance", "tools", "diagnose.py"), PINNED["E-SYN-001"]], capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout
     if not tty.startswith("{"):
         errors.append("diagnose.py on a pipe did not emit JSON lines")
     # 6. corrections apply and the pinned fixture then passes
@@ -131,4 +136,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,6 @@
+// reject: E-HTTP-004 (at the marked line)
+// covers: PLAT-04-08
+// Platform 4.1: a server-context parameter is never bound from the request, so a template may not name it.
+import fortis.http.server { PublicApi, RequestContext, get }
+@get("/trace/{request}")   // reject: E-HTTP-004 — `request` is a RequestContext, minted by the server
+export PublicApi func trace(request: RequestContext) String => "ok"

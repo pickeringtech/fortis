@@ -1,0 +1,46 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-04-02
+// A constant is built once at load from the constants its initialiser names, and from the field defaults a
+// constructor or a derived `default()` it calls evaluates, so one whose initialiser reaches back to it has no value
+// (5.1, 9.3; X-1317, D-2072): a module's, a class's and an enum's alike, and a cycle through all three or through a
+// field default. Each constant on a cycle is refused where it is declared. Before, both checkers accepted them; the
+// interpreter and the VM recursed until the stack ran out, and native code hung. A constant built from one on a cycle
+// (`fromCycle`) is not on it, and has no record of its own beyond its type's. A field of a constant is not a constant
+// expression (D-2074): it was Unknown, the interpreter read the whole value and the VM refused it.
+const a: Int = b                                               // reject: E-TYP-040
+const b: Int = a                                               // reject: E-TYP-040
+const fromCycle: Int = a
+const m: Int = Box.k                                           // reject: E-TYP-040
+
+class Box {
+  n: Int
+  const x: Int = Box.y                                         // reject: E-TYP-040
+  const y: Int = Box.x                                         // reject: E-TYP-040
+  const self1: Int = Box.self1                                 // reject: E-TYP-040
+  const k: Int = Shape.j                                       // reject: E-TYP-040
+}
+
+enum Shape {
+  Dot
+  const p = Shape.q                                            // reject: E-TYP-040
+  const q = { left: Shape.p, right: 1 }                        // reject: E-TYP-040
+  const j: Int = m                                             // reject: E-TYP-040
+}
+
+class Node derive Default {
+  label: Int = 1
+  next: Node? = start
+}
+
+const start: Node = Node.default()                             // reject: E-TYP-040
+const given: Node = Node(label: 2, next: null)
+
+class Point {
+  export x: Int
+}
+
+const origin: Point = Point(x: 3)
+const fromField: Int = origin.x                                // reject: E-TYP-040
+
+func main() {
+}

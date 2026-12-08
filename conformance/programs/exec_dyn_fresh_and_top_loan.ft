@@ -1,0 +1,53 @@
+// execute: v 1 3 3
+// requires: runtime
+// covers: LANG-09-07
+// DQ5 (X-889, X-894): a fresh tuple converts its element where it is made; a place lent to a `dynamic I` parameter,
+// or injected into a `dynamic I?` one, converts as a whole (X-883).
+import fortis.host { Console }
+
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+func use(t: (dynamic Getter, Int)) Int => t.0.get()
+
+func first(g: dynamic Getter) Int => g.get()
+
+func maybe(g: dynamic Getter?) Int => g?.get() ?? 0
+
+func main(console: Console) {
+  let p = Plain(k: 3)
+  console.print("v ${use((Plain(k: 1), 2))} ${first(p)} ${maybe(p)}")
+}

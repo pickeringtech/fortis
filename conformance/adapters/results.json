@@ -68,7 +68,7 @@
     {
       "capability": "Console",
       "ok": true,
-      "operations": 1,
+      "operations": 2,
       "diagnostics": [],
       "violation": "conformance/programs/host_console_secret.ft",
       "refusal": "fortisc check reports E-TYP-040"
@@ -88,6 +88,7 @@
       "expect": "cancellation: sleep is async",
       "refused": true,
       "diagnostics": [
+        "failures: elapsedSince declares ['clock.future'], its contract names ['clock.future', 'numeric.overflow']",
         "cancellation: sleep is async, so it is a cancellation point"
       ]
     },
@@ -109,11 +110,12 @@
         "effects: readAll declares ['fail', 'io'], the checker derives ['alloc', 'block', 'fail', 'io']",
         "effects: open declares ['fail', 'io'], the checker derives ['alloc', 'block', 'fail', 'io']",
         "effects: create declares ['fail', 'io'], the checker derives ['alloc', 'block', 'fail', 'io']",
-        "effects: subtree declares ['io'], the checker derives ['alloc', 'io']",
-        "effects: File.readAll declares ['fail'], the checker derives ['alloc', 'block', 'fail']",
+        "effects: subtree declares ['io'], the checker derives ['alloc', 'block', 'io']",
+        "effects: File.readAll declares ['fail'], the checker derives ['alloc', 'block', 'fail', 'io']",
         "failures: File.readAll declares ['fs.closed', 'fs.gone', 'fs.wrong_mode'], its contract names ['fs.closed', 'fs.wrong_mode']",
         "failures: File.readAll declares fs.gone, which the native adapter never produces",
-        "effects: File.writeAll declares ['fail'], the checker derives ['block', 'fail']",
+        "effects: File.writeAll declares ['fail'], the checker derives ['block', 'fail', 'io']",
+        "effects: File.close declares [], the checker derives ['block', 'io']",
         "effects: Path.parse declares ['fail'], the checker derives ['alloc', 'fail']"
       ]
     },
@@ -166,7 +168,8 @@
       "expect": "missing operation: Clock.sleep",
       "refused": true,
       "diagnostics": [
-        "missing operation: Clock.sleep"
+        "missing operation: Clock.sleep",
+        "failures: elapsedSince declares ['clock.future'], its contract names ['clock.future', 'numeric.overflow']"
       ]
     },
     {

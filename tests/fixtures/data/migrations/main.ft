@@ -1,0 +1,9 @@
+// accept
+import fortis.host { FileSystem, Console }
+import fortis.data.sqlite { Sqlite }
+
+try func main(files: FileSystem, console: Console) {
+  let database = Sqlite.open(files, "migrations.db") or fail
+  let count = database.migrate(files, "migrations") or fail
+  console.print("${count}")
+}

@@ -1,0 +1,7 @@
+// reject: E-TYP-160
+import fortis.host { Console }
+interface Box[T] { func code(self) Int }
+interface Child[T] requires Box[T] {}
+class Both implements Child[Int], Child[Bool], Box[Int], Box[Bool] { func code(self) Int => 4 }
+func apply[T](callback: fn(T) Int, value: dynamic Box[T]) Int => 4
+func main(console: Console) { let n = apply(fn(item) => item, Both()) }

@@ -247,6 +247,27 @@
     ]
   },
   {
+    "name": "files_line_endings",
+    "input": {
+      "source": "import fortis.host { Clock, Console, Random, FileSystem, Environment, Path }\ntest \"line endings\" (fs: FileSystem) { let path = Path.parse(\"lines.txt\")\nfs.writeAll(path, \"a\\r\\nb\\rc\\n\")\nexpect fs.readText(path) == \"a\\r\\nb\\rc\\n\" }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "line endings",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "FileSystem"
+        ],
+        "seed": "42"
+      }
+    ]
+  },
+  {
     "name": "console_lambda",
     "input": {
       "source": "import fortis.host { Clock, Console, Random, FileSystem, Environment, Path }\ntest \"lambda\" (c: Console) { c.print(\"captured\")\nlet f = fn [alias c]() => c.printed()\nexpect f() == List.of(\"captured\") }",
@@ -356,6 +377,27 @@
         ],
         "seed": "42",
         "clock": "0"
+      }
+    ]
+  },
+  {
+    "name": "network",
+    "input": {
+      "source": "import fortis.host {Network}\ntest \"loopback network\" (network: Network) { expect network.resolve(\"localhost\") == \"127.0.0.1\"\nexpect network.resolve(\"example.com\") fails }",
+      "seed": "42"
+    },
+    "expect": [
+      {
+        "kind": "test-result",
+        "test": "loopback network",
+        "case": "",
+        "status": "pass",
+        "evidence": {},
+        "rule": "LANG-14-02",
+        "capabilities": [
+          "Network"
+        ],
+        "seed": "42"
       }
     ]
   }

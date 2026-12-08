@@ -9,15 +9,24 @@ license.workspace = true
 fortis-names = { path = "../fortis-names" }
 fortis-syntax = { path = "../fortis-syntax" }
 fortis-mir = { path = "../fortis-mir" }
+# the token verifiers of `fortis.security` run on the VM through ring, named here rather than through fortis-runtime's
+# `tokens` feature, so that the native runtime's graph never reaches ring by the workspace's feature unification (v0.3 R19,
+# X-926, X-930)
+ring = "=0.17.14"
 fortis-runtime = { path = "../fortis-runtime" }
 fortis-types = { path = "../fortis-types" }
 fortis-diag = { path = "../fortis-diag" }
 
 [features]
+# the HTTP host of `fortis.runtime`'s `serve` and `start` (v0.3 R1; X-923): fortis-runtime's server on the vendored Tokio
+# and hyper. fortisc turns it on by default (X-931); a VM built without it refuses an HTTP program loudly
+http = ["fortis-runtime/http"]
+data = ["fortis-runtime/data"]
 # the apparatus check of SP-07 (SP-07's design, section 13): fault switches read from FORTIS_RELOAD_FAULT; never in a
 # default build
 reload-faults = []
 
 [dev-dependencies]
+fortis-di = { path = "../fortis-di" }
 fortis-testkit = { path = "../fortis-testkit" }
 fortis-syntax = { path = "../fortis-syntax" }

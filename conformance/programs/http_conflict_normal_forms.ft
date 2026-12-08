@@ -1,0 +1,12 @@
+// reject: E-HTTP-001 (at the marked line)
+// covers: PLAT-04-09
+// Platform 4.1 (v0.8 R5; X-1169, D-1075): the server compares a template's literal segment in NFC, so `/café` written
+// precomposed (in `menu`) and `/café` written with a combining acute (in `carte`) match the same requests, and
+// both checkers judge them a conflict, as they would two identical templates. Before, the checkers compared the
+// literals' bytes and accepted the pair, and the server matched neither for a request in the other form.
+import fortis.http.server { PublicApi, Routes, get }
+@get("/café")
+export PublicApi func menu() Int => 1
+@get("/café")
+export PublicApi func carte() Int => 2
+const routes: Routes = Routes.of(menu, carte)   // reject: E-HTTP-001 — the two templates are one path in NFC

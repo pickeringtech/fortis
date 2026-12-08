@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use fortis_diag::paths::{canonical, shown};
 use fortis_diag::Record;
 use fortis_names::project::Package;
 use fortis_names::resolve::{rel, PackageSet};
@@ -43,12 +44,18 @@ fn check_tree_with<'a, R>(sess: &'a Session<'a>, lib: usize, mtree: N<'a>, file:
     dc.entry_module = entry.map(|e| e.to_string());
     dc.load(mtree, false);
     dc.check();
+    dc.validate_heads(mtree); // the `application` head's entries (Platform 2.3; v0.3 R2)
     let mut ty = Typer::new(dc);
     ty.run(mtree);
+    crate::heads::route_conflicts(&mut ty, mtree); // the routes the `application` head lists (Platform 4.1; X-901)
     in_source_order(&mut records, names.finish_bare_variants(&ty.bare_variant_uses, &ty.compared_variants));
     records.extend(names.finish_class_patterns(&ty.class_pattern_uses));
     let r = f(&mut ty);
     records.extend(ty.dc.records);
+    if !package.is_empty() {
+        // a record names its file with `/` on every host (Record::new), the caller in its own spelling
+        for record in &mut records { if record.file == shown(file) { record.file = rel(Path::new(file)); } }
+    }
     (records, r)
 }
 
@@ -73,18 +80,18 @@ pub fn check_unit_with<R, F: for<'b> FnOnce(&Typer<'b>) -> R>(parsed: &Parsed, s
         Unit::Package { dir, file } => {
             let shown = rel(file);
             let refused = |why: &str| vec![Record::new("E-NAM-001", why.to_string(), "LANG-04-02", &shown, 1, 1, fortis_diag::Json::Null)];
-            let search = dir.parent().unwrap_or(Path::new("."));
+            let search = &fortis_names::project::search_dir(&dir);
             let mut ps = match PackageSet::load(dir, search) {
                 Ok(ps) => ps,
                 Err(e) => return (vec![fortis_names::resolve::manifest_record(&e, &rel(&dir.join("project.yaml")))], None),
             };
             let Ok(again) = fortis_syntax::parse_module(src) else { return (refused("the module does not parse"), None) };
             let again = Arc::new(again);
-            let target = std::fs::canonicalize(file).ok();
+            let target = canonical(file).ok();
             let mut found = false;
             for (_, pkg) in ps.packages.iter_mut() {
                 for m in pkg.modules.values_mut() {
-                    if target.is_some() && std::fs::canonicalize(&m.file).ok() == target {
+                    if target.is_some() && canonical(&m.file).ok() == target {
                         m.parsed = Some(again.clone());
                         m.error = None;
                         found = true;
@@ -109,6 +116,16 @@ pub fn check_unit_with<R, F: for<'b> FnOnce(&Typer<'b>) -> R>(parsed: &Parsed, s
 /// Every module of every package in the set, as `check_package_set`, with the typer of the module whose file is
 /// `target` handed to `f` after its final pass.
 fn check_package_set_with<R, F: for<'b> FnOnce(&Typer<'b>) -> R>(ps: &PackageSet, target: Option<&Path>, f: F) -> (Vec<Record>, Option<R>) {
+    if ps.packages.iter().any(|(_, p)| p.architecture.is_some()) {
+        let mut f = Some(f);
+        let mut got = None;
+        let (records, _) = check_package_set_typed(ps, |ty, _, _, _| {
+            if target.is_some() && canonical(&ty.dc.file).ok().as_deref() == target {
+                got = f.take().map(|f| f(ty));
+            }
+        });
+        return (records, got);
+    }
     let (ids, libs) = set_libraries(ps);
     let lib_of = |p: &Package| ids.iter().position(|i| *i == p.identity()).unwrap();
     let sess = Session::new(&libs);
@@ -125,8 +142,8 @@ fn check_package_set_with<R, F: for<'b> FnOnce(&Typer<'b>) -> R>(ps: &PackageSet
             };
             let key = format!("{}.{}", p.name, mpath);
             let mtree = N::new(&parsed.root, &parsed.toks);
-            let mine = target.is_some() && std::fs::canonicalize(&m.file).ok().as_deref() == target;
-            let (recs, r) = check_tree_with(&sess, lib_of(p), mtree, &rel(&m.file), &key, &p.identity(), entry.as_deref(), |ty| {
+            let mine = target.is_some() && canonical(&m.file).ok().as_deref() == target;
+            let (recs, r) = check_tree_with(&sess, lib_of(p), mtree, &shown(&m.file), &key, &p.identity(), entry.as_deref(), |ty| {
                 if mine {
                     f.take().map(|f| f(ty))
                 } else {
@@ -161,7 +178,7 @@ fn set_libraries(ps: &PackageSet) -> (Vec<String>, Libraries) {
                     Some(p) => p.clone(),
                     None => continue,
                 };
-                let lm = Arc::new(LibraryModule::new(&m.file.display().to_string(), &q.identity(), parsed, Some(lib_of(q))));
+                let lm = Arc::new(LibraryModule::new(&shown(&m.file), &q.identity(), parsed, Some(lib_of(q))));
                 libs[li].modules.insert(format!("{}.{}", q.name, mpath), lm.clone());
                 if q.root.as_deref() == Some(mpath.as_str()) {
                     libs[li].modules.insert(q.name.clone(), lm);
@@ -189,8 +206,10 @@ pub fn check_parsed_with<R, F: for<'b> FnOnce(&Typer<'b>) -> R>(parsed: &Parsed,
     let mut dc = DeclChecker::new(&sess, 0, file, "main", "");
     dc.load(mtree, false);
     dc.check();
+    dc.validate_heads(mtree); // the `application` head's entries (Platform 2.3; v0.3 R2)
     let mut ty = Typer::new(dc);
     ty.run(mtree);
+    crate::heads::route_conflicts(&mut ty, mtree); // the routes the `application` head lists (Platform 4.1; X-901)
     in_source_order(&mut records, names.finish_bare_variants(&ty.bare_variant_uses, &ty.compared_variants));
     records.extend(names.finish_class_patterns(&ty.class_pattern_uses));
     let r = f(&ty);
@@ -216,9 +235,11 @@ pub fn check_module_typed<R, F: for<'b> FnOnce(&mut Typer<'b>, N<'b>) -> R>(pars
     let mut dc = DeclChecker::new(&sess, 0, file, module, "");
     dc.load(mtree, false);
     dc.check();
+    dc.validate_heads(mtree); // the `application` head's entries (Platform 2.3; v0.3 R2)
     let mut ty = Typer::new(dc);
     ty.record_types = true;
     ty.run(mtree);
+    crate::heads::route_conflicts(&mut ty, mtree); // the routes the `application` head lists (Platform 4.1; X-901)
     in_source_order(&mut records, names.finish_bare_variants(&ty.bare_variant_uses, &ty.compared_variants));
     records.extend(names.finish_class_patterns(&ty.class_pattern_uses));
     let r = f(&mut ty, mtree);
@@ -522,7 +543,7 @@ func loose() Int {
 }
 "#;
         let names: Vec<_> = typed(ambiguous).into_iter().filter(|r| r.0 == "E-NAM-001").map(|r| (r.0, r.2)).collect();
-        assert_eq!(names, vec![("E-NAM-001".to_string(), "LANG-04-05".to_string())], "{:?}", typed(ambiguous));
+        assert_eq!(names, vec![("E-NAM-001".to_string(), "LANG-04-08".to_string())], "{:?}", typed(ambiguous));
     }
 }
 
@@ -550,7 +571,7 @@ fn seed_inferred_consts<'a>(sess: &'a Session<'a>, ps: &'a PackageSet, ids: &[St
                 let Some(parsed) = &m.parsed else { continue };
                 // the nodes stay in `ps`, which outlives the session that stores the loaded tables
                 let mtree = N::new(&parsed.root, &parsed.toks);
-                let mut dc = DeclChecker::new(sess, lib, &rel(&m.file), &format!("{}.{}", p.name, mpath), &p.identity());
+                let mut dc = DeclChecker::new(sess, lib, &shown(&m.file), &format!("{}.{}", p.name, mpath), &p.identity());
                 dc.entry_module = entry.map(|e| e.to_string());
                 dc.load(mtree, false);
                 let mut ty = Typer::new(dc);
@@ -568,6 +589,14 @@ pub type ModuleIr = (String, Arc<Parsed>, Vec<crate::journal::FnIr>);
 
 /// Every module of every package in the set, with each module's function IR.
 pub fn check_package_set_ir(ps: &PackageSet) -> (Vec<Record>, Vec<ModuleIr>) {
+    if ps.packages.iter().any(|(_, p)| p.architecture.is_some()) {
+        let (records, rows) = check_package_set_typed(ps, |ty, _, key, p| {
+            let path = key.strip_prefix(&format!("{}.", p.name)).unwrap();
+            let m = &p.modules[path];
+            (rel(&m.file), m.parsed.as_ref().unwrap().clone(), std::mem::take(&mut ty.ir_out))
+        });
+        return (records, rows.into_iter().map(|(_, r)| r).collect());
+    }
     let (ids, libs) = set_libraries(ps);
     let lib_of = |p: &Package| ids.iter().position(|i| *i == p.identity()).unwrap();
     let sess = Session::new(&libs);
@@ -582,7 +611,7 @@ pub fn check_package_set_ir(ps: &PackageSet) -> (Vec<Record>, Vec<ModuleIr>) {
                 None => continue,
             };
             let key = format!("{}.{}", p.name, mpath);
-            let (recs, ir) = check_tree_ir(&sess, lib_of(p), N::new(&parsed.root, &parsed.toks), &rel(&m.file), &key, &p.identity(), entry.as_deref());
+            let (recs, ir) = check_tree_ir(&sess, lib_of(p), N::new(&parsed.root, &parsed.toks), &shown(&m.file), &key, &p.identity(), entry.as_deref());
             out.extend(recs);
             irs.push((rel(&m.file), parsed.clone(), ir));
         }
@@ -606,7 +635,8 @@ fn check_package_typed_options<R, F: for<'b> FnMut(&mut Typer<'b>, N<'b>, &str, 
     let sess = Session::new(&libs);
     let entry = ps.entry_key();
     seed_inferred_consts(&sess, ps, &ids, entry.as_deref());
-    let mut out = Vec::new();
+    let (policies, mut out) = crate::architecture::policies(ps);
+    let mut architecture_calls = Vec::new();
     let mut built = Vec::new();
     for (pkey, p) in &ps.packages {
         for (mpath, m) in &p.modules {
@@ -615,7 +645,7 @@ fn check_package_typed_options<R, F: for<'b> FnMut(&mut Typer<'b>, N<'b>, &str, 
                 None => continue,
             };
             let key = format!("{}.{}", p.name, mpath);
-            let file = rel(&m.file);
+            let file = shown(&m.file);
             let mtree = N::new(&parsed.root, &parsed.toks);
             let mut names = Resolver::new(&sess.libs.libs[lib_of(p)], &file, false);
             names.defer_import_lints = true;
@@ -624,9 +654,12 @@ fn check_package_typed_options<R, F: for<'b> FnMut(&mut Typer<'b>, N<'b>, &str, 
             dc.entry_module = entry.clone();
             dc.load(mtree, false);
             dc.check();
+            dc.validate_heads(mtree); // the `application` head's entries (Platform 2.3; v0.3 R2)
             let mut ty = Typer::new(dc);
             ty.record_types = true;
+            ty.architecture_enabled = !policies.is_empty();
             ty.run(mtree);
+            crate::heads::route_conflicts(&mut ty, mtree); // the routes the `application` head lists (Platform 4.1; X-901)
             in_source_order(&mut records, names.finish_bare_variants(&ty.bare_variant_uses, &ty.compared_variants));
             records.extend(names.finish_class_patterns(&ty.class_pattern_uses));
             if let Some(options) = options {
@@ -639,12 +672,16 @@ fn check_package_typed_options<R, F: for<'b> FnMut(&mut Typer<'b>, N<'b>, &str, 
                     }
                 }
             }
+            records.extend(crate::architecture::check_module(&mut ty, &key, &policies));
+            architecture_calls.extend(ty.architecture_calls.clone());
             let r = f(&mut ty, mtree, &key, p);
             records.extend(ty.dc.records);
+            for record in &mut records { if record.file == file { record.file = rel(&m.file); } }
             out.extend(records);
             built.push((key, r));
         }
     }
+    out.extend(crate::architecture::check_calls(&architecture_calls, &policies));
     (out, built)
 }
 

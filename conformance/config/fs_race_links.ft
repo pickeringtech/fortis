@@ -1,0 +1,35 @@
+// accept
+// D-1305: while another process swaps symbolic links into the paths this program writes, reads and confines a subtree
+// to, no operation leaves the root, on all three backends: each is refused (`fs.outside_root`) or stays inside.
+import fortis.host { Console, FileSystem, Path }
+
+try func write(files: FileSystem, path: String) Int {
+  files.writeAll(Path.parse(path) or fail, "PWNED") or fail
+  return 1
+}
+
+try func read(files: FileSystem, path: String) Int {
+  let text = files.readText(Path.parse(path) or fail) or fail
+  if text == "SECRET" {
+    return 1
+  }
+  return 0
+}
+
+try func writeBelow(files: FileSystem, path: String) Int {
+  let sub = files.subtree(Path.parse(path) or fail)
+  sub.writeAll(Path.parse("child") or fail, "PWNED") or fail
+  return 1
+}
+
+recovers func main(console: Console, files: FileSystem) {
+  for i in 0..<1500 {
+    discard write(files, "sub/new") or recover 0
+    discard write(files, "dir/new") or recover 0
+    discard writeBelow(files, "dir/made") or recover 0
+    if (read(files, "sub/data") or recover 0) == 1 {
+      console.print("read outside the root")
+    }
+  }
+  console.print("done")
+}

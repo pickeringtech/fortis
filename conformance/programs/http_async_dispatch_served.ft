@@ -1,0 +1,104 @@
+// accept
+// covers: PLAT-04-01, PLAT-04-06, PLAT-04-08, PLAT-04-10
+// v0.3 R5, R10, R11, R20 (X-920 to X-922): an application whose routes the dispatcher serves. The interpreter's
+// dispatcher tests (tests/python/http_kit/test_program_host.py) answer requests with these values, without a socket;
+// the server that reads requests off one arrives with the host (R1).
+import fortis.host { Network }
+import fortis.http.server { PublicApi, RequestContext, Routes, get, operations, post }
+import fortis.security { Authorisation, Identity }
+
+export error NoSuchOrder {
+  code: "orders.no_such_order"
+  payload { id: Int }
+}
+
+export error TooMany {
+  code: "orders.too_many"
+}
+
+export class Caller implements Identity {
+  export account: Int<1..>
+  export writes: Bool
+}
+
+export enum OrderAccess implements Authorisation[Caller] {
+  Read
+  Write
+  export pure func grantedTo(self, who: Caller) Bool => match self {
+    Read => true
+    Write => who.writes
+  }
+}
+
+export class Note derive Codec {
+  export text: String<scalars: 1..80>
+}
+
+export enum Lookup {
+  Found(price: Int)
+  Missing
+}
+
+export class Book {
+  limit: Int
+  ready: Bool
+
+  @get("/orders/{id}", auth: OrderAccess.Read, failures: { NoSuchOrder: 404 })
+  export PublicApi async try func getOrder(self, who: Caller, id: Int<1..>) Int {
+    if id > self.limit {
+      fail NoSuchOrder(id: id)
+    }
+    return id * 10 + who.account or fail
+  }
+
+  @post("/orders", status: 201, auth: OrderAccess.Write, failures: { TooMany: 422 })
+  export PublicApi async try func placeOrder(self, who: Caller, request: RequestContext, quantity: Int<1..100>) Int {
+    if quantity > self.limit {
+      fail TooMany()
+    }
+    request.log.info("order placed", quantity: quantity)
+    return quantity
+  }
+
+  @get("/orders")
+  export PublicApi async func listOrders(self, page: Int<1..>?, sort: String<scalars: 1..10>?) String {
+    let p = page ?? 1
+    let s = sort ?? "id"
+    return "page ${p} by ${s}"
+  }
+
+  @post("/notes", lenient: { note: true })
+  export PublicApi async func addNote(self, note: Note) String => copy note.text
+
+  @get("/prices/{item}", responses: { Found: 200, Missing: 404 })
+  export PublicApi async func price(self, item: String<scalars: 1..20>) Lookup {
+    if item == "tea" {
+      return Found(price: 250)
+    }
+    return Missing
+  }
+
+  export func loaded(self) Bool => self.ready
+}
+
+@get("/release")
+export PublicApi async func release() String => "1.4.0"
+
+const bookRoutes: Routes = Routes.of(Book.getOrder, Book.placeOrder, Book.listOrders, Book.addNote, Book.price)
+
+application Store {
+  state: Book
+  caller: Caller
+  routes: [bookRoutes, release, operations]
+  readiness: [Book.loaded]
+}
+
+func testBook(ready: Bool) Book => Book(limit: 5, ready: ready)
+
+func reader() Caller => Caller(account: 1, writes: false)
+
+func writer() Caller => Caller(account: 2, writes: true)
+
+try func main(network: Network) {
+  Store.run(network, state: testBook(true)) or fail
+}

@@ -1,0 +1,16 @@
+{
+  "exit": 1,
+  "stdout": [],
+  "stderr_contains": [
+    "fs.outside_root"
+  ],
+  "payload": {
+    "path": "probe.txt"
+  },
+  "links": {
+    "probe.txt": "no-such-target"
+  },
+  "still_absent": [
+    "no-such-target"
+  ]
+}

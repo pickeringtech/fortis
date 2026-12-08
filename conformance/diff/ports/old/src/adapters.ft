@@ -1,0 +1,5 @@
+import shop.a { Port }
+
+export class Memory implements Port {
+  export func get(self) Int => 7
+}

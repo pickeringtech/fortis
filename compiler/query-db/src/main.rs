@@ -28,23 +28,66 @@ fn batch(file: &str, text: &str) -> Vec<String> {
     }
 }
 
+/// How many threads `equality` and `records` work on: the host's cores, at most eight.
+fn jobs() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get()).min(8)
+}
+
+/// `work` over every file, on `jobs()` threads, each with a database of its own; the results in the files' order
+/// (D-2244: each command was one thread over the whole corpus, 3 to 4 minutes). Every query of a file reads only
+/// that file's keys (its source, parse, interface, units and passes), so a file's records are those one database
+/// holding every file gives. The occurrences of one file go to one thread, in their order, as one database met them.
+fn per_file<T: Send>(files: &[String], work: impl Fn(&mut Db, &str) -> T + Sync) -> Vec<T> {
+    let mut groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (i, f) in files.iter().enumerate() {
+        groups.entry(f.as_str()).or_default().push(i);
+    }
+    let mut order: Vec<(&str, Vec<usize>)> = groups.into_iter().collect();
+    order.sort_by_key(|(_, at)| at[0]);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let out: Mutex<Vec<Option<T>>> = Mutex::new((0..files.len()).map(|_| None).collect());
+    std::thread::scope(|s| {
+        for _ in 0..jobs().min(order.len()).max(1) {
+            std::thread::Builder::new()
+                .stack_size(fortis_types::CHECK_STACK)
+                .spawn_scoped(s, || {
+                    let mut db = Db::new();
+                    loop {
+                        let g = next.fetch_add(1, Ordering::SeqCst);
+                        let Some((file, at)) = order.get(g) else { break };
+                        for &i in at {
+                            let r = work(&mut db, file);
+                            out.lock().unwrap()[i] = Some(r);
+                        }
+                    }
+                })
+                .expect("start a worker");
+        }
+    });
+    out.into_inner().unwrap().into_iter().map(|r| r.expect("every file is worked")).collect()
+}
+
 /// `equality`: the database's records for every file equal the batch check's.
 fn equality(files: &[String]) -> bool {
-    let mut db = Db::new();
-    let mut differ = 0;
-    let mut n = 0;
-    for f in files {
-        let Ok(text) = std::fs::read_to_string(f) else { continue };
+    // each file: None when it is not read or does not parse, else whether its records differ
+    let judged = per_file(files, |db, f| {
+        let Ok(text) = std::fs::read_to_string(f) else { return None };
         if fortis_syntax::parse_module(&text).is_err() {
-            continue;
+            return None;
         }
-        n += 1;
         let text = fortis_di::source_text(std::path::Path::new(f), text);
         db.set_source(f, &text);
         let mut recs = db.module(f).unwrap();
         fortis_di::report(&mut recs, &[std::path::PathBuf::from(f)]);
         let got = lines(&recs);
-        if got != batch(f, &text) {
+        Some(got != batch(f, &text))
+    });
+    let mut differ = 0;
+    let mut n = 0;
+    for (f, j) in files.iter().zip(judged) {
+        let Some(differs) = j else { continue };
+        n += 1;
+        if differs {
             differ += 1;
             println!("DIFFER {f}");
         }
@@ -73,6 +116,7 @@ fn reference(file: &str, text: &str) -> Reference {
     let labels = inc::labels(&p, file, "main");
     let mut recs = i.declarations.clone();
     recs.extend(i.imports.clone());
+    recs.extend(i.routes.clone());
     let iface = format!("{}|{:?}|{:?}|{}", lines(&recs).join("\n"), i.units.iter().map(|u| u.id()).collect::<Vec<_>>(), labels, t.skeleton);
     let mut state: BTreeMap<String, Summary> = BTreeMap::new();
     let mut given = BTreeMap::new();
@@ -416,26 +460,25 @@ fn cancel(file: &str) -> bool {
 /// `records`: one database, every file's records as JSON lines (a file that does not parse gives the syntax record
 /// the batch check gives).
 fn records(files: &[String]) -> bool {
-    let mut db = Db::new();
-    for f in files {
-        let Ok(text) = std::fs::read_to_string(f) else { continue };
+    let out = per_file(files, |db, f| {
+        let Ok(text) = std::fs::read_to_string(f) else { return Vec::new() };
         // a module is judged and held as the core reads it (the DI kit's elaboration), and every record, its
         // syntax record too, is reported as `check` reports it: a module whose elaboration failed by the kit's
         // findings alone (D-139)
         let src = fortis_di::source_text(std::path::Path::new(f), text);
-        let judged = fortis_syntax::check::judge(f, &src);
+        // a file is a module, as `fortisc check` reads it (D-1731)
+        let judged = fortis_syntax::check::judge_module(f, &src);
         let mut recs = if !judged.ok {
             judged.records
-        } else if judged.form != "module" {
-            vec![]
         } else {
             db.set_source(f, &src);
             db.module(f).unwrap_or_default()
         };
         fortis_di::report(&mut recs, &[std::path::PathBuf::from(f)]);
-        for r in recs {
-            println!("{}", r.to_json_line());
-        }
+        recs.iter().map(|r| r.to_json_line()).collect::<Vec<String>>()
+    });
+    for line in out.into_iter().flatten() {
+        println!("{line}");
     }
     true
 }
@@ -454,4 +497,51 @@ fn main() {
         }
     };
     std::process::exit(if ok { 0 } else { 1 });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One file's records from `db`, as `records` reads them.
+    fn module_lines(db: &mut Db, f: &str) -> Vec<String> {
+        let text = std::fs::read_to_string(f).unwrap();
+        let src = fortis_di::source_text(std::path::Path::new(f), text);
+        let judged = fortis_syntax::check::judge_module(f, &src);
+        let mut recs = if !judged.ok {
+            judged.records
+        } else {
+            db.set_source(f, &src);
+            db.module(f).unwrap_or_default()
+        };
+        fortis_di::report(&mut recs, &[std::path::PathBuf::from(f)]);
+        lines(&recs)
+    }
+
+    /// D-2244: the threads' databases give each file the records one database over every file gives, in the files'
+    /// order, a file named twice included, over a sample of the corpus with records of every kind.
+    #[test]
+    fn the_threads_give_one_databases_records_in_order() {
+        let root = fortis_names::library::repo_root();
+        let mut files: Vec<String> = std::fs::read_dir(root.join("conformance/corpus")).unwrap().flatten().map(|e| e.path().display().to_string()).filter(|p| p.ends_with(".ft")).collect();
+        files.sort();
+        files.truncate(40);
+        files.push(files[3].clone());
+        files.insert(7, files[20].clone());
+        let sequential = files.clone();
+        let want: Vec<Vec<String>> = std::thread::Builder::new()
+            .stack_size(fortis_types::CHECK_STACK)
+            .spawn(move || {
+                let mut one = Db::new();
+                sequential.iter().map(|f| module_lines(&mut one, f)).collect()
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert!(want.iter().any(|l| !l.is_empty()), "the sample has records");
+        let got = per_file(&files, module_lines);
+        assert_eq!(got, want);
+        let order = per_file(&files, |_, f| f.to_string());
+        assert_eq!(order, files);
+    }
 }

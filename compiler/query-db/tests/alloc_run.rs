@@ -13,6 +13,8 @@
 //! first and returns only once the main thread is asleep in that first wait. The allocator test, `sp12b::allocator`,
 //! then runs beside a main thread that allocates nothing until it has finished (600 of 600 runs on the same CPUs).
 
+#![cfg(target_os = "linux")]
+
 #[path = "alloc.rs"]
 mod sp12b;
 

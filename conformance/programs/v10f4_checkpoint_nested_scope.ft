@@ -1,0 +1,24 @@
+// execute: abandoned
+// execute-trace: launch holder#1|suspend main|start holder#1|launch work#2 on blocking|suspend holder#1|start work#2|checkpoint work#2|time 4ms|resume main|cancel holder#1|suspend main|resume holder#1|cancelled holder#1|loans-end|cancel work#2|suspend holder#1|resume work#2|cancelled work#2|complete work#2|resume holder#1|join work#2|complete holder#1|resume main|join holder#1|loans-end
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1619 variant: the loop is in a child's own scope, and the main task sleeps, then abandons that child: the
+// cancellation reaches the loop through the child's scope.
+import fortis.host { Console, Clock }
+func forever() Int {
+  loop { checkpoint() }
+}
+async func holder() Int {
+  scope inner {
+    let w = inner.launchBlocking(fn once() Int => forever())
+    return await w
+  }
+}
+async func main(console: Console, clock: Clock) {
+  scope tasks {
+    let h = tasks.launch(holder())
+    await clock.sleep(4ms)
+    move h.abandon()
+  }
+  console.print("abandoned")
+}

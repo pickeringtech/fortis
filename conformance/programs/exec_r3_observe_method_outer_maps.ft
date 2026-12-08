@@ -1,0 +1,54 @@
+// accept
+// requires: runtime
+// execute: 7
+// reports-last: observation-frame:function=visit,outcome=success,fields={'value': '42'}
+// covers: LANG-11-09, LANG-13-02
+// D-1393: method, outer_maps.
+import fortis.host { Console }
+observation Seen { value: Int required: none }
+observation Hook { phase: Int }
+error Broken {
+  code: "test.broken"
+}
+aspect rescue() {
+  on failure(f: Failure) Int {
+    record Hook(phase: 3)
+    report move f
+    return 7
+  }
+}
+aspect passThrough() {
+  before { record Hook(phase: 1) }
+  after(result: Int) { record Hook(phase: 2) }
+}
+aspect stop() {
+  before {
+    record Hook(phase: 1)
+    fail Broken()
+  }
+}
+aspect stopAfter() {
+  after(result: Int) {
+    record Hook(phase: 2)
+    fail Broken()
+  }
+}
+aspect again() {
+  on failure(f: Failure) Int {
+    record Hook(phase: 3)
+    fail move f
+  }
+}
+class State {
+  @observe(Seen)
+  @rescue
+  @again
+  try func visit(self) Int {
+    capture value = 42
+    fail Broken()
+  }
+}
+recovers func main(console: Console) {
+  let value = State().visit() or recover -1
+  console.print("${value}")
+}

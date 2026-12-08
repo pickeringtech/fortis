@@ -1,0 +1,80 @@
+[
+  {
+    "name": "all_declarations",
+    "input": {
+      "source": "// accept\n// v0.4 B1: signatures only; these functions are not invoked before the runtime streams land.\nimport fortis.host { FileSystem, Secret }\nimport fortis.data { Database, Db, MigrationMismatch }\nimport fortis.http.server { LocalPath, Session, CsrfToken, RequestContext }\nimport fortis.security { Passwords, PasswordHash, Authenticator, Identity }\nimport fortis.security.sessions { Sessions }\nimport fortis.web.ssr { Html, HtmlCategory, Flow, Phrasing, Items, Rows, Body, SafeUrl, Page }\nimport fortis.web.forms { Form, Shown }\n\nclass Entry derive Codec implements Identity { export name: String }\nfunc category[C](value: Html[C]) where C implements HtmlCategory {}\nfunc categories(flow: Html[Flow], phrasing: Html[Phrasing], items: Html[Items], rows: Html[Rows], body: Html[Body]) {\n  category(flow)\n  category(phrasing)\n  category(items)\n  category(rows)\n  category(body)\n  discard Page.html(body)\n}\ntry func paths() {\n  let local: LocalPath = LocalPath.parse(\"/login\") or fail\n  let url: SafeUrl = SafeUrl.parse(\"/help\") or fail\n  discard Page.redirect(local)\n}\nfunc forms(entry: owned Entry, form: Form[Entry]) {\n  let shown: Shown[Entry] = Shown[Entry].blank()\n  discard shown.text(\"name\")\n  discard shown.error(\"name\")\n  discard shown.input(\"name\", label: \"Name\")\n  let valid: Form[Entry] = Form[Entry].Valid(value: move entry)\n  let invalid: Form[Entry] = Form[Entry].Invalid(shown: move shown)\n  match form {\n    Valid(value) => { discard value.name }\n    Invalid(value) => { discard value.error(\"name\") }\n  }\n}\nfunc passwords(password: Secret[String], hash: PasswordHash) {\n  discard Passwords.hash(password)\n  discard hash.matches(password)\n  discard Passwords.dummyMatch(password)\n}\ntry func sessions(database: Database, conn: editable Db, key: Secret[String], path: LocalPath, caller: Entry, session: Session, request: RequestContext) {\n  let auth: Authenticator[Entry] = Sessions.cookie(database, key: key, sessionLifetime: 60s, loginPage: path)\n  Sessions.createTable(editable conn) or fail\n  session.start(caller) or fail\n  session.end() or fail\n  request.session.start(caller) or fail\n  request.session.end() or fail\n  let csrf: CsrfToken = copy request.csrf\n  discard csrf.markup()\n}\ntry func migrations(database: Database, files: FileSystem) Int {\n  return database.migrate(files, \"migrations\") or fail\n}\ntry func mismatch() { fail MigrationMismatch() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "html_constructor_private",
+    "input": {
+      "source": "import fortis.web.ssr { Html, Flow }\nfunc forge() { discard Html[Flow](content: \"unverified\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "session_and_token_private",
+    "input": {
+      "source": "import fortis.http.server { Session, CsrfToken }\nfunc forge() {\n  discard Session()\n  discard CsrfToken()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004",
+        "E-NAM-004",
+        "E-TYP-050",
+        "E-TYP-050"
+      ]
+    }
+  },
+  {
+    "name": "session_start_blocks",
+    "input": {
+      "source": "import fortis.http.server { Session }\nasync try func start(session: Session) { session.start(1) or fail }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "session_end_blocks",
+    "input": {
+      "source": "import fortis.http.server { Session }\nasync try func end(session: Session) { session.end() or fail }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "migrate_blocks",
+    "input": {
+      "source": "import fortis.data { Database }\nimport fortis.host { FileSystem }\nasync try func migrate(database: Database, files: FileSystem) Int => database.migrate(files, \"migrations\") or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-020"
+      ]
+    }
+  },
+  {
+    "name": "hash_allocates",
+    "input": {
+      "source": "import fortis.security { Passwords }\nimport fortis.host { Secret }\nnoalloc func hash(password: Secret[String]) { discard Passwords.hash(password) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  }
+]

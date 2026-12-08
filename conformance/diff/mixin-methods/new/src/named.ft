@@ -1,0 +1,7 @@
+// X-1292: after. `name` loses `pure`, `tag` is gone and `size` allocates: each is a change to every class that
+// applies the mixin, reported on the class's member and placed in the mixin.
+export mixin Named {
+  export func name(self) Int => 1
+
+  export func size(self) Int => List.of(3).count()
+}

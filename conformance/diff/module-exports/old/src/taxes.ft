@@ -1,0 +1,1 @@
+export func tax(n: Int) Int => n

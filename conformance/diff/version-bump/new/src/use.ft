@@ -1,0 +1,25 @@
+import shop.a { Missing, Unit, Port, Audited }
+
+export class Wrap implements Port {
+  export n: Int
+
+  export func get(self) Int => self.n
+}
+
+export enum Choice {
+  One(item: Unit)
+  Two
+}
+
+export type Alias = Unit
+
+export error Boom {
+  code: "use.boom"
+  payload { item: Unit }
+}
+
+export const origin = Unit(n: 1)
+
+export Audited pure func twice(n: Int<0..100>) Int => n * 2
+
+export try func lost() Int fails Missing => 1

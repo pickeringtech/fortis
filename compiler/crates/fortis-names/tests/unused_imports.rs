@@ -47,7 +47,18 @@ fortis_testkit::case_tests!("names/unused_imports.json", check;
     used_failure_bound,
     used_aspect,
     used_member_aspect,
-    used_aspect_argument
+    used_aspect_argument,
+    used_failure_map_key,
+    used_member_failure_map_key,
+    annotation_record_label_not_use,
+    annotation_upper_label_not_use,
+    used_application_caller,
+    used_application_caller_alias,
+    used_application_entries,
+    used_named_annotation_argument,
+    custom_failures_label_not_use,
+    used_aspect_specialisation_head,
+    used_aspect_specialisation_argument
 );
 
 #[test]
@@ -81,4 +92,19 @@ fn explicit_package_collection_does_not_leak_into_outer_lints() {
         vec![]
     }));
     assert!(records.is_empty());
+}
+
+#[test]
+fn html_binding_uses_one_import_anchor() {
+    let mut lib = library();
+    let parsed = Arc::new(parse_module("export class Html {}\nexport class Flow {}\nexport class Body {}\n").unwrap());
+    lib.modules.insert("fortis.web.ssr".into(), Arc::new(LibraryModule::new("fortis.web.ssr", "fortis", parsed, None)));
+    for (imports, expected) in [("Flow, Html, Body", vec!["Flow", "Body"]), ("Flow, Body", vec!["Body"])] {
+        let parsed = parse_module(&format!("import fortis.web.ssr {{ {imports} }}\nfunc f() => ```html <p>x</p>```\n")).unwrap();
+        let mut resolver = Resolver::new(&lib, "unit.ft", false);
+        assert!(resolver.resolve_module(N::new(&parsed.root, &parsed.toks)).is_empty());
+        let records = resolver.unused_imports(false);
+        let actual: Vec<_> = records.iter().map(|r| r.fields["name"].as_str().unwrap()).collect();
+        assert_eq!(actual, expected);
+    }
 }

@@ -1,0 +1,2 @@
+// After: does not check (`y` is not declared), so the diff summarises the check's records and exits 1.
+export func f(x: Int) Int => y

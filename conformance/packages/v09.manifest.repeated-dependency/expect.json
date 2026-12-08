@@ -1,0 +1,17 @@
+{
+  "verdict": "reject",
+  "code": "E-NAM-001",
+  "covers": [
+    "LANG-04-10"
+  ],
+  "records": [
+    {
+      "file": "project.yaml",
+      "line": 7,
+      "column": 1,
+      "code": "E-NAM-001",
+      "message": "conformance/packages/v09.manifest.repeated-dependency/project.yaml: duplicate dependencies key `fortis.runtime`",
+      "candidates": []
+    }
+  ]
+}

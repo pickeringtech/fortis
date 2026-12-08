@@ -1,0 +1,13 @@
+// reject: E-OBL-005
+// covers: LANG-12-03, LANG-06-09
+async func work() Int => 1
+func tick() Int { checkpoint()
+  return 1 }
+func own[T](x: owned T) T where T: linear => move x
+func both[T](a: owned T, n: Int) T where T: linear => move a
+async func step() Int => 1
+async func hold[T](x: owned T) T where T: linear {
+  return both(own(move x), await step())
+}
+async func probe() Future[Int] { return await hold(work()) }
+func main() {}

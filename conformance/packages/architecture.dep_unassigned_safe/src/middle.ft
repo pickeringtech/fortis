@@ -1,0 +1,3 @@
+// accept
+import architecture.dep_unassigned_safe.internal as internal
+export func price() Int => internal.price()

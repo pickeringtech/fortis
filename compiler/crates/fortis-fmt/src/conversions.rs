@@ -212,7 +212,8 @@ fn collect(src: &str, root: N, calls: &HashMap<(usize, usize), LegacyConversion>
         } else if n.name() == "upperIdentList" && ty.dc.table.get("From").map_or(false, |d| fortis_types::decls::is_standard(&d.module)) {
             // This syntax denotes the built-in derivation only when `From` resolves to that interface.
             let kids = n.kids();
-            for pair in kids.windows(2) {
+            for (index, pair) in kids.windows(2).enumerate() {
+                if index > 0 && kids[index - 1].tok().is_some_and(|t| t.text == ".") { continue; }
                 let (Some(name), Some(args)) = (pair[0].tok(), pair[1].node()) else { continue };
                 if name.text != "From" || args.name() != "typeArgs" { continue; }
                 let ats = args.tokens();

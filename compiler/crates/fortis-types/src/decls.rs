@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
+use fortis_diag::paths::canonical;
 use fortis_diag::{class_of, Json, Record};
 use fortis_names::{Libraries, LibraryModule};
 use fortis_syntax::lexer::{Kind, Token};
@@ -24,7 +25,7 @@ pub fn builtin_implements(name: &str, iface: &str) -> bool {
         "Decimal" => &["Equatable", "Hashable", "Comparable", "Displayable", "Encodable", "Decodable", "Copyable"],
         "Duration" => &["Equatable", "Hashable", "Comparable", "Displayable", "Encodable", "Decodable", "Default", "Copyable"],
         "Timestamp" => &["Equatable", "Hashable", "Comparable", "Displayable", "Encodable", "Decodable", "Copyable"],
-        "Instant" => &["Equatable", "Hashable", "Comparable", "Copyable"],
+        "Instant" => &["Equatable", "Hashable", "Copyable"], // not Comparable: no count every backend orders by (6.10; D-1896)
         "Scalar" => &["Equatable", "Hashable", "Comparable", "Displayable", "Encodable", "Decodable", "Copyable"],
         "Void" => &["Equatable", "Copyable"],
         "Money" | "Currency" => &["Equatable", "Hashable", "Displayable", "Encodable", "Decodable", "Copyable"],
@@ -36,6 +37,64 @@ pub fn builtin_implements(name: &str, iface: &str) -> bool {
 }
 /// Whether a package or module name is the standard package's (`fortis`, `fortis.prelude`, `fortis.http.server`): a
 /// user package may be named `fortissimo`, which is not (D-133).
+/// The capacity problems `key_problems` reports beside its key problems (6.2; X-1183): a type that is no integer, a
+/// type parameter (v1 has no type or function generic over a capacity) and a literal above the maximum.
+const CAPACITY_TYPE: &str = "capacity:type";
+const CAPACITY_PARAM: &str = "capacity:param";
+const CAPACITY_RANGE: &str = "capacity:range";
+
+/// The library's owning containers (LR 7.9; D-2000): each generic class with no fields to read that holds its type
+/// arguments' values, and the argument positions it owns (`Map[K, V]` both, `VariantMap[E, V]` its values only). The
+/// one list, reference/library/owning-containers.json, read here for `has_drop` (the MIR's statement temporaries and
+/// moved read arguments), by fortis-lower's `owns_cleanup_in` (native drop order) and by the interpreter's unit test of
+/// `destroy`; the unit tests of both languages fail when a library container is in neither of its lists.
+pub fn owned_arguments(name: &str) -> Option<&'static [usize]> {
+    owning_containers().0.get(name).map(Vec::as_slice)
+}
+
+/// Whether `name` is one of the library's generic classes with no fields that own nothing (`Weak`, `ListCursor`,
+/// `MutexGuard`, `Future`, `Task`; D-2000).
+pub fn owns_nothing(name: &str) -> bool {
+    owning_containers().1.contains(name)
+}
+
+/// Every class of the one list, owning or not.
+pub fn listed_containers() -> BTreeSet<String> {
+    let (owning, nothing) = owning_containers();
+    owning.keys().cloned().chain(nothing.iter().cloned()).collect()
+}
+
+fn owning_containers() -> &'static (BTreeMap<String, Vec<usize>>, BTreeSet<String>) {
+    static DATA: std::sync::OnceLock<(BTreeMap<String, Vec<usize>>, BTreeSet<String>)> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        let data = Json::parse(include_str!("../../../../reference/library/owning-containers.json")).expect("owning-containers.json");
+        assert_eq!(data.get("schema").and_then(Json::as_str), Some("fortis.owning-containers/v1"));
+        let owning = match data.get("owning") {
+            Some(Json::Obj(rows)) => rows
+                .iter()
+                .map(|(name, at)| (name.clone(), at.as_arr().expect("owned positions").iter().map(|i| i.as_i64().expect("a position") as usize).collect()))
+                .collect(),
+            _ => panic!("owning-containers.json: no `owning`"),
+        };
+        let nothing = match data.get("owns_nothing") {
+            Some(Json::Obj(rows)) => rows.keys().cloned().collect(),
+            _ => panic!("owning-containers.json: no `owns_nothing`"),
+        };
+        (owning, nothing)
+    })
+}
+
+/// Why a capacity problem's argument is refused, for its record; None for a key problem. checker/decls.py's
+/// `capacity_problem`.
+fn capacity_problem(required: &str) -> Option<&'static str> {
+    match required {
+        CAPACITY_TYPE => Some("is a type, not an integer"),
+        CAPACITY_PARAM => Some("is a type parameter, and v1 has no type or function generic over a capacity"),
+        CAPACITY_RANGE => Some("is above that maximum, which every backend holds inline"),
+        _ => None,
+    }
+}
+
 pub fn is_standard(name: &str) -> bool {
     name == "fortis" || name.starts_with("fortis.") || name.starts_with("fortis@")
 }
@@ -110,11 +169,13 @@ pub struct Sig<'a> {
     /// the `@ignorable` application on the declaration, if any (5.5, X-345)
     pub ignorable: Option<&'a Token>,
     pub failures: Option<FailureSet>,
+    /// a method's aspect applications (11.8; v0.3 X-900): an endpoint may be a method of the state's type
+    pub aspects: Vec<N<'a>>,
 }
 
 impl<'a> Sig<'a> {
     pub fn simple(name: &str, params: Vec<(String, Type, String)>, ret: Type, modifiers: Vec<String>) -> Sig<'a> {
-        Sig { name: name.into(), params, ret, receiver: None, modifiers, contracts: vec![], exported: true, node: None, body: None, type_params: vec![], where_: vec![], linear: vec![], ignorable: None, failures: None }
+        Sig { name: name.into(), params, ret, receiver: None, modifiers, contracts: vec![], exported: true, node: None, body: None, type_params: vec![], where_: vec![], linear: vec![], ignorable: None, failures: None, aspects: vec![] }
     }
     pub fn has_mod(&self, m: &str) -> bool {
         self.modifiers.iter().any(|x| x == m)
@@ -124,7 +185,7 @@ impl<'a> Sig<'a> {
         self.show_types(&types)
     }
     fn show_types(&self, types: &[String]) -> String {
-        let recv = self.receiver.as_ref().map_or(String::new(), |r| format!("{r}, "));
+        let recv = self.receiver.as_ref().map_or(String::new(), |r| format!("{r}{}", if self.params.is_empty() { "" } else { ", " }));
         let ps: Vec<String> = self.params.iter().zip(types).map(|((n, _, m), t)| format!("{n}: {}{}", if m.is_empty() { String::new() } else { format!("{m} ") }, t)).collect();
         format!("{} func {}({}{}) {}", self.modifiers.join(" "), self.name, recv, ps.join(", "), types.last().unwrap()).trim().to_string()
     }
@@ -202,6 +263,8 @@ pub struct Decl<'a> {
     pub mixins: Vec<NamedT>,
     pub requires: Vec<NamedT>,
     pub constants: OMap<Type>,
+    /// the associated constants marked `export` (4.4; X-1318)
+    pub exported_consts: BTreeSet<String>,
     pub trivial: bool,
     pub lifetime: Option<String>,
     pub alias: Option<Type>,
@@ -216,6 +279,7 @@ pub struct Decl<'a> {
     pub aspect: Option<AspectInfo<'a>>,
     pub node: Option<N<'a>>,
     pub has_cleanup: bool,
+    pub model_key: Option<String>,
 }
 
 impl<'a> Decl<'a> {
@@ -268,6 +332,12 @@ pub struct Session<'a> {
     /// the same check and with the typed-IR builder (D-54.4). `Decl.alias` stays the declared type; it is not
     /// interior-mutable through the shared `Rc`.
     pub inferred_consts: RefCell<BTreeMap<String, Type>>,
+    /// standard-library module -> its declaration table, built on demand for a type that only another library
+    /// module's signature reaches (D-1025); None while it is being built
+    pub standard_tables: RefCell<HashMap<String, Option<Rc<Table<'a>>>>>,
+    /// each `loaded` table's type declarations by name, in the table's order, with the table they were read from
+    /// (D-2261): a `loaded` entry the session has replaced since is read again
+    type_names: RefCell<HashMap<(usize, String), (Rc<Table<'a>>, Rc<HashMap<String, Vec<DeclRef<'a>>>>)>>,
 }
 
 impl<'a> Session<'a> {
@@ -278,7 +348,25 @@ impl<'a> Session<'a> {
             loading: RefCell::new(HashMap::new()),
             field_closures: RefCell::new(BTreeMap::new()),
             inferred_consts: RefCell::new(BTreeMap::new()),
+            standard_tables: RefCell::new(HashMap::new()),
+            type_names: RefCell::new(HashMap::new()),
         }
+    }
+
+    /// The type declarations of the `loaded` table under `key` (`table`), by name, in the table's order.
+    fn type_names_of(&self, key: &(usize, String), table: &Rc<Table<'a>>) -> Rc<HashMap<String, Vec<DeclRef<'a>>>> {
+        if let Some((from, names)) = self.type_names.borrow().get(key) {
+            if Rc::ptr_eq(from, table) {
+                return names.clone();
+            }
+        }
+        let mut names: HashMap<String, Vec<DeclRef<'a>>> = HashMap::new();
+        for d in table.decls.values().filter(|d| type_kind(&d.kind)) {
+            names.entry(d.name.clone()).or_default().push(d.clone());
+        }
+        let names = Rc::new(names);
+        self.type_names.borrow_mut().insert(key.clone(), (table.clone(), names.clone()));
+        names
     }
 }
 
@@ -368,8 +456,10 @@ pub fn tok_of<'a>(d: &Decl<'a>) -> Token {
 
 /// Where a declaration's field types are resolved during a fact walk.
 enum NextHome<'a, 'b> {
-    /// Another module's table, copied out of the session.
+    /// A copy of this checker's table, for a declaration of another module the session holds no table for.
     Owned(Table<'a>),
+    /// Another module's table, as the session holds it (D-2249).
+    Shared(Rc<Table<'a>>),
     /// A table the caller already holds (not this checker's own).
     Borrowed(&'b Table<'a>),
     /// This checker's table. The walk passes `None` and the callee reads `self.table`.
@@ -381,9 +471,26 @@ impl<'a, 'b> NextHome<'a, 'b> {
     fn get(&self) -> Option<&Table<'a>> {
         match self {
             NextHome::Owned(t) => Some(t),
+            NextHome::Shared(t) => Some(t),
             NextHome::Borrowed(t) => Some(*t),
             NextHome::Checker => None,
         }
+    }
+}
+
+/// The derivations that need every field to implement the interface and that a tuple or an anonymous record can never
+/// meet (6.9; X-916, D-943). Codec's are not among them: the canonical formats encode both
+/// (conformance/codec/FORMAT.md), pending the owner's ruling.
+const STRUCTURAL_REFUSED: [&str; 4] = ["Equatable", "Hashable", "Comparable", "Displayable"];
+
+/// The tuple or anonymous record a field's type holds where a derived interface needs it to implement the interface:
+/// the type itself, an optional's value, or a standard container's argument (6.9; D-943).
+fn structural_part(t: &Type) -> Option<&Type> {
+    match t {
+        Type::Tuple(_) | Type::Record(_) => Some(t),
+        Type::Optional(inner) => structural_part(inner),
+        Type::Named(n) if n.package.is_empty() && COPYABLE_CONTAINERS.contains(&n.name.as_str()) => n.args.iter().find_map(structural_part),
+        _ => None,
     }
 }
 
@@ -417,18 +524,25 @@ impl<'a> DeclChecker<'a> {
     /// applying class (9.6, X-476). Keep the applying module's completed table available by identity, even when
     /// the mixin's module does not import it; adding its bare names here would shadow the mixin's own names.
     pub fn body_context(&self, d: &Decl<'a>) -> Self {
-        if d.module == self.module_name {
+        self.module_context(&d.module, &d.package)
+    }
+
+    /// The declarations `module` (of `package`) sees, as its own check sees them: this checker's when it is that
+    /// module, else the module's table, loaded through the session. The module must be one the library holds.
+    pub fn module_context(&self, module: &str, package: &str) -> Self {
+        if module == self.module_name {
             let mut home = self.clone();
             home.records.clear();
             return home;
         }
         self.sess.loaded.borrow_mut().insert((self.lib, self.module_name.clone()), Rc::new(self.table.clone()));
-        let lm = self.library().modules.get(&d.module).expect("an imported declaration has a library module");
-        let mut home = Self::new(self.sess, lm.library.unwrap_or(self.lib), &fortis_names::resolve::rel(std::path::Path::new(&lm.path)), &d.module, &d.package);
+        let lm = self.library().modules.get(module).expect("an imported declaration has a library module");
+        let mut home = Self::new(self.sess, lm.library.unwrap_or(self.lib), &lm.path, module, package);
+        fortis_di::models::authorize_tree(&lm.path, lm.tree());
         home.entry_module = self.entry_module.clone();
         home.prelude_decls = self.prelude_decls.clone();
         if lm.library.is_some() {
-            home.table = (*self.loaded(lm, &d.module)).clone();
+            home.table = (*self.loaded(lm, module)).clone();
         } else {
             home.load(lm.tree(), true);
             home.records.clear();
@@ -443,10 +557,22 @@ impl<'a> DeclChecker<'a> {
     /// A record with a machine-applicable correction (Programme 7.1 correction field; DEL-03 criterion 4).
     #[allow(clippy::too_many_arguments)]
     pub fn rec_corr(&mut self, code: &str, msg: String, rule: &str, tok: Option<&Token>, fields: Json, status: &'static str, correction: Option<Json>) {
+        self.rec_standing(code, msg, rule, tok, fields, status, correction, false);
+    }
+
+    /// Record a finding, once per code, line and message; `distinct` keeps a record whose column differs, for a record
+    /// whose correction edits its own span (D-2053). Returns the index of the record that stands for it (the Python
+    /// checker's `rec`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn rec_standing(&mut self, code: &str, msg: String, rule: &str, tok: Option<&Token>, fields: Json, status: &'static str, correction: Option<Json>, distinct: bool) -> usize {
         let mut f = match fields {
-            Json::Obj(m) => m,
+            Json::Obj(m) => m.into_iter().map(|(k, v)| match v {
+                Json::Str(s) => (k, Json::Str(crate::types::shown_capacities(&s))),
+                other => (k, other),
+            }).collect(),
             _ => BTreeMap::new(),
         };
+        let msg = crate::types::shown_capacities(&msg);
         if let Some(cls) = class_of(code) {
             for need in cls.fields {
                 f.entry(need.to_string()).or_insert(Json::str(""));
@@ -463,9 +589,11 @@ impl<'a> DeclChecker<'a> {
         let mut r = Record::new(code, msg, rule, &self.file, line, col, Json::Obj(f));
         r.status = status;
         r.correction = correction;
-        if !self.records.iter().any(|x| x.code == r.code && x.line == r.line && x.message == r.message) {
-            self.records.push(r);
+        if let Some(i) = self.records.iter().position(|x| x.code == r.code && x.line == r.line && x.message == r.message && (!distinct || x.column == r.column)) {
+            return i;
         }
+        self.records.push(r);
+        self.records.len() - 1
     }
 
     pub fn typ_fields(expected: &str, actual: &str, span: &str) -> Json {
@@ -474,6 +602,9 @@ impl<'a> DeclChecker<'a> {
 
     // ---- loading --------------------------------------------------------------
     pub fn load(&mut self, mtree: N<'a>, is_library: bool) {
+        // Imports and constant seeding load declarations before name resolution. Authenticate
+        // model metadata here too, before a declaration table can be cached (X-992).
+        fortis_di::models::authorize_tree(&self.file, mtree);
         let lib = self.library();
         if let Some(p) = lib.prelude() {
             if self.module_name != "fortis.prelude" {
@@ -546,6 +677,93 @@ impl<'a> DeclChecker<'a> {
         self.load_module_tree(mtree, &mn, &pk, is_library, None, None);
         self.pending_heads.clear();
         self.loading_module.clear();
+        if !is_library {
+            self.check_trusted_closures(mtree);
+        }
+        self.check_decimal_literals(mtree);
+    }
+
+    /// Every `Decimal` literal of the module, interpolation holes included, fits `Decimal` (6.5; X-1184, D-1669): a
+    /// coefficient (its digits) above 2^96 - 1 or a scale (its fractional digits) above 28 is E-REF-001, as an `Int`
+    /// literal outside `Int` is, with a correction rounding the fraction where that fits. One place for every
+    /// position a literal can take; checker/decls.py's `check_decimal_literals`. A literal in an interpolation hole is
+    /// reported at its string, and its correction edits the literal's own span inside the hole (D-1894).
+    fn check_decimal_literals(&mut self, mtree: N<'a>) {
+        /// A position in a hole's source, moved to the file: `shift` is where the hole's source starts.
+        fn place(line: usize, col: usize, shift: Option<(usize, usize)>) -> (usize, usize) {
+            match shift {
+                None => (line, col),
+                Some((sl, sc)) if line == 1 => (sl, sc + col - 1),
+                Some((sl, _)) => (sl + line - 1, col),
+            }
+        }
+        fn visit(tokens: &[Token], at: Option<&Token>, shift: Option<(usize, usize)>, out: &mut Vec<(Token, Token, (usize, usize))>) {
+            for token in tokens {
+                if token.kind == Kind::Dec {
+                    out.push((token.clone(), at.unwrap_or(token).clone(), place(token.line, token.col, shift)));
+                }
+                for (source, hl, hc) in &token.interps {
+                    if let Ok(nested) = fortis_syntax::lexer::lex(source) {
+                        visit(&nested, Some(at.unwrap_or(token)), Some(place(*hl, *hc, shift)), out);
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        visit(&mtree.tokens().into_iter().cloned().collect::<Vec<_>>(), None, None, &mut found);
+        for (lit, at, (line, col)) in found {
+            let Some((why, replacement)) = crate::literals::decimal_literal_problem(&lit.text) else { continue };
+            let fields = Json::obj([("required_range", Json::str("Decimal")), ("proved_interval", Json::str(&lit.text)), ("widening_point", Json::str(""))]);
+            let corr = replacement.map(|r| correction("round the Decimal literal to 28 fractional digits", vec![edit(&self.file, line, col, col + lit.text.chars().count(), &r)]));
+            self.rec_corr("E-REF-001", format!("literal {} does not fit Decimal: {why} (6.5)", lit.text), "LANG-06-02", Some(&at), fields, "violated", corr);
+        }
+    }
+
+    /// `trusted` declares the effects of a standard package's bodiless operation (11.3; LANG-11-04): a lambda has a
+    /// body whose effects are proved, and a function type names no operation, so `trusted` written on either is
+    /// E-EFF-001 outside the standard packages, as on a program's function (D-1760), wherever it is written: in the
+    /// module's tree, then in each interpolation hole's, in token order (D-1768). checker/decls.py has the same
+    /// check, in the same order.
+    fn check_trusted_closures(&mut self, mtree: N<'a>) {
+        if self.standard_module() {
+            return;
+        }
+        self.trusted_in(mtree);
+    }
+
+    /// `check_trusted_closures` over one tree: its nodes, then the tree of each hole of its string tokens, at the
+    /// hole's place in the file (`hole_tree_at`), and their holes in turn.
+    fn trusted_in(&mut self, mtree: N<'_>) {
+        for node in mtree.walk() {
+            let kind = node.name();
+            if kind != "lambda" && kind != "fnType" {
+                continue;
+            }
+            let Some(mods) = node.child_node("modifiers") else { continue };
+            let Some(word) = mods.direct_tokens().into_iter().find(|t| t.text == "trusted") else { continue };
+            let fn_tok = node.direct_tokens().into_iter().find(|t| t.text == "fn").unwrap_or(word);
+            let label = if kind == "lambda" { format!("lambda@{}:{}", fn_tok.line, fn_tok.col) } else { "a function type".to_string() };
+            let at = word.clone();
+            self.rec(
+                "E-EFF-001",
+                format!("{label} is declared `trusted`, which only the standard packages may write: a program's effects are proved, never declared (11.3)"),
+                "LANG-11-04",
+                Some(&at),
+                Json::obj([("required_contract", Json::str("a standard package")), ("violating_effect", Json::str("trusted")), ("witness_path", Json::str(&label))]),
+                "violated",
+            );
+        }
+        // a hole is text in the module's tree: its closures are judged in its own tree (D-1768)
+        for tk in mtree.tokens() {
+            if !matches!(tk.kind, Kind::Str | Kind::Block | Kind::Template) {
+                continue;
+            }
+            for (k, src) in crate::typer::expr::hole_sources(tk).iter().enumerate() {
+                if let Some(p) = crate::typer::expr::hole_tree_at(tk, k, src) {
+                    self.trusted_in(N::new(&p.root, &p.toks));
+                }
+            }
+        }
     }
 
     fn loaded(&self, lm: &'a LibraryModule, path: &str) -> Rc<Table<'a>> {
@@ -611,7 +829,7 @@ impl<'a> DeclChecker<'a> {
             || (!local_aspects.contains_key("ignorable")
                 && !imports(mtree).iter().any(|i| i.path.join(".") != "fortis.prelude" && i.members.as_ref().map_or(false, |m| m.iter().any(|x| x == "ignorable"))));
         for d in &all {
-            if ["head", "test", "property", "implement"].contains(&d.kind) {
+            if ["head", "test", "implement"].contains(&d.kind) || (library && d.kind == "property") {
                 if d.kind == "implement" {
                     // a package module loaded as a library keeps its blocks too, so its importers see them (D-132)
                     self.load_implement(d.node, module);
@@ -676,6 +894,9 @@ impl<'a> DeclChecker<'a> {
             decl.core_home = self.core_module(&nm);
         }
         decl.node = Some(node);
+        if kind == "class" && module == self.module_name {
+            decl.model_key = fortis_di::models::model_key(&self.file, node.tokens()[0], &nm);
+        }
         // the declaration's own type parameters are in its head (a direct child); a generic method's are its own
         if let Some(tp) = node.child_node("typeParams") {
             let first_is_head = node.kid(0).map_or(false, |c| c.is("funcHead"));
@@ -724,7 +945,9 @@ impl<'a> DeclChecker<'a> {
                     continue;
                 }
                 let ft = self.type_of(it.find("type"));
-                decl.obs_fields.insert(&ws[0], (ft, ws.last().unwrap().clone()));
+                // a field without `required:` is `required: all` (13, X-892)
+                let req = if ws.iter().any(|w| w == "required") { ws.last().unwrap().clone() } else { "all".to_string() };
+                decl.obs_fields.insert(&ws[0], (ft, req));
             }
         }
         if kind == "aspect" {
@@ -805,7 +1028,8 @@ impl<'a> DeclChecker<'a> {
                 if m.name() != "classMember" && m.name() != "enumMember" {
                     continue;
                 }
-                let exp = m.kids().iter().any(|c| c.text_is("export"));
+                // an enum's member is a class member wrapped in `enumMember`, whose own node holds its `export` (D-2028)
+                let exp = m.child_node("classMember").unwrap_or(m).kids().iter().any(|c| c.text_is("export"));
                 if let Some(v) = m.find("variant") {
                     if m.name() == "enumMember" {
                         let vt = v.direct_tokens();
@@ -841,6 +1065,9 @@ impl<'a> DeclChecker<'a> {
                             None => unknown("untyped const"),
                         };
                         decl.constants.insert(&ct[1].text, t);
+                        if exp {
+                            decl.exported_consts.insert(ct[1].text.clone());
+                        }
                         continue;
                     }
                 }
@@ -856,6 +1083,7 @@ impl<'a> DeclChecker<'a> {
                 if let Some(head) = m.find("methodHead") {
                     let mut sig = self.signature(head, exp, m.find("funcBody"));
                     sig.ignorable = ignorable_use(&m.child_nodes("aspectUse"));
+                    sig.aspects = m.find("classMember").unwrap_or(m).child_nodes("aspectUse");
                     if decl.methods.contains(&sig.name) || decl.fields.contains(&sig.name) || decl.constants.contains(&sig.name) {
                         let t0 = head.tokens()[0];
                         self.rec("E-TYP-070", format!("member `{}` of {nm} is declared twice", sig.name), "LANG-09-01", Some(t0), Self::typ_fields("one member", "two", &sig.name), "violated");
@@ -983,6 +1211,8 @@ impl<'a> DeclChecker<'a> {
                     }
                     i += 2;
                 } else if k.kind == Kind::Upper {
+                    let qualified = i >= 2 && kids[i - 1].tok().is_some_and(|t| t.text == ".");
+                    let lookup = if qualified { format!("{}.{}", kids[i - 2].tok().unwrap().text, k.text) } else { k.text.clone() };
                     let mut args = vec![];
                     if let Some(C::N(ta)) = kids.get(i + 1) {
                         if ta.name() == "typeArgs" {
@@ -990,8 +1220,10 @@ impl<'a> DeclChecker<'a> {
                             i += 1;
                         }
                     }
-                    let owner = self.pending_heads.get(&k.text).cloned().or_else(|| self.table.get(&k.text).cloned());
-                    let spelling = if let Some(owner) = owner.filter(|_| DERIVABLE.contains(&k.text.as_str())) { if is_standard(&owner.module) { k.text.clone() } else { format!("{} (not prelude)", k.text) } } else { k.text.clone() };
+                    let owner = self.pending_heads.get(&lookup).cloned().or_else(|| self.table.get(&lookup).cloned());
+                    let spelling = if qualified || (owner.is_some() && DERIVABLE.contains(&k.text.as_str())) {
+                        owner.filter(|d| is_standard(&d.module)).map_or_else(|| format!("{lookup} (not prelude)"), |d| d.name.clone())
+                    } else { k.text.clone() };
                     out.push((spelling, args));
                 }
             }
@@ -1070,9 +1302,9 @@ impl<'a> DeclChecker<'a> {
         let position = if matches!(&other, Type::Named(n) if !n.args.is_empty()) { let at = node.tokens()[0]; format!(":{}:{}", at.line, at.col) } else { String::new() };
         let synth = format!("convert:{direction}:{}{suffix}{position}", other.show());
         let sig = if direction == "to" {
-            Sig { name: synth, params: vec![], ret: other.clone(), receiver: Some(if owned { "owned self".into() } else { "self".into() }), modifiers, contracts: vec![], exported, node: Some(node), body, type_params: vec![], where_: vec![], linear: vec![], ignorable: None, failures: None }
+            Sig { name: synth, params: vec![], ret: other.clone(), receiver: Some(if owned { "owned self".into() } else { "self".into() }), modifiers, contracts: vec![], exported, node: Some(node), body, type_params: vec![], where_: vec![], linear: vec![], ignorable: None, failures: None, aspects: vec![] }
         } else {
-            Sig { name: synth, params: vec![(pname, other.clone(), if owned { "owned".into() } else { String::new() })], ret: named_of_decl(decl, vec![]), receiver: None, modifiers, contracts: vec![], exported, node: Some(node), body, type_params: vec![], where_: vec![], linear: vec![], ignorable: None, failures: None }
+            Sig { name: synth, params: vec![(pname, other.clone(), if owned { "owned".into() } else { String::new() })], ret: named_of_decl(decl, vec![]), receiver: None, modifiers, contracts: vec![], exported, node: Some(node), body, type_params: vec![], where_: vec![], linear: vec![], ignorable: None, failures: None, aspects: vec![] }
         };
         Convert { direction, other, fallible, owned, exported, sig, node, derived: false, legacy: false }
     }
@@ -1137,7 +1369,7 @@ impl<'a> DeclChecker<'a> {
             Some(wc) => self.linear_of(wc),
             None => vec![],
         };
-        let mut result = Sig { name: fname, params, ret, receiver, modifiers, contracts, exported, node: Some(head), body, type_params: tparams, where_, linear, ignorable: None, failures: self.failure_clause(sig.and_then(|s| s.child_node("failureClause"))) };
+        let mut result = Sig { name: fname, params, ret, receiver, modifiers, contracts, exported, node: Some(head), body, type_params: tparams, where_, linear, ignorable: None, failures: self.failure_clause(sig.and_then(|s| s.child_node("failureClause"))), aspects: vec![] };
         if !result.contracts.is_empty() {
             let module = if self.loading_module.is_empty() { &self.module_name } else { &self.loading_module };
             for modifier in self.claims(&result, Some(module)).0 {
@@ -1151,7 +1383,15 @@ impl<'a> DeclChecker<'a> {
         if let Some(t) = ta.find("type") {
             return self.type_of(Some(t));
         }
-        named(&format!("#{}", ta.direct_tokens()[0].text))
+        // an integer type argument (`Array[T, N]`): one type whatever the spelling (3.5, 6.2; X-731), so `0x10` is
+        // `16`; one beyond the stated maximum keeps its spelling for the record that refuses it (X-1183; D-1662)
+        let text = &ta.direct_tokens()[0].text;
+        let value = crate::literals::parse_int(text);
+        if (0..=crate::literals::MAX_CAPACITY).contains(&value) {
+            named(&format!("#{value}"))
+        } else {
+            named(&format!("#{text}"))
+        }
     }
 
     /// Convert a `type` node to a Type.
@@ -1174,11 +1414,28 @@ impl<'a> DeclChecker<'a> {
                 let words: Vec<String> = f.kids().iter().filter_map(|k| k.tok()).map(|t| t.text.clone()).collect();
                 if words.iter().any(|w| w == "dynamic") {
                     let tr = f.find("typeRef").unwrap();
-                    let inner = match self.named_of(tr) {
-                        Type::Named(n) => Type::Dynamic(n),
-                        Type::Refined { base, .. } => Type::Dynamic(base),
-                        other => other,
+                    let target = self.named_of(tr);
+                    // Judge the written target, before substitution or erasing a refinement.
+                    // Resolution also sees pending declaration heads during loading.
+                    let valid = match &target {
+                        Type::Named(n) => self.resolve_named(n, None).map_or(!self.loading_module.is_empty(), |d| d.kind == "interface"),
+                        _ => false,
                     };
+                    if !valid {
+                        let shown = format!("dynamic {}", target.show());
+                        self.rec("E-TYP-172", format!("`{}` is not an interface (9.5); name a dynamic-eligible interface", target.show()),
+                            "LANG-09-07", Some(f.tokens()[0]), Self::typ_fields("a dynamic-eligible interface", &shown, &shown), "violated");
+                        return unknown("invalid dynamic target");
+                    }
+                    let Type::Named(n) = target else { unreachable!("validated named target") };
+                    let inner = Type::Dynamic(n);
+                    if self.loading_module.is_empty() {
+                        let problems = self.dynamic_problems(&inner);
+                        for (code, rule, shown, why) in &problems {
+                            self.rec(code, why.clone(), rule, Some(f.tokens()[0]), Self::typ_fields("a dynamic-eligible interface whose bounds hold", shown, shown), "violated");
+                        }
+                        if !problems.is_empty() { return unknown("invalid dynamic target"); }
+                    }
                     return if words.iter().any(|w| w == "?") { optional(inner) } else { inner };
                 }
                 let mode = if words.iter().any(|w| w == "editable") { "editable" } else { "alias" };
@@ -1220,10 +1477,58 @@ impl<'a> DeclChecker<'a> {
     }
 
     pub fn type_of_ref(&mut self, tr: N<'a>) -> Type {
-        self.named_of(tr)
+        self.named_of_at(tr, false)
+    }
+
+    /// An associated call's or value's owner (`List.of(1)`), whose arguments it does not write are left to inference
+    /// (6.10); everywhere else a type is written whole.
+    pub fn receiver_type(&mut self, tr: N<'a>) -> Type {
+        self.named_of_at(tr, true)
+    }
+
+    /// The type parameters a type declaration takes: its loaded ones, or, for a head of a declaration this module has
+    /// not built yet (a forward reference), the ones its own head writes.
+    pub fn declared_params(d: &Decl<'a>) -> Vec<String> {
+        if !d.type_params.is_empty() {
+            return d.type_params.clone();
+        }
+        d.node.and_then(|n| n.child_node("typeParams")).map_or_else(Vec::new, |tp| tp.tokens().iter().filter(|t| t.kind == Kind::Upper).map(|t| t.text.clone()).collect())
+    }
+
+    /// A type is written with exactly the type arguments its declaration takes, at every depth, wherever a type is
+    /// written (6.10; D-2062, X-1319): a generic type written without all of them is E-TYP-160 naming the whole form,
+    /// since a type whose arguments are erased would be assignable both ways; a type written with more than its
+    /// declaration takes, a type that takes none included, is E-TYP-040. An associated call's owner leaves those it
+    /// does not write to inference (`List.of(1)`, `Array[Int].filled(0)`), its decoder excepted (`decoder_unwritten`),
+    /// and is refused only more than it takes. The arguments the type is read with: those its declaration takes, so
+    /// one record names the form. checker/decls.py's `written_arity`.
+    fn written_arity(&mut self, tr: N<'a>, d: Option<&Decl<'a>>, nm: &str, mut args: Vec<Type>, base_tok: &Token, receiver: bool) -> Vec<Type> {
+        const WRITTEN_TYPE_KINDS: &[&str] = &["class", "enum", "type", "interface", "error", "observation"];
+        let Some(d) = d.filter(|d| WRITTEN_TYPE_KINDS.contains(&d.kind.as_str())) else { return args };
+        let params = Self::declared_params(d);
+        if args.len() == params.len() || (receiver && args.len() < params.len()) {
+            return args;
+        }
+        let shown: String = tr.tokens().iter().filter(|t| t.kind != Kind::Nl).map(|t| if t.text == "," { ", ".to_string() } else { t.text.clone() }).collect();
+        let form = if params.is_empty() { nm.to_string() } else { format!("{nm}[{}]", params.join(", ")) };
+        if args.len() < params.len() {
+            self.rec("E-TYP-160", format!("`{shown}` leaves type arguments of {nm} unwritten: a type is written with all its type arguments, so write `{form}` with each one (6.10)"),
+                "LANG-06-11", Some(base_tok), Self::typ_fields(&form, "unwritten type arguments", &shown), "violated");
+        } else {
+            let takes = if params.is_empty() { "takes none".to_string() } else { format!("takes {}", params.len()) };
+            let plural = if args.len() == 1 { "" } else { "s" };
+            self.rec("E-TYP-040", format!("`{shown}` gives {nm} {} type argument{plural}; it {takes}: write `{form}` (6.10)", args.len()),
+                "LANG-06-01", Some(base_tok), Self::typ_fields(&form, &shown, &shown), "violated");
+            args.truncate(params.len());
+        }
+        args
     }
 
     pub fn named_of(&mut self, tr: N<'a>) -> Type {
+        self.named_of_at(tr, false)
+    }
+
+    fn named_of_at(&mut self, tr: N<'a>, receiver: bool) -> Type {
         let ts = tr.direct_tokens();
         let (nm, base_tok) = if ts[0].kind == Kind::Lower { (format!("{}.{}", ts[0].text, ts[2].text), ts[2]) } else { (ts[0].text.clone(), ts[0]) };
         let args: Vec<Type> = match tr.child_node("typeArgs") {
@@ -1234,6 +1539,14 @@ impl<'a> DeclChecker<'a> {
             if tr.child_node("refinement").is_some() {
                 let shown: String = tr.tokens().iter().map(|t| t.text.as_str()).collect();
                 self.rec("E-TYP-020", format!("`{shown}` is not a refinement of {nm}: a type parameter has no refinement"), "LANG-06-02", Some(base_tok), Self::typ_fields("a refinement 6.3 lists", &shown, &shown), "violated");
+            }
+            if !args.is_empty() && !receiver {
+                // a type parameter takes no type arguments: `T[String]` is not `T` with them dropped (6.10; X-1335); an
+                // associated call's owner `T[Int].create()` is E-TYP-170 already (X-180)
+                let shown: String = tr.tokens().iter().filter(|t| t.kind != Kind::Nl).map(|t| if t.text == "," { ", ".to_string() } else { t.text.clone() }).collect();
+                let plural = if args.len() == 1 { "" } else { "s" };
+                self.rec("E-TYP-040", format!("`{shown}` gives {nm} {} type argument{plural}; it takes none: write `{nm}` (6.10)", args.len()),
+                    "LANG-06-01", Some(base_tok), Self::typ_fields(&nm, &shown, &shown), "violated");
             }
             return Type::TypeParam(nm);
         }
@@ -1247,8 +1560,10 @@ impl<'a> DeclChecker<'a> {
         let own = head.as_ref().filter(|h| h.module == self.loading_module && table_d.as_ref().map_or(true, |d| d.module != self.loading_module)).cloned();
         // a program's own type (a newtype, a class) has no refinement (6.3, X-510)
         let declared = own.as_ref().or(table_d.as_ref()).or(head.as_ref()).map_or(false, |d| d.kind != "unknown" && !d.module.starts_with("fortis"));
-        let (canonical, pkg, origin) = if let Some(d) = own.or(table_d).or(head) {
-            (d.name.clone(), d.type_identity(), self.origin_of(&d))
+        let prelude_refinement = own.as_ref().or(table_d.as_ref()).or(head.as_ref()).is_some_and(|d| d.module == "fortis.prelude" && d.type_identity().is_empty());
+        let chosen = own.or(table_d).or(head);
+        let (canonical, pkg, origin) = if let Some(d) = &chosen {
+            (d.name.clone(), d.type_identity(), self.origin_of(d))
         } else {
             // the prelude names Supervisor before fortis.host is loaded. Only a core module being parsed may
             // take that module from the standard library; a user annotation that has not bound the name stays
@@ -1256,9 +1571,11 @@ impl<'a> DeclChecker<'a> {
             let origin = if nm.contains('.') || !self.loading_module.starts_with("fortis") { String::new() } else { self.core_module(&nm) };
             (nm.clone(), String::new(), origin)
         };
+        let refinement_name = if prelude_refinement { canonical.clone() } else { nm.clone() };
+        let args = self.written_arity(tr, chosen.as_deref(), &nm, args, base_tok, receiver);
         let n = NamedT { deferred: None, failures: None, name: canonical, args, package: pkg, origin };
         if let Some(r) = tr.child_node("refinement") {
-            if FLOAT_TYPES.contains(&nm.as_str()) {
+            if FLOAT_TYPES.contains(&refinement_name.as_str()) {
                 self.rec("E-TYP-020", format!("float refinement `{nm}<…>`"), "LANG-06-05", Some(base_tok), Self::typ_fields("an integer, text, byte or collection base", &nm, &nm), "violated");
                 return Type::Named(n);
             }
@@ -1270,10 +1587,10 @@ impl<'a> DeclChecker<'a> {
                 }
             }
             let (lo, hi, bound_why) = match rb.find("range") {
-                Some(rg) => self.range_of(rg, &nm),
+                Some(rg) => self.range_of(rg, &refinement_name),
                 None => (None, None, None),
             };
-            if let Some(why) = Self::refinement_why(&nm, &kind, lo, hi, bound_why, declared) {
+            if let Some(why) = Self::refinement_why(&refinement_name, &kind, lo, hi, bound_why, declared) {
                 // not a refinement of this base (6.3, X-510): the type is read as its base, so one record names the form
                 let shown: String = tr.tokens().iter().map(|t| if t.text == ":" || t.text == "," { format!("{} ", t.text) } else { t.text.clone() }).collect();
                 self.rec("E-TYP-020", format!("`{shown}` is not a refinement of {nm}: {why}"), "LANG-06-02", Some(base_tok), Self::typ_fields("a refinement 6.3 lists", &shown, &shown), "violated");
@@ -1580,12 +1897,13 @@ impl<'a> DeclChecker<'a> {
     /// The declaration is that module's own, so it carries the identity. A same-named declaration in the module
     /// being checked is not this one.
     pub fn decl_from_loaded(&self, name: &str, package: &str) -> Option<DeclRef<'a>> {
+        // the tables in the map's order and, in each, its declarations of the name in the table's order: the first
+        // that is a type of this identity, as a scan of every declaration of every table finds it (D-2261)
         let loaded = self.sess.loaded.borrow();
-        for table in loaded.values() {
-            for d in table.decls.values() {
-                if d.name == name && d.type_identity() == package && type_kind(&d.kind) {
-                    return Some(d.clone());
-                }
+        for (key, table) in loaded.iter() {
+            let names = self.sess.type_names_of(key, table);
+            if let Some(d) = names.get(name).and_then(|ds| ds.iter().find(|d| d.type_identity() == package)) {
+                return Some(d.clone());
             }
         }
         None
@@ -1677,7 +1995,37 @@ impl<'a> DeclChecker<'a> {
             }
         }
         drop(loading);
-        self.prelude_twin(name, module)
+        if let Some(d) = self.prelude_twin(name, module) {
+            return Some(d);
+        }
+        // last, the module's own table: only a type no loaded table and no prelude twin gives (D-1025)
+        let table = self.standard_table(module)?;
+        Self::pick_module(&table, name, module)
+    }
+
+    /// The declaration table of a standard-library module, built once per check when a type it declares is reached
+    /// only through another library module's signature: `fortis.runtime`'s `RunningServer.client()` returns
+    /// `fortis.http.client`'s `Client`, whose `get` returns that module's `Response`, in a program that imports only
+    /// `fortis.runtime`. The type names its module, so it resolves there, and its uses are checked (D-1025).
+    pub fn standard_table(&self, module: &str) -> Option<Rc<Table<'a>>> {
+        if !module.starts_with("fortis.") || module == self.module_name {
+            return None;
+        }
+        let lm = self.library().modules.get(module)?;
+        if lm.library.is_some() {
+            return None;
+        }
+        if let Some(t) = self.sess.standard_tables.borrow().get(module) {
+            return t.clone();
+        }
+        // a module reached again while it is built finds nothing more
+        self.sess.standard_tables.borrow_mut().insert(module.to_string(), None);
+        let mut sub = Self::new(self.sess, self.lib, &lm.path, module, &lm.package);
+        sub.entry_module = self.entry_module.clone();
+        sub.load(lm.tree(), true);
+        let table = Rc::new(sub.table);
+        self.sess.standard_tables.borrow_mut().insert(module.to_string(), Some(table.clone()));
+        Some(table)
     }
 
     /// The prelude declaration of a name whose one other standard home is `module`. Facts of that type still resolve
@@ -1765,9 +2113,19 @@ impl<'a> DeclChecker<'a> {
     }
 
     /// The table `d`'s field and alias types were written against: the finished table of its own module.
-    fn home_table(&self, d: &Decl<'a>) -> Table<'a> {
+    pub(crate) fn home_table(&self, d: &Decl<'a>) -> Table<'a> {
+        match self.home_in_session(d) {
+            Some(sub) => (*sub).clone(),
+            None => self.table.clone(),
+        }
+    }
+
+    /// `home_table`'s table when the session holds it (another module's, loaded or being loaded), shared rather than
+    /// copied: the session's tables are never changed once made, and a copy of one cost a walk over a type of another
+    /// module a fifth of a package check (D-2249). None when `home_table` is this checker's own table.
+    fn home_in_session(&self, d: &Decl<'a>) -> Option<Rc<Table<'a>>> {
         if d.module == self.module_name {
-            return self.table.clone();
+            return None;
         }
         {
             let loaded = self.sess.loaded.borrow();
@@ -1775,7 +2133,7 @@ impl<'a> DeclChecker<'a> {
                 if path == &d.module {
                     if let Some(hit) = sub.get(&d.name) {
                         if hit.type_identity() == d.type_identity() {
-                            return (**sub).clone();
+                            return Some(sub.clone());
                         }
                     }
                 }
@@ -1787,13 +2145,13 @@ impl<'a> DeclChecker<'a> {
                 if path == &d.module {
                     if let Some(hit) = sub.get(&d.name) {
                         if hit.type_identity() == d.type_identity() {
-                            return (**sub).clone();
+                            return Some(sub.clone());
                         }
                     }
                 }
             }
         }
-        self.table.clone()
+        None
     }
 
     fn fact_key(n: &NamedT, d: &Decl<'a>) -> (String, String) {
@@ -1814,7 +2172,10 @@ impl<'a> DeclChecker<'a> {
     /// module's table is copied out of the session.
     fn next_home<'b>(&self, d: &Decl<'a>, home: Option<&'b Table<'a>>) -> NextHome<'a, 'b> {
         if !d.type_identity().is_empty() && d.module != self.module_name {
-            return NextHome::Owned(self.home_table(d));
+            return match self.home_in_session(d) {
+                Some(sub) => NextHome::Shared(sub),
+                None => NextHome::Owned(self.table.clone()),
+            };
         }
         if d.type_identity().is_empty() {
             if let Some(h) = home {
@@ -1906,12 +2267,15 @@ impl<'a> DeclChecker<'a> {
             Type::Record(fs) => fs.iter().any(|(_, x)| self.has_drop_seen(x, seen)),
             Type::Refined { base, .. } => self.has_drop_seen(&base.as_type(), seen),
             Type::Named(n) => {
-                if n.package.is_empty() && ["Future", "Task", "Failure", "Scope", "Weak", "Supervisor", "ListCursor", "Secret"].contains(&n.name.as_str()) {
+                if n.package.is_empty() && (["Failure", "Scope", "Supervisor"].contains(&n.name.as_str()) || owns_nothing(&n.name)) {
                     return false;
                 }
-                // `Outcome[T]` owns its success value: discarding one destroys that value (7.9). A failure does not.
-                if n.package.is_empty() && ["List", "Array", "Map", "OrderedMap", "Set", "FixedList", "FixedMap", "Shared", "Mutex", "Outcome"].contains(&n.name.as_str()) {
-                    return n.args.iter().filter(|a| !matches!(a, Type::Named(x) if x.name.starts_with('#'))).any(|a| self.has_drop_seen(a, seen));
+                // an owning container destroys the values at its owned type arguments: `Outcome[T]` its success value
+                // (a failure is not destroyed), `VariantMap[E, V]` its values (7.9). The one list (D-2000).
+                if n.package.is_empty() {
+                    if let Some(owned) = owned_arguments(&n.name) {
+                        return owned.iter().filter_map(|i| n.args.get(*i)).any(|a| self.has_drop_seen(a, seen));
+                    }
                 }
                 if n.package.is_empty() && is_trivial_builtin(&n.name) {
                     return false;
@@ -1936,6 +2300,56 @@ impl<'a> DeclChecker<'a> {
             }
             _ => false,
         }
+    }
+
+    /// Whether `copy` of a value of `t` allocates (6.11, C.3): a fixed collection copies inline, so only its elements
+    /// can allocate, and so does any structure around one, an optional, a tuple, a record, a class, an enum or a
+    /// newtype, which every backend holds inline; a recursive type (a boxed payload) and every other type that is not
+    /// trivial allocate (X-1176; D-1666). checker/decls.py's `copy_allocates`.
+    pub fn copy_allocates(&self, t: &Type) -> bool {
+        self.copy_allocates_seen(t, &mut Vec::new())
+    }
+    fn copy_allocates_seen(&self, t: &Type, seen: &mut Vec<(String, String)>) -> bool {
+        let t = match t {
+            Type::Loan { inner, .. } => inner.as_ref(),
+            other => other,
+        };
+        match t {
+            Type::Refined { base, .. } => return self.copy_allocates_seen(&base.as_type(), seen),
+            Type::Optional(i) => return self.copy_allocates_seen(i, seen),
+            Type::Tuple(items) => return items.iter().any(|x| self.copy_allocates_seen(x, seen)),
+            Type::Record(fs) => return fs.iter().any(|(_, x)| self.copy_allocates_seen(x, seen)),
+            _ => {}
+        }
+        if let Type::Named(n) = t {
+            if self.is_core_type(t) && matches!(n.name.as_str(), "FixedList" | "FixedMap") {
+                return n.args[..n.args.len().saturating_sub(1)].iter().any(|a| self.copy_allocates_seen(a, seen));
+            }
+        }
+        if self.is_trivial(t) {
+            return false;
+        }
+        if let Type::Named(n) = t {
+            if let Some(d) = self.resolve_named(n, None) {
+                if !is_standard(&d.module) {
+                    let key = Self::fact_key(n, &d);
+                    if seen.contains(&key) {
+                        return true;
+                    }
+                    seen.push(key);
+                    let m: BTreeMap<String, Type> = d.type_params.iter().cloned().zip(n.args.iter().cloned()).collect();
+                    let r = match d.kind.as_str() {
+                        "type" => d.alias.as_ref().map_or(true, |a| self.copy_allocates_seen(&self.subst(a, &m), seen)),
+                        "enum" => d.variants.values().any(|v| v.iter().any(|(_, ft)| self.copy_allocates_seen(&self.subst(ft, &m), seen))),
+                        "class" => d.fields.values().any(|(ft, _, _)| self.copy_allocates_seen(&self.subst(ft, &m), seen)),
+                        _ => true,
+                    };
+                    seen.pop();
+                    return r;
+                }
+            }
+        }
+        true
     }
 
     pub fn is_copyable(&self, t: &Type) -> bool {
@@ -1978,6 +2392,8 @@ impl<'a> DeclChecker<'a> {
                     "class" => {
                         if (d.type_identity().is_empty() && d.name == "Capabilities") || self.implements_core_authority(&d) {
                             false
+                        } else if d.name == "VariantMap" && is_standard(&d.module) {
+                            false // 6.11 lists no `VariantMap` among the copyable types (X-1173)
                         } else {
                             d.fields.values().all(|(ft, _, _)| self.is_copyable_seen(ft, seen, nxt))
                         }
@@ -2035,15 +2451,26 @@ impl<'a> DeclChecker<'a> {
         }
     }
 
+    /// Whether a generic declaration's type arguments are judged by the 6.12 rule: a user class, enum or type, and every
+    /// standard one but the intrinsic containers, the linear builtins and the cursors, whose signatures declare what
+    /// they do with a linear value. The sharing types hold their value for several owners or under a lock and never
+    /// hand it back to be consumed, so their `T` is not `T: linear` (6.12, 12.7; X-868, D-977). One predicate for a type
+    /// written anywhere and for the owner of a member a call or a function value names (D-2010).
+    pub fn judges_linear_arguments(d: &Decl) -> bool {
+        if !matches!(d.kind.as_str(), "class" | "enum" | "type") {
+            return false;
+        }
+        let n = d.name.as_str();
+        let intrinsic = is_standard(&d.module) && (COPYABLE_CONTAINERS.contains(&n) || NOT_COPYABLE.contains(&n) || LINEAR_BUILTINS.contains(&n) || ["Iterator", "Consumer", "ListCursor", "MapCursor", "SetCursor"].contains(&n)) && !SHARING_TYPES.contains(&n);
+        !intrinsic
+    }
+
     pub fn linear_instantiations(&self, t: &Type, linear: &BTreeSet<String>) -> Vec<(String, String, String)> {
         let mut out = Vec::new();
         match t {
             Type::Named(n) => {
                 if let Some(d) = self.resolve_named(n, None) {
-                    // the sharing types hold their value for several owners or under a lock and never hand it back to
-                    // be consumed, so their `T` is not `T: linear` (6.12, 12.7; X-868, D-977)
-                    let intrinsic = is_standard(&d.module) && (COPYABLE_CONTAINERS.contains(&n.name.as_str()) || NOT_COPYABLE.contains(&n.name.as_str()) || LINEAR_BUILTINS.contains(&n.name.as_str()) || ["Iterator", "Consumer", "ListCursor", "MapCursor", "SetCursor"].contains(&n.name.as_str())) && !SHARING_TYPES.contains(&n.name.as_str());
-                    if matches!(d.kind.as_str(), "class" | "enum" | "type") && !intrinsic {
+                    if Self::judges_linear_arguments(&d) {
                         for (tp, arg) in d.type_params.iter().zip(&n.args) {
                             if !d.linear.contains(tp) && self.is_linear_with(arg, linear) {
                                 out.push((n.show(), tp.clone(), arg.show()));
@@ -2068,15 +2495,20 @@ impl<'a> DeclChecker<'a> {
 
     pub fn check_linear_instantiation(&mut self, t: &Type, linear: &BTreeSet<String>, tok: &Token) {
         for (instance, tp, arg) in self.linear_instantiations(t, linear) {
-            let sharing = instance.split('[').next().is_some_and(|n| SHARING_TYPES.contains(&n));
-            let msg = if sharing {
-                format!("{instance} cannot hold the linear type {arg}: a shared or mutex-held value is never handed back to be consumed, so a linear one would be lost; consume it first, or share a value that is not linear (6.12, 12.7; X-868)")
-            } else {
-                format!("{instance} cannot be instantiated with the linear type {arg} for `{tp}` without declaring `{tp}: linear` (6.12)")
-            };
-            self.rec("E-OBL-003", msg, "LANG-10-02", Some(tok),
-                Json::obj([("obligation_origin", Json::str(format!("{}:{}", tok.line, tok.col))), ("unconsumed_path", Json::str(tp))]), "violated");
+            self.linear_instantiation_record(&instance, &tp, &arg, tok);
         }
+    }
+
+    /// E-OBL-003 for one type argument the 6.12 rule refuses: `instance` fixes `tp` at the linear type `arg`.
+    pub fn linear_instantiation_record(&mut self, instance: &str, tp: &str, arg: &str, tok: &Token) {
+        let sharing = instance.split('[').next().is_some_and(|n| SHARING_TYPES.contains(&n));
+        let msg = if sharing {
+            format!("{instance} cannot hold the linear type {arg}: a shared or mutex-held value is never handed back to be consumed, so a linear one would be lost; consume it first, or share a value that is not linear (6.12, 12.7; X-868)")
+        } else {
+            format!("{instance} cannot be instantiated with the linear type {arg} for `{tp}` without declaring `{tp}: linear` (6.12)")
+        };
+        self.rec("E-OBL-003", msg, "LANG-10-02", Some(tok),
+            Json::obj([("obligation_origin", Json::str(format!("{}:{}", tok.line, tok.col))), ("unconsumed_path", Json::str(tp))]), "violated");
     }
 
     // ---- implementation lookups --------------------------------------------------
@@ -2183,7 +2615,12 @@ impl<'a> DeclChecker<'a> {
                     return true;
                 }
                 let Some(d) = self.resolve_named(n, home) else { return false };
+                if d.module == "fortis.security" && d.name == "PasswordHash" && d.type_identity().is_empty() && ["Displayable", "Encodable", "Decodable", "Codec"].contains(&iface) { return false; }
                 if ["Encodable", "Decodable", "Codec", "Default"].contains(&iface) && self.implements_core_authority(&d) { return false; }
+                // 6.10: nothing that holds a secret, an authority, a closure... is encodable, however it implements it
+                if ["Encodable", "Decodable", "Codec"].contains(&iface) && (d.kind == "class" || d.kind == "enum") && self.off_the_wire_seen(t, &mut Vec::new(), home).is_some() {
+                    return false;
+                }
                 let key = (Self::fact_key(n, &d).0, n.name.clone(), iface.to_string());
                 if seen.contains(&key) {
                     return false;
@@ -2204,7 +2641,7 @@ impl<'a> DeclChecker<'a> {
                     } else if self.block_implements(n, iface) {
                         true
                     } else if let Some(id) = &idecl {
-                        if id.kind == "interface" && id.methods.is_empty() && id.constants.is_empty() && !id.requires.is_empty() {
+                        if id.kind == "interface" && id.methods.is_empty() && id.constants.is_empty() && !id.requires.is_empty() && !(id.module == "fortis.data" && id.name == "Connection" && id.type_identity().is_empty()) {
                             id.requires.iter().all(|r| self.implements_seen(t, &r.interface_key(), seen, home))
                         } else {
                             false
@@ -2222,8 +2659,76 @@ impl<'a> DeclChecker<'a> {
         }
     }
 
+    /// The first type inside `t`, at any depth, that is never encoded or decoded (6.10, 13; D-1130): a `Secret[T]`, an
+    /// authority, a loan or view, a closure, a `dynamic` value, a future, a task, a lock or another core type that is not
+    /// Encodable. It looks through fields, payloads, newtypes, optionals, tuples, records and containers, and a
+    /// hand-written `encode` or `decode` changes nothing: the value's fields are what goes on the wire.
+    pub fn off_the_wire(&self, t: &Type) -> Option<Type> {
+        self.off_the_wire_seen(t, &mut Vec::new(), None)
+    }
+    fn off_the_wire_seen(&self, t: &Type, seen: &mut Vec<(String, String)>, home: Option<&Table<'a>>) -> Option<Type> {
+        match t {
+            Type::Loan { .. } | Type::Fn { .. } | Type::Dynamic(_) => Some(t.clone()),
+            Type::Refined { base, .. } => self.off_the_wire_seen(&base.as_type(), seen, home),
+            Type::Optional(i) => self.off_the_wire_seen(i, seen, home),
+            Type::Tuple(items) => items.iter().find_map(|x| self.off_the_wire_seen(x, seen, home)),
+            Type::Record(fs) => fs.iter().find_map(|(_, x)| self.off_the_wire_seen(x, seen, home)),
+            Type::Named(n) => {
+                if n.package.is_empty() && NOT_ENCODABLE.contains(&n.name.as_str()) {
+                    return Some(t.clone());
+                }
+                let d = self.resolve_named(n, home);
+                if d.as_ref().is_none_or(|d| d.module == "fortis" || d.module.starts_with("fortis.")) && n.package.is_empty() && COPYABLE_CONTAINERS.contains(&n.name.as_str()) {
+                    return n.args.iter().filter(|a| !matches!(a, Type::Named(x) if x.name.starts_with('#'))).find_map(|a| self.off_the_wire_seen(a, seen, home));
+                }
+                let d = d?;
+                if d.module == "fortis.security" && d.name == "PasswordHash" && d.type_identity().is_empty() { return Some(t.clone()); }
+                if d.kind == "class" && self.implements_core_authority(&d) {
+                    return Some(t.clone());
+                }
+                let key = Self::fact_key(n, &d);
+                if seen.contains(&key) {
+                    return None;
+                }
+                seen.push(key);
+                let next = self.next_home(&d, home);
+                let nxt = next.get();
+                let r = match d.kind.as_str() {
+                    "type" => d.alias.as_ref().and_then(|a| self.off_the_wire_seen(a, seen, nxt)),
+                    "class" | "enum" => {
+                        let sub: BTreeMap<String, Type> = d.type_params.iter().cloned().zip(n.args.iter().cloned()).collect();
+                        d.fields.values().map(|(f, _, _)| f).chain(d.variants.values().flat_map(|v| v.iter().map(|(_, f)| f)))
+                            .find_map(|f| self.off_the_wire_seen(&self.subst(f, &sub), seen, nxt))
+                    }
+                    _ => None,
+                };
+                seen.pop();
+                r
+            }
+            _ => None,
+        }
+    }
+
     pub fn is_shareable(&self, t: &Type) -> bool {
         self.is_shareable_seen(t, &mut Vec::new(), None)
+    }
+
+    /// DQ6 (X-889, X-894): `dynamic I` is Shareable exactly when `I` requires `Shareable`, itself or through an interface
+    /// it requires. Every implementation of such an interface is Shareable (checked where it implements it, 9.5), so the
+    /// class behind the value, unknown at the crossing, is too.
+    fn requires_shareable(&self, iface: &NamedT, seen: &mut Vec<String>, home: Option<&Table<'a>>) -> bool {
+        let key = iface.interface_key();
+        if key == "Shareable" {
+            return true;
+        }
+        let Some(d) = self.resolve_named(iface, home) else { return false };
+        if d.kind != "interface" || seen.contains(&key) {
+            return false;
+        }
+        seen.push(key);
+        let next = self.next_home(&d, home);
+        let nxt = next.get();
+        d.requires.iter().any(|r| self.requires_shareable(r, seen, nxt))
     }
     fn is_shareable_seen(&self, t: &Type, seen: &mut Vec<(String, String)>, home: Option<&Table<'a>>) -> bool {
         if self.is_trivial_seen(t, seen, Some(home.unwrap_or(&self.table))) {
@@ -2231,7 +2736,8 @@ impl<'a> DeclChecker<'a> {
         }
         match t {
             Type::TypeParam(n) => self.tparam_bounds.get(n).map_or(false, |b| b.contains("Shareable")),
-            Type::Loan { .. } | Type::Dynamic(_) | Type::Unknown(_) => false,
+            Type::Dynamic(i) => self.requires_shareable(i, &mut Vec::new(), home),
+            Type::Loan { .. } | Type::Unknown(_) => false,
             Type::Optional(i) => self.is_shareable_seen(i, seen, home),
             Type::Refined { base, .. } => self.is_shareable_seen(&base.as_type(), seen, home),
             Type::Named(n) => {
@@ -2263,9 +2769,10 @@ impl<'a> DeclChecker<'a> {
                     "class" => {
                         if d.lifetime.is_some() {
                             false
-                        } else if self.implements_core_authority(&d) {
-                            true
+                        } else if d.module == "fortis.data" && ["Db", "Tx"].contains(&d.name.as_str()) && self.std_module_name(&d.module) {
+                            false // one activation's connection, unlike Database (X-970)
                         } else {
+                            // Authority never hides a thread-bound field (D-1180).
                             d.fields.values().all(|(ft, _, _)| self.is_shareable_seen(ft, seen, nxt))
                         }
                     }
@@ -2355,10 +2862,10 @@ impl<'a> DeclChecker<'a> {
         // checked from the standard library's own sources (the shipped library/ or its reference copy), not from a
         // package that merely names itself `fortis.*`
         let root = fortis_names::library::repo_root();
-        let file = std::fs::canonicalize(root.join(&self.file)).unwrap_or_else(|_| root.join(&self.file));
+        let file = canonical(root.join(&self.file)).unwrap_or_else(|_| root.join(&self.file));
         [root.join("library"), root.join("reference").join("library")]
             .iter()
-            .any(|d| std::fs::canonicalize(d).map_or(false, |d| file.starts_with(d)))
+            .any(|d| canonical(d).map_or(false, |d| file.starts_with(d)))
     }
 
     /// An implementation block's members are functions too: none may be `trusted` outside the standard packages (D-146).
@@ -2426,6 +2933,19 @@ impl<'a> DeclChecker<'a> {
     }
 
     pub fn implements_core_authority(&self, d: &Decl<'a>) -> bool {
+        self.implements_core_authority_seen(d, &mut BTreeSet::new())
+    }
+
+    fn implements_core_authority_seen(&self, d: &Decl<'a>, seen: &mut BTreeSet<(String, String)>) -> bool {
+        if !seen.insert((d.module.clone(), d.name.clone())) { return false; }
+        if d.kind == "interface" {
+            for requirement in &d.requires {
+                if requirement.interface_key() == "Authority" { return true; }
+                if let Some(parent) = self.resolve_type(&requirement.as_type(), None) {
+                    if self.implements_core_authority_seen(&parent, seen) { return true; }
+                }
+            }
+        }
         if d.implements.iter().any(|i| i.interface_key() == "Authority") { return true; }
         let Type::Named(target) = named_of_decl(d, vec![]) else { return false };
         self.table.implement_blocks.iter().any(|(i, tt, _, _)| i.interface_key() == "Authority" && tt == &target && tt.origin == target.origin)
@@ -2607,11 +3127,48 @@ impl<'a> DeclChecker<'a> {
         fn walk(dc: &DeclChecker<'_>, x: &Type, bounds: &BTreeMap<String, BTreeSet<String>>, unfixed: bool, out: &mut Vec<(String, String, String)>) {
             match x {
                 Type::Named(n) => {
-                    if ["Set", "Map"].contains(&n.name.as_str()) && !n.args.is_empty() && dc.resolve_named(n, None).as_ref().map_or(true, |d| d.module == "fortis" || d.module.starts_with("fortis.")) {
+                    if matches!(n.name.as_str(), "Array" | "FixedList" | "FixedMap") && n.args.len() >= 2 && dc.is_core_type(x) {
+                        // the capacity is an integer literal from 0 to MAX_CAPACITY (6.2; X-1183): never a type, never
+                        // a type parameter outside the standard library's own declarations, never larger (D-1662, D-1663)
+                        let capacity = n.args.last().unwrap();
+                        let problem = match capacity {
+                            Type::Unknown(_) => None,
+                            Type::TypeParam(_) if is_standard(&dc.module_name) => None,
+                            Type::TypeParam(_) => Some(CAPACITY_PARAM),
+                            Type::Named(c) if c.name.starts_with('#') => {
+                                let v = crate::literals::capacity_value(capacity);
+                                if v.map_or(false, |v| (0..=crate::literals::MAX_CAPACITY).contains(&v)) { None } else { Some(CAPACITY_RANGE) }
+                            }
+                            _ => Some(CAPACITY_TYPE),
+                        };
+                        if let Some(p) = problem {
+                            let item = (x.show(), capacity.show(), p.to_string());
+                            if !out.contains(&item) {
+                                out.push(item);
+                            }
+                        }
+                    }
+                    if ["Set", "Map", "FixedMap"].contains(&n.name.as_str()) && !n.args.is_empty() && dc.resolve_named(n, None).as_ref().map_or(true, |d| d.module == "fortis" || d.module.starts_with("fortis.")) {
                         let key = &n.args[0];
-                        if !["Hashable", "Equatable"].iter().all(|i| holds(dc, key, i, bounds, unfixed, &[], None)) {
+                        let required: &[&str] = if n.name == "FixedMap" { &["Equatable"] } else { &["Hashable", "Equatable"] };
+                        if !required.iter().all(|i| holds(dc, key, i, bounds, unfixed, &[], None)) {
                             let shown = diagnostic_types(&[x, key, &named("Hashable"), &named("Equatable")]);
-                            let item = (shown[0].clone(), shown[1].clone(), format!("{} and {}", shown[2], shown[3]));
+                            let item = (shown[0].clone(), shown[1].clone(), if n.name == "FixedMap" { "Equatable".into() } else { format!("{} and {}", shown[2], shown[3]) });
+                            if !out.contains(&item) { out.push(item); }
+                        }
+                    }
+                    // an `OrderedMap`'s key implements Comparable, as the bound of `OrderedMap.default` asks (6.7; X-1174)
+                    if n.name == "OrderedMap" && !n.args.is_empty() && dc.resolve_named(n, None).as_ref().map_or(true, |d| d.module == "fortis" || d.module.starts_with("fortis.")) {
+                        let key = &n.args[0];
+                        let ok = match key {
+                            Type::Unknown(_) => true,
+                            Type::TypeParam(p) => (unfixed && !dc.type_params.contains(p)) || bounds.get(p).map_or(false, |bs| bs.iter().any(|b| grants(dc, b, "Comparable", &[]))),
+                            Type::Tuple(_) | Type::Record(_) => false,
+                            _ => dc.proves_interface(key, "Comparable"),
+                        };
+                        if !ok {
+                            let shown = diagnostic_types(&[x, key, &named("Comparable")]);
+                            let item = (shown[0].clone(), shown[1].clone(), shown[2].clone());
                             if !out.contains(&item) { out.push(item); }
                         }
                     }
@@ -2636,7 +3193,12 @@ impl<'a> DeclChecker<'a> {
 
     pub fn check_keys(&mut self, t: &Type, tok: &Token, bounds: Option<&BTreeMap<String, BTreeSet<String>>>, unfixed: bool) {
         for (container, key, required) in self.key_problems(t, bounds.unwrap_or(&self.tparam_bounds), unfixed) {
-            self.rec("E-TYP-090", format!("{container} needs a key that implements {required}; {key} does not (6.7)"), "LANG-06-06", Some(tok), Self::typ_fields(&required, &key, &container), "violated");
+            let msg = match capacity_problem(&required) {
+                Some(why) => format!("the capacity of {container} is an integer literal from 0 to {}; {key} {why} (6.2)", crate::literals::MAX_CAPACITY),
+                None => format!("{container} needs a key that implements {required}; {key} does not (6.7)"),
+            };
+            let expected = if capacity_problem(&required).is_some() { format!("an integer literal from 0 to {}", crate::literals::MAX_CAPACITY) } else { required.clone() };
+            self.rec("E-TYP-090", msg, "LANG-06-06", Some(tok), Self::typ_fields(&expected, &key, &container), "violated");
         }
     }
 
@@ -2646,26 +3208,27 @@ impl<'a> DeclChecker<'a> {
             match x {
                 Type::Dynamic(i) => {
                     let d = dc.resolve_named(i, None);
-                    if let Some(d) = d {
-                        if d.kind == "interface" {
-                            if let Some(why) = dc.dynamic_ineligible(&d) {
-                                out.push(("E-TYP-172", "LANG-09-07", x.show(), format!("`{}` is not dynamic-eligible: {why} (9.5); take the value as a type parameter bounded by {}", i.name, i.name)));
+                    if let Some(d) = d.filter(|d| d.kind == "interface") {
+                        if let Some(why) = dc.dynamic_ineligible(&d) {
+                            out.push(("E-TYP-172", "LANG-09-07", x.show(), format!("`{}` is not dynamic-eligible: {why} (9.5); take the value as a type parameter bounded by {}", i.name, i.name)));
+                        }
+                        let sub: BTreeMap<String, Type> = d.type_params.iter().cloned().zip(i.args.iter().cloned()).collect();
+                        for (tp, bound) in d.where_.iter() {
+                            let Some(arg) = sub.get(tp) else { continue };
+                            if matches!(arg, Type::TypeParam(_) | Type::Unknown(_)) {
+                                continue;
                             }
-                            let sub: BTreeMap<String, Type> = d.type_params.iter().cloned().zip(i.args.iter().cloned()).collect();
-                            for (tp, bound) in d.where_.iter() {
-                                let Some(arg) = sub.get(tp) else { continue };
-                                if matches!(arg, Type::TypeParam(_) | Type::Unknown(_)) {
-                                    continue;
-                                }
-                                if !dc.implements(arg, &bound.interface_key()) {
-                                    let displays = diagnostic_types(&[x, &Type::Named(bound.clone()), arg]);
-                                    out.push(("E-TYP-090", "LANG-06-10", displays[0].clone(), format!("`{}` needs `{tp}` to implement {}; {} does not (9.5)", displays[0].clone(), displays[1], displays[2])));
-                                }
+                            if !dc.implements(arg, &bound.interface_key()) {
+                                let displays = diagnostic_types(&[x, &Type::Named(bound.clone()), arg]);
+                                out.push(("E-TYP-090", "LANG-06-10", displays[0].clone(), format!("`{}` needs `{tp}` to implement {}; {} does not (9.5)", displays[0].clone(), displays[1], displays[2])));
                             }
                         }
+                    } else {
+                        out.push(("E-TYP-172", "LANG-09-07", x.show(), format!("`{}` is not an interface (9.5); name a dynamic-eligible interface", i.show())));
                     }
                     i.args.iter().for_each(|a| walk(dc, a, out));
                 }
+                Type::Refined { base, .. } => base.args.iter().for_each(|a| walk(dc, a, out)),
                 Type::Named(n) => n.args.iter().for_each(|a| walk(dc, a, out)),
                 Type::Optional(i) | Type::Loan { inner: i, .. } => walk(dc, i, out),
                 Type::Tuple(items) => items.iter().for_each(|i| walk(dc, i, out)),
@@ -2724,6 +3287,12 @@ impl<'a> DeclChecker<'a> {
         for (ft, _, _) in d.fields.values() { self.check_keys(ft, &tok, Some(&bounds), false); }
         for payload in d.variants.values() { for (_, ft) in payload { self.check_keys(ft, &tok, Some(&bounds), false); } }
         if let Some(a) = &d.alias { self.check_keys(a, &tok, Some(&bounds), false); }
+        // Constraint heads are interfaces; their nested dynamic types are still judged.
+        for bound in d.implements.iter().chain(d.requires.iter()).chain(d.where_.iter().map(|(_, b)| b)) {
+            for (code, rule, shown, why) in self.dynamic_problems(&bound.as_type()) {
+                self.rec(code, why, rule, Some(&tok), Self::typ_fields("a dynamic-eligible interface whose bounds hold", &shown, &shown), "violated");
+            }
+        }
         let mut items: Vec<(Type, String, Token)> = Vec::new();
         if let Some(alias) = &d.alias { items.push((alias.clone(), format!("type of {}", d.name), tok.clone())); }
         for (fname, (ft, _, _)) in d.fields.iter() {
@@ -2744,6 +3313,11 @@ impl<'a> DeclChecker<'a> {
             let at = sig.node.map(|n| n.tokens()[0].clone()).unwrap_or_else(|| tok.clone());
             let mut sb = bounds.clone();
             for (tp, b) in &sig.where_ { sb.entry(tp.clone()).or_default().insert(b.interface_key()); }
+            for (_, bound) in &sig.where_ {
+                for (code, rule, shown, why) in self.dynamic_problems(&bound.as_type()) {
+                    self.rec(code, why, rule, Some(&at), Self::typ_fields("a dynamic-eligible interface whose bounds hold", &shown, &shown), "violated");
+                }
+            }
             for (_, pt, _) in &sig.params { self.check_keys(pt, &at, Some(&sb), false); }
             self.check_keys(&sig.ret, &at, Some(&sb), false);
             for (pn, pt, _) in &sig.params {
@@ -2780,17 +3354,17 @@ impl<'a> DeclChecker<'a> {
 
     /// Whether `derive Default` can build a field of this type that has no initialiser (6.10; D-242): a type with a
     /// default that every backend builds. A type parameter has none, since a class has no `where` clause to require
-    /// one; nor have the prelude's `Array`, `FixedList`, `FixedMap` and `OrderedMap`, known by their declaration and
-    /// not their spelling, so a user's class named `Array` is judged as itself. A newtype is unfolded to its
-    /// representation, at any depth. Elsewhere `implements` keeps treating a type parameter as implementing every
+    /// one; nor have the prelude's `Array` and `OrderedMap`, known by their declaration and not their spelling, so a
+    /// user's class named `Array` is judged as itself. A newtype is unfolded to its representation, at any depth. Elsewhere `implements` keeps treating a type parameter as implementing every
     /// interface.
     fn derivable_default(&self, t: &Type) -> bool {
         self.derivable_default_seen(t, &mut Vec::new(), None)
     }
 
     fn derivable_default_seen(&self, t: &Type, seen: &mut Vec<(String, String)>, home: Option<&Table<'a>>) -> bool {
-        // the prelude's containers whose default no backend builds yet (6.10; D-242, X-345)
-        const NO_DEFAULT_CONTAINERS: &[&str] = &["Array", "FixedList", "FixedMap", "OrderedMap"];
+        // the prelude's containers whose default no backend builds yet (6.10; D-242, X-345); a `FixedList` or
+        // `FixedMap` is empty at its type's capacity (X-1178; D-1653)
+        const NO_DEFAULT_CONTAINERS: &[&str] = &["Array", "OrderedMap"];
         match t {
             Type::TypeParam(_) => return false,
             Type::Refined { base, lo, hi, .. } => {
@@ -2868,6 +3442,21 @@ impl<'a> DeclChecker<'a> {
         }
         path.pop();
         found
+    }
+
+    fn check_canonical_codec_members(&mut self, d: &Decl<'a>, methods: &OMap<Sig<'a>>, tok: &Token, iface: Option<&NamedT>) {
+        // Core codec operations cannot be replaced by authored members (6.10; D-1211).
+        let self_t = named_of_decl(d, d.type_params.iter().map(|p| Type::TypeParam(p.clone())).collect());
+        let mut traits: BTreeSet<String> = d.derives.iter().map(|(n, _)| n.clone())
+            .chain(d.implements.iter().map(|i| i.interface_key())).collect();
+        if let Some(iface) = iface { traits.insert(iface.interface_key()); }
+        for (member, iface) in [("fromBytes", "Decodable"), ("fromText", "Decodable"),
+                                ("toBytes", "Encodable"), ("toText", "Encodable")] {
+            if methods.contains(member) && (traits.contains(iface) || traits.contains("Codec") || self.implements(&self_t, iface)) {
+                self.rec("E-MIX-001", format!("{} declares `{member}`, which the core codec provides and cannot be overridden", d.name),
+                    "LANG-09-04", Some(tok), Self::typ_fields("one source of the member", "canonical and declared", member), "violated");
+            }
+        }
     }
 
     fn check_type_decl(&mut self, d: &DeclRef<'a>) {
@@ -2969,7 +3558,7 @@ impl<'a> DeclChecker<'a> {
                     for (fname, (ft, exported, _)) in d.fields.iter() {
                         if !exported {
                             self.rec("E-TYP-090", format!("derive {need}: field `{fname}` is not exported"), "LANG-06-07", Some(&tok), Self::typ_fields("every field exported", &format!("private {fname}"), fname), "violated");
-                        } else if !self.encodable(ft) {
+                        } else if !self.encodable(ft) && !self.model_codec_allowed(&tok,ft) {
                             let displays = diagnostic_types(&[&ft, &named(need)]);
                             self.rec("E-TYP-090", format!("derive {expected}: field `{fname}: {}` is not {expected}", displays[0], expected = displays[1]), "LANG-06-07", Some(&tok), Self::typ_fields(&displays[1], &displays[0], fname), "violated");
                         }
@@ -2990,7 +3579,14 @@ impl<'a> DeclChecker<'a> {
                         }
                     }
                     for (fname, ft) in all {
-                        if !self.implements(&ft, need) {
+                        let part = if STRUCTURAL_REFUSED.contains(&need) { structural_part(&ft) } else { None };
+                        if let Some(part) = part {
+                            // tuples and anonymous records do not satisfy interfaces (6.9), so a derivation that needs
+                            // the field to implement one is refused; Codec is the deliberate exception (X-916; D-943)
+                            let displays = diagnostic_types(&[&ft, &named(need)]);
+                            let what = if matches!(part, Type::Tuple(_)) { "a tuple" } else { "an anonymous record" };
+                            self.rec("E-TYP-090", format!("derive {expected}: field `{fname}: {}` holds {what}, and tuples and anonymous records do not implement interfaces (6.9); give the field a class type", displays[0], expected = displays[1]), "LANG-06-07", Some(&tok), Self::typ_fields(&displays[1], &displays[0], &fname), "violated");
+                        } else if !self.implements(&ft, need) {
                             let displays = diagnostic_types(&[&ft, &named(need)]);
                             self.rec("E-TYP-090", format!("derive {expected}: field `{fname}: {}` does not implement {expected}", displays[0], expected = displays[1]), "LANG-06-07", Some(&tok), Self::typ_fields(&displays[1], &displays[0], &fname), "violated");
                         }
@@ -3003,19 +3599,19 @@ impl<'a> DeclChecker<'a> {
                 }
             }
         }
-        for iface in d.implements.clone() {
-            // a mixin's method may satisfy an interface member (9.6): the class's own methods first, then its mixins'
-            let mut members: OMap<Sig<'a>> = d.methods.clone();
-            for mx in &d.mixins {
-                if let Some(md) = self.resolve_named(mx, None).filter(|md| md.kind == "mixin") {
-                    for (mname, msig) in md.methods.iter() {
-                        if !mname.starts_with("requires:") && !members.contains(mname) {
-                            members.insert(mname, msig.clone());
-                        }
+        let mut codec_members = d.methods.clone();
+        for mx in &d.mixins {
+            if let Some(md) = self.resolve_named(mx, None).filter(|md| md.kind == "mixin") {
+                for (name, sig) in md.methods.iter() {
+                    if !name.starts_with("requires:") && !codec_members.contains(name) {
+                        codec_members.insert(name, sig.clone());
                     }
                 }
             }
-            self.check_implements(d, &iface, &members, &tok);
+        }
+        self.check_canonical_codec_members(d, &codec_members, &tok, None);
+        for iface in d.implements.clone() {
+            self.check_implements(d, &iface, &codec_members, &tok);
         }
         let mut provided: BTreeMap<String, String> = BTreeMap::new();
         for mx in &d.mixins {
@@ -3067,6 +3663,28 @@ impl<'a> DeclChecker<'a> {
             out.extend(builtin_members(&iface.interface_key()).iter().map(|s| s.to_string()));
         }
         out
+    }
+
+    /// Generated model codecs handle payload-free enums and the password PHC storage form. Permission
+    /// belongs to authenticated emitted lines, never to a user-visible interface implementation.
+    pub fn model_codec_allowed(&self,tok:&Token,t:&Type)->bool {
+        if !fortis_di::models::codec_line_allowed(&self.file,tok) { return false; }
+        if self.model_codec_enum(t,None,&mut Vec::new()) { return true; }
+        // Only authenticated generated storage calls may use the PHC codec.
+        self.off_the_wire(t).and_then(|t|self.resolve_type(&t,None)).is_some_and(|d|
+            d.module == "fortis.security" && d.name == "PasswordHash" && d.type_identity().is_empty())
+    }
+    fn model_codec_enum(&self,t:&Type,home:Option<&Table<'a>>,seen:&mut Vec<(String,String)>)->bool{
+        match t {
+            Type::Optional(inner)=>return self.model_codec_enum(inner,home,seen),
+            Type::Refined{base,..}=>return self.model_codec_enum(&base.as_type(),home,seen),
+            _=>{},
+        }
+        let Some(d)=self.resolve_type(t,home)else{return false};
+        let id=(d.module.clone(),d.name.clone());if seen.contains(&id){return false;}
+        if d.kind=="enum"{return !d.variants.is_empty()&&d.type_params.is_empty()&&d.variants.values().all(|p|p.is_empty());}
+        if d.kind=="type"{if let Some(alias)=&d.alias{seen.push(id);let next=self.next_home(&d,home);return self.model_codec_enum(alias,next.get(),seen);}}
+        false
     }
 
     pub fn encodable(&self, t: &Type) -> bool {
@@ -3150,6 +3768,9 @@ impl<'a> DeclChecker<'a> {
             return;
         }
         let self_t = named_of_decl(d, d.type_params.iter().map(|p| Type::TypeParam(p.clone())).collect());
+        if idecl.module == "fortis.prelude" && idecl.name == "Shareable" && !self.is_shareable(&self_t) {
+            self.rec("E-TYP-080", format!("{} implements Shareable but is not structurally Shareable", d.name), "LANG-09-03", Some(tok), Self::typ_fields("Shareable", &d.name, &d.name), "violated");
+        }
         for (mname, isig) in idecl.methods.iter() {
             let have = match methods.get(mname) {
                 Some(h) => h.clone(),
@@ -3385,6 +4006,11 @@ impl<'a> DeclChecker<'a> {
                 Type::Named(NamedT { deferred: n.deferred.clone(), failures: n.failures.clone(), name: n.name.clone(), args: n.args.iter().map(|a| self.subst(a, m)).collect(), package: n.package.clone(), origin: n.origin.clone() })
             }
             Type::TypeParam(n) => m.get(n).cloned().unwrap_or_else(|| t.clone()),
+            Type::Dynamic(n) => Type::Dynamic(NamedT { args: n.args.iter().map(|a| self.subst(a, m)).collect(), ..n.clone() }),
+            Type::Refined { base, lo, hi, kind } => Type::Refined {
+                base: NamedT { args: base.args.iter().map(|a| self.subst(a, m)).collect(), ..base.clone() },
+                lo: *lo, hi: *hi, kind: kind.clone(),
+            },
             Type::Optional(i) => optional(self.subst(i, m)),
             Type::Loan { inner, mode, origin } => Type::Loan { inner: Box::new(self.subst(inner, m)), mode: mode.clone(), origin: origin.clone() },
             Type::Tuple(items) => Type::Tuple(items.iter().map(|x| self.subst(x, m)).collect()),
@@ -3965,6 +4591,7 @@ impl<'a> DeclChecker<'a> {
                             methods.insert(&n, sig);
                         }
                     }
+                    self.check_canonical_codec_members(&tdecl, &methods, &tok, Some(&iface));
                     self.check_implements(&tdecl, &iface, &methods, &tok);
                 }
             }
@@ -4009,4 +4636,94 @@ pub fn return_compatible(iface_t: &Type, impl_t: &Type) -> bool {
 /// The name token of an `@ignorable` application among a declaration's aspect uses (5.5, 11.8; X-345).
 pub fn ignorable_use<'a>(uses: &[N<'a>]) -> Option<&'a Token> {
     uses.iter().filter_map(|u| u.direct_tokens().get(1).copied()).find(|t| t.text == "ignorable")
+}
+
+#[cfg(test)]
+mod home_tests {
+    use super::*;
+
+    /// `decl_from_loaded` as it scanned before D-2261: every declaration of every loaded table, in order.
+    fn scanned<'a>(dc: &DeclChecker<'a>, name: &str, package: &str) -> Option<DeclRef<'a>> {
+        let loaded = dc.sess.loaded.borrow();
+        for table in loaded.values() {
+            for d in table.decls.values() {
+                if d.name == name && d.type_identity() == package && type_kind(&d.kind) {
+                    return Some(d.clone());
+                }
+            }
+        }
+        None
+    }
+
+    /// D-2261: the indexed lookup finds the declaration the scan finds (the same one, by identity) for every name and
+    /// identity the loaded tables hold, a name no table holds and the core identity, over a package and the two it
+    /// imports types from; and again after the session replaces a table.
+    #[test]
+    fn indexed_loaded_lookup_equals_the_scan() {
+        let root = fortis_names::library::repo_root();
+        let mut ps = fortis_names::resolve::PackageSet::load(&root.join("conformance/packages/acme.app"), &root.join("conformance/packages")).unwrap();
+        assert!(ps.run().is_empty());
+        let mut compared = 0;
+        let (_, _) = crate::check::check_package_set_typed(&ps, |ty, _, _, _| {
+            let dc = &ty.dc;
+            let mut asked: Vec<(String, String)> = vec![("NoSuchType".into(), String::new())];
+            for table in dc.sess.loaded.borrow().values() {
+                for d in table.decls.values() {
+                    asked.push((d.name.clone(), d.type_identity()));
+                    asked.push((d.name.clone(), String::new()));
+                }
+            }
+            for round in 0..2 {
+                for (name, package) in &asked {
+                    let (a, b) = (dc.decl_from_loaded(name, package), scanned(dc, name, package));
+                    assert!(a.as_ref().map(Rc::as_ptr) == b.as_ref().map(Rc::as_ptr), "{name} {package}");
+                    compared += 1;
+                }
+                if round == 0 {
+                    // a replaced table (as module_context publishes the current one) is read again
+                    let key = dc.sess.loaded.borrow().keys().next().cloned();
+                    if let Some(k) = key {
+                        let t = dc.sess.loaded.borrow()[&k].clone();
+                        dc.sess.loaded.borrow_mut().insert(k, Rc::new((*t).clone()));
+                    }
+                }
+            }
+        });
+        assert!(compared > 0);
+    }
+
+    fn same<'a>(a: &Table<'a>, b: &Table<'a>) -> bool {
+        a.decls.iter().count() == b.decls.iter().count()
+            && a.decls.iter().zip(b.decls.iter()).all(|((ka, da), (kb, db))| ka == kb && Rc::ptr_eq(da, db))
+            && a.implement_blocks.len() == b.implement_blocks.len()
+            && a.other_implement_targets.len() == b.other_implement_targets.len()
+    }
+
+    /// D-2249: the walk over another module's type reads the session's own table for that module, the table whose
+    /// copy `home_table` gives (the same declarations, by identity); a declaration whose module the session holds no
+    /// table for keeps a copy of this checker's table, as before. Over a package and the two packages it imports types
+    /// from (conformance/packages/acme.app), small enough for the debug test run.
+    #[test]
+    fn another_modules_home_is_the_sessions_table() {
+        let root = fortis_names::library::repo_root();
+        let mut ps = fortis_names::resolve::PackageSet::load(&root.join("conformance/packages/acme.app"), &root.join("conformance/packages")).unwrap();
+        assert!(ps.run().is_empty());
+        let mut shared = 0;
+        let (_, _) = crate::check::check_package_set_typed(&ps, |ty, _, _, _| {
+            let dc = &ty.dc;
+            let decls: Vec<DeclRef> = dc.table.decls.iter().map(|(_, d)| d.clone()).collect();
+            for d in decls.iter().filter(|d| d.module != dc.module_name && !d.type_identity().is_empty()) {
+                let copy = dc.home_table(d);
+                match dc.next_home(d, None) {
+                    NextHome::Shared(t) => {
+                        assert!(same(&t, &copy), "{}", d.name);
+                        shared += 1;
+                    }
+                    NextHome::Owned(t) => assert!(same(&t, &dc.table) && same(&copy, &dc.table), "{}", d.name),
+                    _ => panic!("{}: another module's declaration has a home", d.name),
+                }
+            }
+        });
+        assert!(shared > 0);
+    }
 }

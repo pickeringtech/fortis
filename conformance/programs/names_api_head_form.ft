@@ -1,0 +1,13 @@
+// reject: E-SYN-000 (at the marked line)
+// covers: PROG-PRD-14
+// X-1344: a later version's API contracts declaration (PROG-PRD-15) will be recognised by its position, a module's
+// top-level statement beginning with `api`, optionally after `export`, followed by a name and `{`. No Language 1.x
+// form begins that way, and both checkers reject it, so adding the declaration breaks no program.
+import fortis.host { Console }
+
+api Orders {      // reject: E-SYN-000 — no 1.x declaration begins with `api`
+}
+
+func main(console: Console) {
+  console.print("unreached")
+}

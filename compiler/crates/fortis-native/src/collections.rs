@@ -9,15 +9,18 @@ use std::hash::Hash;
 use crate::failure::{Dyn, Failure, Outcome};
 use crate::show::Show;
 
+/// Each key is held once, in `entries`, so it is destroyed once: the index maps a key's hash to the positions of the
+/// keys with that hash, not to a second copy of the key, whose drop would run the key's `cleanup` again (D-1001).
 #[derive(Clone, Debug)]
 pub struct OrderedMap<K: Hash + Eq + Clone, V> {
-    index: HashMap<K, usize, FastState>,
+    index: HashMap<u64, Vec<usize>, FastState>,
+    state: FastState,
     entries: Vec<(K, V)>,
 }
 
 impl<K: Hash + Eq + Clone, V> Default for OrderedMap<K, V> {
     fn default() -> Self {
-        OrderedMap { index: HashMap::default(), entries: Vec::new() }
+        OrderedMap { index: HashMap::default(), state: FastState::default(), entries: Vec::new() }
     }
 }
 
@@ -26,24 +29,36 @@ impl<K: Hash + Eq + Clone, V> OrderedMap<K, V> {
     pub fn new() -> Self {
         Self::default()
     }
+    /// The position of the entry whose key equals `k`, by any borrowed form of the key.
+    #[inline]
+    fn position<Q: ?Sized + Hash + Eq>(&self, k: &Q) -> Option<usize>
+    where
+        K: std::borrow::Borrow<Q>,
+    {
+        use std::hash::BuildHasher;
+        let h = self.state.hash_one(k);
+        self.index.get(&h)?.iter().copied().find(|&i| std::borrow::Borrow::<Q>::borrow(&self.entries[i].0) == k)
+    }
     /// Lookup by any borrowed form of the key (`map.get("apple")` for a `String` key).
     #[inline]
     pub fn get<Q: ?Sized + Hash + Eq>(&self, k: &Q) -> Option<&V>
     where
         K: std::borrow::Borrow<Q>,
     {
-        self.index.get(k).map(|i| &self.entries[*i].1)
+        self.position(k).map(|i| &self.entries[i].1)
     }
-    /// Insert or replace; replacing keeps the first insertion's position (the old value is dropped).
+    /// Insert or replace; replacing keeps the first insertion's key and position (the old value and the new key are
+    /// dropped).
     #[inline]
     pub fn set(&mut self, k: K, v: V) {
-        use std::collections::hash_map::Entry;
-        let n = self.entries.len();
-        match self.index.entry(k) {
-            Entry::Occupied(e) => self.entries[*e.get()].1 = v,
-            Entry::Vacant(e) => {
-                self.entries.push((e.key().clone(), v));
-                e.insert(n);
+        use std::hash::BuildHasher;
+        match self.position::<K>(&k) {
+            Some(i) => self.entries[i].1 = v,
+            None => {
+                let h = self.state.hash_one(&k);
+                let n = self.entries.len();
+                self.entries.push((k, v));
+                self.index.entry(h).or_default().push(n);
             }
         }
     }
@@ -53,7 +68,7 @@ impl<K: Hash + Eq + Clone, V> OrderedMap<K, V> {
     where
         K: std::borrow::Borrow<Q>,
     {
-        self.index.contains_key(k)
+        self.position(k).is_some()
     }
     /// `remove`: the value of the entry, now the caller's, or null when there is none. The entries after it keep
     /// their order and move up one place, so the cost is O(n) in them (6.7).
@@ -61,11 +76,19 @@ impl<K: Hash + Eq + Clone, V> OrderedMap<K, V> {
     where
         K: std::borrow::Borrow<Q>,
     {
-        let at = self.index.remove(k)?;
+        use std::hash::BuildHasher;
+        let at = self.position(k)?;
+        let h = self.state.hash_one(&self.entries[at].0);
+        if let Some(bucket) = self.index.get_mut(&h) {
+            bucket.retain(|&i| i != at);
+            if bucket.is_empty() {
+                self.index.remove(&h);
+            }
+        }
         let (_, v) = self.entries.remove(at);
-        for (later, (key, _)) in self.entries.iter().enumerate().skip(at) {
-            if let Some(slot) = self.index.get_mut::<K>(key) {
-                *slot = later;
+        for bucket in self.index.values_mut() {
+            for i in bucket.iter_mut().filter(|i| **i > at) {
+                *i -= 1;
             }
         }
         Some(v)
@@ -212,18 +235,69 @@ pub fn count<T>(xs: &[T]) -> i64 {
 /// The length of `a` and `b` joined, checked against `Int.MAX` before anything is copied (D-160).
 #[inline]
 pub fn joined_len<T>(a: &[T], b: &[T]) -> usize {
-    match a.len().checked_add(b.len()) {
+    joined_count(a.len(), b.len())
+}
+
+/// `joined_len` for two lengths: a list's and a view's, which need not be a slice (X-1176).
+#[inline]
+pub fn joined_count(a: usize, b: usize) -> usize {
+    match a.checked_add(b) {
         Some(n) if n <= i64::MAX as usize => n,
         _ => crate::defect("out_of_memory"),
     }
 }
 
-/// `xs[i]` with a proved index: a defect when the proof was wrong.
+/// `xs[i]` with a proved index. Were the proof wrong, the program stops with the dynamic check the interpreter and the
+/// VM give (`index 5 out of range 0..2 (proof-required)`, exit 2), never a Rust panic or a different stop (D-1880).
 #[inline]
 pub fn index<T: Clone>(xs: &[T], i: i64) -> T {
-    match xs.get(i as usize) {
-        Some(x) if i >= 0 => x.clone(),
-        _ => crate::defect("index_out_of_range"),
+    match usize::try_from(i).ok().and_then(|u| xs.get(u)) {
+        Some(x) => x.clone(),
+        None => out_of_range(i, xs.len()),
+    }
+}
+
+/// `xs[i]` lent to a read parameter: a loan of the element's place, checked as `index` is, never a copy that no source
+/// `copy` asks for, so an element of any type is lent, a type parameter's included (X-1323; D-2098).
+#[inline]
+pub fn element<T>(xs: &[T], i: i64) -> &T {
+    match usize::try_from(i).ok().and_then(|u| xs.get(u)) {
+        Some(x) => x,
+        None => out_of_range(i, xs.len()),
+    }
+}
+
+/// The stop of an index the checkers proved in range when the proof was wrong: the interpreter's and the VM's dynamic
+/// check, word for word (D-1880).
+#[cold]
+pub fn out_of_range(i: i64, len: usize) -> ! {
+    crate::dynamic(&format!("index {i} out of range 0..{len} (proof-required)"))
+}
+
+/// The index of a place, `xs[0] = v` or `a.set(i, v)` on an `Array` (7.2, 6.7): checked like a read, so an index the
+/// checkers proved wrongly stops with the dynamic check, as on the interpreter and the VM, never a Rust panic
+/// (D-1880). Rust still chooses `Index` or `IndexMut` from the use.
+#[derive(Clone, Copy, Debug)]
+pub struct Slot(pub i64);
+
+impl<T> std::ops::Index<Slot> for Vec<T> {
+    type Output = T;
+    #[inline]
+    fn index(&self, s: Slot) -> &T {
+        match usize::try_from(s.0).ok().and_then(|u| self.get(u)) {
+            Some(x) => x,
+            None => out_of_range(s.0, self.len()),
+        }
+    }
+}
+impl<T> std::ops::IndexMut<Slot> for Vec<T> {
+    #[inline]
+    fn index_mut(&mut self, s: Slot) -> &mut T {
+        let len = self.len();
+        match usize::try_from(s.0).ok().and_then(|u| self.get_mut(u)) {
+            Some(x) => x,
+            None => out_of_range(s.0, len),
+        }
     }
 }
 
@@ -271,17 +345,47 @@ impl<'a, T> Iterator for Cursor<'a, T> {
 /// `Outcome.collect(xs)`: every success, or the first failure.
 #[inline]
 pub fn collect<T>(items: Vec<Outcome<T>>) -> Outcome<Vec<T>> {
-    let mut out = Vec::with_capacity(items.len());
-    for it in items {
-        out.push(it?);
+    // the first failure is the result; every other element is destroyed here, in index order, before the failure
+    // reaches a handler, as on the interpreter and the VM (7.9, 10.7; D-1682)
+    let Some(first) = items.iter().position(|it| it.is_err()) else {
+        return Ok(items.into_iter().filter_map(|it| it.ok()).collect());
+    };
+    let mut failure = None;
+    for (i, it) in items.into_iter().enumerate() {
+        match it {
+            Err(f) if i == first => failure = Some(f),
+            other => drop(other),
+        }
     }
-    Ok(out)
+    Err(failure.expect("the first failure"))
 }
 
 #[cfg(test)]
 mod tests {
+    /// 7.9, 10.7 (D-1682): a failing `collect` returns its first failure and destroys every other element in the call,
+    /// in index order; a succeeding one keeps the order of its successes.
+    #[test]
+    fn collect_destroys_the_rest_in_index_order() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+        struct Noisy(i64, Rc<RefCell<Vec<i64>>>);
+        impl Drop for Noisy {
+            fn drop(&mut self) {
+                self.1.borrow_mut().push(self.0);
+            }
+        }
+        let log = Rc::new(RefCell::new(vec![]));
+        let n = |i| Ok(Noisy(i, log.clone()));
+        let items: Vec<crate::Outcome<Noisy>> = vec![n(1), Err(crate::Failure::new("a.first", "")), n(3), Err(crate::Failure::new("a.second", "")), n(5)];
+        let got = super::collect(items);
+        assert_eq!(*log.borrow(), vec![1, 3, 5]);
+        assert_eq!(got.err().map(|f| f.code.to_string()), Some("a.first".to_string()));
+        let all = super::collect(vec![n(7), n(8)]).ok().unwrap();
+        assert_eq!(all.iter().map(|x| x.0).collect::<Vec<_>>(), vec![7, 8]);
+    }
+
     /// D-160: a zero-sized collection longer than `Int.MAX` has no `Int` count. `count` stops the program with the
-    /// out-of-memory defect (exit 101 and a `defect` record) instead of returning a negative count. The defect exits the
+    /// out-of-memory defect (exit 3 and a `defect` record; D-59.2) instead of returning a negative count. The defect exits the
     /// process, so the check runs in a child process.
     #[test]
     fn count_past_int_max_is_a_defect() {
@@ -306,7 +410,7 @@ mod tests {
         let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         assert!(!text.contains("CHILD-RETURNED"), "count returned for a length past Int.MAX: {text}");
         assert!(text.contains("out_of_memory"), "no out-of-memory defect record: {text}");
-        assert_eq!(out.status.code(), Some(101), "{text}");
+        assert_eq!(out.status.code(), Some(3), "{text}");
     }
 
     /// D-160: the joined length of two collections is checked against `Int.MAX` before anything is built.
@@ -314,6 +418,8 @@ mod tests {
     fn joined_len_within_int_max() {
         let a: Vec<()> = vec![(); 3];
         assert_eq!(super::joined_len(&a, &a), 6);
+        assert_eq!(super::joined_count(3, 0), 3);
+        assert_eq!(super::joined_count(i64::MAX as usize - 1, 1), i64::MAX as usize);
     }
 
     fn map(entries: &[(i64, i64)]) -> super::OrderedMap<i64, i64> {
@@ -343,6 +449,55 @@ mod tests {
         assert!(set(&[1, 2, 3]) == set(&[3, 1, 2]));
         assert!(set(&[1, 2]) != set(&[1, 3]));
         assert!(set(&[]) != set(&[1]));
+    }
+
+    /// D-1001: a key is held once, so it is dropped once: on removal, on a rejected duplicate, and with the map.
+    #[test]
+    fn each_key_is_dropped_once() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        #[derive(Clone, Debug)]
+        struct Key(i64, Rc<Cell<i64>>);
+        impl PartialEq for Key {
+            fn eq(&self, o: &Self) -> bool {
+                self.0 == o.0
+            }
+        }
+        impl Eq for Key {}
+        impl std::hash::Hash for Key {
+            fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+                self.0.hash(h)
+            }
+        }
+        impl Drop for Key {
+            fn drop(&mut self) {
+                self.1.set(self.1.get() + 1);
+            }
+        }
+        let drops = Rc::new(Cell::new(0));
+        {
+            let mut s = super::OrderedSet::new();
+            assert!(s.add(Key(1, drops.clone())));
+            assert!(s.add(Key(2, drops.clone())));
+            assert!(!s.add(Key(1, drops.clone()))); // the rejected duplicate is dropped once, here
+            assert_eq!(drops.get(), 1);
+            assert!(s.remove(&Key(2, drops.clone()))); // the probe and the removed key
+            assert_eq!(drops.get(), 3);
+            assert!(s.contains(&Key(1, drops.clone())));
+            assert_eq!(drops.get(), 4);
+        }
+        assert_eq!(drops.get(), 5); // the one key left, with the set
+        let mut m = super::OrderedMap::new();
+        for i in 0..50 {
+            m.set(i, i * 10);
+        }
+        for i in (0..50).step_by(3) {
+            assert_eq!(m.remove(&i), Some(i * 10));
+        }
+        for i in 0..50 {
+            assert_eq!(m.get(&i).copied(), if i % 3 == 0 { None } else { Some(i * 10) });
+        }
+        assert_eq!(m.iter().map(|(k, _)| *k).collect::<Vec<_>>(), (0..50).filter(|i| i % 3 != 0).collect::<Vec<_>>());
     }
 
     /// D-945: a map shows `{key: value, …}` and a set `{item, …}` in first-insertion order (X-850).

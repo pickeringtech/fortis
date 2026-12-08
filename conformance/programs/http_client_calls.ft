@@ -1,0 +1,77 @@
+// accept
+// covers: PLAT-08-04
+// v0.3 R6 (Platform 4.6, 8.3; X-940): a client a `Network` builds sends real requests, over HTTP and HTTPS, with
+// its limits on, and every backend prints the same lines. tests/cases/http/client_programs.json runs it against the
+// scripted server (tests/python/http_kit/scripted_server.py), whose listeners' URLs and test authority the harness
+// writes in place of the three constants below, on the interpreter, the VM and natively.
+import fortis.host { Console, Network }
+import fortis.http.client { Client, Header, Response }
+
+const plain: String = "http://scripted.invalid"
+const secure: String = "https://scripted.invalid"
+const authority: String = "no authority"
+
+func summary(r: Response) String => "${r.status} ${r.header("content-type") ?? "-"} ${r.body}"
+
+try func fetched(client: Client, target: StringView) String {
+  let r = client.get(target) or fail
+  return summary(r)
+}
+
+try func posted(client: Client, target: StringView, json: StringView) String {
+  let r = client.post(target, json) or fail
+  return summary(r)
+}
+
+try func sent(client: Client, target: StringView) String {
+  let r = client.send("PUT", target, List.of(Header.of("X-Order", "7"), Header.of("Authorization", "Bearer t")), "{}") or fail
+  return "${r.status} ${r.headers.count()} ${r.text()}"
+}
+
+try func trusting(client: Client, pem: StringView) Client {
+  return client.trusting(pem) or fail
+}
+
+recovers func get(console: Console, label: StringView, client: Client, target: StringView) {
+  let text = fetched(client, target) catch e {
+    recover "${e.code}"
+  }
+  console.print("${label}: ${text}")
+}
+
+recovers func main(network: Network, console: Console) {
+  let client = Client.create(network)
+  get(console, "echo", client, "${plain}/echo?q=1#f")
+  get(console, "missing", client, "${plain}/status/404")
+  get(console, "redirected", client, "${plain}/redirect/302/2")
+  get(console, "chunked", client, "${plain}/chunked")
+  get(console, "untrusted", client, "${secure}/echo")
+  get(console, "refused", client, "ftp://example.invalid/")
+  let posted303 = posted(client, "${plain}/redirect/303/1", "{\"k\":1}") catch e {
+    recover "${e.code}"
+  }
+  console.print("post 303: ${posted303}")
+  let put = sent(client, "${plain}/redirect/307/1") catch e {
+    recover "${e.code}"
+  }
+  console.print("put 307: ${put}")
+  get(console, "small", client.withMaxBody(10), "${plain}/big/11")
+  get(console, "quick", client.withTimeout(Duration.milliseconds(300)), "${plain}/slow")
+  get(console, "no redirects", client.withMaxRedirects(0), "${plain}/redirect/302/1")
+  get(console, "two redirects", client.withMaxRedirects(2), "${plain}/redirect/302/3")
+  let bad = trusting(client, "not a certificate") catch e {
+    console.print("trusting: ${e.code}")
+    recover client.withMaxRedirects(0)
+  }
+  get(console, "after a bad authority", bad, "${secure}/echo")
+  let good = trusting(client, authority) catch e {
+    console.print("trusting: ${e.code}")
+    recover client.withMaxRedirects(0)
+  }
+  get(console, "secure", good, "${secure}/echo")
+  get(console, "downgrade", good, "${secure}/redirect-insecure")
+  // a chunk size near 2^64 stops at the limit, never wraps past it (D-1129); a URL's host names no IPv6 zone
+  get(console, "wrapped", client.withMaxBody(1024), "${plain}/chunked-wrap")
+  get(console, "zone", client, "http://[::1%lo]/")
+  get(console, "encoded zone", client, "http://[fe80::1%25eth0]:9/")
+}

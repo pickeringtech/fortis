@@ -1,0 +1,40 @@
+// execute: recovered -1
+// requires: runtime
+// records: ordered
+// reports: task-lifecycle:state=not_started|log:message=kept
+// covers: LANG-07-07, LANG-12-03, LANG-12-05
+// D-2094 (7.9, 12.3; X-1321): `b` captures a value whose class has a cleanup and never starts, because `a` fails
+// first; its scope consumes the capture, whose cleanup logs once. Natively such work runs on the scheduler's thread,
+// so the cleanup runs where the task is consumed, never inside a speculative run on the pool that is dropped.
+import fortis.host { Console, FileSystem, Path }
+class Res {
+  label: String
+  cleanup(editable self) { log.info(self.label) }
+}
+try func slowFail(fs: FileSystem) Int {
+  let p = Path.parse("pool.txt") or fail
+  let mut i = 0
+  while i < 40 {
+    fs.writeAll(p, "step ${i}") or fail
+    discard fs.readText(p) or fail
+    i = i + 1
+  }
+  return "x" as Int or fail
+}
+async try func run(fs: owned FileSystem) Int {
+  scope tasks {
+    let a = tasks.launchBlocking(fn once[move fs]() Outcome[Int] => slowFail(fs))
+    let kept = Res(label: "kept")
+    let b = tasks.launchBlocking(fn once[move kept]() Int {
+      log.info("ran early")
+      return kept.label.scalarCount()
+    })
+    let x = await a or fail
+    let y = await b
+    return Int.saturatingAdd(x, y)
+  }
+}
+async recovers func main(fs: FileSystem, console: Console) {
+  let n = await run(move fs) or recover -1
+  console.print("recovered ${n}")
+}

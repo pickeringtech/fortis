@@ -1,0 +1,7 @@
+// reject: E-TYP-040
+import acme.billing.invoices { Invoice }
+import acme.util { Helper }
+func take(owner: Helper) {}
+export func mismatch(invoice: Invoice) {
+  take(invoice.owner)
+}

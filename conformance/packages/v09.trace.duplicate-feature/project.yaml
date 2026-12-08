@@ -1,0 +1,8 @@
+schema: fortis.project/v1
+name: v09.trace.duplicate_feature
+version: 1.0.0
+entry: main
+specs: [specs]
+features:
+  checkout: { spec: specs/a.md, modules: [main] }
+  checkout: { spec: specs/b.md, modules: [main] }

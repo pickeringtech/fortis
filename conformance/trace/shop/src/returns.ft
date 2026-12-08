@@ -1,0 +1,3 @@
+// The refund for a returned line, in pence.
+// implements SHOP-RET-01
+export pure func refund(pence: Int) Int => pence

@@ -1,0 +1,18 @@
+// execute: 1
+// requires: runtime
+import fortis.host { Console }
+async func later() Int => 1
+aspect tick() {
+  before { checkpoint() }
+  after(result: Int) { checkpoint() }
+}
+@tick
+async func probe() Int {
+  defer { checkpoint() }
+  let x = later()
+  return await x
+}
+async func main(console: Console) {
+  let n = await probe()
+  console.print("${n}")
+}

@@ -1,0 +1,17 @@
+// execute: 3
+// requires: runtime
+// covers: LANG-11-03
+// D-1509: a binding whose initialiser is the lambda literal itself, parenthesised or not, keeps the literal's
+// inferred summary, so a non-allocating closure is called inside a `noalloc` function.
+import fortis.host { Console }
+noalloc func direct() Int {
+  let f = fn once() Int => 1
+  return move f()
+}
+noalloc func grouped() Int {
+  let g = (fn once() Int => 2)
+  return move g()
+}
+func main(console: Console) {
+  console.print("${Int.wrappingAdd(direct(), grouped())}")
+}

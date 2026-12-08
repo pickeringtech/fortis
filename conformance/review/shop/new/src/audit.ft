@@ -1,0 +1,9 @@
+import fortis.host { Console }
+import shop.domain { Order }
+
+// Writes an order's lines to the console.
+export func audit(console: Console, order: Order) {
+  for line in order.lines {
+    console.print("line ${line}")
+  }
+}

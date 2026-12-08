@@ -1,0 +1,26 @@
+// execute: "2262-04-11T23:47:16.854775807Z"|codec.invalid|"1677-09-21T00:12:43.145224192Z"|codec.invalid|codec.invalid|codec.invalid|"1970-01-01T00:00:00Z"
+// requires: runtime
+// covers: LANG-06-10
+// 6.10 (v1.0 review round 1; D-2135): a `Timestamp` is a signed 64-bit count of nanoseconds, so decoded text naming an
+// instant outside that range, after 2262-04-11T23:47:16.854775807Z or before 1677-09-21T00:12:43.145224192Z, is
+// `codec.invalid` ("timestamp out of range") on every backend, as in the binary form. The VM and native code wrapped
+// it to another date (9999-12-31 read as 1816-03-30), and the interpreter kept a count no other backend can hold.
+import fortis.host { Console }
+
+recovers func show(console: Console, text: String) {
+  let t = Timestamp.fromText(text) catch failed {
+    console.print(failed.code)
+    return
+  }
+  console.print(t.toText())
+}
+
+recovers func main(console: Console) {
+  show(console, "\"2262-04-11T23:47:16.854775807Z\"")
+  show(console, "\"2262-04-11T23:47:16.854775808Z\"")
+  show(console, "\"1677-09-21T00:12:43.145224192Z\"")
+  show(console, "\"1677-09-21T00:12:43.145224191Z\"")
+  show(console, "\"9999-12-31T23:59:59Z\"")
+  show(console, "\"0001-01-01T00:00:00Z\"")
+  show(console, "\"1970-01-01T00:00:00Z\"")
+}

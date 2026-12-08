@@ -1,0 +1,12 @@
+// execute: 4 4
+// requires: runtime
+// covers: LANG-06-11
+import fortis.host { Console }
+interface Box[T] { func code(self) Int }
+class Both implements Box[Int], Box[Bool] { func code(self) Int => 4 }
+func apply[T](callback: fn(T) Int, value: dynamic Box[T]?) Int => 4
+func optional[T](value: T?) Int => 4
+func main(console: Console) {
+  let box: dynamic Box[Int]? = Both()
+  console.print("${apply(fn(item) => item, box)} ${optional(6)}")
+}

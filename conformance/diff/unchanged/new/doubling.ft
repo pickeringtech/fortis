@@ -1,0 +1,6 @@
+// After: the same guarantees, laid out differently and commented.
+
+// Twice x, or 0 when that overflows.
+export pure recovers func double(x: Int) Int {
+  return Int.mul(x, 2) or recover 0
+}

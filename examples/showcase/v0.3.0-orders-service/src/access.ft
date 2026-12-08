@@ -1,0 +1,33 @@
+// Who calls the service, and what each endpoint lets them do (v0.3 R19, R20). A token's claims become a `Caller`
+// through `fromClaims`, which `main` hands to the JWT verifier; an endpoint's `auth:` names one of the rules below.
+import fortis.security { Authorisation, Claims, Identity }
+
+export error BadSubject {
+  code: "orders.bad_subject"
+}
+
+export class Caller implements Identity {
+  export account: Int<1..>
+  export reads: Bool
+  export writes: Bool
+
+  export try func fromClaims(claims: Claims) Caller {
+    let subject = claims.subject() or fail BadSubject()
+    let account = subject as Int<1..> or fail
+    let scopes = claims.text("scope") ?? ""
+    return Caller(account, reads: scopes.contains("orders:read"), writes: scopes.contains("orders:write"))
+  }
+
+  // the caller an API key stands for: another service, which may read and place orders
+  export func service() Caller => Caller(account: 1, reads: true, writes: true)
+}
+
+export enum OrderAccess implements Authorisation[Caller] {
+  Read
+  Write
+
+  export pure func grantedTo(self, who: Caller) Bool => match self {
+    Read => who.reads
+    Write => who.writes
+  }
+}

@@ -1,0 +1,116 @@
+// Persistent orders: the v0.3.0 service with models and a transaction per order.
+import fortis.config { Config }
+import fortis.data { BadRow, Busy, Conflict, Database, Unavailable }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Clock, Environment, FileSystem, Network }
+import fortis.http.server { PublicApi, RequestContext, get, operations, post }
+import fortis.security { Algorithm, ApiKeys, Authenticators, Jwt }
+import showcase.persistent.access { Caller, OrderAccess }
+import showcase.persistent.orders { NewItem, NewOrder, NoSuchItem, NoSuchOrder, OrderCount, OutOfStock, TooMany }
+import showcase.persistent.settings { OrdersConfig, listener }
+
+export type OrderId = Int<1..>
+
+export model Order {
+  table: "orders"
+  key id: OrderId
+  item: String
+  quantity: Int<1..1000>
+  account: Int<1..>
+}
+
+export model Item {
+  table: "items"
+  key name: String<scalars: 1..40>
+  stock: Int<0..>
+}
+
+// one event per order placed; the head lists it under `metrics:`, so `/metrics` counts it by its label
+observation OrderPlaced {
+  large: Bool
+}
+
+// State shares the Database authority; each request opens its own connection.
+export class OrderBook {
+  maxQuantity: Int<1..1000>
+  database: Database
+
+  export func create(maxQuantity: Int<1..1000>, database: owned Database) OrderBook => OrderBook(maxQuantity: maxQuantity, database: move database)
+
+  export func databaseUp(self) Bool => self.database.reachable()
+
+  @get("/orders/{id}", auth: OrderAccess.Read, failures: { NoSuchOrder: 404, Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func getOrder(self, who: Caller, id: Int<1..>) Order {
+    let db = self.database.connect() or fail
+    let found = Order.find(db, OrderId(id)) or fail
+    return move found or fail NoSuchOrder(id: id)
+  }
+
+  @get("/orders", auth: OrderAccess.Read, failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func countOrders(self, who: Caller) OrderCount {
+    let db = self.database.connect() or fail
+    return OrderCount(count: Order.where().count(db) or fail)
+  }
+
+  @get("/items/{name}", auth: OrderAccess.Read, failures: { NoSuchItem: 404, Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func getItem(self, who: Caller, name: String<scalars: 1..40>) Item {
+    let db = self.database.connect() or fail
+    let found = Item.find(db, name) or fail
+    return move found or fail NoSuchItem(name: copy name)
+  }
+
+  @post("/items", status: 201, auth: OrderAccess.Write, failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func addItem(self, who: Caller, item: NewItem) Item {
+    let mut db = self.database.connect() or fail
+    return Item.create(editable db, name: item.name, stock: item.stock) or fail
+  }
+
+  @post("/orders", status: 201, auth: OrderAccess.Write, failures: { TooMany: 422, NoSuchItem: 404, OutOfStock: 409, Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func placeOrder(self, who: Caller, request: RequestContext, order: NewOrder) Order {
+    if order.quantity > self.maxQuantity {
+      fail TooMany(limit: self.maxQuantity)
+    }
+    let db = self.database.connect() or fail
+    let mut tx = db.transaction() or fail
+    let found = Item.find(tx, order.item) or fail
+    let mut item = move found or fail NoSuchItem(name: copy order.item)
+    if item.stock < order.quantity {
+      fail OutOfStock(name: copy order.item)
+    }
+    let left = item.stock - order.quantity
+    item.stock = left as Int<0..> or fail
+    item.save(editable tx) or fail
+    let placed = Order.create(editable tx, item: order.item, quantity: order.quantity, account: who.account) or fail
+    move tx.commit() or fail
+    request.log.info("order placed", id: placed.id, quantity: order.quantity, account: who.account)
+    record OrderPlaced(large: order.quantity > 10)
+    return placed
+  }
+}
+
+// Explicit development/test setup. Existing tables and rows are never reset on restart.
+export try func openBook(files: FileSystem, path: StringView, maxQuantity: Int<1..1000>) OrderBook {
+  let database = Sqlite.open(files, path) or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  Order.createTable(editable db) or fail
+  return OrderBook.create(maxQuantity, move database)
+}
+
+export application Orders {
+  state: OrderBook
+  caller: Caller
+  routes: [OrderBook.getOrder, OrderBook.countOrders, OrderBook.placeOrder, OrderBook.getItem, OrderBook.addItem, operations]
+  readiness: [OrderBook.databaseUp]
+  metrics: [OrderPlaced]
+  shutdownDeadline: 10s
+}
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: OrdersConfig = Config.load(environment, files, args) or fail
+  let jwt = Jwt.verifier(key: config.jwtKey, algorithm: RS256, issuer: config.issuer, audience: "orders", identify: Caller.fromClaims) or fail
+  let keys = ApiKeys.header("X-Api-Key", key: config.apiKey, caller: Caller.service())
+  let authenticate = Authenticators.of(move jwt, move keys)
+  let tls = listener(files, config.tlsDirectory) or fail
+  Orders.run(network, clock, port: config.port, tls: move tls, authenticate: move authenticate, state: openBook(files, config.databasePath, config.maxQuantity) or fail) or fail
+}

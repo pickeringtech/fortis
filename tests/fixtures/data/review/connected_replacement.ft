@@ -1,0 +1,41 @@
+// accept
+// Rename and replace shop.db while this connection remains open.
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem, Path }
+
+error Timeout {
+  code: "test.timeout"
+}
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "shop.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  let first = Item.create(editable db, id: 1, stock: 10) or fail
+  let ready = Path.parse("ready") or fail
+  let release = Path.parse("release") or fail
+  files.writeAll(ready, "ready") or fail
+  let mut completed = false
+  let mut attempts = 0
+  while attempts < 100000 {
+    let value = files.readText(release) or fail
+    if value == "go" {
+      completed = true
+      break
+    }
+    attempts = Int.saturatingAdd(attempts, 1)
+  }
+  if !completed { fail Timeout() }
+  let mut tx = db.transaction() or fail
+  let second = Item.create(editable tx, id: 2, stock: 20) or fail
+  move tx.commit() or fail
+  let count = Item.where().count(db) or fail
+  console.print("${count}")
+  console.print("${database.reachable()}")
+}

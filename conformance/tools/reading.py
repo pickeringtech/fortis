@@ -176,6 +176,20 @@ def call_name_token(expr):
     return _postfix_call_name(posts, prim)
 
 
+def config_load_site(expr):
+    """The name token of the call an annotated binding's initialiser makes, alone or as the left operand of `or fail`
+    or `or recover` (Platform 10.1, X-905): where `Config.load` takes the annotation as its type argument."""
+    n = expr
+    while is_node(n) and len(children(n)) == 1 and name(n) not in ("postfixExpr", "markerExpr"):
+        n = children(n)[0]
+    if is_node(n) and name(n) == "outcomeExpr":
+        kids = children(n)
+        words = [k.text for k in kids if not is_node(k)]
+        if words[:2] == ["or", "recover"] or (words[:2] == ["or", "fail"] and len(kids) == 3):
+            n = kids[0]
+    return call_name_token(n) if is_node(n) else None
+
+
 def _postfix_call_name(posts, prim):
     last = children(posts[-1])
     if last and name(last[0]) == "methodCall":

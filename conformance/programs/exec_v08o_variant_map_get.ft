@@ -1,0 +1,34 @@
+// execute: 404|200|found|missing|503|200
+// requires: runtime
+// covers: LANG-06-01
+// 6.9 (X-1173): `get` reads a variant map's entry by a bare variant, a payload variant or a parameter, and is total
+// because the literal has an entry for every variant; a constant VariantMap reads the same way.
+import fortis.host { Console }
+
+enum Lookup {
+  Found(value: Int)
+  NotFound
+  Unavailable
+}
+
+const statuses: VariantMap[Lookup, Int] = { Unavailable: 503, Found: 200, NotFound: 404 }
+
+func status(result: Lookup) Int {
+  let n = statuses.get(result)
+  return n
+}
+
+func label(names: VariantMap[Lookup, String], result: Lookup) String {
+  let name = names.get(result)
+  return copy name
+}
+
+func main(console: Console) {
+  console.print("${statuses.get(NotFound)}")
+  console.print("${statuses.get(Found(value: 7))}")
+  let names: VariantMap[Lookup, String] = { Found: "found", NotFound: "missing", Unavailable: "unavailable" }
+  console.print(label(names, Found(value: 1)))
+  console.print(label(names, NotFound))
+  console.print("${status(Unavailable)}")
+  console.print("${status(Found(value: 2))}")
+}

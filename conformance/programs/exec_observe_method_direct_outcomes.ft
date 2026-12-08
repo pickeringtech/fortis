@@ -1,0 +1,33 @@
+// execute: -1|7
+// reports: observation-frame:function=boom,outcome=failure|observation-frame:function=later,outcome=success
+// requires: runtime
+// covers: LANG-13-02
+// D-1345 (13): a direct `@observe` on a `try` method that fails, and on an async method, frames its outcome on every
+// backend.
+import fortis.host { Console }
+export error Bad {
+  code: "demo.bad"
+}
+observation Seen {
+  n: Int
+}
+class Worker {
+  value: Int
+  @observe(Seen)
+  try func boom(self) Int {
+    capture n = self.value
+    fail Bad()
+  }
+  @observe(Seen)
+  async func later(self) Int {
+    capture n = self.value
+    return self.value
+  }
+}
+async recovers func main(console: Console) {
+  let worker = Worker(value: 7)
+  let r = worker.boom() or recover -1
+  console.print("${r}")
+  let v = await worker.later()
+  console.print("${v}")
+}

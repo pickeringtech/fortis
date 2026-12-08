@@ -1,0 +1,4 @@
+schema: fortis.project/v1
+name: shop
+version: 1.0.0
+exports: [prices, taxes]

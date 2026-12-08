@@ -1,0 +1,26 @@
+// execute: 3|3
+// requires: runtime
+// failure-records: exact
+// covers: LANG-11-09, LANG-10-06
+import fortis.host { Console }
+error Denied {
+  code: "hook.denied"
+}
+aspect cover() {
+  before { fail Denied() }
+  on failure(f: Failure) Int {
+    report f
+    return 3
+  }
+}
+class Counter {
+  @cover
+  func work(self) Int => 1
+}
+@cover
+func work() Int => 1
+func main(console: Console) {
+  let c = Counter()
+  console.print("${c.work()}")
+  console.print("${work()}")
+}

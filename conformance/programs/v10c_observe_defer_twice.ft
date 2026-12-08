@@ -1,0 +1,13 @@
+// reject: E-OBS-010
+// covers: LANG-13-02, LANG-12-01
+// D-1449: the deferred block runs at the return, after the body's own `capture value`, so `value` is captured a
+// second time on that path.
+observation Seen {
+  value: Int      required: all
+}
+@observe(Seen)
+func work() Int {
+  defer { capture value = 7 }
+  capture value = 1
+  return 1
+}

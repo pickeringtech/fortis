@@ -1,0 +1,30 @@
+// execute: 3 3 3
+// requires: runtime
+// covers: LANG-12-05
+// D-1595, D-1598, D-1840: `present(v)`, a chain on a bound loan and an `owned self` on a copy of one are accepted
+// where the future is awaited or launched cooperatively.
+import fortis.host { Console }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+}
+async func szo(w: Word?) Int {
+  match w {
+    present(x) => { return x.s.scalarCount() }
+    null => { return 0 }
+  }
+}
+async func main(console: Console) {
+  let w = Word(s: "abc")
+  let v = w.lent()
+  let b = await szo(present(v))
+  scope tasks {
+    let j = tasks.launch(v.lent().size())
+    let c = await j
+    let copied = copy v
+    let d = await move copied.take()
+    console.print("${b} ${c} ${d}")
+  }
+}

@@ -1,5 +1,7 @@
 // accept
 // covers: LANG-09-01
+// `Counter.step` is typed by its initialiser, as a module constant is, so `+` over it is judged for overflow like any
+// Int sum; it was untyped and passed unjudged (LR 9.3; X-1317, D-2070).
 export class Counter {
   count: Int
   export limit: Int = 10
@@ -7,6 +9,6 @@ export class Counter {
   export pure func create() Counter => Counter(count: 0)
   export pure func current(self) Int => self.count
   export func bump(editable self) {
-    self.count = self.count + Counter.step
+    self.count = Int.wrappingAdd(self.count, Counter.step)
   }
 }

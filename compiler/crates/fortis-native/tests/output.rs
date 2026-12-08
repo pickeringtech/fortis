@@ -44,7 +44,7 @@ fn second_task_completes_with_held_output() {
 #[test]
 fn exit_paths_drain_both_streams() {
     use std::{fs, process::{Command, Stdio}, time::Instant};
-    for (mode, code) in [("normal", 0), ("failure", 1), ("report", 0), ("dynamic", 2), ("defect", 101), ("panic", 101)] {
+    for (mode, code) in [("normal", 0), ("failure", 1), ("report", 0), ("dynamic", 2), ("defect", 3), ("panic", 101)] {
         let path = std::env::temp_dir().join(format!("fortis-output-{}-{mode}", std::process::id()));
         let file = fs::File::create(&path).unwrap();
         let mut child = Command::new(std::env::current_exe().unwrap())

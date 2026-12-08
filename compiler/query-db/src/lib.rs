@@ -20,8 +20,18 @@
 //! lint `check` adds (`fortis_names::resolver::with_import_lints`; LR 4.3).
 
 pub mod daemon;
+pub mod db;
+#[cfg(target_os = "linux")]
+pub mod alloc;
+#[cfg(not(target_os = "linux"))]
+#[path = "alloc_portable.rs"]
 pub mod alloc;
 pub mod package;
+pub mod workspace;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "alloc_portable.rs"]
+mod portable_allocator_tests;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -129,6 +139,8 @@ pub struct Iface {
     pub units: Vec<Unit>,
     pub labels: BTreeMap<String, String>,
     pub skeleton: String,
+    /// the `application` head's route checks, which come after every unit's records (D-1167)
+    pub routes: Vec<Record>,
 }
 
 /// One unit's check in one pass.
@@ -196,6 +208,7 @@ impl Value {
                 ("units", Json::Arr(i.units.iter().map(unit_json).collect())),
                 ("labels", strmap_json(&i.labels)),
                 ("skeleton", Json::str(&i.skeleton)),
+                ("routes", records_json(&i.routes)),
             ]),
             Value::Unit(u) => Json::obj([
                 ("records", records_json(&u.records)),
@@ -227,7 +240,7 @@ impl Value {
                     Json::Arr(v) => v.iter().map(unit_from_json).collect::<Option<Vec<_>>>()?,
                     _ => return None,
                 };
-                Value::Interface(Rc::new(Iface { records: records_from(j.get("records"))?, units, labels: strmap("labels")?, skeleton: s("skeleton")? }))
+                Value::Interface(Rc::new(Iface { records: records_from(j.get("records"))?, units, labels: strmap("labels")?, skeleton: s("skeleton")?, routes: records_from(j.get("routes"))? }))
             }
             Key::Pass(..) => {
                 let produced = match j.get("produced")? {
@@ -471,9 +484,9 @@ impl Db {
                         let i = inc::interface(&p, f, MODULE);
                         let mut records = i.declarations;
                         records.extend(i.imports);
-                        Iface { records, units: i.units, labels: inc::labels(&p, f, MODULE), skeleton: t.skeleton.clone() }
+                        Iface { records, units: i.units, labels: inc::labels(&p, f, MODULE), skeleton: t.skeleton.clone(), routes: i.routes }
                     }
-                    None => Iface { records: vec![], units: vec![], labels: BTreeMap::new(), skeleton: String::new() },
+                    None => Iface { records: vec![], units: vec![], labels: BTreeMap::new(), skeleton: String::new(), routes: vec![] },
                 };
                 Ok(Value::Interface(Rc::new(iface)))
             }
@@ -514,6 +527,7 @@ impl Db {
                     for u in &iface.units {
                         body.extend(self.pass(f, &u.id(), 2)?.records.iter().cloned());
                     }
+                    body.extend(iface.routes.iter().cloned());
                     out.extend(inc::dedupe(body));
                 }
                 // the unused-import lint (E-NAM-007, LR 4.3) judges the whole typed module, as `check` gives it: after
@@ -657,6 +671,15 @@ mod tests {
         let passes: Vec<String> = db.take_log().into_iter().filter_map(|(k, _)| if let Key::Pass(_, u, _) = k { Some(u) } else { None }).collect();
         assert_eq!(passes, vec!["decl leaf"]);
         assert_eq!(first.len(), again.len());
+    }
+
+    #[test]
+    fn a_unit_sees_the_application_caller() {
+        // D-1302: Session.start is judged against the `application` head's `caller:` in a unit's pass too
+        let mut db = Db::new();
+        db.set_source("m.ft", include_str!("../../../conformance/programs/web_sessions_caller_mismatch.ft"));
+        let records = db.module("m.ft").unwrap();
+        assert!(records.iter().any(|r| r.code == "E-TYP-040" && r.message.starts_with("Session.start needs the caller")), "{records:?}");
     }
 
     #[test]

@@ -1,0 +1,28 @@
+// execute: recovered -1
+// execute-trace: launch work#1 on blocking|launch work#2 on blocking|launch bad#3|suspend main|start work#1|checkpoint work#1|start work#2|checkpoint work#2|start bad#3|complete bad#3|resume main|join bad#3|loans-end|cancel work#1|cancel work#2|suspend main|resume work#1|cancelled work#1|complete work#1|resume main|join work#1|suspend main|resume work#2|cancelled work#2|complete work#2|resume main|join work#2
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-12-05
+// D-1619: two pool tasks parked at `checkpoint()` let an unstarted sibling run: it fails, its parent leaves the
+// scope, and both loops are cancelled at their checkpoints.
+import fortis.host { Console }
+error Broken {
+  code: "stream.stop"
+}
+func forever() Int {
+  loop { checkpoint() }
+}
+async try func bad() Int { fail Broken() }
+async try func run() Int {
+  scope tasks {
+    let a = tasks.launchBlocking(fn once() Int => forever())
+    let b = tasks.launchBlocking(fn once() Int => forever())
+    let d = tasks.launch(bad())
+    discard await d or fail
+    let x = await a
+    return await b
+  }
+}
+async recovers func main(console: Console) {
+  let n = await run() or recover -1
+  console.print("recovered ${n}")
+}

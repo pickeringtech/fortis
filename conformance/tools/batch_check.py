@@ -1,7 +1,10 @@
 """DEL-43 criterion 1: one record identity across the batch commands and the query database (PROG-DIA-05,
 PROG-DIA-07), with violated, unproved and unknown distinct (PROG-DIA-02).
 
-`python3 -I conformance/tools/batch_check.py [--json]`
+`python3 -I conformance/tools/batch_check.py [--json] [--jobs N]`
+
+With more than one job (`--jobs N`, else the gate's FORTIS_JOBS, else every core), the three long corpus runs of 1
+run at once, beside the other checks; every row is printed and written in the order below.
 
 1. **Equality.** For every module of the corpus (conformance/programs, conformance/corpus, examples), the records
    `fortisc check` writes to a pipe are byte-equal, in order, to the query database's for the same snapshot
@@ -16,6 +19,7 @@ PROG-DIA-07), with violated, unproved and unknown distinct (PROG-DIA-02).
 4. **Statuses.** Each marked line of the refinement, effect and foreign-boundary fixtures names the status it
    expects; the records carry exactly those statuses, and violated, unproved and unknown all occur.
 """
+import concurrent.futures
 import json
 import os
 import pty
@@ -30,6 +34,7 @@ os.environ.setdefault("FORTIS_TELEMETRY", "permit-all")
 sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 import diagnostics  # noqa: E402
+import parallel  # noqa: E402
 from interpreter import records as runtime  # noqa: E402
 
 FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
@@ -46,7 +51,7 @@ def corpus():
 
 
 def run(args, **kw):
-    return subprocess.run(args, capture_output=True, text=True, cwd=ROOT, timeout=3600, **kw)
+    return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", cwd=ROOT, timeout=3600, **kw)
 
 
 def tty(args):
@@ -71,29 +76,50 @@ def tty(args):
 def main(argv):
     rows, problems = [], 0
 
-    def expect(name, ok, detail=""):
+    held = None          # while a list, the rows of checks that ran ahead of their turn, printed later in order
+
+    def emit(row):
         nonlocal problems
-        rows.append({"check": name, "ok": bool(ok), "detail": str(detail)[:600]})
-        problems += not ok
-        print(f"{'PASS' if ok else 'FAIL'} {name}" + ("" if ok else f": {str(detail)[:400]}"))
+        rows.append(row)
+        problems += not row["ok"]
+        print(f"{'PASS' if row['ok'] else 'FAIL'} {row['check']}" + ("" if row["ok"] else f": {row['detail'][:400]}"))
+
+    def expect(name, ok, detail=""):
+        row = {"check": name, "ok": bool(ok), "detail": str(detail)[:600]}
+        if held is None:
+            emit(row)
+        else:
+            held.append(row)
 
     files = corpus()
-    # 1. equality with the query database, file by file
-    piped = run([FORTISC, "check"] + files).stdout.splitlines()
-    db = run([QUERYDB, "records"] + files).stdout.splitlines()
-    by_file = lambda lines: [(json.loads(l)["file"], l) for l in lines]  # noqa: E731
-    differ = sorted({f for f, _ in set(by_file(piped)) ^ set(by_file(db))})
-    expect(f"check and the query database: byte-equal records for {len(files)} modules ({len(piped)} records)", piped == db, differ[:5])
-    tested = run([FORTISC, "test"] + files, env={**os.environ, "NO_COLOR": "1"}).stdout.splitlines()
     is_diag = lambda l: "class" in json.loads(l) and "code" in json.loads(l)  # noqa: E731
-    diag = [l for l in tested if is_diag(l)]
-    # then the plan step's records (E-EFF-030), which check never writes (PROG-VM-04)
-    plan = [l for l in diag if json.loads(l)["code"] == "E-EFF-030"]
-    # one plan record for each corpus program whose header expects E-EFF-030 and that check leaves to the plan step
-    checked_plan = {json.loads(l)["file"] for l in piped if json.loads(l)["code"] == "E-EFF-030"}
-    plan_programs = {f for f in files if "E-EFF-030" in open(os.path.join(ROOT, f), encoding="utf-8").readline() and f not in checked_plan}
-    expect("test writes the records check writes, before anything runs (then the plan step's)", [l for l in diag if l not in plan] == piped and sorted(json.loads(l)["file"] for l in plan) == sorted(plan_programs) and plan_programs,
-           f"{len(diag)} against {len(piped)}; plan records for {sorted(json.loads(l)['file'] for l in plan)}, expected for {sorted(plan_programs)}")
+
+    def equality(piped, db, tested):
+        # 1. equality with the query database, file by file
+        by_file = lambda lines: [(json.loads(l)["file"], l) for l in lines]  # noqa: E731
+        differ = sorted({f for f, _ in set(by_file(piped)) ^ set(by_file(db))})
+        expect(f"check and the query database: byte-equal records for {len(files)} modules ({len(piped)} records)", piped == db, differ[:5])
+        diag = [l for l in tested if is_diag(l)]
+        # then the plan step's records (E-EFF-030), which check never writes (PROG-VM-04)
+        plan = [l for l in diag if json.loads(l)["code"] == "E-EFF-030"]
+        # one plan record for each corpus program whose header expects E-EFF-030 and that check leaves to the plan step
+        checked_plan = {json.loads(l)["file"] for l in piped if json.loads(l)["code"] == "E-EFF-030"}
+        plan_programs = {f for f in files if "E-EFF-030" in open(os.path.join(ROOT, f), encoding="utf-8").readline() and f not in checked_plan}
+        expect("test writes the records check writes, before anything runs (then the plan step's)", [l for l in diag if l not in plan] == piped and sorted(json.loads(l)["file"] for l in plan) == sorted(plan_programs) and plan_programs,
+               f"{len(diag)} against {len(piped)}; plan records for {sorted(json.loads(l)['file'] for l in plan)}, expected for {sorted(plan_programs)}")
+
+    # the corpus's three long runs: fortisc check, the query database and fortisc test, each over every module. They
+    # are independent, so with more than one job they start together and the checks of 2 run beside them, their rows
+    # held and printed after 1's, in this file's order.
+    corpus_runs = [([FORTISC, "check"] + files, None), ([QUERYDB, "records"] + files, None),
+                   ([FORTISC, "test"] + files, {**os.environ, "NO_COLOR": "1"})]
+    pool = concurrent.futures.ThreadPoolExecutor(len(corpus_runs)) if parallel.jobs(argv) > 1 else None
+    if pool is None:
+        piped, db, tested = (run(args, env=env).stdout.splitlines() for args, env in corpus_runs)
+        equality(piped, db, tested)
+    else:
+        started = [pool.submit(run, args, env=env) for args, env in corpus_runs]
+        held = []
     # 2. pipe, terminal and the override
     sample = [f for f in STATUS_FIXTURES] + ["conformance/programs/syntax_semicolon.ft", "conformance/programs/syntax_logical_then_coalesce.ft"]
     as_json = run([FORTISC, "check", "--format", "json"] + sample).stdout
@@ -148,7 +174,7 @@ def main(argv):
     fail_ok = (
         built.returncode == 0
         and all(p.returncode == 1 for p in runners.values())
-        and all(len(rs) == 1 and rs[0].get("code") == "demo.boom" and rs[0].get("rule") == "LANG-10-06" for rs in fail_recs.values())
+        and all(len(rs) == 1 and rs[0].get("code") == "demo.boom" and rs[0].get("rule") == "LANG-10-07" for rs in fail_recs.values())
         and len({json.dumps(rs[0], sort_keys=True) for rs in fail_recs.values() if rs}) == 1
         and runners["interpreter"].stdout == ""
         and runners["native"].stdout == ""
@@ -188,7 +214,7 @@ def main(argv):
         folder = os.path.join(ROOT, "build", "rcf-bounds")
         os.makedirs(folder, exist_ok=True)
         dest = os.path.join(folder, name)
-        with open(dest, "w", encoding="utf-8") as fh:
+        with open(dest, "w", encoding="utf-8", newline="") as fh:
             fh.write(src)
         return os.path.relpath(dest, ROOT)
 
@@ -284,6 +310,14 @@ export try func main(args: List[String]) Void {
     expect("a 1001st failure report is one buffer-overflow on every runner", over_ok,
            {who: (len(fails), [o.get("dropped") for o in overs], p.stderr[-120:])
             for (who, (fails, overs)), p in zip(parts.items(), (ref, vm, native))})
+    if pool is not None:
+        # each run ends by its own deadline (run's timeout)
+        piped, db, tested = (f.result().stdout.splitlines() for f in started)
+        pool.shutdown()
+        ahead, held = held, None
+        equality(piped, db, tested)
+        for row in ahead:
+            emit(row)
     # 3. schema
     invalid = [(l[:80], e) for l in piped for e in diagnostics.validate(json.loads(l))]
     expect(f"every diagnostic record is schema-valid ({len(piped)})", not invalid, invalid[:3])
@@ -311,11 +345,13 @@ export try func main(args: List[String]) Void {
     expect("violated, unproved and unknown all occur and are distinct", seen == {"violated", "unproved", "unknown"}, sorted(seen))
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
-        json.dump({"rules": ["PROG-DIA-02", "PROG-DIA-05", "PROG-DIA-07"], "modules": len(files), "checks": rows}, open(os.path.join(ROOT, "build", "batch.json"), "w"), indent=1)
+        json.dump({"rules": ["PROG-DIA-02", "PROG-DIA-05", "PROG-DIA-07"], "modules": len(files), "checks": rows}, open(os.path.join(ROOT, "build", "batch.json"), "w", encoding="utf-8", newline=""), indent=1)
     print(f"\n{len(rows)} checks, {sum(r['ok'] for r in rows)} pass")
     print("batch check: " + ("OK" if problems == 0 else "FAILED"))
     return 1 if problems else 0
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

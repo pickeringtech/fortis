@@ -1,0 +1,14 @@
+// Another module of the package imports the client, the runtime and the security kit's modules.
+import fortis.http.client { Header }
+import fortis.runtime { RunningServer }
+import fortis.security { Algorithm }
+
+export class Visits {
+  export func first() Int<0..100> => 0
+
+  export func header() Header => Header.of("X-Visit", "1")
+
+  export func port(server: RunningServer) Int => server.port()
+
+  export func algorithm() Algorithm => RS256
+}

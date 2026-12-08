@@ -4,8 +4,6 @@
 *Human mode. Each program is shown whole, with its output, and then explained piece by piece. Source of truth:
 the LR; the [tour](tour.md) has the worked module of LR 2.*
 
-> Preview: the concurrent example uses async, scopes and join (LR 12.3, LR 12.5), which arrive in v0.7. The ledger's newtype (LR 6.9) is in v0.1.
-
 The chapters each show one construct at a time. Real programs use several at once, and the interesting part is
 how they fit together: who owns what, where a failure goes, which line is allowed to change which value. These
 four programs are the size of a first real task. Every one of them is checked and run by the toolchain, like
@@ -486,8 +484,6 @@ reported rather than silently replaced, `main` needs no `recovers` (LR 10.4, LR 
 
 The last program runs work concurrently on the core executor. Each batch of readings is summed by its own task;
 the tasks belong to a `scope`, which joins them before it ends.
-
-> Preview: async functions, `scope` and `join` (LR 12.3, 12.5) arrive in v0.7.
 
 ```fortis
 // accept

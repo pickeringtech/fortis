@@ -1,0 +1,6 @@
+// Edition 2 retires `export` on the entry `main`: E-NAM-001 at the `export`.
+import fortis.host { Console }
+
+export func main(console: Console) {
+  console.print("not reached")
+}

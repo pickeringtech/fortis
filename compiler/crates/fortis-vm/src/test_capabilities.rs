@@ -26,10 +26,13 @@ impl Supplied {
                     "Random" => { state.insert("seed".into(), Value::Int(seed as i128)); },
                     "Console" => { state.insert("lines".into(), Value::List(shared(vec![]))); },
                     "Environment" => {},
+                    // serves and connects on loopback only (LR 14; R13, X-932): the host binds 127.0.0.1 for it
+                    "Network" => { state.insert("loopback".into(), Value::Bool(true)); },
                     "FileSystem" => {
-                        let folder = Folder::new()?;
-                        state.insert("root".into(), Value::str(&folder.path().to_string_lossy()));
-                        out._folders.push(folder);
+                        if let Ok(folder) = Folder::new() {
+                            state.insert("root".into(), Value::str(&folder.path().to_string_lossy()));
+                            out._folders.push(folder);
+                        }
                     },
                     _ => return Err(std::io::Error::other("unsupported test capability")),
                 }

@@ -45,7 +45,7 @@ def files(self, data, expected):
                 path = os.path.join(folder, n)
                 if n != "unit.ft":
                     with open(path, encoding="utf-8", newline="") as f:
-                        found[os.path.relpath(path, root)] = f.read()
+                        found[os.path.relpath(path, root).replace(os.sep, "/")] = f.read()   # the table names files with `/` (D-2200)
         self.assertEqual(found, expected["files"])
 
 

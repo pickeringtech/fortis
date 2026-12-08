@@ -8,17 +8,17 @@
 import fortis.host { Console }
 
 export error Bad {
-    code: "demo.bad"
+  code: "demo.bad"
 }
 
 class Resource {
-    label: String
-    console: Shared[Console]
-    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
 }
 
 try func risky() Int {
-    fail Bad()
+  fail Bad()
 }
 
 func mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())
@@ -26,40 +26,40 @@ func mkList(c: Shared[Console], p: String) List[Resource] => List.of(mk(c, "${p}
 func consume(r: owned Resource) Int => 1
 
 class Holder[T] {
-    v: T
-    n: Int
+  v: T
+  n: Int
 }
 
 func inferred[T](x: owned T, c: Shared[Console]) Int {
-    let a = mk(c, "a")
-    let h = Holder(v: move x, n: 1)
-    let b = mk(c, "b")
-    return 1
+  let a = mk(c, "a")
+  let h = Holder(v: move x, n: 1)
+  let b = mk(c, "b")
+  return 1
 }
 
 func annotated[T](x: owned T, c: Shared[Console]) Int {
-    let a = mk(c, "a")
-    let h: Holder[T] = Holder(v: move x, n: 1)
-    let b = mk(c, "b")
-    return 1
+  let a = mk(c, "a")
+  let h: Holder[T] = Holder(v: move x, n: 1)
+  let b = mk(c, "b")
+  return 1
 }
 
 func annotatedEnd[T](x: owned T, c: Shared[Console]) {
-    let a = mk(c, "a")
-    let h: Holder[T] = Holder(v: move x, n: 1)
-    let b = mk(c, "b")
+  let a = mk(c, "a")
+  let h: Holder[T] = Holder(v: move x, n: 1)
+  let b = mk(c, "b")
 }
 
 func listInferred[T](x: owned T, c: Shared[Console]) {
-    let a = mk(c, "a")
-    let h = List.of(move x)
-    let b = mk(c, "b")
+  let a = mk(c, "a")
+  let h = List.of(move x)
+  let b = mk(c, "b")
 }
 
 recovers func main(out: Console) {
-    let console = Shared.create(move out)
-    console.print("-- inferred ${inferred(mk(console, "inf"), console.retain())}")
-    console.print("-- annotated ${annotated(mk(console, "ann"), console.retain())}")
-    annotatedEnd(mk(console, "annEnd"), console.retain())
-    listInferred(mk(console, "list"), console.retain())
+  let console = Shared.create(move out)
+  console.print("-- inferred ${inferred(mk(console, "inf"), console.retain())}")
+  console.print("-- annotated ${annotated(mk(console, "ann"), console.retain())}")
+  annotatedEnd(mk(console, "annEnd"), console.retain())
+  listInferred(mk(console, "list"), console.retain())
 }

@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-07
+import fortis.host { Console }
+func take(callback: fn(Console) Void) {}

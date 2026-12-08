@@ -1,0 +1,1 @@
+{"verdict": "execute", "expected": "before 6|after 6|6", "covers": ["LANG-11-09"], "runfile": "src/app.ft"}

@@ -1,0 +1,106 @@
+// covers: PLAT-08-03, PLAT-08-04
+// v0.3 R19 (X-926 to X-929): the token verifiers on every backend, over tokens of the shared table
+// tests/cases/auth/tokens.json: valid ones in every algorithm, and ones tampered with, signed with another key, of
+// another algorithm (`none`, an HS256 token for an RS256 key), expired, early, for another audience or issuer. The keys
+// come from the environment as secrets, which no output carries (auth_tokens.json's `absent`). Natively, the
+// verifiers link with the HTTP runtime (X-926), which `fortis.http.server`'s import selects.
+import fortis.host { Console, Environment, Secret }
+import fortis.http.server { PublicApi }
+import fortis.security { Algorithm, ApiKeys, Authenticator, Authenticators, Bearer, Claims, Credentials, Identity, Jwt }
+
+export error BadSubject {
+  code: "orders.bad_subject"
+}
+
+export class Caller implements Identity {
+  export account: Int
+
+  export try func fromClaims(claims: Claims) Caller {
+    let subject = claims.subject() or fail BadSubject()
+    return Caller(account: subject.scalarCount())
+  }
+}
+
+
+recovers func show(console: Console, jwt: Authenticator[Caller], name: StringView, token: StringView, at: Timestamp) {
+  let c = jwt.verify(token, at) catch e {
+    console.print("${name} refused ${e.code}")
+    return
+  }
+  console.print("${name} account ${c.account}")
+}
+
+export error MissingKey {
+  code: "config.missing"
+}
+
+try func secret(environment: Environment, name: StringView) Secret[String] {
+  match environment.get(name) {
+    present(key) => {
+      return move key
+    }
+    null => {
+    }
+  }
+  fail MissingKey()
+}
+
+try func verifier(environment: Environment, name: StringView, algorithm: Algorithm) Authenticator[Caller] {
+  let key = secret(environment, name) or fail
+  return Jwt.verifier(key: key, algorithm: algorithm, issuer: "https://id.example", audience: "orders", identify: Caller.fromClaims) or fail
+}
+
+// the caller an authenticator gives for a request carrying one header
+recovers func offer(console: Console, label: StringView, auth: Authenticator[Caller], header: StringView, value: StringView, at: Timestamp) {
+  let mut headers: Map[String, String] = Map.default()
+  headers.set(String.from(header), String.from(value))
+  let c = auth.authenticate(Credentials(headers: move headers), at) catch e {
+    console.print("${label} refused ${e.code}")
+    return
+  }
+  console.print("${label} accepted account ${c.account}")
+}
+
+try recovers func main(console: Console, environment: Environment) {
+  let at = Timestamp.add(Timestamp.epoch(), Duration.seconds(1800000000)) or fail
+  show(console, verifier(environment, "JWT_HS256_KEY", HS256) or fail, "hs256_valid", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.G7QgY9_kHgBjegYhzEoV5MNY9Hqf7rrlHQqMKKUBYlo", at)
+  show(console, verifier(environment, "JWT_HS256_KEY", HS256) or fail, "hs256_expired", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTc5OTk5OTkzOSwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.0RqWMl5_0BY9xLTEfemSZr36T5Q9nSk-58IOsCwgXKU", at)
+  show(console, verifier(environment, "JWT_HS256_KEY", HS256) or fail, "hs256_tampered_signature", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.G7QgY9_kHgBjegYhzEoV5MJY9Hqf7rrlHQqMKKUBYlo", at)
+  show(console, verifier(environment, "JWT_HS256_KEY", HS256) or fail, "hs256_wrong_audience", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6ImJpbGxpbmciLCJleHAiOjE4MDAwMDM2MDAsImlhdCI6MTc5OTk5OTk5MCwic2NvcGUiOiJvcmRlcnM6cmVhZCBvcmRlcnM6d3JpdGUiLCJhZG1pbiI6dHJ1ZSwidGllciI6M30.s2mSNRCiQdP4QNSIBj2TdhiXIY1GVxGk3lgcAKo6VMg", at)
+  show(console, verifier(environment, "JWT_HS256_KEY", HS256) or fail, "nbf_in_future", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozLCJuYmYiOjE4MDAwMDAwNjF9.x3RB-tscOtZqAYm19F-Wx9RLVoj8xssIB3srGmmSz9w", at)
+  show(console, verifier(environment, "JWT_HS256_KEY", HS256) or fail, "wrong_issuer", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZS8iLCJhdWQiOiJvcmRlcnMiLCJleHAiOjE4MDAwMDM2MDAsImlhdCI6MTc5OTk5OTk5MCwic2NvcGUiOiJvcmRlcnM6cmVhZCBvcmRlcnM6d3JpdGUiLCJhZG1pbiI6dHJ1ZSwidGllciI6M30.PZO5yStzT22uC36IvdhgiwAQtfk7Z3-GjVtTSRA3iWE", at)
+  show(console, verifier(environment, "JWT_HS384_KEY", HS384) or fail, "hs384_valid", "eyJhbGciOiJIUzM4NCIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.Tlyex-33qmq2aSliflqPWCLEoBMgAGT7MGrBEBRnV8VewewfFigpnyIT1Fk_UaF6", at)
+  show(console, verifier(environment, "JWT_HS512_KEY", HS512) or fail, "hs512_valid", "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.1KQ1nlxtj9urQW9yU9YnfnPdS1Mlx-VuidZCAjKyOK0D45imKQHVDNlNROFzwLCbYDkPvs5FeVAjHAYlzbrhlg", at)
+  show(console, verifier(environment, "JWT_RSA_KEY", RS256) or fail, "rs256_valid", "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.LQ4S1RvTy6rGaXgTQOOx_jwfgMFc9LD0VIgY-NImCdy-bmKwGh527Koz0v7I1bSp53nMdnWKq-VLAlwi_WAPWLGM2uORbjBMj_wtc12UvYfPDfnZmqsrLOGkq1sAtUL8zqhRQNgaVJ0k4sfSH9m9iynoJf3BaJaBxrgPXtTCIEancNE4Xja7WmFeG3XDs6nSbWLF4zgKMS7M855jy37xUE_1N3taYYrpFYEvpCbTPkq4svEkFAk9hiX9Y2r8nDU2mK8T8q5PCHZR9bFJwMal_ilUYerrWtxSrI9LtNJYiS7TApnThyxjGVnbYtD3Fo1Ogn1VM52hS60mfYZ6soJO1w", at)
+  show(console, verifier(environment, "JWT_RSA_KEY", RS256) or fail, "rs256_other_key", "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.ln6UD21KxXE-y6cLxlBdATZoiFpjPyS_W8zNpOO_XJ-E4P5qST-H8-odqlD4mDq_S_oKKEccTLZgWopIwj__NpuRqbJ_Cl6K6R0fjbRAkNMVYGZIT_q-b8jDEU9uaOG7FSD2sx58s-ZvTAJrZN_GKmWUpPqaZ-xkFHamnPqBnS28qu20JwqyXCJN562t7pvuXXZ117Fja3Xb30K_q7UlMRgeoDdIYs7z_rYTFb5mVNz9xmb-ehQucl6GcTqI-tmY2OLoMBxk2RSQ3fOBlfCFzmGp6pbXIA_Ys40qisfIHlp8wWabJFFaDawqrvqi8c2Xo1FSEHEoO0L3PMc6Yf9MfA", at)
+  show(console, verifier(environment, "JWT_RSA_KEY", RS256) or fail, "alg_none_refused", "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.", at)
+  show(console, verifier(environment, "JWT_RSA_KEY", RS256) or fail, "hs256_signed_with_public_key_to_rs256", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.qKnlNOFdgrZmd8Kw5V3WWaRxOq9KkNGRqr_ydowy7uE", at)
+  show(console, verifier(environment, "JWT_RSA_KEY", PS256) or fail, "ps256_valid", "eyJhbGciOiJQUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.mqN1HwdsWiDbJled_s-3_i-m096qqYXYIf8k5WKjht6XdHWkl0w0vaEQ9u7pkwAPE41xVx3udaBpizTQ-7DKrLHUpOV8hqH1bl-BFVqX798ML9HtkRZwk75cp8LxWOAX3lXJSGfE3RCmwudLoZ8jFxdX_PkvuDiiPYjfwHn5Gsc8HmHZv1RVaCQfnGF5Lskngpf0wzdb8L34r0gIX1JfLNm7C8DuDz8wG24VNv4S84VfODE0JxNE4k_ix8VdtHHkr5x4KWB7CG00bMGmNJSFWRYTPUYwfhJgCukpjaERRwEZj4dHZ6qGzxQoJFi8B1H_tS4y04DwbbJJ5GQsp3Bohg", at)
+  show(console, verifier(environment, "JWT_RSA_KEY", PS256) or fail, "rs256_token_to_ps256_verifier", "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.LQ4S1RvTy6rGaXgTQOOx_jwfgMFc9LD0VIgY-NImCdy-bmKwGh527Koz0v7I1bSp53nMdnWKq-VLAlwi_WAPWLGM2uORbjBMj_wtc12UvYfPDfnZmqsrLOGkq1sAtUL8zqhRQNgaVJ0k4sfSH9m9iynoJf3BaJaBxrgPXtTCIEancNE4Xja7WmFeG3XDs6nSbWLF4zgKMS7M855jy37xUE_1N3taYYrpFYEvpCbTPkq4svEkFAk9hiX9Y2r8nDU2mK8T8q5PCHZR9bFJwMal_ilUYerrWtxSrI9LtNJYiS7TApnThyxjGVnbYtD3Fo1Ogn1VM52hS60mfYZ6soJO1w", at)
+  show(console, verifier(environment, "JWT_ES256_KEY", ES256) or fail, "es256_valid", "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.X-b-dr7VMgaHDScwEfsA-kj_ClcDz2ygUqL8WfHwVNrQfhA4sxU9ofFDpHgjmhHPNXwiMwS2irysC4astbIvEg", at)
+  show(console, verifier(environment, "JWT_ES256_KEY", ES256) or fail, "es256_tampered_payload", "eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MyIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.X-b-dr7VMgaHDScwEfsA-kj_ClcDz2ygUqL8WfHwVNrQfhA4sxU9ofFDpHgjmhHPNXwiMwS2irysC4astbIvEg", at)
+  show(console, verifier(environment, "JWT_EDDSA_KEY", EdDSA) or fail, "eddsa_valid", "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.veWonzQb1X2ZJ2XuVuCwI2BKPerdklXN-c5iIdb5l8okawX7PkbImtmM_ZJjDQxs9RvvAlZm9RrPggK-kGAZCg", at)
+  show(console, verifier(environment, "JWT_EDDSA_KEY", EdDSA) or fail, "eddsa_expired", "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTc5OTk5OTkzOSwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ.jITdBFiGYTWUocqZD_YebIzPg9o9TtmP9GgAnOpuV27EmK09MCwq2kuaJWG8cszEYDstRh_WERQ72CN7P6FcBA", at)
+  show(console, verifier(environment, "JWT_HS256_KEY", HS256) or fail, "two_parts", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMCwiaWF0IjoxNzk5OTk5OTkwLCJzY29wZSI6Im9yZGVyczpyZWFkIG9yZGVyczp3cml0ZSIsImFkbWluIjp0cnVlLCJ0aWVyIjozfQ", at)
+  let orders = ApiKeys.header("X-Api-Key", key: secret(environment, "ORDERS_API_KEY") or fail, caller: Caller(account: 9))
+  offer(console, "key", orders, "x-api-key", "k-orders-0123456789", at)
+  offer(console, "key", orders, "x-api-key", "k-orders-012345678", at)
+  offer(console, "no key", orders, "x-other", "k-orders-0123456789", at)
+  let reports = Bearer.token(key: secret(environment, "REPORTS_TOKEN") or fail, caller: Caller(account: 11))
+  offer(console, "bearer", reports, "authorization", "Bearer reports-token-0123456789", at)
+  offer(console, "bearer", reports, "authorization", "Basic reports-token-0123456789", at)
+  let both = Authenticators.of(move orders, move reports)
+  offer(console, "either key", both, "x-api-key", "k-orders-0123456789", at)
+  offer(console, "either bearer", both, "authorization", "Bearer reports-token-0123456789", at)
+  let hs = verifier(environment, "JWT_HS256_KEY", HS256) or fail
+  let header = hs.authenticate(Credentials(headers: Map.default()), at) catch e {
+    console.print("header refused ${e.code}")
+    recover Caller(account: 0)
+  }
+  discard header
+  let weak = Jwt.verifier(key: secret(environment, "ORDERS_API_KEY") or fail, algorithm: HS256, identify: Caller.fromClaims) catch e {
+    console.print("weak key ${e.code}")
+    return
+  }
+  discard weak
+}

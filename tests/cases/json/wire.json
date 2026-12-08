@@ -1,0 +1,834 @@
+[
+ {
+  "name": "int_text_small",
+  "input": {
+   "op": "int_text",
+   "n": 42
+  },
+  "expect": "42"
+ },
+ {
+  "name": "int_text_negative",
+  "input": {
+   "op": "int_text",
+   "n": -7
+  },
+  "expect": "-7"
+ },
+ {
+  "name": "int_text_safe_edge",
+  "input": {
+   "op": "int_text",
+   "n": 9007199254740991
+  },
+  "expect": "9007199254740991"
+ },
+ {
+  "name": "int_text_negative_safe_edge",
+  "input": {
+   "op": "int_text",
+   "n": -9007199254740991
+  },
+  "expect": "-9007199254740991"
+ },
+ {
+  "name": "int_text_beyond_safe",
+  "input": {
+   "op": "int_text",
+   "n": 9007199254740992
+  },
+  "expect": "\"9007199254740992\""
+ },
+ {
+  "name": "int_text_negative_beyond_safe",
+  "input": {
+   "op": "int_text",
+   "n": -9007199254740992
+  },
+  "expect": "\"-9007199254740992\""
+ },
+ {
+  "name": "int_number_safe",
+  "input": {
+   "op": "int_from_number",
+   "n": 9007199254740991
+  },
+  "expect": 9007199254740991
+ },
+ {
+  "name": "int_number_beyond_safe",
+  "input": {
+   "op": "int_from_number",
+   "n": 9007199254740992
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "int_number_zero",
+  "input": {
+   "op": "int_from_number",
+   "n": 0
+  },
+  "expect": 0
+ },
+ {
+  "name": "int_string_wide",
+  "input": {
+   "op": "int_from_string",
+   "text": "9007199254740992",
+   "wide": true
+  },
+  "expect": 9007199254740992
+ },
+ {
+  "name": "int_string_wide_negative",
+  "input": {
+   "op": "int_from_string",
+   "text": "-9007199254740993",
+   "wide": true
+  },
+  "expect": -9007199254740993
+ },
+ {
+  "name": "int_string_narrow",
+  "input": {
+   "op": "int_from_string",
+   "text": "9007199254740992",
+   "wide": false
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "int_string_safe_value",
+  "input": {
+   "op": "int_from_string",
+   "text": "42",
+   "wide": true
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "int_string_leading_zero",
+  "input": {
+   "op": "int_from_string",
+   "text": "09007199254740993",
+   "wide": true
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "int_string_plus",
+  "input": {
+   "op": "int_from_string",
+   "text": "+9007199254740993",
+   "wide": true
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "int_string_space",
+  "input": {
+   "op": "int_from_string",
+   "text": " 9007199254740993",
+   "wide": true
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "int_string_minus_zero",
+  "input": {
+   "op": "int_from_string",
+   "text": "-0",
+   "wide": true
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "wide_int64",
+  "input": {
+   "op": "is_wide",
+   "lo": -9223372036854775808,
+   "hi": 9223372036854775807
+  },
+  "expect": true
+ },
+ {
+  "name": "wide_unbounded",
+  "input": {
+   "op": "is_wide",
+   "lo": null,
+   "hi": null
+  },
+  "expect": true
+ },
+ {
+  "name": "narrow_int32",
+  "input": {
+   "op": "is_wide",
+   "lo": -2147483648,
+   "hi": 2147483647
+  },
+  "expect": false
+ },
+ {
+  "name": "narrow_safe_edges",
+  "input": {
+   "op": "is_wide",
+   "lo": -9007199254740991,
+   "hi": 9007199254740991
+  },
+  "expect": false
+ },
+ {
+  "name": "wide_one_past",
+  "input": {
+   "op": "is_wide",
+   "lo": 0,
+   "hi": 9007199254740992
+  },
+  "expect": true
+ },
+ {
+  "name": "b64_empty_encode",
+  "input": {
+   "op": "base64url_encode",
+   "bytes": []
+  },
+  "expect": ""
+ },
+ {
+  "name": "b64_empty_decode",
+  "input": {
+   "op": "base64url_decode",
+   "text": ""
+  },
+  "expect": []
+ },
+ {
+  "name": "b64_one_encode",
+  "input": {
+   "op": "base64url_encode",
+   "bytes": [
+    251
+   ]
+  },
+  "expect": "-w"
+ },
+ {
+  "name": "b64_one_decode",
+  "input": {
+   "op": "base64url_decode",
+   "text": "-w"
+  },
+  "expect": [
+   251
+  ]
+ },
+ {
+  "name": "b64_two_encode",
+  "input": {
+   "op": "base64url_encode",
+   "bytes": [
+    251,
+    255
+   ]
+  },
+  "expect": "-_8"
+ },
+ {
+  "name": "b64_two_decode",
+  "input": {
+   "op": "base64url_decode",
+   "text": "-_8"
+  },
+  "expect": [
+   251,
+   255
+  ]
+ },
+ {
+  "name": "b64_three_encode",
+  "input": {
+   "op": "base64url_encode",
+   "bytes": [
+    102,
+    111,
+    111
+   ]
+  },
+  "expect": "Zm9v"
+ },
+ {
+  "name": "b64_three_decode",
+  "input": {
+   "op": "base64url_decode",
+   "text": "Zm9v"
+  },
+  "expect": [
+   102,
+   111,
+   111
+  ]
+ },
+ {
+  "name": "b64_four_encode",
+  "input": {
+   "op": "base64url_encode",
+   "bytes": [
+    102,
+    111,
+    111,
+    98
+   ]
+  },
+  "expect": "Zm9vYg"
+ },
+ {
+  "name": "b64_four_decode",
+  "input": {
+   "op": "base64url_decode",
+   "text": "Zm9vYg"
+  },
+  "expect": [
+   102,
+   111,
+   111,
+   98
+  ]
+ },
+ {
+  "name": "b64_url_chars_encode",
+  "input": {
+   "op": "base64url_encode",
+   "bytes": [
+    255,
+    239,
+    255
+   ]
+  },
+  "expect": "_-__"
+ },
+ {
+  "name": "b64_url_chars_decode",
+  "input": {
+   "op": "base64url_decode",
+   "text": "_-__"
+  },
+  "expect": [
+   255,
+   239,
+   255
+  ]
+ },
+ {
+  "name": "b64_padding_refused",
+  "input": {
+   "op": "base64url_decode",
+   "text": "Zm9vYg=="
+  },
+  "expect": null
+ },
+ {
+  "name": "b64_standard_alphabet_refused",
+  "input": {
+   "op": "base64url_decode",
+   "text": "+w"
+  },
+  "expect": null
+ },
+ {
+  "name": "b64_bad_length",
+  "input": {
+   "op": "base64url_decode",
+   "text": "Zm9vY"
+  },
+  "expect": null
+ },
+ {
+  "name": "b64_trailing_bits_refused",
+  "input": {
+   "op": "base64url_decode",
+   "text": "-x"
+  },
+  "expect": null
+ },
+ {
+  "name": "split_empty",
+  "input": {
+   "op": "split_object",
+   "text": "{}"
+  },
+  "expect": []
+ },
+ {
+  "name": "split_members",
+  "input": {
+   "op": "split_object",
+   "text": "{\"a\":1, \"b\" : {\"c\":[1,2,{\"d\":\"}\"}]}, \"e\":\"x\\\"y\"}"
+  },
+  "expect": [
+   [
+    "a",
+    "1"
+   ],
+   [
+    "b",
+    "{\"c\":[1,2,{\"d\":\"}\"}]}"
+   ],
+   [
+    "e",
+    "\"x\\\"y\""
+   ]
+  ]
+ },
+ {
+  "name": "split_whitespace",
+  "input": {
+   "op": "split_object",
+   "text": " \n{ \"a\" : true } \n"
+  },
+  "expect": [
+   [
+    "a",
+    "true"
+   ]
+  ]
+ },
+ {
+  "name": "split_escaped_key",
+  "input": {
+   "op": "split_object",
+   "text": "{\"\\u0061b\":null}"
+  },
+  "expect": [
+   [
+    "ab",
+    "null"
+   ]
+  ]
+ },
+ {
+  "name": "split_duplicate",
+  "input": {
+   "op": "split_object",
+   "text": "{\"a\":1,\"a\":2}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_not_object",
+  "input": {
+   "op": "split_object",
+   "text": "[1]"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_trailing",
+  "input": {
+   "op": "split_object",
+   "text": "{\"a\":1} x"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_unterminated",
+  "input": {
+   "op": "split_object",
+   "text": "{\"a\":1"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_missing_colon",
+  "input": {
+   "op": "split_object",
+   "text": "{\"a\" 1}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_too_deep",
+  "input": {
+   "op": "split_object",
+   "text": "{\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "bind_fields",
+  "input": {
+   "op": "bind_body",
+   "text": "{\"quantity\":2,\"note\":\"x\"}",
+   "params": [
+    [
+     "quantity",
+     false,
+     false
+    ],
+    [
+     "note",
+     true,
+     false
+    ]
+   ]
+  },
+  "expect": [
+   [
+    "quantity",
+    "2"
+   ],
+   [
+    "note",
+    "\"x\""
+   ]
+  ]
+ },
+ {
+  "name": "bind_optional_absent",
+  "input": {
+   "op": "bind_body",
+   "text": "{\"quantity\":2}",
+   "params": [
+    [
+     "quantity",
+     false,
+     false
+    ],
+    [
+     "note",
+     true,
+     false
+    ]
+   ]
+  },
+  "expect": [
+   [
+    "quantity",
+    "2"
+   ],
+   [
+    "note",
+    null
+   ]
+  ]
+ },
+ {
+  "name": "bind_missing_required",
+  "input": {
+   "op": "bind_body",
+   "text": "{\"note\":\"x\"}",
+   "params": [
+    [
+     "quantity",
+     false,
+     false
+    ],
+    [
+     "note",
+     true,
+     false
+    ]
+   ]
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "bind_unknown_member",
+  "input": {
+   "op": "bind_body",
+   "text": "{\"quantity\":2,\"price\":1}",
+   "params": [
+    [
+     "quantity",
+     false,
+     false
+    ],
+    [
+     "note",
+     true,
+     false
+    ]
+   ]
+  },
+  "expect": {
+   "error": "codec.unknown_field"
+  }
+ },
+ {
+  "name": "bind_empty_body_optional",
+  "input": {
+   "op": "bind_body",
+   "text": "",
+   "params": [
+    [
+     "note",
+     true,
+     false
+    ]
+   ]
+  },
+  "expect": [
+   [
+    "note",
+    null
+   ]
+  ]
+ },
+ {
+  "name": "bind_empty_body_required",
+  "input": {
+   "op": "bind_body",
+   "text": "  ",
+   "params": [
+    [
+     "quantity",
+     false,
+     false
+    ],
+    [
+     "note",
+     true,
+     false
+    ]
+   ]
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "bind_no_params_empty_object",
+  "input": {
+   "op": "bind_body",
+   "text": "{}",
+   "params": []
+  },
+  "expect": []
+ },
+ {
+  "name": "bind_no_params_member",
+  "input": {
+   "op": "bind_body",
+   "text": "{\"a\":1}",
+   "params": []
+  },
+  "expect": {
+   "error": "codec.unknown_field"
+  }
+ },
+ {
+  "name": "bind_whole_body",
+  "input": {
+   "op": "bind_body",
+   "text": "{\"item\":\"tea\",\"quantity\":2}",
+   "params": [
+    [
+     "order",
+     false,
+     true
+    ]
+   ]
+  },
+  "expect": [
+   [
+    "order",
+    "{\"item\":\"tea\",\"quantity\":2}"
+   ]
+  ]
+ },
+ {
+  "name": "bind_whole_body_empty",
+  "input": {
+   "op": "bind_body",
+   "text": "",
+   "params": [
+    [
+     "order",
+     false,
+     true
+    ]
+   ]
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "bind_not_object",
+  "input": {
+   "op": "bind_body",
+   "text": "2",
+   "params": [
+    [
+     "quantity",
+     false,
+     false
+    ],
+    [
+     "note",
+     true,
+     false
+    ]
+   ]
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "problem_unprocessable",
+  "input": {
+   "op": "problem",
+   "status": 422,
+   "code": "codec.unknown_field",
+   "request": "r-1",
+   "parameter": "quantity"
+  },
+  "expect": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.unknown_field\",\"requestId\":\"r-1\",\"parameter\":\"quantity\"}"
+ },
+ {
+  "name": "problem_no_parameter",
+  "input": {
+   "op": "problem",
+   "status": 422,
+   "code": "codec.invalid",
+   "request": "r-2",
+   "parameter": null
+  },
+  "expect": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"r-2\"}"
+ },
+ {
+  "name": "problem_escapes",
+  "input": {
+   "op": "problem",
+   "status": 404,
+   "code": "orders.no_such_order",
+   "request": "a\"b",
+   "parameter": null
+  },
+  "expect": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"code\":\"orders.no_such_order\",\"requestId\":\"a\\\"b\"}"
+ },
+ {
+  "name": "problem_unknown_status",
+  "input": {
+   "op": "problem",
+   "status": 418,
+   "code": "x.y",
+   "request": "r",
+   "parameter": null
+  },
+  "expect": "{\"type\":\"about:blank\",\"title\":\"Error\",\"status\":418,\"code\":\"x.y\",\"requestId\":\"r\"}"
+ },
+ {
+  "name": "split_object_bad_escape_in_a_skipped_value",
+  "input": {
+   "op": "split_object",
+   "text": "{\"n\":1,\"x\":\"\\q\"}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_object_unpaired_surrogate_key",
+  "input": {
+   "op": "split_object",
+   "text": "{\"\\uD800\\uE000\":1}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_object_lone_high_surrogate_value",
+  "input": {
+   "op": "split_object",
+   "text": "{\"n\":\"\\uD800\"}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_object_lone_low_surrogate_value",
+  "input": {
+   "op": "split_object",
+   "text": "{\"n\":\"\\uDC00\"}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_object_unpaired_surrogate_value",
+  "input": {
+   "op": "split_object",
+   "text": "{\"n\":\"\\uD800\\uE000\"}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_object_signed_hex_escape",
+  "input": {
+   "op": "split_object",
+   "text": "{\"n\":\"\\u+12a\"}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_object_spaced_hex_escape",
+  "input": {
+   "op": "split_object",
+   "text": "{\"\\u 12a\":1}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "split_object_surrogate_pair",
+  "input": {
+   "op": "split_object",
+   "text": "{\"\\uD800\\uDC00\":\"\\uD83D\\uDE00\"}"
+  },
+  "expect": [
+   [
+    "\ud800\udc00",
+    "\"\\uD83D\\uDE00\""
+   ]
+  ]
+ }
+]

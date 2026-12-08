@@ -1,0 +1,7 @@
+// reject: E-SYN-000 (at the marked line)
+// covers: LANG-03-04
+// The `application` head's body is entries, not a balanced token sequence (LR 16, X-891): a key needs its `:`.
+application Orders {
+  state: OrderBook
+  routes [OrderBook.getOrder]           // reject: E-SYN-000 — an entry is `key: value`
+}

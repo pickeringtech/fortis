@@ -1,0 +1,7 @@
+// reject: E-TYP-150 (at the marked line)
+// covers: PLAT-04-10
+// Platform 4.5 (v0.3 X-920): `lenient:` lists body- or query-bound parameters, whose types then ignore keys they do
+// not declare; a path parameter is one segment, with no keys to ignore.
+import fortis.http.server { PublicApi, get }
+@get("/orders/{id}", lenient: { id: true })   // reject: E-TYP-150 — `id` is bound from the path
+export PublicApi func order(id: Int<1..>) Int => id

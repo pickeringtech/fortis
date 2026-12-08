@@ -1,0 +1,4 @@
+func number(value: Int) Int => value
+export aspect guarded() {
+  before { discard number("wrong") }
+}

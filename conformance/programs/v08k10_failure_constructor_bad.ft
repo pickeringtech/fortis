@@ -1,0 +1,18 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-09-02
+// D-2015 (X-1306): `Failure` has no constructor of its own; a failure is made by an `error` declaration's
+// constructor, which gives it its kind and identity (LR 10.3). Before, both checkers accepted `Failure(code: …)` and
+// every backend refused it at run time.
+error Bad {
+  code: "probe.bad"
+}
+
+try func direct() Int {
+  fail Failure(code: "probe.bad")                         // reject: E-TYP-040
+}
+
+func wrapped() Outcome[Int] => Outcome.failure(Failure(code: "probe.other")) // reject: E-TYP-040
+
+try func declared() Int {
+  fail Bad()
+}

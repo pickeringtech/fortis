@@ -1,0 +1,60 @@
+// reject: E-MAT-002 (at the marked lines)
+// covers: LANG-09-06
+// DQ1 (X-894): field patterns destructure the class as a class pattern does (9.8): they need a moving match, leave
+// nothing whole for `as`, and bind names or `_` (a field is tested in the arm's `when`).
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+func read(g: dynamic Getter) Int {
+  return match g {
+    is Plain(k: k) => k                                                               // reject: E-MAT-002 — not a moving match
+    _ => 0
+  }
+}
+
+func both(g: owned dynamic Getter) Int {
+  return match move g {
+    is Plain(k: k) as p => k                                                          // reject: E-MAT-002 — fields and `as`
+    _ => 0
+  }
+}
+
+func literal(g: owned dynamic Getter) Int {
+  return match move g {
+    is Plain(k: 2) => 2                                                               // reject: E-MAT-002 — test it with `when`
+    _ => 0
+  }
+}

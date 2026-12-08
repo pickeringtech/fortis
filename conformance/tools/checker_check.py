@@ -2,7 +2,8 @@
 that parsed as a module, writing conformance/checker/results.json. Judgement: an accept or execute
 fixture must produce no checker code; a reject fixture whose codes include checker codes must
 produce each at its marked line and nothing else from the set; a reject fixture for another
-layer's codes must produce none. Fragments and illustrative blocks are reported (INFO), not judged."""
+layer's codes must produce none. Fragments and illustrative blocks are reported (INFO), not judged. The fixtures are
+checked in worker processes, `--jobs=N` at once (by default the gate's FORTIS_JOBS, else every core), in order."""
 import hashlib
 import json
 import os
@@ -22,13 +23,45 @@ SYNTAX_RESULTS = os.path.join(ROOT, "conformance", "results.json")
 OUT = os.path.join(ROOT, "conformance", "checker", "results.json")
 
 
+_LIB = []
+
+
+def library():
+    """The reference checker's library, built once in a process: before the workers fork, so that they share it."""
+    if not _LIB:
+        _LIB.append(names.Library(parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))))
+    return _LIB[0]
+
+
+def records_of(path):
+    """The reference checker's records on one fixture (run in a worker process: conformance/tools/parallel.py)."""
+    src = open(os.path.join(ROOT, path), encoding="utf-8").read()
+    try:
+        return check.check_source(library(), src, path)
+    except Exception as e:  # noqa: BLE001
+        return [{"code": "E-INT-000", "message": f"checker failure: {e!r}", "line": 1, "column": 1}]
+
+
 def main(argv):
-    rec = parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))
-    lib = names.Library(rec)
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    import parallel
+    library()
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout.strip()
     syntax = {r["id"]: r for r in json.load(open(SYNTAX_RESULTS, encoding="utf-8"))["results"]}
     only = [a for a in argv if not a.startswith("--")]
     results, failures, counts = [], 0, {"PASS": 0, "FAIL": 0, "INFO": 0, "SKIP": 0}
+    judged_here = []
+    for fid, sr in syntax.items():
+        if only and fid not in only:
+            continue
+        v = sr["verdict"]
+        if sr["status"] not in ("PASS", "INFO") or sr["detail"].startswith("template") or sr["detail"].startswith("parses as a list") \
+                or any(c.startswith("E-SYN") for c in sr.get("codes", [])):
+            continue
+        fragment = "statements" in (sr.get("detail") or "")
+        if not (fragment or v == "illustrative"):
+            judged_here.append(sr["path"])
+    # every judged fixture's records, from worker processes (`--jobs=N`, by default the gate's FORTIS_JOBS), in order
+    checked = parallel.ordered(records_of, judged_here, parallel.jobs([a for a in argv if a.startswith("--jobs=")]), processes=True)
     for fid, sr in syntax.items():
         if only and fid not in only:
             continue
@@ -44,10 +77,7 @@ def main(argv):
             counts["INFO"] += 1
             results.append(result(fid, path, sr, src, commit, "INFO", "fragment" if fragment else "illustrative", "not judged", []))
             continue
-        try:
-            records = check.check_source(lib, src, path)
-        except Exception as e:  # noqa: BLE001
-            records = [{"code": "E-INT-000", "message": f"checker failure: {e!r}", "line": 1, "column": 1}]
+        records = next(checked)
         judged = check.CODES | set(check.PARTIAL)
         mine = [r for r in records if r["code"] in judged or r["code"].startswith("E-INT")]
         codes = sorted({r["code"] for r in mine})
@@ -76,6 +106,7 @@ def main(argv):
             for r in records[:8]:
                 print(f"       {r.get('line')}:{r.get('column', '?')} {r['code']} {r['message']}")
         results.append(result(fid, path, sr, src, commit, status, expected, observed, records))
+    checked.close()
     write_report(results, OUT)
     print(f"\nchecker: {counts}")
     return 1 if failures else 0
@@ -99,7 +130,7 @@ def write_report(results, out):
     passed 2,000 fixtures; this form is under half that size and still diffs one fixture per line."""
     os.makedirs(os.path.dirname(out), exist_ok=True)
     lines = [json.dumps(stored(r), separators=(",", ":")) for r in results]
-    with open(out, "w", encoding="utf-8") as f:
+    with open(out, "w", encoding="utf-8", newline="") as f:
         f.write('{"results": [\n' + ",\n".join(lines) + "\n]}\n")
 
 
@@ -110,4 +141,6 @@ def result(fid, path, sr, src, commit, status, expected, observed, records):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

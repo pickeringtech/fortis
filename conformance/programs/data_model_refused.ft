@@ -1,0 +1,15 @@
+// accept
+// covers: PLAT-05-01
+// X-973 validates and elaborates the model body before ordinary checking.
+import fortis.data { Db }
+
+export type ItemId = Int<1..>
+
+export model Item {
+  table: "items"
+  key id: ItemId
+  name: String<scalars: 1..80>
+  stock: Int<0..> = 0
+
+  export pure func inStock(self) Bool => self.stock > 0
+}

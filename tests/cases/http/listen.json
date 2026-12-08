@@ -1,0 +1,18 @@
+[
+  {"name": "default_is_loopback", "input": {"loopback": false, "address": "127.0.0.1"}, "expect": "127.0.0.1"},
+  {"name": "every_ipv4_interface", "input": {"loopback": false, "address": "0.0.0.0"}, "expect": "0.0.0.0"},
+  {"name": "every_ipv6_interface", "input": {"loopback": false, "address": "::"}, "expect": "::"},
+  {"name": "ipv6_loopback", "input": {"loopback": false, "address": "::1"}, "expect": "::1"},
+  {"name": "a_compressible_ipv6_is_its_canonical_text", "input": {"loopback": false, "address": "0::1"}, "expect": "::1"},
+  {"name": "an_ipv4_address", "input": {"loopback": false, "address": "10.1.2.3"}, "expect": "10.1.2.3"},
+  {"name": "a_test_network_is_loopback_whatever_it_names", "input": {"loopback": true, "address": "0.0.0.0"}, "expect": "127.0.0.1"},
+  {"name": "a_test_network_is_loopback_even_for_a_bad_address", "input": {"loopback": true, "address": "bogus"}, "expect": "127.0.0.1"},
+  {"name": "a_name_is_no_address", "input": {"loopback": false, "address": "localhost"}, "expect": null},
+  {"name": "an_empty_address_is_none", "input": {"loopback": false, "address": ""}, "expect": null},
+  {"name": "a_zone_is_refused", "input": {"loopback": false, "address": "fe80::1%eth0"}, "expect": null},
+  {"name": "brackets_are_refused", "input": {"loopback": false, "address": "[::1]"}, "expect": null},
+  {"name": "a_space_is_refused", "input": {"loopback": false, "address": " 127.0.0.1"}, "expect": null},
+  {"name": "leading_zeros_are_refused", "input": {"loopback": false, "address": "127.0.0.01"}, "expect": null},
+  {"name": "three_octets_are_refused", "input": {"loopback": false, "address": "1.2.3"}, "expect": null},
+  {"name": "a_port_is_refused", "input": {"loopback": false, "address": "127.0.0.1:80"}, "expect": null}
+]

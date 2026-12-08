@@ -1,0 +1,19 @@
+// execute: loading|fail:config.missing
+// requires: runtime
+// covers: PLAT-10-06
+// Platform 10.1 (R8; X-905): a required field no layer sets fails `Config.load` with `config.missing`, naming the
+// field; `main` fails before anything uses the configuration, reports once and exits 1.
+import fortis.config { Config }
+import fortis.host { Console, Environment, FileSystem }
+
+export class AppConfig {
+  export port: Int<1..65535> = 8080
+  export region: String<scalars: 1..20>
+}
+
+try func main(console: Console, environment: Environment, files: FileSystem) {
+  console.print("loading")
+  let args: List[String] = List.of("--port=81")
+  let config: AppConfig = Config.load(environment, files, args) or fail
+  console.print("serving ${config.region} on ${config.port}")
+}

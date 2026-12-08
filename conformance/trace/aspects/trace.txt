@@ -1,0 +1,4 @@
+box  (conformance/trace/aspects/specs/box.md)
+  BOX-01  Counting         implemented by main.Box        not verified
+  BOX-02  Marked counting  implemented by main.Box.count  not verified
+  BOX-03  Between          implemented by main.Box.again  not verified

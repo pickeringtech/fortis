@@ -1,0 +1,17 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+}
+async func sz[T](w: T) Int => 0
+async func main(console: Console, supervisor: Supervisor) {
+  scope tasks {
+    let w = Word(s: "abc")
+    let pair = (w.lent(), 0)
+    let (v, n) = move pair
+    tasks.detach(tasks.launch(sz((v, 0))), supervisor)
+  }
+  console.print("done")
+}

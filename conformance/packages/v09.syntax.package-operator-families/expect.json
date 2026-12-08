@@ -1,0 +1,20 @@
+{
+  "verdict": "reject",
+  "code": "E-SYN-004",
+  "covers": [
+    "LANG-05-06"
+  ],
+  "at": [
+    "v09.syntax.package-operator-families/src/main.ft:7"
+  ],
+  "records": [
+    {
+      "file": "main.ft",
+      "line": 7,
+      "column": 21,
+      "code": "E-SYN-004",
+      "message": "operator '||' mixes operator families in one unparenthesised expression",
+      "candidates": null
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+// X-1292: associated constants and conversions are members, before.
+export class Box {
+  export n: Int
+  export const origin = 1
+  export const limit = 10
+  const hidden = 2
+
+  export convert to Int {
+    return self.n
+  }
+}
+
+export interface Sized {
+  const size: Int
+}

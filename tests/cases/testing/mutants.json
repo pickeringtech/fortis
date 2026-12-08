@@ -807,6 +807,26 @@
     }
   },
   {
+    "name": "deadline_is_a_backstop",
+    "input": {
+      "kind": "deadline",
+      "base_millis": 1500
+    },
+    "expect": {
+      "millis": 150000
+    }
+  },
+  {
+    "name": "deadline_of_an_instant_run",
+    "input": {
+      "kind": "deadline",
+      "base_millis": 0
+    },
+    "expect": {
+      "millis": 120000
+    }
+  },
+  {
     "name": "refused_update_snapshots",
     "input": {
       "kind": "refused",

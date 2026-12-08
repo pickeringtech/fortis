@@ -10,6 +10,17 @@ use std::process::ExitCode;
 static ALLOC: fortis_query_db::alloc::Classes = fortis_query_db::alloc::Classes;
 
 fn main() -> ExitCode {
+    // the daemon checks on a thread of the same stack on every host, not on the platform's main thread (D-2192)
+    std::thread::Builder::new()
+        .name("fortisd".into())
+        .stack_size(fortis_types::CHECK_STACK)
+        .spawn(serve)
+        .expect("start the daemon's thread")
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e))
+}
+
+fn serve() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [dir] = args.as_slice() else {
         eprintln!("usage: fortisd DIR");

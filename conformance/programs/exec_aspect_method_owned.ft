@@ -1,0 +1,17 @@
+// execute: before 4|4
+// requires: runtime
+// covers: LANG-11-09
+import fortis.host { Console }
+aspect peek() {
+  needs console: Console
+  before { console.print("before ${self.value}") }
+}
+class Counter {
+  value: Int
+  @peek
+  func take(owned self, console: Console) Int => self.value
+}
+func main(console: Console) {
+  let counter = Counter(value: 4)
+  console.print("${move counter.take(console)}")
+}

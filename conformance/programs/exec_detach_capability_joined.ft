@@ -1,0 +1,29 @@
+// execute: main returns|late print
+// reports: task-completion:outcome=Completed
+// requires: runtime
+// covers: LANG-12-04
+// A detached task may borrow a capability (12.5; X-955, D-1123): the entry `main`'s activation joins its detached
+// tasks before it ends, so the task runs to completion after `main`'s body returns, while the capability is still
+// alive, on every backend. The 50 ms sleep is virtual time on the controlled scheduler (X-103), not a wall-clock wait:
+// the evidence for the join is the ordering, in this output and in the VM's and native code's executor traces
+// (`complete late#1` before `resume main`). A test takes no `Supervisor` (14), so no other activation can detach a
+// task.
+import fortis.host { Clock, Console, Supervisor }
+
+async func late(console: Console, clock: Clock) Int {
+  await clock.sleep(Duration.milliseconds(50))
+  console.print("late print")
+  return 1
+}
+
+async func spawn(console: Console, clock: Clock, supervisor: Supervisor) {
+  scope tasks {
+    let t = tasks.launch(late(console, clock))
+    tasks.detach(move t, supervisor)
+  }
+}
+
+async func main(console: Console, clock: Clock, supervisor: Supervisor) {
+  await spawn(console, clock, supervisor)
+  console.print("main returns")
+}

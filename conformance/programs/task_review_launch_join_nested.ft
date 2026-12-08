@@ -1,0 +1,17 @@
+// execute: 1 2 3
+
+// execute-trace: launch join#1|suspend main|start join#1|launch value#2|launch value#3|launch value#4|suspend join#1|start value#2|complete value#2|resume join#1|join value#2|suspend join#1|start value#3|complete value#3|resume join#1|join value#3|suspend join#1|start value#4|complete value#4|resume join#1|join value#4|complete join#1|resume main|join join#1|loans-end
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1538: review round 1 regression.
+import fortis.host { Console }
+async func value(n: Int) Int => n
+async func main(console: Console) {
+  scope tasks {
+    let f = join(join(value(1), value(2)), value(3))
+    let t = tasks.launch(move f)
+    let pair = await t
+    let (left, right) = move pair
+    console.print("${left.0} ${left.1} ${right}")
+  }
+}

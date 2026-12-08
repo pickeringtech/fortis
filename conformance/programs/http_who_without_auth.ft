@@ -1,0 +1,10 @@
+// reject: E-TYP-150 (at the marked line)
+// covers: PLAT-04-06
+// v0.3 R5: `who` is written only with `auth:`; without a rule nothing authenticates the request.
+import fortis.http.server { PublicApi, get }
+import fortis.security { Identity }
+export class Caller implements Identity {
+  export account: Int
+}
+@get("/me")   // reject: E-TYP-150 — `who: Caller` without `auth:`
+export PublicApi func me(who: Caller) Int => who.account

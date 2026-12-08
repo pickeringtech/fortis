@@ -1,0 +1,2 @@
+// Before.
+export pure recovers func double(x: Int) Int => Int.mul(x, 2) or recover 0

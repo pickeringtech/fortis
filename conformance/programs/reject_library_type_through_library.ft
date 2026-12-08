@@ -1,0 +1,18 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-04-03, LANG-06-01
+// D-1025: a type that a library module's signature names from another library module resolves where it is
+// declared, though the program imports only the first: `fortis.runtime`'s `RunningServer.client()` returns
+// `fortis.http.client`'s `Client`, whose `get` returns that module's `Response`. Both checkers typed the response as
+// unknown and accepted it where a `Bool` is declared; now each use is checked.
+import fortis.runtime { RunningServer }
+
+export try func ready(server: RunningServer) Bool {
+  let response = server.client().get("/ready") or fail
+  let ok: Bool = move response                                 // reject: E-TYP-040 — a Response is not a Bool
+  return ok
+}
+
+export try func status(server: RunningServer) String {
+  let response = server.client().get("/ready") or fail
+  return response.status                                       // reject: E-TYP-040 — the status is an Int
+}

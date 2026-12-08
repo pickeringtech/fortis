@@ -1,0 +1,173 @@
+# X-963, X-1348: the tier-1 hosts beside Linux x86-64, which release.yml verifies: Linux ARM64 by the quick tier with
+# cargo test, macOS ARM64 by the build and cargo test. Windows is no tier-1 host. Branch pushes and pull requests never
+# trigger this workflow.
+# A tag is a push event in GitHub's syntax; only v1.* tags are selected, never branches.
+#
+#   plan    which hosts run. None before December. None at a release's tag (vX.Y.Z) pushed in the maintainers'
+#           repository when a candidate of it (vX.Y.Z-rc.N) sits on the same commit: release.yml's guard publishes
+#           that tag only after the candidate's passing run, which required this workflow's host reports at this
+#           commit, so they are not paid for twice (X-1243). None at a candidate's tag whose commit already has a run
+#           of this workflow (by hand: all hosts, in their release modes) whose host reports pass: release.yml's
+#           tier1-evidence reads that run, the same evidence (X-1346). Otherwise every host, or the one a run by hand
+#           names, so a host that is not selected never starts a runner.
+#           In the maintainers' repository the hosts are the owner's own Mac, as two runners that take one job each
+#           (docs/delivery/runner: macOS itself, and Ubuntu 24.04 for ARM64 in a container), which wait for it when it
+#           is off; a run by hand may name GitHub's runners instead (X-1352). Any other repository, the public one
+#           above all, gets GitHub's alone: its jobs never reach that machine.
+#   hosts   on each planned host, offline: its release mode (the quick tier, or the build and Cargo tests), or the mode a
+#           run by hand names, with its report and logs
+name: Tier 1
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Each host's release mode (Linux the quick tier, macOS the build and Cargo tests), or one mode for all
+        type: choice
+        options: [release, build, quick]
+        default: release
+      host:
+        description: Host for a shakedown (release tags always run every host)
+        type: choice
+        options: [all, linux, macos]
+        default: all
+      runners:
+        description: The owner's Mac (the maintainers' repository only), or GitHub's runners
+        type: choice
+        options: [own, github]
+        default: own
+  push:
+    tags: ['v1.*']
+permissions:
+  contents: read
+concurrency:
+  group: tier1-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      hosts: ${{ steps.plan.outputs.hosts }}
+    permissions:
+      contents: read
+      actions: read  # a candidate's tag looks for a passing run at its commit (X-1346)
+    env:
+      # a release's tag pushed in the maintainers' repository, as release.yml's guard reads it
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.repository == 'pickeringtech/fortis-internal' && github.ref_type == 'tag' && !contains(github.ref_name, '-') }}
+      # a candidate's tag (vX.Y.Z-rc.N) pushed in the maintainers' repository
+      CANDIDATE_TAG: ${{ github.event_name == 'push' && github.repository == 'pickeringtech/fortis-internal' && github.ref_type == 'tag' && contains(github.ref_name, '-rc.') }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.RELEASE_TAG == 'true' || env.CANDIDATE_TAG == 'true'
+        with:
+          fetch-depth: 0  # every tag, to find the release's candidates on this commit
+          persist-credentials: false
+      - name: A passing run at this candidate's commit
+        id: existing
+        if: env.CANDIDATE_TAG == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if timeout 10m python3 -I conformance/tools/tier1_release.py --existing; then
+            echo 'held=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'held=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: The hosts this run verifies
+        id: plan
+        env:
+          TAG: ${{ github.ref_name }}
+          HOST: ${{ github.event_name == 'workflow_dispatch' && inputs.host || 'all' }}
+          HELD: ${{ steps.existing.outputs.held || 'false' }}
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'release' }}
+          RUNNERS: ${{ github.repository == 'pickeringtech/fortis-internal' && (github.event_name != 'workflow_dispatch' || inputs.runners == 'own') && 'own' || 'github' }}
+        run: |
+          set -euo pipefail
+          mode() { if [ "${MODE:-release}" = release ]; then echo "$1"; else echo "$MODE"; fi; }
+          if [ "${RUNNERS:-github}" = own ]; then
+            own=true; arm='fortis-linux-arm64'; mac='fortis-macos-arm64'
+          else
+            own=false; arm='ubuntu-24.04-arm'; mac='macos-15'  # macos-14 is retired (D-2179)
+          fi
+          linux='{"host":"linux","runner":"'"$arm"'","own":'"$own"',"mode":"'"$(mode quick)"'"}'
+          macos='{"host":"macos","runner":"'"$mac"'","own":'"$own"',"mode":"'"$(mode build)"'"}'
+          if [ "$(date -u +%Y%m%d)" -lt 20261201 ]; then
+            echo 'Tier-1 host verification is disabled until December 2026.'
+            echo 'hosts=[]' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$RELEASE_TAG" = true ]; then
+            rc=""
+            while read -r t; do
+              if [[ "$t" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ && "${t%-rc.*}" == "$TAG" ]]; then rc="$t"; fi
+            done < <(git tag --points-at "$GITHUB_SHA")
+            if [ -n "$rc" ]; then
+              echo "$TAG sits on $rc: release.yml publishes $TAG only after $rc's passing run, which required this workflow's host reports at $GITHUB_SHA. No host runs again."
+              echo 'hosts=[]' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          if [ "${HELD:-false}" = true ]; then
+            echo "$TAG: a run of this workflow at $GITHUB_SHA already holds every host's passing report; release.yml reads that run. No host runs again (X-1346)."
+            echo 'hosts=[]' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          case "$HOST" in
+            all) hosts="[$linux,$macos]" ;;
+            linux) hosts="[$linux]" ;;
+            macos) hosts="[$macos]" ;;
+            *) echo "unknown host: $HOST"; exit 1 ;;
+          esac
+          echo "hosts: $hosts"
+          echo "hosts=$hosts" >> "$GITHUB_OUTPUT"
+  hosts:
+    needs: plan
+    if: needs.plan.outputs.hosts != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.hosts) }}
+    runs-on: ${{ matrix.runner }}
+    # tier1.py's quick tier has 240 minutes: Linux ARM64's ran past 150 at v1.0.0-rc.1's round 3 (D-2193)
+    timeout-minutes: 270
+    defaults:
+      run:
+        shell: bash
+    env:
+      CARGO_NET_OFFLINE: 'true'
+      CARGO_TERM_COLOR: never
+      PYTHONUTF8: '1'
+    steps:
+      - name: Preserve source line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0  # the quick tier's plan step resolves the plan's commits
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, as release.yml
+        with:
+          toolchain: stable
+      # the owner's runners bring their own Python 3.12: on macOS this action installs one for the whole machine
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: ${{ !matrix.own }}
+        with:
+          python-version: '3.12'
+      # Ubuntu 24.04 restricts unprivileged user namespaces, which the build and lock checks' network isolation
+      # (`unshare -rn`) needs; release.yml's shards lift it the same way (D-2193: Linux ARM64's build check failed)
+      - name: Allow unprivileged user namespaces
+        if: matrix.host == 'linux' && !matrix.own  # the owner's container may make them
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # the Python packages the gate's steps use, as release.yml's shards install them (the website step's Pillow, D-2193)
+      - name: The gate's Python packages
+        run: python -m pip install --quiet -r .github/requirements-ci.txt
+      - name: Verify this host offline
+        env:
+          MODE: ${{ matrix.mode }}
+        run: python -I conformance/tools/tier1.py --mode "$MODE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: tier1-${{ matrix.host }}
+          path: build/tier1/
+          if-no-files-found: error
+          retention-days: 30

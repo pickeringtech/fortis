@@ -1,0 +1,26 @@
+// Posts six entries, prints each account's balance in account order and the ledger's total, and projects the
+// savings account three years ahead at 4% a year.
+import fortis.host { Console }
+import fortis.text { Text }
+import showcase.ledger.ledger { Kind, Posting, accountKey, balances, projection }
+
+try func main(console: Console) {
+  let postings: List[Posting] = List.of(
+    Posting(account: "Café", kind: Credit, amount: 120.50d),
+    Posting(account: "rent", kind: Debit, amount: 75.00d),
+    Posting(account: Text.nfd("CAFÉ"), kind: Debit, amount: 25.25d),
+    Posting(account: "savings", kind: Credit, amount: 200.00d),
+    Posting(account: "Rent", kind: Debit, amount: 75.00d),
+    Posting(account: "café", kind: Credit, amount: 4.75d),
+  )
+  let totals = balances(postings) or fail
+  let mut sum = 0d
+  for entry in totals {
+    console.print("${entry.0} ${entry.1}")
+    sum = sum + entry.1 or fail
+  }
+  console.print("${totals.count()} accounts, total ${sum}")
+  let savings = totals.get(accountKey("savings")) ?? 0d
+  let years = projection(savings, 0.04) or fail
+  console.print("savings at 4% for three years: ${years}")
+}

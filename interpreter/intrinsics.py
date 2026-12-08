@@ -15,12 +15,15 @@ interpreter runs their bodies.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from interpreter import numeric
+from interpreter import numeric, data
+from interpreter.executor import FutureVal
 from interpreter.values import outcome_success, outcome_value, optional_present, OptionalPresent
 from interpreter.values import (VOID, BuilderVal, Capability, ClassInfo, EnumValue, Failure, FortisError, Instance, ListVal, display)
+from interpreter.values import VariantMapVal
 
 METHODS: Dict[Tuple[str, str], Callable] = {}
 ASSOC: Dict[Tuple[str, str], Callable] = {}
@@ -54,15 +57,7 @@ def func(*names: str):
 
 
 # ---------------------------------------------------------------- values the core adds
-@dataclass
-class MapVal:
-    """`Map[K, V]`: a hash container; iteration order is first-insertion order (deterministic per build, 6.7)."""
-    entries: Dict[Any, Tuple[Any, Any]] = field(default_factory=dict)
-    custom_seq: int = 0     # the next key of an entry whose type writes its own equality: never reused after a removal
-
-    def display(self) -> str:
-        """`{key: value, …}` in first-insertion order (6.7, X-850; D-945)."""
-        return "{" + ", ".join(f"{display(k)}: {display(x)}" for k, x in self.entries.values()) + "}"
+from interpreter.values import MapVal
 
 
 @dataclass
@@ -90,17 +85,22 @@ class CursorVal:
 class AtomicVal:
     kind: str
     value: Any
+    lock: Any = field(default_factory=threading.Lock, repr=False)
 
 
 @dataclass
 class MutexVal:
     value: Any
     held: bool = False
+    # its holder stopped on a defect while holding it: every later lock fails `concurrency.poisoned` (X-952)
+    poisoned: bool = False
 
 
 @dataclass
 class GuardVal:
     mutex: MutexVal
+    # the task that took it, whose defect poisons its mutex (X-952, D-1150)
+    task: Any = field(default=None, compare=False, repr=False)
 
 
 @dataclass
@@ -120,21 +120,26 @@ class BytesVal:
     data: bytes
 
 
-class ReadyVal:
-    """The future of an `async` intrinsic that completes without suspending (Mutex.lock with the lock free)."""
-    def __init__(self, value):
-        self.value = value
+class ReadyVal(FutureVal):
+    """A cold intrinsic future whose operation completes without suspending."""
+    def __init__(self, operation):
+        super().__init__("Mutex.lock", None, None, None, False)
+        self.operation = operation
 
 
 def type_name(v) -> Optional[str]:
     """The core type of a runtime value, for intrinsic dispatch."""
+    if isinstance(v, (data.Database, data.Db, data.Tx)): return type(v).__name__
+    if type(v).__name__ in ("FixedListVal", "FixedMapVal"): return type(v).__name__[:-3]
     if isinstance(v, ArrayVal): return "Array"
     if isinstance(v, ListVal): return "List"
     if isinstance(v, bool): return "Bool"
     if isinstance(v, int): return "Int"
     if isinstance(v, str): return "String"
     if isinstance(v, BuilderVal): return "Builder"
+    if isinstance(v, OrderedMapVal): return "OrderedMap"
     if isinstance(v, MapVal): return "Map"
+    if isinstance(v, VariantMapVal): return "VariantMap"
     if isinstance(v, SetVal): return "Set"
     if isinstance(v, CursorVal): return "ListCursor"
     if isinstance(v, AtomicVal): return v.kind
@@ -149,11 +154,15 @@ def type_name(v) -> Optional[str]:
     if isinstance(v, PathVal): return "Path"
     if isinstance(v, SecretVal): return "Secret"
     if isinstance(v, FileVal): return "File"
+    if isinstance(v, RunningVal): return "RunningServer"
+    if isinstance(v, TlsVal): return "Tls"
+    if isinstance(v, ClientVal): return "Client"
+    if isinstance(v, Instance) and getattr(v.cls, "intrinsic", None): return v.cls.intrinsic
     n = type(v).__name__
     return {"Scalar": "Scalar", "SharedVal": "Shared", "WeakVal": "Weak", "ScopeVal": "Scope", "TaskVal": "Task"}.get(n)
 
 
-ALIASES = {"String": ("StringView",), "List": ("ListView",), "Array": ("ListView",)}      # an `Array` read as a view (X-578)
+ALIASES = {"FixedList": ("ListView",), "String": ("StringView",), "List": ("ListView",), "Array": ("ListView",)}      # an `Array` read as a view (X-578)
 
 
 def lookup_method(v, name: str) -> Optional[Callable]:
@@ -187,11 +196,13 @@ def freeze(v):
             raise FortisError(f"{v.cls.name} implements Hashable by hand; hand-written hash is outside the kernel")
         return ("inst", v.cls.name, tuple((k, freeze(x)) for k, x in v.fields.items()))
     if isinstance(v, numeric.Dec):
-        return ("dec", v.neg, v.coeff, v.scale)
+        return ("dec",) + numeric.dec_key(v)          # the value, not its representation: 1.0 is 1.00 (6.10; D-1672)
     if isinstance(v, numeric.Dur):
         return ("dur", v.ns)
     if type(v).__name__ == "Scalar":
         return ("scalar", v.text)
+    if isinstance(v, BytesVal):
+        return ("bytes", bytes(v.data))               # by content, as `equals` compares bytes (6.10; D-2056)
     raise FortisError(f"{display(v)} is not Hashable")
 
 
@@ -289,6 +300,8 @@ ASSOC[("Int", "validate")] = lambda it, p: p[0]          # unrefined Int: every 
 
 # ---------------------------------------------------------------- floats (6.5)
 ASSOC[("Float", "sqrt")] = lambda it, p: numeric.f64_sqrt(p[0])
+for _math_op in ('sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'sinh', 'cosh', 'tanh', 'exp', 'ln', 'log2', 'log10', 'pow', 'hypot', 'cbrt'):
+    FUNCS[_math_op] = (lambda op: lambda it, p: numeric.f64_math(op, *p))(_math_op)
 ASSOC[("Float", "isNaN")] = lambda it, p: p[0] != p[0]
 ASSOC[("Float", "totalOrder")] = lambda it, p: numeric.total_order(p[0])
 ASSOC[("Float", "bitsEqual")] = lambda it, p: numeric.f64_bits(p[0]) == numeric.f64_bits(p[1])
@@ -408,10 +421,35 @@ WORD = re.compile("[^" + "".join(re.escape(c) for c in WHITE_SPACE) + "]+")
 ASSOC[("Text", "words")] = lambda it, p: ListVal(WORD.findall(p[0]))
 
 
+def _unicode_text(name):
+    # Unicode 15.1 case mapping and normalisation from the shared tables, never the host's unicodedata (LR 6.6;
+    # v0.8 R2 to R4); the tables load on first use
+    def run(it, p):
+        from interpreter import unicode_text
+        return getattr(unicode_text, name)(p[0])
+    return run
+
+
+for _name in ("upper", "lower", "nfc", "nfd"):
+    ASSOC[("Text", _name)] = _unicode_text(_name)
+
+
 # ---------------------------------------------------------------- time (6.2; the full module is DEL-27)
 _UNITS = {"days": 86_400_000_000_000, "hours": 3_600_000_000_000, "minutes": 60_000_000_000, "seconds": 1_000_000_000, "milliseconds": 1_000_000}
+def _duration_of(ns):
+    """`Duration.days` and the other unit constructors are total, so a count whose nanoseconds leave the signed 64-bit
+    range is a defect, as natively, never a `Failure` kept as the duration's value (10.8; D-1684)."""
+    def make(it, p):
+        n = p[0] * ns
+        if not INT_MIN <= n <= INT_MAX:
+            from interpreter.executor import DefectSignal
+            raise DefectSignal("numeric.overflow")
+        return numeric.Dur(n)
+    return make
+
+
 for _u, _ns in _UNITS.items():
-    ASSOC[("Duration", _u)] = (lambda ns: lambda it, p: it.numeric_call(numeric.Dur.make, p[0] * ns))(_ns)
+    ASSOC[("Duration", _u)] = _duration_of(_ns)
 for _op in ("add", "sub", "multiply"):
     ASSOC[("Duration", _op)] = (lambda op: lambda it, p: it.numeric_call(numeric.dur_op, op, p[0], p[1]))(_op)
 METHODS[("Duration", "nanoseconds")] = lambda it, v, p: v.ns
@@ -498,6 +536,10 @@ def array_filled(it, p, n: Optional[int] = None):
     return ArrayVal([deep_copy(p[0]) for _ in range(n)])
 
 
+# Fixed collections: inline native storage, interpreter bookkeeping (X-1176).
+from interpreter.fixed import register as register_fixed
+register_fixed(ASSOC, METHODS)
+
 # `Deque.iterate` (X-576): the library class keeps its items in two lists, `front` with the first item last and `back`
 # with the last item last, and the cursor walks them front to back
 METHODS[("Deque", "iterate")] = lambda it, v, p: CursorVal(list(reversed(v.fields["front"].items)) + list(v.fields["back"].items))
@@ -535,6 +577,7 @@ def map_set(it, v, p):
         if hit is not None:
             it.destroy(v.entries[hit][1])
             v.entries[hit] = (v.entries[hit][0], p[1])     # replacing keeps the first insertion's position
+            it.destroy(p[0])                               # and its key: the one given is not stored (D-1001)
         else:
             v.entries[("custom", v.custom_seq)] = (p[0], p[1])
             v.custom_seq += 1
@@ -544,6 +587,7 @@ def map_set(it, v, p):
     if old is not None:
         it.destroy(old[1])
         v.entries[k] = (old[0], p[1])                 # replacing keeps the first insertion's position
+        it.destroy(p[0])                              # and its key: the one given is not stored (D-1001)
     else:
         v.entries[k] = (p[0], p[1])
     return VOID
@@ -553,7 +597,10 @@ METHODS[("Map", "count")] = lambda it, v, p: len(v.entries)
 
 
 def _map_slot(it, v, key):
-    """The dict key of the entry for `key`, or None: by its own equality when the type writes one, else structurally."""
+    """The dict key of the entry for `key`, or None, by the container's key equality."""
+    if type(v).__name__ == "FixedMapVal":
+        from interpreter.fixed import slot
+        return slot(it, v, key)
     if own_equality(it, key):
         return next((fk for fk, e in v.entries.items() if it.equal(e[0], key)), None)
     k = freeze(key)
@@ -574,6 +621,102 @@ def map_remove(it, v, p):
     k, x = v.entries.pop(slot)
     it.destroy(k)
     return optional_present(x)
+
+
+# ---- ordered and variant maps (LR 6.7, 6.9; stream O, X-1173, X-1174) -------------------------------------------------
+@dataclass
+class OrderedMapVal(MapVal):
+    """`OrderedMap[K, V]` (6.7; X-1174): `entries` in ascending key order by `compare`, each under a slot of its own,
+    so display, the codecs, `for` and destruction read it as they read a `Map`; a key is found by `compare`, two keys
+    being the same key when it gives `Equal`, as a `SortedSet` member is."""
+    seq: int = 0            # the next slot: never reused after a removal
+    # the slots of `entries` in key order: the index a lookup searches, so `get` and `containsKey` cost O(log n) steps,
+    # not a copy of every entry (6.7; D-1679). `set` and `remove` keep it; a change made to `entries` directly (a
+    # consuming `for` empties it) leaves it stale, and the next search rebuilds it.
+    order: list = field(default_factory=list, repr=False, compare=False)
+
+
+def ordered_slots(v):
+    """The map's slots in key order, rebuilt from `entries` when a direct change left them stale (D-1679)."""
+    if len(v.order) != len(v.entries):
+        v.order = list(v.entries)
+    return v.order
+
+
+def ordered_find(it, v, key):
+    """(position, slot) of the entry whose key `compare`s equal to `key`, or (the position it would take, None):
+    a binary search over the slot index, O(log n) comparisons and O(log n) steps (6.7; X-1174, D-1679)."""
+    order = ordered_slots(v)
+    lo, hi = 0, len(order)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        entry = v.entries.get(order[mid])
+        if entry is None:                     # stale: `entries` was changed directly, with the same count
+            v.order = list(v.entries)
+            return ordered_find(it, v, key)
+        c = it.compare3(entry[0], key)
+        if c < 0:
+            lo = mid + 1
+        elif c > 0:
+            hi = mid
+        else:
+            return mid, order[mid]
+    return lo, None
+
+
+def ordered_set(it, v, key, value):
+    """Inserts or replaces: replacing drops the old value and the key given, keeping the stored key (as `Map.set`,
+    D-1001); a new key takes its place in key order, the entries after it moving up one (O(n))."""
+    at, slot = ordered_find(it, v, key)
+    if slot is not None:
+        it.destroy(v.entries[slot][1])
+        v.entries[slot] = (v.entries[slot][0], value)
+        it.destroy(key)
+        return
+    items = list(v.entries.items())
+    items.insert(at, (("ordered", v.seq), (key, value)))
+    v.seq += 1
+    v.entries.clear()
+    v.entries.update(items)
+    v.order = list(v.entries)
+
+
+ASSOC[("OrderedMap", "default")] = lambda it, p: OrderedMapVal()
+METHODS[("OrderedMap", "count")] = lambda it, v, p: len(v.entries)
+METHODS[("OrderedMap", "containsKey")] = lambda it, v, p: ordered_find(it, v, p[0])[1] is not None
+
+
+@method("OrderedMap", "get")
+def ordered_map_get(it, v, p):
+    _, slot = ordered_find(it, v, p[0])
+    return None if slot is None else optional_present(v.entries[slot][1])
+
+
+@method("OrderedMap", "set")
+def ordered_map_set(it, v, p):
+    ordered_set(it, v, p[0], p[1])
+    return VOID
+
+
+@method("OrderedMap", "remove")
+def ordered_map_remove(it, v, p):
+    """The removed entry's value, now the caller's; the key it held is dropped. The rest keep their order (6.7)."""
+    at, slot = ordered_find(it, v, p[0])
+    if slot is None:
+        return None
+    k, x = v.entries.pop(slot)
+    del v.order[at]
+    it.destroy(k)
+    return optional_present(x)
+
+
+@method("VariantMap", "get")
+def variant_map_get(it, v, p):
+    """The entry for a variant, by its name: the literal has one for every variant (6.9; X-1173, D-1643)."""
+    key = p[0]
+    if not isinstance(key, EnumValue) or key.variant not in v:
+        raise FortisError(f"VariantMap.get: no entry for {display(key)}, which the checker proves cannot happen")
+    return v[key.variant]
 ASSOC[("Set", "default")] = lambda it, p: SetVal()
 
 
@@ -581,12 +724,14 @@ ASSOC[("Set", "default")] = lambda it, p: SetVal()
 def set_add(it, v, p):
     if own_equality(it, p[0]):
         if any(it.equal(x, p[0]) for x in v.items.values()):
+            it.destroy(p[0])                               # a duplicate is not stored, so it is destroyed (D-1001)
             return False
         v.items[("custom", v.custom_seq)] = p[0]
         v.custom_seq += 1
         return True
     k = freeze(p[0])
     if k in v.items:
+        it.destroy(p[0])                                   # a duplicate is not stored, so it is destroyed (D-1001)
         return False
     v.items[k] = p[0]
     return True
@@ -686,13 +831,32 @@ ASSOC[("Mutex", "create")] = lambda it, p: MutexVal(p[0])
 
 @method("Mutex", "lockBlocking")
 def mutex_lock_blocking(it, v, p):
+    if v.poisoned:
+        # a holder stopped on a defect while it held the lock (12.7, 10.8; X-952, D-1124)
+        return fail("concurrency.poisoned")
     if v.held:
-        raise FortisError("lockBlocking on a held mutex would block forever on the single-threaded interpreter")
+        # the task already holds it: an expected condition, so an outcome, not a halt (12.7, 10.8; X-917, D-1066)
+        return fail("mutex.deadlock")
     v.held = True
-    return GuardVal(v)
+    g = GuardVal(v, it.sched.current)
+    it.held_guards.append(g)
+    return g
 
 
-METHODS[("Mutex", "lock")] = lambda it, v, p: ReadyVal(mutex_lock_blocking(it, v, p))
+def mutex_lock(it, v, p):
+    """`await m.lock()` (12.7): the task suspends until the lock is free, so another task that holds it across a
+    `checkpoint()` or an await of its own gives way. It fails `mutex.deadlock` only when this task holds the lock, or
+    when the holder is no task of this executor, which could never give way (X-917, X-1153; D-1614)."""
+    me = it.sched.current
+    while v.held and not v.poisoned:
+        holder = next((g.task for g in reversed(it.held_guards) if g.mutex is v), None)
+        if holder is me or not it.sched.has_task(holder):
+            break
+        it.sched.wait_for_lock(v)
+    return mutex_lock_blocking(it, v, p)
+
+
+METHODS[("Mutex", "lock")] = lambda it, v, p: ReadyVal(lambda: mutex_lock(it, v, p))
 
 
 # the protected value, through the exclusive guard (12.7; D-23)
@@ -715,16 +879,37 @@ def guard_replace(it, v, p):
     return old
 ASSOC[("AtomicInt", "create")] = lambda it, p: AtomicVal("AtomicInt", p[0])
 ASSOC[("AtomicBool", "create")] = lambda it, p: AtomicVal("AtomicBool", p[0])
-for _t in ("AtomicInt", "AtomicBool"):
-    METHODS[(_t, "load")] = lambda it, v, p: v.value
-    METHODS[(_t, "store")] = lambda it, v, p: (setattr(v, "value", p[0]), VOID)[1]
+@method("AtomicInt", "load")
+@method("AtomicBool", "load")
+def atomic_load(it, v, p):
+    with v.lock:
+        return v.value
+
+
+@method("AtomicInt", "store")
+@method("AtomicBool", "store")
+def atomic_store(it, v, p):
+    with v.lock:
+        v.value = p[0]
+    return VOID
+
+
+@method("AtomicInt", "compareExchange")
+@method("AtomicBool", "compareExchange")
+def atomic_compare_exchange(it, v, p):
+    with v.lock:
+        if v.value != p[0]:
+            return False
+        v.value = p[1]
+        return True
 
 
 @method("AtomicInt", "fetchAdd")
 def atomic_fetch_add(it, v, p):
-    old = v.value
-    v.value = _wrap(old + p[0])
-    return old
+    with v.lock:
+        old = v.value
+        v.value = _wrap(old + p[0])
+        return old
 
 
 @method("Scope", "launch", "launchParallel", "launchBlocking")
@@ -741,6 +926,7 @@ def scope_detach(it, v, p):
 def task_abandon(it, v, p):
     it.sched.cancel(v)
     it.sched.join(v)
+    it.consume_task_result(v)
     return VOID
 
 
@@ -794,18 +980,56 @@ class SecretVal:
 
 @dataclass
 class FileVal:
-    path: str
-    mode: str                     # r | w
-    closed: bool = False
-    pos: int = 0
+    handle: Any                  # unbuffered OS file, held until close or destruction
+    mode: str                    # r | w
+
+    def close(self):
+        handle, self.handle = self.handle, None
+        if handle is not None:
+            try:
+                handle.close()
+            except OSError:
+                # Like native drop: closing a handle has no fallible Fortis result.
+                pass
 
 
-def _dev_root(it) -> str:
-    import os as _os
+def temporary_parent() -> str:
+    """D-1300: choose one parent; never ask tempfile to search for a writable fallback."""
+    import os
     import tempfile
-    if getattr(it, "dev_root", None) is None:
-        it.dev_root = _os.environ.get("FORTIS_DEV_ROOT") or tempfile.mkdtemp(prefix="fortis-dev-")
+    return os.environ.get("TMPDIR") or ("/tmp" if os.name == "posix" else tempfile.gettempdir())
+
+
+def _dev_root(it) -> str | None:
+    """FORTIS_DEV_ROOT, or a fresh private directory this run owns and removes when it ends (D-1298). The root is
+    canonical, fixed when the run starts (X-1238), as fortis-runtime's `development_root` is."""
+    import os
+    import tempfile
+    if not getattr(it, "dev_root_initialised", False):
+        it.dev_root_initialised = True
+        root = os.environ.get("FORTIS_DEV_ROOT")
+        if root:
+            try:
+                real = os.path.realpath(root)
+            except OSError:
+                real = None
+            it.dev_root = real if real and os.path.isdir(real) else None
+        else:
+            try:
+                made = tempfile.mkdtemp(prefix="fortis-dev-", dir=temporary_parent())
+                it.dev_root, it.dev_root_owned = os.path.realpath(made), True
+            except OSError:
+                it.dev_root = None
     return it.dev_root
+
+
+def release_dev_root(it) -> None:
+    """At the end of a run: remove the development root if this run made it (never a FORTIS_DEV_ROOT), as the VM and
+    native code do (D-1298). `rmtree` deletes through directory handles, so a link inside is removed, not followed."""
+    import shutil
+    if getattr(it, "dev_root_owned", False) and it.dev_root:
+        it.dev_root_owned = False
+        shutil.rmtree(it.dev_root, ignore_errors=True)
 
 
 @assoc("Host", "capabilities")
@@ -824,6 +1048,290 @@ def host_capabilities(it, p):
     return Instance(caps, fields)
 
 
+# ---------------------------------------------------------------- the Runtime host kit (`fortis.runtime`; v0.3 R1, R3)
+# The head's `run` and `start` call these (Platform 2.3; X-895); the server is interpreter/server.py, on Python's
+# standard library, and the program's routes and values are interpreter/http_host.py's.
+
+@dataclass
+class RunningVal:
+    """A server `start` started (R13): it serves until it is destroyed, and owns the state and the authenticator it
+    serves with, which are destroyed after it stops (Platform 2.3)."""
+    running: Any
+    state: Any = None
+    authenticate: Any = None
+    tls: bool = False                     # it serves HTTPS (X-942), so its client asks with `https`
+
+    def __post_init__(self):
+        from interpreter import server
+        server.hold_for_program()         # its handlers evaluate only while the program waits outside (D-1126)
+
+
+def _host_program(it, authenticate, state, clock=None, limits=None):
+    # the authenticator `run` was given (`fortis.security`, R19; X-929) answers for an endpoint with `auth:`
+    from interpreter import server
+    from interpreter.http_host import ProgramHost
+    from interpreter import request_limits as rl
+    host = ProgramHost(it, state, authenticate, clock)
+    host.host.limits = rl.from_value(limits)
+    from interpreter import tracing
+    tracing.configure(host.head.name)
+    return server.ProgramBackend(host)
+
+
+def listen_address(network, address: str = "127.0.0.1") -> Optional[str]:
+    """Where the host listens (Platform 2.3; X-950): loopback for a test's `Network` (LR 14; R13, X-932) whatever the
+    call names; otherwise the call's `address`, an IPv4 or IPv6 literal without a zone, or None for anything else, which
+    the host reports as `runtime.port_unavailable` (fortis-runtime's `server::listen_address`)."""
+    import ipaddress
+    from interpreter.test_capabilities import TestCapability
+    if isinstance(network, TestCapability):
+        return "127.0.0.1"
+    if "%" in address:
+        return None
+    try:
+        return str(ipaddress.ip_address(address))
+    except ValueError:
+        return None
+
+
+@dataclass
+class TlsVal:
+    """`Tls` (X-942): the server context an HTTPS listener presents; the key stays in it, never a program value."""
+    context: Any
+
+
+@assoc("Tls", "load")
+def tls_load(it, p):
+    """`Tls.load(files, certificate, key)`: both files resolved through the `FileSystem` (its root and its failures),
+    then Python's `ssl`, which refuses files without a certificate or a key, or a key that is not the certificate's
+    (`http.bad_identity`), as fortis-runtime's `tls::identity` does."""
+    import os as _os
+    import ssl
+    files, certificate, key = p
+    fds = []
+    try:
+        for path in (certificate, key):
+            fd, err = _fs_handle(files, path, write=False)    # opened without following any link (D-1305)
+            if err: return err
+            fds.append(fd)
+        # `ssl` reads files by name: the name of each open descriptor, so the files read are the ones checked
+        by_handle = "/proc/self/fd" if _os.path.isdir("/proc/self/fd") else "/dev/fd"
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        try:
+            if _fs_windows():
+                _tls_load_copies(ctx, fds)
+            else:
+                ctx.load_cert_chain(f"{by_handle}/{fds[0]}", f"{by_handle}/{fds[1]}", password=lambda: b"")
+        except (ssl.SSLError, OSError, ValueError):
+            return fail("http.bad_identity")
+        return TlsVal(ctx)
+    finally:
+        for fd in fds: _os.close(fd)
+
+
+def _tls_load_copies(ctx, fds):
+    """Windows names no open descriptor by a path `ssl` can read, so `ssl` reads copies of the bytes read through the
+    checked descriptors, written to a private directory that is removed at once (D-1783, X-1233)."""
+    import os as _os
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="fortis-tls-") as private:
+        names = []
+        for fd, name in zip(fds, ("certificate.pem", "key.pem")):
+            with open(_os.dup(fd), "rb") as source:
+                data = source.read()
+            names.append(_os.path.join(private, name))
+            with open(names[-1], "wb") as copy:
+                copy.write(data)
+        ctx.load_cert_chain(names[0], names[1], password=lambda: b"")
+
+
+def _context(tls):
+    return None if tls is None else tls.context
+
+
+@func("fortis.runtime.serve")
+def runtime_serve(it, p):
+    """`serve(network, clock, port, tls, authenticate, state, shutdownDeadline)`: serve, over HTTPS with `tls`
+    (X-942), until SIGTERM or SIGINT and the shutdown that follows. A request still running at the deadline is
+    reported, and `serve` fails (R3)."""
+    from interpreter import lifecycle, server, tracing
+    network, clock, port, tls, authenticate, state, deadline = p[:7]
+    address = listen_address(network, p[9] if len(p) > 9 else "127.0.0.1")
+    if address is None:
+        return fail(lifecycle.PORT_UNAVAILABLE, port=port)
+    from interpreter import request_limits as rl
+    if not rl.from_value(p[7] if len(p) > 7 else None).valid(): return fail("runtime.bad_limits")
+    try: blocks = rl.proxies(p[8].items if len(p) > 8 else [])
+    except ValueError: return fail("runtime.bad_proxy")
+    try:
+        unfinished = server.serve(_host_program(it, authenticate, state, clock, p[7] if len(p) > 7 else None), port, deadline.ns / 1e9, address,
+                                  tls=_context(tls), trusted_proxies=blocks)
+    except tracing.BadTelemetry:
+        return fail("runtime.bad_telemetry")
+    except OSError:
+        tracing.flush(0)
+        return fail(lifecycle.PORT_UNAVAILABLE, port=port)
+    if unfinished:
+        # a request still running reads the state: it is not destroyed under it, and the process exits 1 (R4, DQ7;
+        # X-933), so the state and the authenticator are no longer the statement's to destroy
+        it.release(state)
+        if authenticate is not None:
+            it.release(authenticate)
+        return fail(lifecycle.DEADLINE, requests=len(unfinished))
+    return VOID
+
+
+@func("fortis.runtime.start")
+def runtime_start(it, p):
+    """`start(...)`: serve on `port` (0 for one the system chooses) on threads of its own, over HTTPS with `tls`
+    (X-942), and return the running server, which stops when it is destroyed (R13)."""
+    from interpreter import lifecycle, server, tracing
+    network, clock, port, tls, authenticate, state, deadline = p[:7]
+    address = listen_address(network, p[9] if len(p) > 9 else "127.0.0.1")
+    if address is None:
+        return fail(lifecycle.PORT_UNAVAILABLE, port=port)
+    from interpreter import request_limits as rl
+    if not rl.from_value(p[7] if len(p) > 7 else None).valid(): return fail("runtime.bad_limits")
+    try: blocks = rl.proxies(p[8].items if len(p) > 8 else [])
+    except ValueError: return fail("runtime.bad_proxy")
+    try:
+        running = server.start(_host_program(it, authenticate, state, clock, p[7] if len(p) > 7 else None), port, deadline.ns / 1e9, address,
+                               tls=_context(tls), trusted_proxies=blocks)
+        return RunningVal(running, state, authenticate, tls is not None)
+    except tracing.BadTelemetry:
+        return fail("runtime.bad_telemetry")
+    except OSError:
+        tracing.flush(0)
+        return fail(lifecycle.PORT_UNAVAILABLE, port=port)
+
+
+@method("RunningServer", "port")
+def running_port(it, v, p):
+    return v.running.port()
+
+
+# ---------------------------------------------------------------- the HTTP client (`fortis.http.client`; v0.3 R6, R13)
+# `Client.create(network)` and a running server's client (X-932, X-940); the transport is interpreter/http_client.py.
+
+@dataclass
+class ClientVal:
+    """`Client`: its settings (where a path goes, whether its `Network` reaches loopback only, its limits and the
+    authorities it trusts), an `http_client.Settings`."""
+    settings: Any
+
+    @property
+    def port(self) -> int:
+        """A running server's client's port (R13)."""
+        return int(self.settings.base.rsplit(":", 1)[1])
+
+
+HEADER = ClassInfo("Header", {"name": None, "value": None}, {"name": True, "value": True}, {})
+RESPONSE = ClassInfo("Response", {"status": None, "headers": None, "body": None}, {"status": True, "headers": True, "body": True}, {})
+RESPONSE.intrinsic = "Response"            # its methods are intrinsics (type_name)
+# the kit classes a program constructs from their fields, by (module, name)
+HTML = ClassInfo("Html", {"content": None}, {"content": False}, {})
+KIT_CLASSES = {("fortis.http.client", "Header"): HEADER, ("fortis.web.ssr", "Html"): HTML}
+
+
+@assoc("Header", "of")
+def header_of(it, p):
+    return Instance(HEADER, {"name": p[0], "value": p[1]})
+
+
+def _loopback(network) -> bool:
+    """Whether a `Network` reaches loopback only: a test's (LR 14; X-932)."""
+    from interpreter.test_capabilities import TestCapability
+    return isinstance(network, TestCapability)
+
+
+@method("RunningServer", "client")
+def running_client(it, v, p):
+    from interpreter import http_client
+    scheme = "https" if v.tls else "http"
+    return ClientVal(http_client.Settings(base=f"{scheme}://{http_client.LOOPBACK}:{v.running.port()}", loopback=True))
+
+
+@assoc("Client", "create")
+def client_create(it, p):
+    """`Client.create(network)` (Platform 4.6, 8.3; R6, X-940): Platform 8.3's limits; a test's `Network` reaches
+    loopback only."""
+    from interpreter import http_client
+    return ClientVal(http_client.Settings(loopback=_loopback(p[0])))
+
+
+def _with(name: str, convert):
+    def call(it, v, p):
+        import dataclasses
+        return ClientVal(dataclasses.replace(v.settings, **{name: convert(p[0])}))
+    return call
+
+
+method("Client", "withTimeout")(_with("timeout_ns", lambda d: d.ns))
+method("Client", "withMaxBody")(_with("max_body", int))
+method("Client", "withMaxRedirects")(_with("max_redirects", int))
+
+
+@method("Client", "trusting")
+def client_trusting(it, v, p):
+    """`client.trusting(certificates)`: the same client, also trusting the authorities in the PEM text."""
+    import dataclasses
+    from interpreter import http_client
+    try:
+        pem = http_client.check_trust(p[0])
+    except http_client.Refused as r:
+        return fail(r.code, **r.payload)
+    return ClientVal(dataclasses.replace(v.settings, trust=v.settings.trust + (pem,)))
+
+
+def _exchange(v: ClientVal, method_: str, path: str, headers, body: str):
+    from interpreter import http_client, server
+    try:
+        with server.outside():            # a started server's handler may answer meanwhile (D-1126)
+            status, got, text = http_client.request(v.settings, method_, path, headers, body)
+    except http_client.Refused as r:
+        return fail(r.code, **r.payload)
+    hs = ListVal([Instance(HEADER, {"name": k, "value": val}) for k, val in got])
+    return Instance(RESPONSE, {"status": status, "headers": hs, "body": text})
+
+
+@method("Client", "send")
+def client_send(it, v, p):
+    headers = [(h.fields["name"], h.fields["value"]) for h in p[2].items]
+    return _exchange(v, p[0], p[1], headers, p[3])
+
+
+def _client_method(verb: str, with_json: bool):
+    def call(it, v, p):
+        if with_json:
+            return _exchange(v, verb, p[0], [("Content-Type", "application/json")], p[1])
+        return _exchange(v, verb, p[0], [], "")
+    return call
+
+
+for _verb, _json in (("get", False), ("delete", False), ("post", True), ("put", True), ("patch", True)):
+    method("Client", _verb)(_client_method(_verb.upper(), _json))
+
+
+@method("Response", "text")
+def response_text(it, v, p):
+    return v.fields["body"]
+
+
+@method("Response", "header")
+def response_header(it, v, p):
+    from interpreter import http_client
+    hs = [(h.fields["name"], h.fields["value"]) for h in v.fields["headers"].items]
+    found = http_client.header(hs, p[0])
+    return None if found is None else optional_present(found)
+
+
+@assoc("Config", "load")
+def config_load(it, p):
+    # `fortis.config` (Platform 10.1, X-905): the loader core is interpreter/config.py; the interpreter supplies the class
+    return it.config_load(p[0], p[1], p[2])
+
+
 @assoc("Path", "parse")
 def path_parse(it, p):
     t = p[0]
@@ -835,108 +1343,439 @@ def path_parse(it, p):
 @func("reveal")
 def reveal(it, p):
     from interpreter.values import deep_copy
+    it.emit({"kind": "audit", "event": "secret.reveal", "secret": p[0].display(),
+             "at": getattr(it, "intrinsic_at", f"{it.file}:0")})
     return deep_copy(p[0].value)
+
+
+def _fs_relative(text: str, p) -> str | None:
+    """The path's names below a root, normalised by the host's path rules `p` (posixpath or ntpath), or None when it
+    has a root, a drive or a share of its own (`/a`; on Windows also `\\a`, `Z:a`, `Z:\\a`, `\\\\server\\share`), which a
+    join would put in the root's place, or climbs above where it starts (D-2104)."""
+    drive, rest = p.splitdrive(text)
+    if drive or p.isabs(text) or rest[:1] in (p.sep, p.altsep or p.sep):
+        return None
+    norm = p.normpath(text)
+    if norm == p.pardir or norm.startswith(p.pardir + p.sep):
+        return None
+    return norm
+
+
+def _fs_existing(path: str, p, lexists):
+    """(the longest prefix of `path` that exists, the names after it, last first), splitting by the host's path rules
+    `p`; (None, None) when nothing on the way exists, not even the volume's root: a split that makes no progress (a
+    drive that is not there) ends the search rather than repeating it (D-2104)."""
+    existing, tail = path, []
+    while not lexists(existing):
+        head, name = p.split(existing)
+        if not name or head == existing:
+            return None, None
+        existing = head
+        tail.append(name)
+    return existing, tail
 
 
 def _fs_resolve(cap: Capability, path: PathVal):
     import os as _os
     root = cap.state.get("root")
-    if root is None:
+    if root is None or not _os.path.isdir(root):
         return None, fail("fs.outside_root", path=path.text)
     t = path.text
-    norm = _os.path.normpath(t)
-    if _os.path.isabs(t) or norm == ".." or norm.startswith(".." + _os.sep):
+    norm = _fs_relative(t, _os.path)
+    if norm is None:
         return None, fail("fs.outside_root", path=t)
-    root = _os.path.realpath(root)
-    full = _os.path.realpath(_os.path.join(root, norm))
-    if _os.path.commonpath((root, full)) != root:
+    # the root is fixed when its file system is made, so it is canonical; one that no longer resolves to itself,
+    # because a link was put in its own path, confines nothing (X-1238). `realpath` itself can fail while a link in
+    # the path is being swapped (a link removed between its lstat and its readlink), which is the same refusal.
+    try:
+        if _os.path.realpath(root) != root:
+            return None, fail("fs.outside_root", path=t)
+    except OSError:
         return None, fail("fs.outside_root", path=t)
-    return full, None
+    # as fortis-runtime's `confined`: resolve the longest existing prefix, which must resolve (a dangling link does
+    # not, wherever it points), then append the rest (D-1303)
+    existing, tail = _fs_existing(_os.path.join(root, norm), _os.path, _os.path.lexists)
+    if existing is None:
+        return None, fail("fs.outside_root", path=t)
+    try:
+        resolved = _os.path.realpath(existing, strict=True)
+        # on Windows a path on another drive has no common path with the root at all (ValueError)
+        if _os.path.commonpath((root, resolved)) != root:
+            return None, fail("fs.outside_root", path=t)
+    except (OSError, ValueError):
+        return None, fail("fs.outside_root", path=t)
+    return _os.path.join(resolved, *reversed(tail)), None
+
+
+# ---- opens that follow no link (D-1305, X-1238), as fortis-runtime's `open_read`, `open_write` and `make_dir`.
+# `_fs_resolve` names the path; the open then walks to it from `/` through directory handles (`dir_fd`), entering
+# each name without following a link, so a link another process swaps in after the check is refused, never followed.
+# Windows has no `dir_fd`: there interpreter/winfs.py walks from the volume's root holding each directory, so that it
+# cannot be swapped, and refuses every reparse point (D-1783, X-1233).
+
+UNSUPPORTED = "the file system cannot open a path on this host without following symbolic links (D-1783)"
+
+
+class _Refused(Exception):
+    """A confined open's refusal, carrying the operation's failure code."""
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _fs_windows() -> bool:
+    """Whether the opens are Windows's (interpreter/winfs.py) rather than POSIX's directory handles."""
+    import os
+    return os.name == "nt"
+
+
+def _fs_host_nofollow() -> bool:
+    import os
+    if _fs_windows():
+        from interpreter import winfs
+        return winfs.supported()
+    return (all(hasattr(os, flag) for flag in ("O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK"))
+            and {os.open, os.stat, os.mkdir} <= os.supports_dir_fd)
+
+
+def _fs_on_windows(call):
+    """One of interpreter/winfs.py's operations (D-1783), its refusal given as `_Refused`."""
+    from interpreter import winfs
+    try:
+        return call(winfs)
+    except winfs.Refused as refused:
+        raise _Refused(refused.code) from None
+
+
+_FS_NOFOLLOW = _fs_host_nofollow()
+
+
+def _fs_nofollow() -> bool:
+    """Whether this host opens relative to directory handles without following links; where it cannot (Windows),
+    every file-system operation is refused loudly (X-1239)."""
+    return _FS_NOFOLLOW
+
+
+def _fs_dir_flags() -> int:
+    import os
+    # O_PATH names the entry itself, a link included, and needs no read permission; elsewhere O_NOFOLLOW refuses one
+    return os.O_PATH | os.O_NOFOLLOW if hasattr(os, "O_PATH") else os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def _fs_kind(fd: int, name: str):
+    """The mode of `name` in the directory `fd`, not following a link, or None when it is missing."""
+    import os
+    try:
+        return os.stat(name, dir_fd=fd, follow_symlinks=False).st_mode
+    except OSError:
+        return None
+
+
+def _fs_enter(fd: int, name: str) -> int:
+    """The directory `name` below `fd`, held open; a link there is outside the root."""
+    import os
+    import stat
+    try:
+        child = os.open(name, _fs_dir_flags(), dir_fd=fd)
+    except OSError:
+        mode = _fs_kind(fd, name)
+        raise _Refused("fs.outside_root" if mode is not None and stat.S_ISLNK(mode) else "fs.not_found") from None
+    mode = os.fstat(child).st_mode
+    if not stat.S_ISDIR(mode):
+        os.close(child)
+        raise _Refused("fs.outside_root" if stat.S_ISLNK(mode) else "fs.not_found")
+    return child
+
+
+def _fs_names(path: str) -> list:
+    names = [n for n in path.split("/") if n]
+    if any(n in (".", "..") for n in names):
+        raise _Refused("fs.outside_root")
+    return names
+
+
+def _fs_walk(names, fd=None) -> int:
+    """The directory reached from `/` (or `fd`, which this takes over) through `names`, each entered as above."""
+    import os
+    fd = os.open("/", _fs_dir_flags() | os.O_DIRECTORY) if fd is None else fd
+    try:
+        for name in names:
+            child = _fs_enter(fd, name)
+            os.close(fd)
+            fd = child
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _fs_open_read(resolved: str, not_a_file: str = "fs.not_a_file") -> int:
+    """A descriptor for the regular file at the resolved path, opened for reading (O_NONBLOCK keeps a pipe from
+    blocking the open; it is then refused)."""
+    import os
+    import stat
+    if _fs_windows():
+        return _fs_on_windows(lambda w: w.open_read(resolved, not_a_file))
+    names = _fs_names(resolved)
+    if not names:
+        raise _Refused(not_a_file)
+    fd = _fs_walk(names[:-1])
+    try:
+        try:
+            handle = os.open(names[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY, dir_fd=fd)
+        except OSError:
+            mode = _fs_kind(fd, names[-1])
+            raise _Refused("fs.not_found" if mode is None or stat.S_ISREG(mode)
+                           else "fs.outside_root" if stat.S_ISLNK(mode) else not_a_file) from None
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            os.close(handle)
+            raise _Refused(not_a_file)
+        os.set_blocking(handle, True)
+        return handle
+    finally:
+        os.close(fd)
+
+
+def _fs_read_directory(resolved: str, select) -> list:
+    """(name, bytes) for each regular file in the directory at the resolved path that `select(name)` chooses, through
+    no link (D-1785): the directory is reached by the walk and held, listed through its handle, and each chosen file is
+    opened relative to it as `_fs_open_read` opens one; a chosen entry that is a link leaves the root, and one that is
+    not a regular file is `fs.not_a_file`. `select` may raise to refuse a name. Windows lists the held directory by its
+    path, which no other process can rename while it is held, and opens each file through the walk (winfs)."""
+    import os
+    import stat
+    if _fs_windows():
+        import ntpath
+        from interpreter import winfs
+
+        def on_windows(w):
+            walk = w.hold_directory(resolved)
+            try:
+                result = []
+                for name in os.listdir(resolved):
+                    if select(name):
+                        with open(w.open_read(ntpath.join(resolved, name)), "rb") as handle:
+                            result.append((name, handle.read()))
+                return result
+            finally:
+                walk.close()
+        return _fs_on_windows(on_windows)
+    fd = _fs_walk(_fs_names(resolved))
+    try:
+        listing = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=fd)
+        try:
+            names = os.listdir(listing)
+        finally:
+            os.close(listing)
+        result = []
+        for name in names:
+            if not select(name):
+                continue
+            try:
+                handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY, dir_fd=fd)
+            except OSError:
+                mode = _fs_kind(fd, name)
+                raise _Refused("fs.outside_root" if mode is not None and stat.S_ISLNK(mode) else "fs.not_found") from None
+            with open(handle, "rb") as opened:
+                if not stat.S_ISREG(os.fstat(handle).st_mode):
+                    raise _Refused("fs.not_a_file")
+                os.set_blocking(handle, True)
+                result.append((name, opened.read()))
+        return result
+    finally:
+        os.close(fd)
+
+
+def _fs_open_write(resolved: str) -> int:
+    """A descriptor for the file at the resolved path, opened for writing, created or truncated. O_NONBLOCK keeps a
+    pipe from blocking the open and O_NOCTTY a terminal from becoming the program's; anything but a regular file is
+    then refused as `fs.not_found` and keeps what it holds, and a regular file is truncated only after that (D-2103)."""
+    import os
+    import stat
+    if _fs_windows():
+        return _fs_on_windows(lambda w: w.open_write(resolved))
+    names = _fs_names(resolved)
+    if not names:
+        raise _Refused("fs.not_found")
+    fd = _fs_walk(names[:-1])
+    try:
+        try:
+            handle = os.open(names[-1], os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY, 0o666,
+                             dir_fd=fd)
+        except OSError:
+            mode = _fs_kind(fd, names[-1])
+            raise _Refused("fs.outside_root" if mode is not None and stat.S_ISLNK(mode) else "fs.not_found") from None
+        try:
+            try:
+                if not stat.S_ISREG(os.fstat(handle).st_mode):
+                    raise _Refused("fs.not_found")
+                os.ftruncate(handle, 0)
+                os.set_blocking(handle, True)
+            except OSError:
+                raise _Refused("fs.not_found") from None
+        except BaseException:
+            os.close(handle)
+            raise
+        return handle
+    finally:
+        os.close(fd)
+
+
+def _fs_make(root: str, resolved: str) -> None:
+    """The directories of the resolved path below the canonical root, each made if missing (`mkdir` never follows
+    a link as its last name) and then entered."""
+    import os
+    if _fs_windows():
+        return _fs_on_windows(lambda w: w.make(root, resolved))
+    if os.path.commonpath((root, resolved)) != root:
+        raise _Refused("fs.outside_root")
+    fd = _fs_walk(_fs_names(root))
+    try:
+        for name in _fs_names(resolved[len(root):]):
+            try:
+                child = _fs_enter(fd, name)
+            except _Refused as refused:
+                if refused.code != "fs.not_found":
+                    raise
+                try:
+                    os.mkdir(name, dir_fd=fd)
+                except FileExistsError:
+                    pass
+                except OSError:
+                    raise _Refused("fs.not_found") from None
+                child = _fs_enter(fd, name)
+            os.close(fd)
+            fd = child
+    finally:
+        os.close(fd)
+
+
+def _fs_handle(cap: Capability, path: PathVal, write: bool, not_a_file: str = "fs.not_a_file"):
+    """(descriptor, None) for path below cap's root, opened without following any link, or (None, its failure)."""
+    if cap.state.get("root") is not None and not _fs_nofollow():
+        raise FortisError(UNSUPPORTED)
+    full, err = _fs_resolve(cap, path)
+    if err:
+        return None, err
+    try:
+        return (_fs_open_write(full) if write else _fs_open_read(full, not_a_file)), None
+    except _Refused as refused:
+        return None, fail(refused.code, path=path.text)
+
+
+def _fs_file(fd: int, path: PathVal, *args, **kwargs):
+    """A file object over the descriptor, or (closing it) the operation's `fs.not_found`."""
+    import os as _os
+    try:
+        return open(fd, *args, **kwargs), None
+    except OSError:
+        _os.close(fd)
+        return None, fail("fs.not_found", path=path.text)
 
 
 @method("FileSystem", "readText")
 def fs_read_text(it, v, p):
-    import os as _os
-    full, err = _fs_resolve(v, p[0])
+    fd, err = _fs_handle(v, p[0], write=False)
     if err: return err
-    if not _os.path.exists(full): return fail("fs.not_found", path=p[0].text)
-    if not _os.path.isfile(full): return fail("fs.not_a_file", path=p[0].text)
+    handle, err = _fs_file(fd, p[0], encoding="utf-8", newline="")
+    if err: return err
     try:
-        return open(full, encoding="utf-8").read()
+        with handle:
+            return handle.read()  # the exact text, as fortis-runtime reads it (D-1278)
     except UnicodeDecodeError:
         return fail("fs.invalid_text", path=p[0].text)
+    except OSError:
+        return fail("fs.not_found", path=p[0].text)
 
 
 @method("FileSystem", "writeAll")
 def fs_write_all(it, v, p):
-    import os as _os
-    full, err = _fs_resolve(v, p[0])
+    fd, err = _fs_handle(v, p[0], write=True)
     if err: return err
-    if not _os.path.isdir(_os.path.dirname(full) or "."): return fail("fs.not_found", path=p[0].text)
-    open(full, "w", encoding="utf-8").write(p[1])
-    return VOID
+    handle, err = _fs_file(fd, p[0], "w", encoding="utf-8", newline="")
+    if err: return err
+    try:
+        with handle:
+            handle.write(p[1])
+        return VOID
+    except OSError:
+        return fail("fs.not_found", path=p[0].text)
 
 
 @method("FileSystem", "readAll")
 def fs_read_all(it, v, p):
-    import os as _os
-    full, err = _fs_resolve(v, p[0])
+    fd, err = _fs_handle(v, p[0], write=False)
     if err: return err
-    if not _os.path.exists(full): return fail("fs.not_found", path=p[0].text)
-    if not _os.path.isfile(full): return fail("fs.not_a_file", path=p[0].text)
-    return BytesVal(open(full, "rb").read())
+    handle, err = _fs_file(fd, p[0], "rb")
+    if err: return err
+    try:
+        with handle:
+            return BytesVal(handle.read())
+    except OSError:
+        return fail("fs.not_found", path=p[0].text)
 
 
 @method("FileSystem", "open")
 def fs_open(it, v, p):
-    import os as _os
-    full, err = _fs_resolve(v, p[0])
+    fd, err = _fs_handle(v, p[0], write=False, not_a_file="fs.not_found")
     if err: return err
-    if not _os.path.isfile(full): return fail("fs.not_found", path=p[0].text)
-    return FileVal(full, "r")
+    handle, err = _fs_file(fd, p[0], "rb", buffering=0)
+    return err or FileVal(handle, "r")
 
 
 @method("FileSystem", "create")
 def fs_create(it, v, p):
-    import os as _os
-    full, err = _fs_resolve(v, p[0])
+    fd, err = _fs_handle(v, p[0], write=True)
     if err: return err
-    if not _os.path.isdir(_os.path.dirname(full) or "."): return fail("fs.not_found", path=p[0].text)
-    open(full, "wb").close()
-    return FileVal(full, "w")
+    handle, err = _fs_file(fd, p[0], "wb", buffering=0)
+    return err or FileVal(handle, "w")
 
 
 @method("FileSystem", "subtree")
 def fs_subtree(it, v, p):
-    import os as _os
+    if v.state.get("root") is not None and not _fs_nofollow():
+        raise FortisError(UNSUPPORTED)
     full, err = _fs_resolve(v, p[0])
     sub = Capability("fileSystem")
     if err is None:
-        _os.makedirs(full, exist_ok=True)
-        sub.state["root"] = full
+        try:
+            _fs_make(v.state["root"], full)                 # made without following any link (D-1305)
+            sub.state["root"] = full
+        except (_Refused, OSError):
+            pass
     return sub                                          # an escaping path gives a confinement that refuses everything
 
 
 @method("File", "readAll")
 def file_read_all(it, v, p):
-    if v.closed: return fail("fs.closed")
+    if v.handle is None: return fail("fs.closed")
     if v.mode != "r": return fail("fs.wrong_mode")
-    data = open(v.path, "rb").read()[v.pos:]
-    v.pos += len(data)
-    return BytesVal(data)
+    try:
+        return BytesVal(v.handle.read())
+    except OSError:
+        from interpreter.executor import DefectSignal
+        raise DefectSignal("runtime_invariant") from None
 
 
 @method("File", "writeAll")
 def file_write_all(it, v, p):
-    if v.closed: return fail("fs.closed")
+    if v.handle is None: return fail("fs.closed")
     if v.mode != "w": return fail("fs.wrong_mode")
-    open(v.path, "ab").write(p[0].data)
-    return VOID
+    try:
+        data = memoryview(p[0].data)
+        while data:
+            written = v.handle.write(data)
+            if not written: raise OSError("file write made no progress")
+            data = data[written:]
+        return VOID
+    except OSError:
+        from interpreter.executor import DefectSignal
+        raise DefectSignal("runtime_invariant") from None
 
 
 @method("File", "close")
 def file_close(it, v, p):
-    v.closed = True
+    v.close()
     return VOID
 
 
@@ -1040,3 +1879,217 @@ def console_printed(it, v, p):
     if not isinstance(v, TestCapability):
         raise FortisError("Console.printed needs a test console")
     return printed(it, v, p)
+
+
+# ---------------------------------------------------------------- the token verifiers (`fortis.security`; v0.3 R19)
+# The checks are interpreter/auth.py's, which fortis-runtime's auth.rs matches for the VM and native code (X-926 to
+# X-929). A failure carries its code alone: never the token, the key or a claim.
+
+@assoc("Tokens", "checkKey")
+def tokens_check_key(it, p):
+    from interpreter import auth
+    code = auth.check_key(p[0], p[1].value)
+    return fail(code) if code is not None else VOID
+
+
+@assoc("Tokens", "verify")
+def tokens_verify(it, p):
+    from interpreter import auth
+    token, algorithm, key, issuer, audience, now = p
+    status, value = auth.verify(token, algorithm, key.value, issuer, audience, now.ns // 1_000_000_000)
+    return value if status == "ok" else fail(value)
+
+
+@assoc("Tokens", "claimText")
+def tokens_claim_text(it, p):
+    from interpreter import auth
+    return auth.claim(p[0], p[1], "text")
+
+
+@assoc("Tokens", "claimInteger")
+def tokens_claim_integer(it, p):
+    from interpreter import auth
+    return auth.claim(p[0], p[1], "integer")
+
+
+@assoc("Tokens", "claimFlag")
+def tokens_claim_flag(it, p):
+    from interpreter import auth
+    return auth.claim(p[0], p[1], "flag")
+
+
+@assoc("Tokens", "bearer")
+def tokens_bearer(it, p):
+    from interpreter import auth
+    return auth.bearer(p[0])
+
+
+@assoc("Tokens", "sameKey")
+def tokens_same_key(it, p):
+    from interpreter import auth
+    return auth.same_key(p[0], p[1].value)
+
+
+# fortis.data: the adapter owns path authority, values and structured cleanup reporting.
+def data_failure(e):
+    if e.kind == "MigrationMismatch": return fail("data.migration_mismatch")
+    payload = {"message": e.detail}
+    if e.kind == "BadRow": payload["column"] = e.column
+    f = fail({"Busy":"data.busy", "Conflict":"data.conflict", "BadRow":"data.bad_row", "Unavailable":"data.unavailable"}[e.kind], **payload)
+    f.message = "${column}: ${message}" if e.kind == "BadRow" else "${message}"
+    return f
+
+
+def data_call(it, fn, tx=None):
+    try:
+        from interpreter import server
+        with server.outside(): result = fn()
+        return VOID if result is None else result
+    except data.DataError as e:
+        return data_failure(e)
+    finally:
+        if tx is not None:
+            errors, tx.cleanup_errors = tx.cleanup_errors, []
+            for e in errors: it.emit_report(data_failure(e), "cleanup")
+
+
+@assoc("Sqlite", "open")
+def data_open(it, p):
+    path = p[1]
+    if not path or path == ":memory:" or "\0" in path:
+        return fail("path.invalid", text=path)
+    full, err = _fs_resolve(p[0], PathVal(path))
+    if err: return err
+    return data_call(it, lambda: data.open(full))
+
+
+@method("Database", "connect")
+def data_connect(it, v, p): return data_call(it, v.connect)
+
+
+@method("Database", "reachable")
+def data_reachable(it, v, p): return data_call(it, v.reachable)
+
+
+@method("Db", "transaction")
+def data_begin(it, v, p): return data_call(it, v.begin)
+
+
+@method("Tx", "commit")
+def data_commit(it, v, p): return data_call(it, v.commit, v)
+
+
+@method("Tx", "rollback", "abandon")
+def data_rollback(it, v, p):
+    # The kit declares rollback infallible: its engine failure is a cleanup report, as abandon's is.
+    return data_call(it, v.abandon, v)
+
+
+@func("fortis.data.execute")
+def data_execute(it, p):
+    if not isinstance(p[0], (data.Db, data.Tx)):
+        return data_failure(data.DataError('Unavailable', 'connection has no database adapter'))
+    return data_call(it, lambda: p[0].execute(p[1], p[2].items))
+
+
+@func("fortis.data.query")
+def data_query(it, p):
+    if not isinstance(p[0], (data.Db, data.Tx)):
+        return data_failure(data.DataError('Unavailable', 'connection has no database adapter'))
+    return data_call(it, lambda: ListVal(p[0].query(p[1], p[2].items)))
+
+
+# v0.4 B1 seed: these signatures are present before their runtime streams land. The refusal is deliberately
+# shared by associated and receiver calls and happens before examining placeholder runtime values.
+def _unavailable_seed(module, owner):
+    def refuse(*_args):
+        raise FortisError(f"kit not available: `{owner}` comes from {module}, which this kernel does not implement")
+    return refuse
+
+for _module, _owner, _members, _receiver in (
+    ("fortis.web.ssr", "SafeUrl", ("parse",), False),
+    ("fortis.web.ssr", "Page", ("html", "redirect"), False),
+    ("fortis.web.forms", "Shown", ("blank",), False),
+    ("fortis.web.forms", "Shown", ("text", "error", "input"), True),
+):
+    for _member in _members:
+        (METHODS if _receiver else ASSOC)[(_owner, _member)] = _unavailable_seed(_module, _owner)
+
+# Page and form operations share the checked URL rule with the session adapter.
+from interpreter import web, web_adapter
+ASSOC[("LocalPath", "parse")] = lambda it, p: web_adapter.parse(it, "LocalPath", p[0])
+ASSOC[("SafeUrl", "parse")] = lambda it, p: web_adapter.parse(it, "SafeUrl", p[0])
+ASSOC[("Page", "html")] = web_adapter.page_html
+ASSOC[("Page", "redirect")] = web_adapter.page_redirect
+METHODS[("Shown", "text")] = lambda it, v, p: web.shown_get(v.fields["state"], p[0])
+METHODS[("Shown", "error")] = lambda it, v, p: web.shown_get(v.fields["state"], p[0], True)
+METHODS[("Shown", "input")] = web_adapter.shown_input
+
+
+@assoc("Passwords", "hash")
+def password_hash(it, p):
+    from interpreter import passwords
+    return Instance(it.classes["PasswordHash"], {"value": passwords.hash_password(p[0].value)})
+
+
+@assoc("Passwords", "dummyMatch")
+def password_dummy(it, p):
+    from interpreter import passwords
+    return passwords.dummy_match(p[0].value)
+
+
+@method("PasswordHash", "matches")
+def password_matches(it, v, p):
+    from interpreter import passwords
+    return passwords.matches(v.fields["value"], p[0].value)
+
+
+@method("Database", "migrate")
+def data_migrate(it, v, p):
+    full, err = _fs_resolve(p[0], PathVal(p[1]))
+    if err: return err
+    return data_call(it, lambda: v.migrate(full))
+
+
+@assoc("Authenticators", "requireApi")
+def authenticators_require_api(it, p):
+    if any(v.fields.get("session") is not None for v in p):
+        raise FortisError("a session authenticator cannot be combined")
+    return VOID
+
+
+@assoc("Sessions", "cookie")
+def sessions_cookie(it, p):
+    from interpreter import sessions
+    try: handle = sessions.configure(p[0], p[1].value, p[2].ns, p[3].fields["value"])
+    except ValueError as e: raise FortisError(str(e)) from e
+    return Instance(it.classes["Authenticator"], {"session": handle, "token": None, "identify": None, "keys": ListVal([])})
+
+
+@assoc("Sessions", "createTable")
+def sessions_create(it, p):
+    from interpreter import sessions
+    result = data_call(it, lambda: p[0].execute(sessions.TABLE, []))
+    return result if isinstance(result, Failure) else VOID
+
+
+@method("Session", "start")
+def session_start(it, v, p):
+    from interpreter import sessions, jsonwire
+    try: request = sessions.current(v.fields["handle"])
+    except ValueError as e: raise FortisError(str(e)) from e
+    return data_call(it, lambda: request.start(jsonwire.to_json(p[0])))
+
+
+@method("Session", "end")
+def session_end(it, v, p):
+    from interpreter import sessions
+    try: request = sessions.current(v.fields["handle"])
+    except ValueError as e: raise FortisError(str(e)) from e
+    return data_call(it, request.end)
+
+
+@method("CsrfToken", "markup")
+def csrf_markup(it, v, p):
+    from interpreter import sessions
+    return sessions.markup(v.fields["value"])

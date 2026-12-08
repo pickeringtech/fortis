@@ -125,6 +125,11 @@ pub fn graphemes(s: &str) -> i64 {
     fortis_runtime::graphemes::count(s) as i64
 }
 
+// `Text.upper`, `Text.lower`, `Text.nfc` and `Text.nfd`: Unicode 15.1 case mapping and normalisation from the
+// runtime's tables, the VM's functions as well (6.6; v0.8 R2 to R4).
+pub use fortis_runtime::case::{lower, upper};
+pub use fortis_runtime::normalise::{nfc, nfd};
+
 /// `Scalar.of(s)`: the one scalar of a one-scalar text.
 #[inline]
 pub fn scalar_of(s: &str) -> char {

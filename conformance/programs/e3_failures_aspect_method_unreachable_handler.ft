@@ -1,0 +1,10 @@
+// accept
+// covers: LANG-10-01, LANG-11-09
+error A { code: "unit.a"
+}
+aspect change[R]() { on failure(f: Failure) R { report f
+  fail A() } }
+class Worker {
+  @change()
+  func work(self) Int => 1
+}

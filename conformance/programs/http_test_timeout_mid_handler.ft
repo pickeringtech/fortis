@@ -1,0 +1,70 @@
+// accept
+// covers: PLAT-02-07
+// D-1126: a test whose request times out while the handler is still running fails with `http.timeout` and the run
+// goes on, on every backend: the first test fails, the second passes. The handler asks its own server, which answers
+// one request at a time, so its request waits out its own deadline; the test's shorter deadline passes first. The
+// interpreter's test runner stopped at the first test (`KeyError: 'status'`), because the test's code ran beside the
+// handler's; it now evaluates one thing at a time. tests/python/http_kit/test_client_programs.py and
+// compiler/crates/fortisc/tests/http_client_backends.rs run it.
+import fortis.host { Network }
+import fortis.http.client { Client }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Loop {
+  client: Client
+  port: Shared[Mutex[Int]]
+
+  @get("/inner")
+  export PublicApi func inner(self) Int => 1
+
+  @get("/outer")
+  export PublicApi try func outer(self) Int {
+    let port = read(self.port) or fail
+    let r = self.client.get("http://127.0.0.1:${port}/inner") or fail
+    return r.status
+  }
+}
+
+application Selfcall {
+  state: Loop
+  routes: [Loop.inner, Loop.outer, operations]
+}
+
+try func main(network: Network) {
+  Selfcall.run(network, state: Loop(client: Client.create(network), port: Shared.create(Mutex.create(8080)))) or fail
+}
+
+test "a request that times out while its handler runs fails the test" (network: Network) {
+  let port = Shared.create(Mutex.create(0))
+  let server = Selfcall.start(network, state: Loop(client: Client.create(network).withTimeout(3s), port: port.retain()))
+  set(port, server.port()) or fail
+  let r = server.client().withTimeout(1s).get("/outer")
+  expect r.status == 200
+}
+
+test "after such a request the test and the server go on" (network: Network) {
+  let port = Shared.create(Mutex.create(0))
+  let server = Selfcall.start(network, state: Loop(client: Client.create(network).withTimeout(3s), port: port.retain()))
+  set(port, server.port()) or fail
+  let code = outerCode(server.client().withTimeout(1s)) catch e {
+    recover "${e.code}"
+  }
+  expect code == "http.timeout"
+  let r = server.client().get("/inner")
+  expect r.status == 200
+}
+
+try func outerCode(client: Client) String {
+  let r = client.get("/outer") or fail
+  return "${r.status}"
+}
+
+try func set(cell: Shared[Mutex[Int]], value: Int) {
+  let g = cell.lockBlocking() or fail
+  g.set(value)
+}
+
+try func read(cell: Shared[Mutex[Int]]) Int {
+  let g = cell.lockBlocking() or fail
+  return g.get()
+}

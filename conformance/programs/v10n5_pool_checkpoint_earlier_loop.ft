@@ -1,0 +1,28 @@
+// execute: 3
+// execute-trace: launch work#1 on blocking|launch work#2 on blocking|suspend main|start work#1|checkpoint work#1|start work#2|checkpoint work#2|resume work#1|checkpoint work#1|resume work#2|checkpoint work#2|resume work#1|checkpoint work#1|resume work#2|checkpoint work#2|resume work#1|checkpoint work#1|resume work#2|complete work#2|resume main|join work#2|cancel work#1|suspend main|resume work#1|cancelled work#1|complete work#1|resume main|join work#1|loans-end
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-12-05
+// D-1831: a pooled loop launched before finite pooled work. Natively the loop, launched before the work the
+// scheduler waits for, is not released early (X-1315): it passes each checkpoint at its logical turn, and is
+// abandoned at one.
+import fortis.host { Console }
+func forever() Int {
+  loop { checkpoint() }
+}
+func count(n: Int) Int {
+  let mut i = 0
+  while i < n {
+    checkpoint()
+    i = Int.wrappingAdd(i, 1)
+  }
+  return i
+}
+async func main(console: Console) {
+  scope tasks {
+    let a = tasks.launchBlocking(fn once() Int => forever())
+    let b = tasks.launchBlocking(fn once() Int => count(3))
+    let n = await b
+    move a.abandon()
+    console.print("${n}")
+  }
+}

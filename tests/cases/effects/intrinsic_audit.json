@@ -68,7 +68,7 @@
   {
     "name": "decimal_round",
     "input": {
-      "source": "noalloc func probe(a: Decimal) Decimal => Decimal.round(a, 1, RoundingMode.HalfEven)"
+      "source": "noalloc try func probe(a: Decimal) Decimal => Decimal.round(a, 1, RoundingMode.HalfEven) or fail"
     },
     "expect": {
       "codes": [

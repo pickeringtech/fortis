@@ -1,0 +1,17 @@
+// execute: 2|3
+// requires: runtime
+// covers: LANG-11-09
+import fortis.host { Console }
+aspect bump() {
+  needs receiver: editable Counter
+  before { receiver.value = 2 }
+  after(result: Int) { self.value = 3 }
+}
+class Counter { value: Int
+  @bump
+  func work(editable self) Int => self.value
+}
+func main(console: Console) { let mut c = Counter(value: 1)
+  console.print("${c.work()}")
+  console.print("${c.value}")
+}

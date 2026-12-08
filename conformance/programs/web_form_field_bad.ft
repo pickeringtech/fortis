@@ -1,0 +1,7 @@
+// reject: E-HTTP-002
+import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }
+import fortis.web.forms { Form, Shown }
+import fortis.host { Secret }
+export class Entry { value: Float }
+@post("/")
+export PublicApi func submit(form: Form[Entry]) Int => 1

@@ -1,0 +1,6 @@
+// accept
+// covers: LANG-04-07
+import fortis.host { Console }
+export class Order { export total: Int }
+test "capability" (console: Console) { console.print("test")
+  expect console.printed().count() == 1 }

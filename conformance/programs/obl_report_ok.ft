@@ -1,5 +1,5 @@
 // accept
-// covers: LANG-10-03
+// covers: LANG-10-03, LANG-10-07
 // report consumes the failure; annotate(move f, note) keeps exactly one obligation alive (10.6).
 try func half(n: Int) Int => n
 

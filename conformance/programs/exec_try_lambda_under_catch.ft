@@ -1,0 +1,31 @@
+// execute: rv.a|failed -1|2
+// reports: runtime-failure:rv.a
+// requires: runtime
+// covers: LANG-10-01, LANG-10-02
+// D-941: a catch's handler is the expression's own block. A `try fn` lambda with a block body, passed as an argument
+// of the call that `catch` handles, is its own try function: its `fail` is not the handler's, and the handler is not
+// the lambda's body. Both checkers accept it and every backend runs the handler.
+import fortis.host { Console }
+
+export error A {
+  code: "rv.a"
+}
+
+try func settle(work: try fn(Int) Int, x: Int) Int {
+  let n = work(x) or fail
+  return n
+}
+
+func main(console: Console) {
+  let bad = settle(try fn(x: Int) Int { fail A() }, 7) catch e {
+    console.print(e.code)
+    report e
+    recover -1
+  }
+  console.print("failed ${bad}")
+  let good = settle(try fn(x: Int) Int { return x / 3 }, 7) catch e {
+    report e
+    recover -1
+  }
+  console.print("${good}")
+}

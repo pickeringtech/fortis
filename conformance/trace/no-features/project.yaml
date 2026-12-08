@@ -1,0 +1,4 @@
+schema: fortis.project/v1
+name: plain
+version: 1.0.0
+specs: specs

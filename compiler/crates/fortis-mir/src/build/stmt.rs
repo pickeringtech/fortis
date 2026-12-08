@@ -183,11 +183,13 @@ impl<'t, 'a> Builder<'t, 'a> {
                 let e = n.kids()[0].node().unwrap();
                 if let Some((_, level, al)) = fortis_names::reading::log_call(n) {
                     if self.resolve("log", line_of(n)).is_none() && self.ty.dc.table.get("log").is_none() {
-                        // a log statement (13, LANG-13-04): one `log` record on the diagnostic plane, as an intrinsic
+                        // a log statement (13, LANG-13-04): one `log` record on the diagnostic plane, as an intrinsic;
+                        // the message, then each named field (Q8, X-889) under its own name, in source order
                         let mut args = Vec::new();
-                        for a in al.map(|al| al.child_nodes("arg")).unwrap_or_default() {
+                        for (i, a) in al.map(|al| al.child_nodes("arg")).unwrap_or_default().into_iter().enumerate() {
                             if let Some(x) = a.child_node("expr") {
-                                args.push(Arg { param: "message".into(), mode: Mode::Read, value: self.expr(x)? });
+                                let param = if i == 0 { "message".to_string() } else { a.direct_tokens()[0].text.clone() };
+                                args.push(Arg { param, mode: Mode::Read, value: self.expr(x)? });
                             }
                         }
                         let call = Expr::new(ExprKind::Call { callee: Callee::Intrinsic(format!("log.{}", level.text)), args }, void(), line_of(n));
@@ -361,9 +363,16 @@ impl<'t, 'a> Builder<'t, 'a> {
 
     fn assign_stmt(&mut self, n: N<'a>) -> BResult<Vec<Stmt>> {
         let line = line_of(n);
-        let op = n.direct_tokens().iter().map(|t| t.text.clone()).find(|t| ["=", "+=", "-=", "*=", "/=", "%="].contains(&t.as_str())).unwrap();
+        let op_tok = n.direct_tokens().into_iter().find(|t| ["=", "+=", "-=", "*=", "/=", "%="].contains(&t.text.as_str())).unwrap().clone();
+        let op = op_tok.text.clone();
         let (place, pty) = self.place_of(n.child_node("place").unwrap())?;
         let v = self.expr_moved(n.child_node("expr").unwrap())?;
+        if op != "=" && self.ty.implied_regions.contains(&(op_tok.line, op_tok.col)) {
+            // a test body's compound operator that the checker made a checked region: `x = x op e`, with its implied
+            // `or fail` (14, 6.4; D-1665)
+            let value = self.compound_region(place.clone(), &pty, v, &op_tok, line);
+            return Ok(vec![Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Assign { place, value, drop_old: false } }]);
+        }
         if op == "=" {
             let v = self.coerce(v, &pty);
             let drop_old = !self.ty.dc.is_trivial(strip(&pty));

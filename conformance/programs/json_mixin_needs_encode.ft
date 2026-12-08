@@ -1,0 +1,7 @@
+// reject: E-TYP-080 (at the marked line)
+// covers: LANG-06-10
+// LR 9.6, X-903: `JsonSerialised` requires `encode`, which a class has by deriving `Encodable` or `Codec`.
+import fortis.codec.json { JsonSerialised }
+export class Bare with JsonSerialised {   // reject: E-TYP-080 — no encode to meet the requirement
+  export n: Int
+}

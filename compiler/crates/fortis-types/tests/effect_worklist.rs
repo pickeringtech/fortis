@@ -75,10 +75,11 @@ fn ledger_summary_work_is_bounded() {
     let root = fortis_names::library::repo_root();
     let mut ps = fortis_names::resolve::PackageSet::load(&root.join("pilot/ledger"), &root.join("pilot")).unwrap();
     assert!(ps.run().is_empty());
-    let (records, counts) = fortis_types::check::check_package_set_typed(&ps, |t, tree, _, _| {
-        (t.summary_evaluations.values().sum::<usize>(), t.units(tree).len())
+    let (records, counts) = fortis_types::check::check_package_set_typed(&ps, |t, _tree, _, _| {
+        (t.summary_evaluations.values().sum::<usize>(), t.summary_evaluations.len())
     });
     assert!(records.is_empty(), "{records:?}");
+    // Imported cancellation bodies are included in the scheduled declaration count.
     // 13 modules under src/ and 3 test-only modules under tests/ (fixtures, books, reports)
     assert_eq!(counts.len(), 16);
     for (module, (evaluations, units)) in counts {

@@ -1,0 +1,3 @@
+// accept
+import shop.domain { Cap, receive }
+export func forward[T](value: T) where T implements Cap { receive(value) }

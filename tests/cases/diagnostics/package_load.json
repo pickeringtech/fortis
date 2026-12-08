@@ -8,7 +8,7 @@
       "code": "E-NAM-001",
       "class": "Names and modules",
       "message": "{manifest}: `policy` is not a key of fortis.project/v1; configuration cannot add or remove checks, contracts or predicates (PROG-FND-04)",
-      "rule": "LANG-04-03",
+      "rule": "LANG-04-10",
       "file": "{manifest}",
       "line": 1,
       "column": 1,
@@ -29,7 +29,7 @@
       "code": "E-NAM-001",
       "class": "Names and modules",
       "message": "{manifest}: manifest lacks name",
-      "rule": "LANG-04-03",
+      "rule": "LANG-04-10",
       "file": "{manifest}",
       "line": 1,
       "column": 1,
@@ -50,7 +50,7 @@
       "code": "E-NAM-001",
       "class": "Names and modules",
       "message": "{manifest}: manifest lacks version",
-      "rule": "LANG-04-03",
+      "rule": "LANG-04-10",
       "file": "{manifest}",
       "line": 1,
       "column": 1,
@@ -71,7 +71,7 @@
       "code": "E-NAM-001",
       "class": "Names and modules",
       "message": "{manifest}: cannot read manifest",
-      "rule": "LANG-04-03",
+      "rule": "LANG-04-10",
       "file": "{manifest}",
       "line": 1,
       "column": 1,
@@ -96,7 +96,7 @@
       "code": "E-NAM-001",
       "class": "Names and modules",
       "message": "{manifest}: manifest is not UTF-8",
-      "rule": "LANG-04-03",
+      "rule": "LANG-04-10",
       "file": "{manifest}",
       "line": 1,
       "column": 1,
@@ -153,6 +153,447 @@
       "fields": {
         "budget": "1048576 bytes and 10000 lines",
         "operation": "{manifest}: a manifest of 20002 bytes and 10001 lines"
+      }
+    }
+  },
+  {
+    "name": "feature_shape",
+    "input": {
+      "manifest": "name: acme.bad\nversion: 1.0.0\nfeatures:\n  Checkout: { spec: specs/a.md, modules: [a] }\n"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "class": "Names and modules",
+      "message": "{manifest}: feature name `Checkout` must start with a lower-case letter and hold only lower-case letters, digits, `-` and `_`",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 4,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "specs_outside_the_package",
+    "input": {
+      "manifest": "name: acme.bad\nversion: 1.0.0\nspecs: [../specs]\n"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "class": "Names and modules",
+      "message": "{manifest}: `specs` entry `../specs` must be a relative path inside the package",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 3,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "repeated_key",
+    "input": {
+      "manifest": "name: acme.bad\nversion: 1.0.0\nentry: main\nentry: other\n"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "class": "Names and modules",
+      "message": "{manifest}: duplicate key `entry`; a manifest names each key once",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 4,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "repeated_dependency_at_its_line",
+    "input": {
+      "manifest": "name: acme.bad\nversion: 1.0.0\ndependencies:\n  fortis: \"9.9\"\n  fortis: \"1.0\"\n"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "class": "Names and modules",
+      "message": "{manifest}: duplicate dependencies key `fortis`",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 5,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "misshapen_key_at_its_line",
+    "input": {
+      "manifest": "name: acme.bad\nversion: 1.0.0\n\nentry: [main]\n"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "class": "Names and modules",
+      "message": "{manifest}: `entry` must be one value, written `entry: VALUE`",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 4,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "misshapen_dependency_at_its_line",
+    "input": {
+      "manifest": "name: acme.bad\nversion: 1.0.0\ndependencies:\n  fortis: \"1.0\"\n  lib\n"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "class": "Names and modules",
+      "message": "{manifest}: dependency `lib` must be written `NAME: VERSION`, with one version",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 5,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "control_character_at_its_line",
+    "input": {
+      "manifest": "name: shop\u001f\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: control character '\\u{1f}' at column 11; a manifest holds none",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 1,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "control_character_on_a_later_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\u001c\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: control character '\\u{1c}' at column 12; a manifest holds none",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 3,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "line_separator_at_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\u2028\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: line separator '\\u{2028}' at column 15; a manifest holds none",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 2,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "lone_carriage_return_at_its_line",
+    "input": {
+      "manifest": "name: shop\rversion: 1.0.0\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: control character '\\r' at column 11; a manifest holds none",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 1,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "control_character_in_a_comment",
+    "input": {
+      "manifest": "name: shop\n# note \u001b[2J\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: control character '\\u{1b}' at column 8; a manifest holds none",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 2,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "next_line_character_at_its_line",
+    "input": {
+      "manifest": "name: shop\u0085\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: control character '\\u{85}' at column 11; a manifest holds none",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 1,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "feature_repeated_key_at_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  a: { spec: specs/a.md, modules: [main] }\n  b: { spec: specs/a.md, modules: [main], spec: specs/b.md }\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: feature `b`: duplicate key `spec`",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 5,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "feature_repeated_module_at_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  a: { spec: specs/a.md, modules: [main, main] }\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: feature `a` names module `main` twice",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 4,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "feature_unwrapped_at_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\n\nfeatures:\n  a: spec\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: malformed feature `a`: write `a: { spec: FILE.md, modules: [MODULE, ...] }`",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 5,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "features_not_a_section_at_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures: [a]\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: `features` must be a section with one line per feature",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 3,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "specs_as_section_at_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nspecs:\n  a: b\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: `specs` must be a directory or a list of directories",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 4,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "lint_flow_map_at_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nlint: { level: strict, level: baseline }\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: lint must be a map",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 3,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "lint_unknown_key_at_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nlint:\n  level: strict\n  colour: red\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: unknown lint key `colour`",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 5,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "lint_level_at_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nlint:\n  enable: []\n  level: loud\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: lint.level must be baseline or strict",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 5,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
+      }
+    }
+  },
+  {
+    "name": "lint_enable_at_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nlint:\n  enable: [shouting]\n"
+    },
+    "expect": {
+      "class": "Names and modules",
+      "code": "E-NAM-001",
+      "message": "{manifest}: unknown lint name `shouting`",
+      "rule": "LANG-04-10",
+      "file": "{manifest}",
+      "line": 4,
+      "column": 1,
+      "severity": "error",
+      "status": "violated",
+      "fields": {
+        "name": "",
+        "candidates": []
       }
     }
   }

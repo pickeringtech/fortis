@@ -1,0 +1,7 @@
+// Edition 1 accepts `export` on the entry `main`; the test-only edition 2 retires it.
+import fortis.host { Console }
+import edition1.tool.text { shout }
+
+export func main(console: Console) {
+  console.print(shout("tool"))
+}

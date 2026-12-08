@@ -218,9 +218,19 @@ def cited_evidence() -> set:
     return {os.path.normpath(os.path.join(ROOT, e["path"])) for s in reg.values() if s.get("status") == "closed" for e in s.get("evidence", [])}
 
 
+def shown(path: str) -> str:
+    """A report's path as a message names it: relative to the checkout, written with `/` on every host (D-2200); one
+    on another drive than the checkout (Windows) by its absolute path."""
+    try:
+        path = os.path.relpath(path, ROOT)
+    except ValueError:
+        pass
+    return path.replace(os.sep, "/")
+
+
 def run(left_name: str, right_name: str, out_path: str, verbose=True) -> dict:
     if os.path.normpath(os.path.abspath(out_path)) in cited_evidence():
-        raise SystemExit(f"refusing to overwrite {os.path.relpath(out_path, ROOT)}: a closed spike cites it as evidence; write to another path")
+        raise SystemExit(f"refusing to overwrite {shown(out_path)}: a closed spike cites it as evidence; write to another path")
     started = datetime.datetime.now(datetime.timezone.utc).isoformat()
     commit = head_commit()
     block_network_and_subprocesses()
@@ -260,9 +270,9 @@ def run(left_name: str, right_name: str, out_path: str, verbose=True) -> dict:
         "observations": {"left": obs_l, "right": obs_r},
     }
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    json.dump(report, open(out_path, "w", encoding="utf-8"), indent=1)
+    json.dump(report, open(out_path, "w", encoding="utf-8", newline=""), indent=1)
     if verbose:
-        print(f"{label}: {len(fx)} fixtures, {len(dis)} disagreements -> {os.path.relpath(out_path, ROOT)}")
+        print(f"{label}: {len(fx)} fixtures, {len(dis)} disagreements -> {shown(out_path)}")
     return report
 
 
@@ -322,4 +332,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

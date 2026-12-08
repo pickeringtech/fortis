@@ -1,0 +1,5 @@
+// After: `tick` takes a Console instead.
+import fortis.host { Console }
+
+export func tick(console: Console) Void {
+}

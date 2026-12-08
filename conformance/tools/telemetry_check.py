@@ -44,6 +44,8 @@ from telemetry import yamlite  # noqa: E402
 from telemetry.disk import Crash, RealDisk, SimDisk  # noqa: E402
 from telemetry.pipeline import ArchiveRefused, Pipeline  # noqa: E402
 from telemetry.registry import Registry  # noqa: E402
+sys.path.append(HERE)
+import hostcmd  # noqa: E402  (how this host starts the toolchain; D-1789)
 
 FORTIS = os.path.join(ROOT, "bin", "fortis")
 FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
@@ -68,7 +70,7 @@ class Tee:
     """The harness's own output, to the terminal and to a file the egress scan reads."""
 
     def __init__(self, stream, path):
-        self.stream, self.f = stream, open(path, "a", encoding="utf-8")
+        self.stream, self.f = stream, open(path, "a", encoding="utf-8", newline="")
 
     def write(self, s):
         self.stream.write(s)
@@ -106,6 +108,7 @@ def expected_channel(version: int, cores: dict, key_hex: str, key_id: str, produ
              "schema": schema, "truncated": [], "version": ver, "withheld": 0}
         if function:
             r["function"], r["outcome"] = function, outcome
+            r["start"], r["duration"] = 0, 0
         out.append(json.dumps(r, sort_keys=True))
 
     def session(s, t, phase):
@@ -313,6 +316,31 @@ def compare(name, export, plan_key, lines, formula, names=None):
 
 # ---------------------------------------------------------------- running things
 
+def normalise_frame_timing(data):
+    """Validate diagnostic frame measurements, then normalise only those top-level fields (R3)."""
+    from vm_check import timing_problems
+    out = []
+    for line in data.splitlines(keepends=True):
+        prefix = b"record: " if line.startswith(b"record: ") else b""
+        body = line[len(prefix):].rstrip(b"\r\n")
+        ending = line[len(prefix) + len(body):]
+        if body.startswith(b"{"):
+            rec = json.loads(body)
+            if rec.get("kind") == "observation-frame":
+                if timing_problems([rec]):
+                    raise ValueError("malformed observation frame timing")
+                rec["start"], rec["duration"] = 0, 0
+                line = prefix + json.dumps(rec, sort_keys=True).encode("ascii") + ending
+        elif body.startswith(b"kind=observation-frame;"):
+            pairs = [part.split(b"=", 1) for part in body.split(b"; ")]
+            rec = {k.decode(): v.decode() for k, v in pairs}
+            if timing_problems([rec], string_fields=True):
+                raise ValueError("malformed observation frame timing")
+            line = prefix + b"; ".join(k + b"=" + (b"0" if k in (b"start", b"duration") else v) for k, v in pairs) + ending
+        out.append(line)
+    return b"".join(out)
+
+
 class Runner:
     """Backend runs; every stream each run writes is kept under out/ for the egress scan."""
 
@@ -323,14 +351,14 @@ class Runner:
         env = {k: v for k, v in os.environ.items() if k != "FORTIS_TELEMETRY"}
         if telemetry:
             env["FORTIS_TELEMETRY"] = telemetry
-        cmd = {"interp": [FORTIS, "run", prog], "vm": [FORTISC, "vm", prog], "native": [FORTISC, "native", prog]}[backend]
+        cmd = {"interp": [*hostcmd.command(FORTIS), "run", prog], "vm": [FORTISC, "vm", prog], "native": [FORTISC, "native", prog]}[backend]
         r = subprocess.run(cmd, capture_output=True, cwd=ROOT, env=env, timeout=3600)
         self.n += 1
         base = os.path.join(self.out, "streams", f"{self.n:03d}-{backend}-{tag or 'run'}")
         os.makedirs(os.path.dirname(base), exist_ok=True)
         open(base + ".stdout", "wb").write(r.stdout)
         open(base + ".stderr", "wb").write(r.stderr)
-        return r.returncode, r.stdout, r.stderr
+        return r.returncode, normalise_frame_timing(r.stdout), normalise_frame_timing(r.stderr)
 
 
 def deliver(pipe_factory, batches, reorder_retry=False, kill=False):
@@ -444,7 +472,7 @@ def variant(path, cores, out):
     for name, k in (("coreEmail", "email"), ("coreNote", "note"), ("coreCard", "card")):
         s, n = re.subn(rf'const {name}: String = "[^"]*"', f'const {name}: String = "{cores[k]}"', s)
         assert n == 1, name
-    with open(out, "w", encoding="utf-8") as f:
+    with open(out, "w", encoding="utf-8", newline="") as f:
         f.write(s)
     return out
 
@@ -475,7 +503,7 @@ def main(argv):
                    "passed": sum(r["pass"] for r in RESULTS), "failed": sum(not r["pass"] for r in RESULTS),
                    "seconds": round(time.time() - started, 1), "results": RESULTS}
         if a.json:
-            with open(a.json, "w", encoding="utf-8") as f:
+            with open(a.json, "w", encoding="utf-8", newline="") as f:
                 json.dump(summary, f, indent=1, sort_keys=True, default=str)
         print(f"{summary['passed']} passed, {summary['failed']} failed ({summary['seconds']} s)")
         sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
@@ -579,13 +607,13 @@ class Run:
         v3 = open(WORKLOAD, encoding="utf-8").read().replace("  version: 2\n", "  version: 3\n").replace(
             "  discount: Int                      required: none\n", "  discount: Int                      required: none\n  channel: Int                       required: none\n")
         p3 = os.path.join(self.inputs, "orders_v3.ft")
-        open(p3, "w").write(v3)
+        open(p3, "w", encoding="utf-8", newline="").write(v3)
         self.reg3 = Registry.from_json(self.registry.to_json())
         self.reg3.add_program([p3])
 
     def policy(self, name, channel, producer=None, key=None, key_id="k1", plan=None):
         path = os.path.join(self.inputs, name)
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(planmod.compile_policy(plan or self.main_plan, self.registry, key_id, key or self.key1, channel, producer))
         return path
 
@@ -593,7 +621,18 @@ class Run:
         ch = os.path.join(self.out, f"channel-{tag}.jsonl")
         code, so, se = self.backend(backend, prog, self.policy(f"policy-{tag}", ch, producer, **kw), tag)
         self.last = (so, se)
-        return code, so, (open(ch, "rb").read() if os.path.exists(ch) else b"")
+        channel = open(ch, "rb").read() if os.path.exists(ch) else b""
+        # R3: retain raw files for egress scans; compare and replay records after validating timing and
+        # replacing only the execution-dependent measurements, so the pipeline oracles remain deterministic.
+        from vm_check import timing_problems
+        records = [json.loads(line) for line in channel.splitlines()]
+        problems = timing_problems(records)
+        check(f"R3.{tag}.frame-timing", not problems, problems or None)
+        for rec in records:
+            if rec.get("kind") == "observation-frame":
+                rec["start"], rec["duration"] = 0, 0
+        channel = b"".join((json.dumps(rec, sort_keys=True) + "\n").encode("ascii") for rec in records)
+        return code, so, channel
 
     def sim_run(self, lines, size=10, plan_key="main", reg=None):
         disk = SimDisk()
@@ -656,8 +695,10 @@ class Run:
     # -- P3: the keyed hash
     def keyed_hash(self):
         py_rfc = hmac.new(b"Jefe", b"what do ya want for nothing?", hashlib.sha256).hexdigest() == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
-        cargo = subprocess.run(["cargo", "test", "-q", "--offline", "-p", "fortis-runtime", "telemetry"], cwd=os.path.join(ROOT, "compiler"), capture_output=True, text=True, timeout=3600)
-        check("P3.known-answers", py_rfc and cargo.returncode == 0 and "4 passed" in cargo.stdout, cargo.stdout[-300:])
+        # the four known-answer tests by name, so the telemetry module's other tests do not change the count
+        answers = [f"telemetry::tests::{t}" for t in ("sha256_known_answers", "hmac_rfc4231", "json_like_python", "canonical_record")]
+        cargo = subprocess.run(["cargo", "test", "-q", "--offline", "-p", "fortis-runtime", "--lib", "--", "--exact"] + answers, cwd=os.path.join(ROOT, "compiler"), capture_output=True, text=True, timeout=3600, encoding="utf-8")
+        check("P3.known-answers", py_rfc and cargo.returncode == 0 and " 4 passed; 0 failed" in cargo.stdout, cargo.stdout[-300:])
         recs = [json.loads(x) for x in self.lines]
         emails = [r["fields"]["email"] for r in recs if r["schema"] == "OrderProcessing"]
         pattern_ok = all((emails[i] == emails[j]) == (i % 40 == j % 40) for i in range(0, 240, 7) for j in range(0, 240, 5))
@@ -947,9 +988,9 @@ class Run:
         st = os.path.join(out, "state-epochs")
         half = len(lines) // 2
         deliver(Factory(st, self.registry, self.plan_text["main"]), batches_of(lines[:half], 10))
-        hist0 = json.load(open(os.path.join(st, "plans.json")))
+        hist0 = json.load(open(os.path.join(st, "plans.json"), encoding="utf-8"))
         P(st, self.registry, self.plan_text["reload_export"])
-        check("E1.compatible-reload-keeps-epoch", hist0 == json.load(open(os.path.join(st, "plans.json"))))
+        check("E1.compatible-reload-keeps-epoch", hist0 == json.load(open(os.path.join(st, "plans.json"), encoding="utf-8")))
         before = tree_bytes(st)
         for key, code in (("reload_same_name", "E-TEL-006"), ("reload_privacy", "E-TEL-007")):
             try:
@@ -967,7 +1008,7 @@ class Run:
         compare("E1.rollback-catches-up", pipe.export(), "main", lines, F, names={"orders_by_tier"})
         # a new schema version may take new privacy actions, without touching the versions already taken
         P(st, self.reg3, self.plan_text["reload_privacy_v3"])
-        hist = json.load(open(os.path.join(st, "privacy.json")))
+        hist = json.load(open(os.path.join(st, "privacy.json"), encoding="utf-8"))
         pol = planmod.compile_policy(planmod.load(self.plan_text["reload_privacy_v3"], self.reg3), self.reg3, "k1", self.key1, "/dev/null")
         check("E1.new-version-may-change-privacy", hist.get("OrderProcessing|3|sku") == "hash" and hist.get("OrderProcessing|2|sku") == "permit"
               and "field OrderProcessing 3 sku hash " in pol and "field OrderProcessing 2 sku permit " in pol, {k: v for k, v in hist.items() if k.endswith("|sku")})
@@ -1086,7 +1127,7 @@ class Run:
         st = os.path.join(self.out, "state-adversarial")
         pipe, _, _ = deliver(Factory(st, self.registry, self.plan_text["main"]), batches_of(lines[:200] + bad + lines[200:] + bad, 10))
         ex = pipe.export()
-        open(os.path.join(self.out, "export-adversarial.json"), "w").write(json.dumps(ex, sort_keys=True))
+        open(os.path.join(self.out, "export-adversarial.json"), "w", encoding="utf-8", newline="").write(json.dumps(ex, sort_keys=True))
         check("P4.quarantine-codes", ex["ledger"]["quarantine"] == want_q and ex["ledger"]["malformed_deliveries"] == 6 and ex["projections"] == self.e0["projections"], ex["ledger"])
         check("S1.equations-with-quarantine", ex["archive"]["records"] + sum(want_q.values()) == 393 + len(bad) - 3 and ex["ledger"]["accepted"] == 393)
         self.bad_lines = bad
@@ -1144,4 +1185,6 @@ class Run:
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

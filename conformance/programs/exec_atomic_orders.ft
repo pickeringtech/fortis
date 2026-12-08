@@ -1,0 +1,20 @@
+// execute: 1|2|3|4|true|7|true
+// requires: runtime
+// covers: LANG-12-05
+import fortis.host { Console }
+func main(console: Console) {
+  let readOrder: LoadOrder = Acquire
+  let writeOrder: StoreOrder = Release
+  let updateOrder: UpdateOrder = Release
+  let value = AtomicInt.create(0)
+  value.store(1, order: writeOrder)
+  let one = value.fetchAdd(1, order: Acquire)
+  let two = value.fetchAdd(1, order: updateOrder)
+  let three = value.fetchAdd(1, order: SeqCst)
+  let four = value.load(order: readOrder)
+  let swapped = value.compareExchange(expected: 4, new: 7, order: Release)
+  let flag = AtomicBool.create(false)
+  flag.store(true, order: SeqCst)
+  let changed = flag.compareExchange(expected: true, new: false, order: Acquire)
+  console.print("${one}|${two}|${three}|${four}|${swapped}|${value.load(order: SeqCst)}|${changed}")
+}

@@ -82,8 +82,9 @@ pub struct Fuzz {
 pub struct Outcome {
     pub coverage_calls: usize,
     pub records: Vec<Json>,
-    /// a reported failure's payload keys in declaration order, by its index in `records`: the JSON record sorts
-    /// them, and the text a person reads keeps the order the error declares them in, as `fortis test` prints it
+    /// a record's named fields in their text order (`crate::text_order`), by its index in `records`: a reported
+    /// failure's payload as its error declares them, a log's and an observation's fields as written. The JSON record
+    /// sorts them, and the text a person reads keeps this order, as `fortis test` prints it
     pub payload_orders: HashMap<usize, Vec<String>>,
     pub passed: usize,
     pub failed: usize,
@@ -96,7 +97,7 @@ pub fn run(prog: &Program, file: &str, opts: &Options) -> Outcome {
     let _output_drain = fortis_runtime::output::Drain;
     let _ = fortis_runtime::telemetry::mode();
     let (prog, file, opts) = (prog, file.to_string(), opts.clone());
-    crate::on_big_stack(move || {
+    crate::on_stack(crate::stack_for(prog).max(crate::RUN_STACK), move || {
         crate::coverage::reset_calls();
         let mut vm = Vm::new(prog, &file);
         vm.test_coverage = opts.test_coverage.clone();
@@ -107,6 +108,23 @@ pub fn run(prog: &Program, file: &str, opts: &Options) -> Outcome {
         vm.snapshots = Some(store);
         Runner { vm, prog, opts, records: vec![], payload_orders: HashMap::new(), passed: 0, failed: 0 }.all()
     })
+}
+
+/// Preserve the typed diagnostic record before the VM's compact harness rendering loses delimiters.
+/// This metadata is used only by the test runner, never by the telemetry exporter.
+pub(crate) fn observation_json(schema: &str, function: Option<&str>, fields: &[(String, String)], outcome: Option<&str>, truncated: &[String], timing: Option<(u128, u128)>) -> Json {
+    let values = fortis_runtime::telemetry::diagnostic_values();
+    let mut record = vec![("kind", Json::str(if function.is_some() { "observation-frame" } else { "observation-event" })),
+        ("schema", Json::str(schema)),
+        ("fields", Json::obj(fields.iter().filter(|_| values).map(|(k,v)| (k.as_str(), Json::str(v))))),
+        ("rule", Json::str(if function.is_some() { "LANG-13-02" } else { "LANG-13-01" }))];
+    if let Some(function) = function {
+        let (start, duration) = timing.unwrap_or_default();
+        record.extend([("function", Json::str(function)), ("outcome", Json::str(outcome.unwrap_or("success"))),
+            ("start", Json::Int(start as i64)), ("duration", Json::Int(duration as i64)),
+            ("truncated", Json::Arr(truncated.iter().filter(|_| values).map(Json::str).collect()))]);
+    }
+    Json::obj(record)
 }
 
 type Args = Vec<(String, Value)>;
@@ -180,27 +198,84 @@ fn classify(r: R<Value>) -> (&'static str, Json) {
 }
 
 /// The payload keys of a reported failure in declaration order: `declared` is the VM's `k=v,k=v` field in that
-/// order, `record` the JSON record whose payload holds the keys. A value may hold `,` or `=`, so a segment counts
-/// only when its key is one of the record's and not yet seen; any key left over follows in sorted order.
+/// order, `record` the JSON record whose payload holds each key's value. A value may hold `,` and `=`, so the field is
+/// matched exactly: the order is the one in which every key, written `key=value` with its own value, makes up the
+/// field (X-1227, D-1755). A field that no order matches keeps the keys in sorted order.
 pub fn payload_order(declared: &str, record: &Json) -> Vec<String> {
-    let keys: Vec<String> = match record.get("payload") {
-        Some(Json::Obj(m)) => m.keys().cloned().collect(),
+    field_order(declared, record.get("payload"))
+}
+
+/// The keys of a record's named fields (`fields`, its JSON object) in the order of the VM's flat `k=v,k=v` field
+/// `flat`, matched exactly as `payload_order` matches a payload: an observation's fields in capture order (D-1915).
+pub fn field_order(flat: &str, fields: Option<&Json>) -> Vec<String> {
+    let pairs: Vec<(String, String)> = match fields {
+        Some(Json::Obj(m)) => m.iter().map(|(k, v)| (k.clone(), match v { Json::Str(s) => s.clone(), other => other.to_line() })).collect(),
         _ => return vec![],
     };
-    let mut out: Vec<String> = Vec::new();
-    for seg in declared.split(',') {
-        if let Some((k, _)) = seg.split_once('=') {
-            if keys.iter().any(|x| x == k) && !out.iter().any(|x| x == k) {
-                out.push(k.to_string());
+    fn walk(rest: &str, pairs: &[(String, String)], used: &mut Vec<bool>, out: &mut Vec<String>) -> bool {
+        if out.len() == pairs.len() {
+            return rest.is_empty();
+        }
+        let rest = if out.is_empty() { rest } else { match rest.strip_prefix(',') { Some(r) => r, None => return false } };
+        for (i, (k, v)) in pairs.iter().enumerate() {
+            if used[i] { continue; }
+            let Some(after) = rest.strip_prefix(k.as_str()).and_then(|r| r.strip_prefix('=')).and_then(|r| r.strip_prefix(v.as_str())) else { continue };
+            used[i] = true;
+            out.push(k.clone());
+            if walk(after, pairs, used, out) { return true; }
+            out.pop();
+            used[i] = false;
+        }
+        false
+    }
+    let mut out = Vec::new();
+    if walk(flat, &pairs, &mut vec![false; pairs.len()], &mut out) {
+        out
+    } else {
+        pairs.into_iter().map(|(k, _)| k).collect()
+    }
+}
+
+/// Put every generated `OrderedMap` inside `v` in key order, as `set` would one pair at a time in generation order
+/// (a later pair whose key `compare`s equal replaces the earlier's value), since only the machine can run a key's
+/// `compare` (6.7; X-1174).
+fn sort_generated(vm: &mut crate::machine::Vm, v: &Value) -> crate::machine::R<()> {
+    match v {
+        Value::Map(m) => {
+            let entries = std::mem::take(&mut m.borrow_mut().entries);
+            for (k, x) in &entries {
+                sort_generated(vm, k)?;
+                sort_generated(vm, x)?;
             }
+            if !m.borrow().sorted {
+                m.borrow_mut().entries = entries;
+                return Ok(());
+            }
+            for (k, x) in entries {
+                match crate::intrinsics::ordered_find(vm, m, &k)? {
+                    Ok(i) => m.borrow_mut().entries[i].1 = x,
+                    Err(i) => m.borrow_mut().entries.insert(i, (k, x)),
+                }
+            }
+            Ok(())
         }
-    }
-    for k in keys {
-        if !out.contains(&k) {
-            out.push(k);
+        Value::List(xs) | Value::Array(xs) => {
+            let items = xs.borrow().clone();
+            items.iter().try_for_each(|x| sort_generated(vm, x))
         }
+        Value::Obj(o) => {
+            let fields: Vec<Value> = o.borrow().fields.iter().map(|(_, x)| x.clone()).collect();
+            fields.iter().try_for_each(|x| sort_generated(vm, x))
+        }
+        Value::Record(r) => {
+            let fields: Vec<Value> = r.borrow().fields.iter().map(|(_, x)| x.clone()).collect();
+            fields.iter().try_for_each(|x| sort_generated(vm, x))
+        }
+        Value::Enum(e) => e.fields.iter().try_for_each(|(_, x)| sort_generated(vm, x)),
+        Value::Tuple(t) => t.items.iter().try_for_each(|x| sort_generated(vm, x)),
+        Value::Present(x) => sort_generated(vm, x),
+        _ => Ok(()),
     }
-    out
 }
 
 /// Convert a validated wire input into fresh VM storage. The checked type determines representation.
@@ -239,9 +314,15 @@ fn decode(prog: &Program, ty: &Type, d: &Json, j: &Json) -> Option<Value> {
             let vs = j.as_arr()?.iter().map(|v| decode(prog, &n.args[0], child_domain("item")?, v)).collect::<Option<Vec<_>>>()?;
             return Some(match k { "List" => Value::list(vs), "Array" => Value::Array(shared(vs)), _ => { let mut m = OrderedMap::default(); for v in vs {m.insert(freeze(&v).ok()?, v, Value::Void);} Value::Set(shared(m)) } });
         }
-        Some("Map" | "OrderedMap") => {
+        Some("Map") => {
             let mut m = OrderedMap::default();
             for x in j.as_arr()? { let a = x.as_arr()?; let key = decode(prog, &n.args[0], child_domain("key")?, &a[0])?; let value = decode(prog, &n.args[1], child_domain("value")?, &a[1])?; m.insert(freeze(&key).ok()?, key, value); }
+            return Some(Value::Map(shared(m)));
+        }
+        // an `OrderedMap`'s pairs in generation order; the machine puts them in key order (`sort_generated`, X-1174)
+        Some("OrderedMap") => {
+            let mut m = OrderedMap { sorted: true, ..OrderedMap::default() };
+            for x in j.as_arr()? { let a = x.as_arr()?; let key = decode(prog, &n.args[0], child_domain("key")?, &a[0])?; let value = decode(prog, &n.args[1], child_domain("value")?, &a[1])?; m.entries.push((key, value)); }
             return Some(Value::Map(shared(m)));
         }
         _ => {}
@@ -315,8 +396,54 @@ impl<'p> Runner<'p> {
         self.records.push(Json::obj([("kind", Json::str("test-result")), ("test", Json::str(test)), ("case", Json::str(case)), ("status", Json::str(status)), ("evidence", evidence), ("rule", Json::str("LANG-14-02"))]));
     }
 
+    fn forward_records(&mut self, first: usize, first_failure: usize) {
+        // Forward logs, observation frames and events, audits, task lifecycle records and reported failures
+        // in emission order, before the case result, as the interpreter and native test runners do.
+        // A reported failure keeps the structured record its failure line carries.
+        let mut failures = self.vm.failure_lines[first_failure.min(self.vm.failure_lines.len())..].iter();
+        for rec in self.vm.reports[first.min(self.vm.reports.len())..].iter() {
+            match rec.first().filter(|(k, _)| k == "kind").map(|(_, v)| v.as_str()) {
+                Some("log") => {
+                    // named fields (13, Q8; X-889): the JSON object, and their source order for the text rendering
+                    let j = crate::log_record(rec);
+                    if let Some(order) = crate::text_order(rec, &j) {
+                        self.payload_orders.insert(self.records.len(), order);
+                    }
+                    self.records.push(j);
+                }
+                Some("observation-frame" | "observation-event") => {
+                    if let Some((_, json)) = rec.iter().find(|(k, _)| k == "__test_json") {
+                        let j = Json::parse(json).expect("the VM generated observation JSON");
+                        // the fields in capture order for the text rendering, as `fortis test` writes them (D-1915)
+                        if let Some(order) = crate::text_order(rec, &j) {
+                            self.payload_orders.insert(self.records.len(), order);
+                        }
+                        self.records.push(j);
+                    }
+                }
+                Some("audit") => self.records.push(Json::obj(rec.iter().map(|(k, v)| (k.as_str(), Json::str(v))))),
+                // a future the case dropped before it started (12.3), as the interpreter's runner writes it (D-989)
+                Some("task-lifecycle") => self.records.push(Json::obj(rec.iter().map(|(k, v)| (k.as_str(), Json::str(v))))),
+                Some("runtime-failure") => {
+                    if let Some(line) = failures.next() {
+                        if let Ok(j) = Json::parse(line) {
+                            if let Some(order) = crate::text_order(rec, &j) {
+                                self.payload_orders.insert(self.records.len(), order);
+                            }
+                            self.records.push(j);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// One case: the function called with `args` under the case budget; with `cover`, the branches it took.
     fn case(&mut self, fi: usize, args: Args, cover: bool) -> (&'static str, Json, HashSet<(usize, u32)>) {
+        // each activation's metric registry starts empty, so a server the test starts counts its requests alone
+        // (LR 14's fresh state; D-1060, X-947)
+        fortis_runtime::metrics::registry().reset();
         self.vm.test_failure_site = None;
         let budget = self.opts.fuel.unwrap_or_else(fortis_runtime::testing::steps::budget);
         self.vm.fuel = Some(budget);
@@ -332,29 +459,7 @@ impl<'p> Runner<'p> {
         // the steps the ended case's cleanups took: the largest region is reported (X-879)
         fortis_runtime::testing::steps::region(fortis_runtime::testing::steps::ceiling().saturating_sub(self.vm.cleanup_left));
         self.vm.obs.pop();
-        // every record the case wrote, in the order it wrote them and before its result, as `fortis test`, `fortisc vm`
-        // and native code write them: a log record (13, LANG-13-04), and a reported failure (`report e`, 10.6,
-        // LANG-10-06) as the structured record its failure line carries, which is the interpreter's
-        let mut failures = self.vm.failure_lines[first_failure.min(self.vm.failure_lines.len())..].iter();
-        for rec in self.vm.reports[first.min(self.vm.reports.len())..].iter() {
-            match rec.first().filter(|(k, _)| k == "kind").map(|(_, v)| v.as_str()) {
-                Some("log") => {
-                    let mut fields: Vec<(&str, Json)> = rec.iter().map(|(k, v)| (k.as_str(), Json::str(v))).collect();
-                    fields.push(("rule", Json::str("LANG-13-04")));
-                    self.records.push(Json::obj(fields));
-                }
-                Some("runtime-failure") => {
-                    if let Some(line) = failures.next() {
-                        if let Ok(j) = Json::parse(line) {
-                            let declared = rec.iter().find(|(k, _)| k == "payload").map(|(_, v)| v.as_str()).unwrap_or("");
-                            self.payload_orders.insert(self.records.len(), payload_order(declared, &j));
-                            self.records.push(j);
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
+        self.forward_records(first, first_failure);
         self.vm.out.clear();
         self.vm.reports.truncate(first);
         self.vm.failure_lines.truncate(first_failure);
@@ -420,6 +525,9 @@ impl<'p> Runner<'p> {
                 Some((n.clone(), decode(self.prog, ty, &field.as_arr()?[1], input.get(n)?)?))
             }).collect();
             let Some(args) = args else { return ("error".into(), evidence("cannot construct checked property input", "a valid input", 0), Default::default()); };
+            if args.iter().any(|(_, v)| sort_generated(&mut self.vm, v).is_err()) {
+                return ("error".into(), evidence("cannot order a generated OrderedMap's keys", "a valid input", 0), Default::default());
+            }
             let first = self.records.len();
             let (status, ev, coverage) = self.case(fi, args, options.fuzz);
             // Trial records are not test outcomes. Only example/table executions publish body records.
@@ -445,6 +553,20 @@ impl<'p> Runner<'p> {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn audit_record_preserves_fingerprint_and_site() {
+        let rec = vec![("kind".into(), "audit".into()), ("event".into(), "secret.reveal".into()),
+            ("secret".into(), "Secret(12345678)".into()), ("at".into(), "src/hooks.ft:8".into())];
+        let program = Program::default();
+        let mut vm = Vm::new(&program, "unit.ft");
+        vm.reports.push(rec);
+        let mut runner = Runner { vm, prog: &program, opts: Options::default(), records: vec![], payload_orders: HashMap::new(), passed: 0, failed: 0 };
+        runner.forward_records(0, 0);
+        assert_eq!(runner.records.len(), 1);
+        let got = &runner.records[0];
+        assert_eq!(got.get("kind").and_then(Json::as_str), Some("audit"));
+        assert_eq!(got.get("secret").and_then(Json::as_str), Some("Secret(12345678)"));
+        assert_eq!(got.get("at").and_then(Json::as_str), Some("src/hooks.ft:8"));
+    }
     #[test] fn missing_replay_has_the_shared_selection_error() {
         let o = Options { replay: Some(std::path::PathBuf::from("/nonexistent-fortis-t1-replay.json")), ..Options::default() };
         let out = run(&Program::default(), "unit.ft", &o);
@@ -471,9 +593,16 @@ impl<'p> Runner<'p> {
     #[test] fn a_reported_payload_reads_in_declaration_order() {
         let rec = Json::parse(r#"{"payload": {"high": "10", "low": "0", "value": "11"}}"#).unwrap();
         assert_eq!(payload_order("value=11,low=0,high=10", &rec), vec!["value", "low", "high"]);
-        // a value holding `,` and `=` does not reorder the keys; a key the field lacks follows, sorted
+        // a value holding `,` and `=` does not reorder the keys, even one naming a key that comes later (D-1755)
         let rec = Json::parse(r#"{"payload": {"a": "x,low=1", "low": "2", "z": "3"}}"#).unwrap();
-        assert_eq!(payload_order("low=2,a=x,low=1", &rec), vec!["low", "a", "z"]);
+        assert_eq!(payload_order("low=2,a=x,low=1,z=3", &rec), vec!["low", "a", "z"]);
+        let rec = Json::parse(r#"{"payload": {"a": "x,c=1", "b": "2", "c": "3"}}"#).unwrap();
+        assert_eq!(payload_order("a=x,c=1,b=2,c=3", &rec), vec!["a", "b", "c"]);
+        let rec = Json::parse(r#"{"payload": {"a": "", "b": "=", "c": ","}}"#).unwrap();
+        assert_eq!(payload_order("c=,,b==,a=", &rec), vec!["c", "b", "a"]);
+        // a field no order matches keeps the sorted keys
+        let rec = Json::parse(r#"{"payload": {"b": "1", "a": "2"}}"#).unwrap();
+        assert_eq!(payload_order("b=9,a=2", &rec), vec!["a", "b"]);
         assert!(payload_order("", &Json::parse("{}").unwrap()).is_empty());
     }
 }

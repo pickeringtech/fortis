@@ -1,0 +1,6 @@
+// reject: E-OBL-005
+async func later() Int => 1
+func tick() { checkpoint() }
+aspect wrap() { after(result: Future[Int]) { tick() } }
+@wrap
+func probe() Future[Int] => later()

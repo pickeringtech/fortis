@@ -10,13 +10,15 @@ READMEs of examples, acceptance and the implementation), the tools and their mes
 library (`library`, `reference/library`, every path in it), the manifests and the corpus programs. In scope, every
 occurrence of `profil…` must be the profiling sense: `profiling`, `profiler`, `profile-guided`, or a performance,
 CPU, heap, allocation or OpenTelemetry profile. The other permitted uses name what is not Fortis's: Cargo's own
-`[profile.…]` table in a `Cargo.toml` or in one a tool generates (Rust's syntax), "what other toolchains call build profiles", and, on a line
+`[profile.…]` table in a `Cargo.toml` or in one a tool generates (Rust's syntax), Cargo's JSON key in the two tools that
+read Cargo's messages (coverage_report.py, cargo_tests.py), "what other toolchains call build profiles", and, on a line
 that states the rename itself, the quoted old word and the old names in backticks.
 
 Out of scope, because they are records of what was said or produced at the time and are cited by hash or date:
 the review transcripts, frozen evidence (the delivery plan's evidence, the release record and the readability
 preregistration), spike preregistrations, designs and decisions (`PREREGISTRATION*.md` and the spike records),
 generated result files (`results*.json`, run logs, differential reports), Cargo's `target` directories, the
+vendored third-party crates (`compiler/vendor`, kept byte for byte as published), the
 register's rows before X-150 and the defect register's entries before D-50 (an entry keeps the words of the day it
 was written; later ones use the new words; each stream edits only its own entries), and the definitions of passed
 chunks (their chunk files and their `chunk(...)` calls in `chunks.py`), which their criterion reports hash. This
@@ -40,8 +42,10 @@ SCOPE = [
     "reference", "library", "docs/delivery", "docs/guide", "docs/agent", "docs/site", "skills", "bin", "conformance",
     "checker", "interpreter", "compiler", "telemetry", "examples", "acceptance", "benchmarks",
 ]
+# compiler/vendor holds third-party crates byte for byte as published (vendor_tree.py checks their checksums): their
+# words are not Fortis's (Cargo's `profile: minimal`, RFC 5280's "profile")
 EXEMPT_DIRS = ("docs/reviews", "docs/delivery/evidence", "docs/delivery/readability", "docs/delivery/release", "spikes",
-               "build", ".git")
+               "build", ".git", "compiler/vendor")
 # generated results and logs, preregistrations (frozen by hash), and this check itself, which has to name the word
 EXEMPT_FILES = re.compile(r"(^|/)(results[\w-]*\.json|run-log\.json|[\w-]*-vs-[\w-]*\.json|self-comparison\.json|"
                           r"agreeing\.json|disagreeing\.json|Cargo\.lock|PREREGISTRATION[\w-]*\.md)$|^conformance/tools/terms_check\.py$")
@@ -68,16 +72,18 @@ def in_scope(rel):
 
 
 def files():
+    """The files in scope, relative to the checkout with `/` on every host: the exemptions, the frozen chunks and the
+    per-file rules match `/` paths (D-2200)."""
     for top in SCOPE:
         full = os.path.join(ROOT, top)
         if os.path.isfile(full):
             yield top
             continue
         for root, dirs, fs in os.walk(full):
-            rel_root = os.path.relpath(root, ROOT)
-            dirs[:] = sorted(d for d in dirs if in_scope(os.path.join(rel_root, d)))
+            rel_root = os.path.relpath(root, ROOT).replace(os.sep, "/")
+            dirs[:] = sorted(d for d in dirs if in_scope(f"{rel_root}/{d}"))
             for f in sorted(fs):
-                rel = os.path.join(rel_root, f)
+                rel = f"{rel_root}/{f}"
                 if in_scope(rel):
                     yield rel
 
@@ -166,7 +172,7 @@ def main(argv):
                 rest = re.sub(r'"[^"`]*profil[^"`]*"', "", rest, flags=re.I)
             # Cargo's `[profile.…]` table, in a Cargo.toml or in the text of one a tool generates
             rest = re.sub(r"\[profile\.[\w.-]+\]", "", rest)
-            if rel == 'conformance/tools/coverage_report.py':
+            if rel in ('conformance/tools/coverage_report.py', 'conformance/tools/cargo_tests.py'):
                 rest = external_tool_terms(rest)
             if WORD.search(rest):
                 findings.append((rel, i, line.strip()[:160]))
@@ -182,10 +188,12 @@ def main(argv):
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
         json.dump({"rule": "PROG-PRD-38", "chunk": "DEL-49", "findings": [{"file": f, "line": l, "text": t} for f, l, t in findings]},
-                  open(os.path.join(ROOT, "build", "terms.json"), "w", encoding="utf-8"), indent=1)
+                  open(os.path.join(ROOT, "build", "terms.json"), "w", encoding="utf-8", newline=""), indent=1)
     print("terms check: " + ("OK" if not findings else "FAILED"))
     return 0 if not findings else 1
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

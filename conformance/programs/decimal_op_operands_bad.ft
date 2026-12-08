@@ -1,0 +1,6 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-06-04
+try func outside(a: Decimal, b: Decimal) Decimal => a + b // reject: E-TYP-040
+try func literal(a: Decimal) Decimal => a * 2 or fail // reject: E-TYP-040
+try func mixed(a: Decimal, n: Int) Decimal => a * n or fail // reject: E-TYP-040
+try func shifts(a: Decimal, b: Decimal) Decimal => a << b or fail // reject: E-TYP-040

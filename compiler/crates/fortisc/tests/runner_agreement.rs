@@ -30,6 +30,26 @@ fn lint_records_stay_off_program_stdout_and_arguments_follow_double_dash() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// D-939: a program command judges a single file's warnings without its test syntax, as `fortis run` does, so an
+/// ill-typed `examples` block does not hide the strict warning for a claim an exported function supports.
+#[test]
+fn an_ill_typed_example_does_not_hide_a_strict_warning() {
+    let dir = std::env::temp_dir().join(format!("fortis-runner-strict-examples-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("examples.ft");
+    let program = "import fortis.host { Console }\n\nexport pure func one() Int => 1\nexamples {\n  test \"ill-typed\" {\n    expect one() == \"x\"\n  }\n}\n\nfunc main(console: Console) {\n  console.print(\"${one()}\")\n}\n";
+    std::fs::write(&path, program).unwrap();
+    let out = fortisc().args(["vm", "--stdout", "--lint-level", "strict"]).arg(&path).output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "1\n", "{err}");
+    assert!(err.contains("E-EFF-070") && err.contains("supports `noalloc`"), "{err}");
+    assert_eq!(out.status.code(), Some(0));
+    // `check` keeps the test syntax, so the example's own error is reported there
+    let out = fortisc().args(["check", "--lint-level", "strict"]).arg(&path).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("E-TYP-040"), "{}", String::from_utf8_lossy(&out.stdout));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn several_test_targets_name_their_totals() {
     let dir = std::env::temp_dir().join(format!("fortis-runner-targets-{}", std::process::id()));

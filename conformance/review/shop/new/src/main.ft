@@ -1,0 +1,9 @@
+import fortis.host { Console }
+import shop.application { latestTotal }
+import shop.adapters { MemoryOrders }
+
+try func main(console: Console) {
+  let store = MemoryOrders(console: move console)
+  let sum = latestTotal(store) or fail
+  store.console.print("${sum}")
+}

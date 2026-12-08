@@ -1,0 +1,34 @@
+// execute: defect:contract_violation
+// requires: runtime
+// records: ordered
+// reports: task-lifecycle:function=hold,state=not_started|observation-frame:function=hold,outcome=not_started,schema=Seen|log:message=cleanup|defect:class=contract_violation,task=hold#3
+import fortis.host { Console, Clock }
+observation Seen {}
+class Res {
+  cleanup(editable self) { log.info("cleanup")
+    injectDefect("contract_violation") }
+}
+error Broken {
+  code: "test.broken"
+}
+@observe(Seen)
+async func hold(clock: Clock, r: owned Res) Int {
+  await clock.sleep(50ms)
+  return 1
+}
+async try func boom(clock: Clock) Int {
+  await clock.sleep(5ms)
+  fail Broken()
+}
+async try func run(clock: Clock) Int {
+  scope tasks {
+    let w = tasks.launch(hold(clock, Res()))
+    fail Broken()
+  }
+}
+async func value() Int { return 0 }
+async recovers func main(console: Console, clock: Clock) {
+  let (second, first) = await join(value(), run(clock))
+  let n = first or recover -1
+  console.print("recovered ${n} ${second}")
+}

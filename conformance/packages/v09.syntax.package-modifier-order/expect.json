@@ -1,0 +1,7 @@
+{
+  "verdict": "reject",
+  "code": "E-SYN-014",
+  "covers": [
+    "LANG-08-01"
+  ]
+}

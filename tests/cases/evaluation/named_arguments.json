@@ -1,0 +1,12 @@
+[
+  {"name": "intrinsic_named_reversed", "input": {"owner": "Int", "member": "wrappingSub", "names": ["b", "a"], "source": "Int.wrappingSub(b: 1, a: 10)", "type": "Int"}, "expect": {"order": ["a", "b"], "bound": 0}},
+  {"name": "intrinsic_named_in_order", "input": {"owner": "Int", "member": "wrappingSub", "names": ["a", "b"], "source": "Int.wrappingSub(a: 10, b: 1)", "type": "Int"}, "expect": {"order": ["a", "b"], "bound": 0}},
+  {"name": "intrinsic_method_named_reversed", "input": {"owner": "String", "member": "replace", "names": ["new", "old"], "source": "\"abc\".replace(new: \"X\", old: \"b\")", "type": "String"}, "expect": {"order": ["old", "new"], "bound": 0}},
+  {"name": "intrinsic_three_named", "input": {"owner": "Decimal", "member": "round", "names": ["mode", "scale", "value"], "source": "Decimal.round(mode: RoundingMode.HalfEven, scale: 1, value: 2.25d)", "type": "Outcome[Decimal]"}, "expect": {"order": ["value", "scale", "mode"], "bound": 0}},
+  {"name": "intrinsic_positional_then_named", "input": {"owner": "Decimal", "member": "round", "names": [null, "mode", "scale"], "source": "Decimal.round(2.25d, mode: RoundingMode.HalfEven, scale: 1)", "type": "Outcome[Decimal]"}, "expect": {"order": ["value", "scale", "mode"], "bound": 0}},
+  {"name": "intrinsic_effects_reversed", "input": {"owner": "Int", "member": "wrappingSub", "names": ["b", "a"], "source": "Int.wrappingSub(b: one(), a: ten())", "type": "Int"}, "expect": {"order": ["a", "b"], "bound": 2}},
+  {"name": "intrinsic_one_effect", "input": {"owner": "Int", "member": "wrappingSub", "names": ["b", "a"], "source": "Int.wrappingSub(b: one(), a: 10)", "type": "Int"}, "expect": {"order": ["a", "b"], "bound": 0}},
+  {"name": "function_effects_reversed", "input": {"owner": null, "member": "pair", "names": ["second", "first"], "source": "pair(second: one(), first: ten())", "type": "Int"}, "expect": {"order": ["second", "first"], "bound": 2}},
+  {"name": "function_named_reversed", "input": {"owner": null, "member": "pair", "names": ["second", "first"], "source": "pair(second: 1, first: 10)", "type": "Int"}, "expect": {"order": ["second", "first"], "bound": 0}},
+  {"name": "function_temporaries_left_in_place", "input": {"owner": null, "member": "names", "names": ["second", "first"], "source": "names(second: loud(\"d\"), first: loud(\"c\"))", "type": "Int"}, "expect": {"order": ["second", "first"], "bound": 0}}
+]

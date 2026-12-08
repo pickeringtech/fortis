@@ -1,0 +1,191 @@
+// D-1393, D-1395: one span covers each complete weave, with hooks as children.
+import fortis.host { Console, Network }
+import fortis.http.server { operations }
+observation Seen { value: Int required: none }
+observation Hook { phase: Int }
+error Broken {
+  code: "test.broken"
+}
+aspect rescue() {
+  on failure(f: Failure) Int {
+    record Hook(phase: 3)
+    failureProbe()
+    report move f
+    return 7
+  }
+}
+aspect passThrough() {
+  before { record Hook(phase: 1)
+    beforeProbe() }
+  after(result: Int) { record Hook(phase: 2)
+    afterProbe() }
+}
+aspect stop() {
+  before {
+    record Hook(phase: 1)
+    beforeProbe()
+    fail Broken()
+  }
+}
+aspect stopAfter() {
+  after(result: Int) {
+    record Hook(phase: 2)
+    afterProbe()
+    fail Broken()
+  }
+}
+aspect again() {
+  on failure(f: Failure) Int {
+    record Hook(phase: 3)
+    failureProbe()
+    fail move f
+  }
+}
+observation Probe {}
+@observe(Probe)
+func beforeProbe() {}
+@observe(Probe)
+func afterProbe() {}
+@observe(Probe)
+func failureProbe() {}
+@observe(Seen)
+@stopAfter
+try func functionAfterFailure() Int {
+  capture value = 42
+  return 3
+}
+@observe(Seen)
+@stop
+try func functionBeforeFailure() Int {
+  capture value = 42
+  return 3
+}
+@observe(Seen)
+@rescue
+@stop
+try func functionBeforeMapped() Int {
+  capture value = 42
+  return 3
+}
+@observe(Seen)
+@rescue
+try func functionMappedBody() Int {
+  capture value = 42
+  fail Broken()
+}
+@observe(Seen)
+
+try func functionNoAspects() Int {
+  capture value = 42
+  return 3
+}
+@observe(Seen)
+@rescue
+@again
+try func functionOuterMaps() Int {
+  capture value = 42
+  fail Broken()
+}
+@observe(Seen)
+@again
+try func functionRefailingHandler() Int {
+  capture value = 42
+  fail Broken()
+}
+@observe(Seen)
+@passThrough
+try func functionSuccessfulHooks() Int {
+  capture value = 42
+  return 3
+}
+@observe(Seen)
+@passThrough
+try func functionUnmappedBody() Int {
+  capture value = 42
+  fail Broken()
+}
+class State {
+  @observe(Seen)
+  @stopAfter
+  try func methodAfterFailure(self) Int {
+    capture value = 42
+    return 3
+  }
+  @observe(Seen)
+  @stop
+  try func methodBeforeFailure(self) Int {
+    capture value = 42
+    return 3
+  }
+  @observe(Seen)
+  @rescue
+  @stop
+  try func methodBeforeMapped(self) Int {
+    capture value = 42
+    return 3
+  }
+  @observe(Seen)
+  @rescue
+  try func methodMappedBody(self) Int {
+    capture value = 42
+    fail Broken()
+  }
+  @observe(Seen)
+
+  try func methodNoAspects(self) Int {
+    capture value = 42
+    return 3
+  }
+  @observe(Seen)
+  @rescue
+  @again
+  try func methodOuterMaps(self) Int {
+    capture value = 42
+    fail Broken()
+  }
+  @observe(Seen)
+  @again
+  try func methodRefailingHandler(self) Int {
+    capture value = 42
+    fail Broken()
+  }
+  @observe(Seen)
+  @passThrough
+  try func methodSuccessfulHooks(self) Int {
+    capture value = 42
+    return 3
+  }
+  @observe(Seen)
+  @passThrough
+  try func methodUnmappedBody(self) Int {
+    capture value = 42
+    fail Broken()
+  }
+}
+application TraceHost {
+  state: State
+  routes: [operations]
+}
+try recovers func main(network: Network, console: Console) {
+  let server = TraceHost.start(network, state: State()) or fail
+  let state = State()
+  discard functionAfterFailure() or recover -1
+  discard state.methodAfterFailure() or recover -1
+  discard functionBeforeFailure() or recover -1
+  discard state.methodBeforeFailure() or recover -1
+  discard functionBeforeMapped() or recover -1
+  discard state.methodBeforeMapped() or recover -1
+  discard functionMappedBody() or recover -1
+  discard state.methodMappedBody() or recover -1
+  discard functionNoAspects() or recover -1
+  discard state.methodNoAspects() or recover -1
+  discard functionOuterMaps() or recover -1
+  discard state.methodOuterMaps() or recover -1
+  discard functionRefailingHandler() or recover -1
+  discard state.methodRefailingHandler() or recover -1
+  discard functionSuccessfulHooks() or recover -1
+  discard state.methodSuccessfulHooks() or recover -1
+  discard functionUnmappedBody() or recover -1
+  discard state.methodUnmappedBody() or recover -1
+  console.print("driven")
+}

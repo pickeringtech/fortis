@@ -1,0 +1,14 @@
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get }
+export class State {
+  @get("/ping", limits: { timeout: 1ns })
+  export PublicApi func ping(self) Int => 1
+}
+application Service {
+  state: State
+  routes: [State.ping]
+}
+test "an expired request answers 503" (network: Network) {
+  let server = Service.start(network, state: State())
+  expect server.client().get("/ping").status == 503
+}

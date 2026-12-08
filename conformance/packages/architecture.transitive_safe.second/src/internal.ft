@@ -1,0 +1,4 @@
+// accept
+import architecture.transitive_safe.second.api as api
+export func price() Int => 1
+func extra() Int => api.price()

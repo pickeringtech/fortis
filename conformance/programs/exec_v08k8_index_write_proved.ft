@@ -1,0 +1,30 @@
+// accept
+// requires: runtime
+// execute: [9, 2]|[7, 8]|[5, 6]|4
+// covers: LANG-06-02, LANG-07-01
+// D-1674 (X-1181): an index write is proved below the current count by a test of a literal (`1 < xs.count()` proves
+// indexes 0 and 1), as a variable index is by `i < xs.count()`, and an Array's capacity proves a literal below it.
+import fortis.host { Console }
+
+try func main(console: Console) {
+  let mut xs: List[Int] = List.of(1, 2)
+  if 0 < xs.count() {
+    xs[0] = 9
+  }
+  console.print("${xs}")
+  let mut fixed: FixedList[Int, 0x4] = FixedList.default()
+  fixed.push(1) or fail
+  fixed.push(2) or fail
+  if 1 < fixed.count() {
+    fixed[1] = 8
+  }
+  if 0 < fixed.count() {
+    fixed[0] = 7
+  }
+  console.print("${fixed}")
+  let mut cells: Array[Int, 0b10] = Array.filled(0)
+  cells[0] = 5
+  cells[1] = 6
+  console.print("${cells}")
+  console.print("${Int.wrappingAdd(fixed.count(), cells.count())}")
+}

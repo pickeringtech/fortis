@@ -1,0 +1,396 @@
+[
+ {
+  "name": "absent_is_edition_one",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "edition": 1
+  }
+ },
+ {
+  "name": "stated_edition_one",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 1\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "edition": 1
+  }
+ },
+ {
+  "name": "quoted_edition_one",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: \"1\"\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "edition": 1
+  }
+ },
+ {
+  "name": "edition_two_unknown",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 2\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition: 2` is not an edition this toolchain knows; it knows edition 1: state one of them, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 4,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "leading_zero_refused",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 01\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition: 01` is not an edition this toolchain knows; it knows edition 1: state one of them, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 4,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "decimal_point_refused",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 1.0\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition: 1.0` is not an edition this toolchain knows; it knows edition 1: state one of them, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 4,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "word_refused",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: one\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition: one` is not an edition this toolchain knows; it knows edition 1: state one of them, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 4,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "empty_value_refused",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition:\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition: ` is not an edition this toolchain knows; it knows edition 1: state one of them, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 4,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "list_value_refused",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: [1]\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition: [1]` is not an edition this toolchain knows; it knows edition 1: state one of them, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 4,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stated_twice_refused",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 1\nedition: 1\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition` is stated twice; this toolchain knows edition 1: state one of them once, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 5,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "lr_example_with_its_comment",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.billing\nversion: 1.4.0\nedition: 1            # may be left out: a manifest without `edition` is edition 1\nexports: [invoices, money]\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "edition": 1
+  }
+ },
+ {
+  "name": "comment_after_a_quoted_edition",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: \"1\" # stated\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "edition": 1
+  }
+ },
+ {
+  "name": "comment_after_a_tab",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 1\t# stated\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "edition": 1
+  }
+ },
+ {
+  "name": "comments_after_every_key",
+  "input": {
+   "manifest": "schema: fortis.project/v1 # s\nname: acme.shop # n\nversion: 1.0.0 # v\nexports: [] # e\ndependencies: # d\n  fortis: \"1.0\" # f\n",
+   "test_edition": false
+  },
+  "expect": {
+   "edition": 1
+  }
+ },
+ {
+  "name": "hash_inside_quotes_is_the_value",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: \"1 # x\"\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition: \"1 # x\"` is not an edition this toolchain knows; it knows edition 1: state one of them, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 4,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "hash_without_a_blank_is_the_value",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 1#x\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition: 1#x` is not an edition this toolchain knows; it knows edition 1: state one of them, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 4,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "comment_leaves_an_unknown_edition",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 2 # later\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": false
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition: 2` is not an edition this toolchain knows; it knows edition 1: state one of them, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 4,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stated_twice_with_the_test_edition",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 1\nedition: 1\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": true
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition` is stated twice; this toolchain knows editions 1 and 2: state one of them once, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 5,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1",
+      "2"
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "test_edition_two_known",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 2\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": true
+  },
+  "expect": {
+   "edition": 2
+  }
+ },
+ {
+  "name": "test_edition_three_unknown",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 3\ndependencies:\n  fortis: \"1.0\"\n",
+   "test_edition": true
+  },
+  "expect": {
+   "record": {
+    "code": "E-NAM-001",
+    "class": "Names and modules",
+    "message": "{manifest}: `edition: 3` is not an edition this toolchain knows; it knows editions 1 and 2: state one of them, or leave `edition` out for edition 1",
+    "rule": "LANG-04-11",
+    "file": "{manifest}",
+    "line": 4,
+    "column": 1,
+    "severity": "error",
+    "status": "violated",
+    "fields": {
+     "name": "edition",
+     "candidates": [
+      "1",
+      "2"
+     ]
+    }
+   }
+  }
+ }
+]

@@ -1,0 +1,31 @@
+[
+  {
+    "name": "lambda_parameter_names_type_parameter",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc keep[T](value: T) Int {\n  let count = fn(item: T) Int => 1\n  return count(value)\n}\nfunc main(console: Console) {\n  console.print(\"${keep(5)}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nested_lambdas_and_type_arguments",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc keep[T](value: T) Int {\n  let count = fn(item: T) Int => 1\n  return count(value)\n}\nfunc nested[T](value: T) Int {\n  let outer = fn(item: T) Int {\n    let inner = fn(x: T) Int => 2\n    return inner(item)\n  }\n  return outer(value)\n}\nfunc listed[T](value: T) Int {\n  let size = fn(items: List[T]) Int => items.count()\n  let xs: List[T] = List.default()\n  return size(xs)\n}\nfunc main(console: Console) {\n  console.print(\"${keep(5)} ${keep(\"x\")} ${nested(true)} ${listed(3)}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "lambda_parameter_names_undeclared_type",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc keep[T](value: T) Int {\n  let count = fn(item: U) Int => 1\n  return 1\n}\nfunc main(console: Console) {\n  console.print(\"${keep(5)}\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ]
+    }
+  }
+]

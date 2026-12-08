@@ -1,9 +1,8 @@
-// accept
+// execute: 8|4
 // covers: LANG-11-01, LANG-11-05
 // A claim the body proves but a use cannot take is left out (X-857): `let mut f = inc` takes inc's type, so a
 // `pure` inc would refuse the later `f = move viaCallback`. The other functions still get theirs. It prints 8 and
-// 4 on the interpreter and the VM; it is judged by both checkers only, since native code cannot yet build a
-// function binding given another function (D-965).
+// 4 on every backend, before and after `fmt --claims` (a function binding given another function natively: D-965).
 import fortis.host { Console }
 
 func inc(x: Int) Int => Int.wrappingAdd(x, 1)

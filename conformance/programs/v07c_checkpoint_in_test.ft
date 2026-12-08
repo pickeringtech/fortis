@@ -1,0 +1,10 @@
+// reject: E-OBL-005
+// covers: LANG-12-05, LANG-12-03, LANG-06-09
+async func work() Int => 1
+test "cancellation" {
+  let pending = work()
+  checkpoint()
+  discard await pending
+}
+
+func main() {}

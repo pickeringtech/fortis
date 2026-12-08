@@ -1,0 +1,49 @@
+$ fortis view --spec SHOP-CHK-02 conformance/trace/shop/
+conformance/trace/shop/specs/checkout.md:9: SHOP-CHK-02 An empty cart
+  feature checkout
+
+## SHOP-CHK-02 An empty cart
+
+Placing an order from an empty cart fails with `shop.empty-cart`.
+
+### Notes
+
+The failure names nothing else.
+
+implemented by
+  conformance/trace/shop/src/domain/orders.ft:4:17: domain.orders.price  try func price(pence: Int, quantity: Int) Int
+  conformance/trace/shop/src/domain/orders.ft:12:14: domain.orders.EmptyCart  error EmptyCart
+verified by
+  conformance/trace/shop/tests/checkout.ft:10:6: test "an empty cart cannot be priced"  (in tests.checkout)
+
+$ fortis view --spec SHOP-GLO-01 conformance/trace/shop/
+conformance/trace/shop/specs/glossary.md:5: SHOP-GLO-01 Pence
+  no feature
+
+## SHOP-GLO-01 Pence
+
+Every price is a whole number of pence.
+
+```text
+## SHOP-GLO-99 Not an item: this heading is inside a fence
+```
+
+implemented by
+  conformance/trace/shop/src/domain/orders.ft:4:17: domain.orders.price  try func price(pence: Int, quantity: Int) Int
+not verified
+
+$ fortis view --why conformance/trace/shop/src/checkout.ft:10
+conformance/trace/shop/src/checkout.ft:9:19: method checkout.Checkout.place  try func place(self, pence: Int, quantity: Int) Int
+  feature checkout  (conformance/trace/shop/specs/checkout.md)
+  implements SHOP-CHK-01 Placing an order  (conformance/trace/shop/specs/checkout.md:5; through checkout.Checkout)
+
+$ fortis view --why conformance/trace/shop/tests/checkout.ft:8
+conformance/trace/shop/tests/checkout.ft:10:6: test tests.checkout."an empty cart cannot be priced"  test "an empty cart cannot be priced"
+  no feature
+  verifies SHOP-CHK-01 Placing an order  (conformance/trace/shop/specs/checkout.md:5)
+  verifies SHOP-CHK-02 An empty cart  (conformance/trace/shop/specs/checkout.md:9)
+
+$ fortis view --why conformance/trace/shop/src/main.ft:6
+conformance/trace/shop/src/main.ft:5:10: func main.main  try func main(console: Console)
+  no feature
+  no spec item

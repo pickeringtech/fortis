@@ -1,0 +1,4 @@
+// reject: E-TYP-172
+// covers: LANG-09-07
+type Box = Int
+func use(value: dynamic Box) {}

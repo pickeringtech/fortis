@@ -1,0 +1,17 @@
+// execute: fail:run.bad
+// requires: runtime
+// covers: LANG-04-06, LANG-10-01
+// D-1761: a failure made by an expression body's `fail` escapes `main` and the process exits 1, natively as on the
+// interpreter and the VM; the native binary once panicked on "Never has no value".
+error Bad {
+  code: "run.bad"
+  payload { n: Int }
+  message: "bad ${n}"
+}
+
+try func boom() Int fails Bad => fail Bad(n: 5)
+
+try func main() {
+  let v = boom() or fail
+  discard v
+}

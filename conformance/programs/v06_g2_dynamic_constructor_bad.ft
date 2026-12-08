@@ -1,0 +1,5 @@
+// reject: E-TYP-172
+// covers: LANG-09-07
+class Bad {}
+class Holder[T] {}
+func main() { let held = Holder[dynamic Bad]() }

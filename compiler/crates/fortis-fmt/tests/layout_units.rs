@@ -90,5 +90,7 @@ fortis_testkit::case_tests!("formatting/layout.json",check;
     lr3_2_gap_neg,
     lr3_2_gap_not,
     lr3_2_gap_and,
-    lr3_2_gap_or
+    lr3_2_gap_or,
+    lr16_application_entries,
+    lr13_observation_without_required
 );

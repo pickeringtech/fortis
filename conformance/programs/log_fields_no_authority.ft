@@ -1,0 +1,15 @@
+// accept
+// covers: LANG-13-04
+// DW-02 (v1.0): a log statement needs no authority and has the `io` effect. A function that takes no capability
+// logs, with named fields of Encodable values, and a caller that is not `pure` calls it (13; Q8, X-889).
+import fortis.host { Console }
+
+func placed(id: Int, large: Bool, item: String) {
+  log.info("order placed", id: id, large: large, item: item)
+}
+
+func main(console: Console) {
+  placed(3, false, "nuts")
+  log.warn("stock low", left: 2)
+  console.print("done")
+}

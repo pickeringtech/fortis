@@ -1,0 +1,1 @@
+export func price(n: Int) Int => n

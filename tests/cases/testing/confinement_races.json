@@ -1,0 +1,264 @@
+[
+  {
+    "name": "write_final_link",
+    "input": {
+      "op": "write",
+      "path": "sub/new",
+      "swap": {
+        "entry": "sub/new",
+        "target": "pwn"
+      }
+    },
+    "expect": {
+      "result": "outside"
+    }
+  },
+  {
+    "name": "write_parent_link",
+    "input": {
+      "op": "write",
+      "path": "sub/new",
+      "swap": {
+        "entry": "sub",
+        "target": "."
+      }
+    },
+    "expect": {
+      "result": "outside"
+    }
+  },
+  {
+    "name": "read_final_link",
+    "input": {
+      "op": "read",
+      "path": "sub/data",
+      "swap": {
+        "entry": "sub/data",
+        "target": "data"
+      }
+    },
+    "expect": {
+      "result": "outside"
+    }
+  },
+  {
+    "name": "read_parent_link",
+    "input": {
+      "op": "read",
+      "path": "sub/data",
+      "swap": {
+        "entry": "sub",
+        "target": "."
+      }
+    },
+    "expect": {
+      "result": "outside"
+    }
+  },
+  {
+    "name": "subtree_parent_link",
+    "input": {
+      "op": "subtree",
+      "path": "sub/made",
+      "swap": {
+        "entry": "sub",
+        "target": "."
+      }
+    },
+    "expect": {
+      "result": "outside"
+    }
+  },
+  {
+    "name": "subtree_root_link",
+    "input": {
+      "op": "write",
+      "root": "sub",
+      "when": "before",
+      "path": "new",
+      "swap": {
+        "entry": "sub",
+        "target": "."
+      }
+    },
+    "expect": {
+      "result": "outside"
+    }
+  },
+  {
+    "name": "write_plain",
+    "input": {
+      "op": "write",
+      "path": "sub/new"
+    },
+    "expect": {
+      "result": "ok"
+    }
+  },
+  {
+    "name": "write_inside_link",
+    "input": {
+      "op": "write",
+      "path": "inside/new"
+    },
+    "expect": {
+      "result": "ok"
+    }
+  },
+  {
+    "name": "read_plain",
+    "input": {
+      "op": "read",
+      "path": "sub/data"
+    },
+    "expect": {
+      "result": "ok"
+    }
+  },
+  {
+    "name": "read_directory",
+    "input": {
+      "op": "read",
+      "path": "sub"
+    },
+    "expect": {
+      "result": "not_a_file"
+    }
+  },
+  {
+    "name": "read_missing",
+    "input": {
+      "op": "read",
+      "path": "sub/missing"
+    },
+    "expect": {
+      "result": "not_found"
+    }
+  },
+  {
+    "name": "write_missing_parent",
+    "input": {
+      "op": "write",
+      "path": "missing/new"
+    },
+    "expect": {
+      "result": "not_found"
+    }
+  },
+  {
+    "name": "write_file_parent",
+    "input": {
+      "op": "write",
+      "path": "sub/data/new"
+    },
+    "expect": {
+      "result": "not_found"
+    }
+  },
+  {
+    "name": "subtree_plain",
+    "input": {
+      "op": "subtree",
+      "path": "made/deeper"
+    },
+    "expect": {
+      "result": "ok"
+    }
+  },
+  {
+    "name": "subtree_existing_link",
+    "input": {
+      "op": "subtree",
+      "path": "inside"
+    },
+    "expect": {
+      "result": "ok"
+    }
+  },
+  {
+    "name": "write_existing_truncated",
+    "input": {
+      "op": "write",
+      "path": "sub/data"
+    },
+    "expect": {
+      "result": "ok"
+    }
+  },
+  {
+    "name": "write_directory",
+    "input": {
+      "op": "write",
+      "path": "sub"
+    },
+    "expect": {
+      "result": "not_found"
+    }
+  },
+  {
+    "name": "write_pipe",
+    "input": {
+      "op": "write",
+      "path": "sub/pipe",
+      "plant": "fifo"
+    },
+    "expect": {
+      "result": "not_found"
+    }
+  },
+  {
+    "name": "write_pipe_held_open",
+    "input": {
+      "op": "write",
+      "path": "sub/pipe",
+      "plant": "fifo_open"
+    },
+    "expect": {
+      "result": "not_found"
+    }
+  },
+  {
+    "name": "read_pipe",
+    "input": {
+      "op": "read",
+      "path": "sub/pipe",
+      "plant": "fifo"
+    },
+    "expect": {
+      "result": "not_a_file"
+    }
+  },
+  {
+    "name": "read_pipe_held_open",
+    "input": {
+      "op": "read",
+      "path": "sub/pipe",
+      "plant": "fifo_open"
+    },
+    "expect": {
+      "result": "not_a_file"
+    }
+  },
+  {
+    "name": "write_below_pipe",
+    "input": {
+      "op": "write",
+      "path": "sub/pipe/new",
+      "plant": "fifo"
+    },
+    "expect": {
+      "result": "not_found"
+    }
+  },
+  {
+    "name": "subtree_through_pipe",
+    "input": {
+      "op": "subtree",
+      "path": "sub/pipe/made",
+      "plant": "fifo"
+    },
+    "expect": {
+      "result": "not_found"
+    }
+  }
+]

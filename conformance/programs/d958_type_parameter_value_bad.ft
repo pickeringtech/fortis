@@ -6,20 +6,20 @@
 import fortis.host { Console }
 
 enum Colour derive Equatable, Displayable {
-    Red
-    Blue
+  Red
+  Blue
 }
 
 func pass[Blue](x: Blue) Colour? => Blue  // reject: E-TYP-040
 
 func discarded[T](x: T) Int {
-    discard T  // reject: E-TYP-040
-    return 1
+  discard T  // reject: E-TYP-040
+  return 1
 }
 
 func shown[T, Blue](x: T, y: Blue) String => "${T}/${Blue}"  // reject: E-TYP-040
 
 func main(console: Console) {
-    console.print("${pass(1) == Colour.Blue} ${discarded(1)}")
-    console.print(shown(1, 2))
+  console.print("${pass(1) == Colour.Blue} ${discarded(1)}")
+  console.print(shown(1, 2))
 }

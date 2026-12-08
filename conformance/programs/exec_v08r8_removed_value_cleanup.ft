@@ -1,0 +1,78 @@
+// execute: om match 2|drop 2|after match|drop 3|after discard|om arg 4|drop 4|drop 5|om owned 5|om miss 0|map match 11|drop 11|drop 12|list arg 21|drop 21|drop 22|fl match 31|drop 31|drop 32|fm arg 41|drop 41|dq match 52|drop 52|drop 53|mx 61|drop 61|end|drop 62
+// requires: runtime
+// covers: LANG-07-07, LANG-06-07
+// 7.9 (D-1671): a value an intrinsic removes or replaces and hands back is the caller's. As a statement temporary
+// (a `match` scrutinee, a `discard` operand, a read argument) it is destroyed when its statement ends, on every
+// collection that hands one back (`OrderedMap.remove`, `Map.remove`, `List.pop`, `FixedList.pop`, `FixedMap.remove`,
+// `MutexGuard.replace`, and `Deque`'s pops), on every backend.
+import fortis.collections { Deque }
+import fortis.host { Console }
+
+class Token {
+  n: Int
+  out: Shared[Console]
+  cleanup(editable self) { self.out.print("drop ${self.n}") }
+}
+
+func peek(t: Token?) Int => t?.n ?? 0
+
+func take(t: owned Token?) Int {
+  return t?.n ?? 0
+}
+
+try func main(console: Console) {
+  let out = Shared.create(move console)
+  let mut o: OrderedMap[Int, Token] = OrderedMap.default()
+  o.set(2, Token(n: 2, out: out.retain()))
+  o.set(3, Token(n: 3, out: out.retain()))
+  o.set(4, Token(n: 4, out: out.retain()))
+  o.set(5, Token(n: 5, out: out.retain()))
+  match o.remove(2) {
+    present(t) => out.print("om match ${t.n}")
+    null => out.print("none")
+  }
+  out.print("after match")
+  discard o.remove(3)
+  out.print("after discard")
+  out.print("om arg ${peek(o.remove(4))}")
+  out.print("om owned ${take(o.remove(5))}")
+  out.print("om miss ${peek(o.remove(9))}")
+  let mut m: Map[Int, Token] = Map.default()
+  m.set(1, Token(n: 11, out: out.retain()))
+  m.set(2, Token(n: 12, out: out.retain()))
+  match m.remove(1) {
+    present(t) => out.print("map match ${t.n}")
+    null => out.print("none")
+  }
+  discard m.remove(2)
+  let mut l: List[Token] = List.default()
+  l.push(Token(n: 22, out: out.retain()))
+  l.push(Token(n: 21, out: out.retain()))
+  out.print("list arg ${peek(l.pop())}")
+  discard l.pop()
+  let mut fl: FixedList[Token, 2] = FixedList.default()
+  fl.push(Token(n: 32, out: out.retain())) or fail
+  fl.push(Token(n: 31, out: out.retain())) or fail
+  match fl.pop() {
+    present(t) => out.print("fl match ${t.n}")
+    null => out.print("none")
+  }
+  discard fl.pop()
+  let mut fm: FixedMap[Int, Token, 2] = FixedMap.default()
+  fm.set(1, Token(n: 41, out: out.retain())) or fail
+  out.print("fm arg ${peek(fm.remove(1))}")
+  let mut q: Deque[Token] = Deque.default()
+  q.pushBack(Token(n: 53, out: out.retain()))
+  q.pushBack(Token(n: 52, out: out.retain()))
+  match q.popBack() {
+    present(t) => out.print("dq match ${t.n}")
+    null => out.print("none")
+  }
+  discard q.popFront()
+  let mx = Mutex.create(Token(n: 61, out: out.retain()))
+  let g = mx.lockBlocking() or fail
+  match g.replace(Token(n: 62, out: out.retain())) {
+    t => out.print("mx ${t.n}")
+  }
+  out.print("end")
+}

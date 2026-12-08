@@ -57,29 +57,72 @@ impl<T> Show for WeakRef<T> {
     }
 }
 
+/// A `Mutex[T]`. Its state is reference-counted so that a guard holds the state itself, not a borrow of the mutex:
+/// a mutex reached through a `Shared` is read through a `Ref` temporary, and a guard borrowing through it could not
+/// outlive the statement that took the lock (rustc E0716; D-1002). The checkers keep the guard a loan of its mutex
+/// (12.7), so the guard never outlives the mutex in a program.
 #[derive(Debug)]
 pub struct Mutex<T> {
+    state: Rc<MutexState<T>>,
+}
+#[derive(Debug)]
+struct MutexState<T> {
     value: RefCell<T>,
     held: Cell<bool>,
+    /// the task that holds it while `held`: its executor's identity and its task (12.7; D-1614)
+    holder: Cell<(u64, usize)>,
 }
 impl<T> Mutex<T> {
     pub fn create(v: T) -> Mutex<T> {
-        Mutex { value: RefCell::new(v), held: Cell::new(false) }
+        Mutex { state: Rc::new(MutexState { value: RefCell::new(v), held: Cell::new(false), holder: Cell::new((0, 0)) }) }
     }
-    /// `m.lockBlocking()`: the guard, or `mutex.deadlock` when this task already holds the lock.
-    pub fn lock_blocking(&self) -> crate::Outcome<Guard<'_, T>> {
-        if self.held.replace(true) {
+    /// `m.lockBlocking()`: the guard, or `mutex.deadlock` when the lock is held: by this task, or by another that
+    /// cannot run until this one gives way (12.7; X-917).
+    pub fn lock_blocking<'a>(&self) -> crate::Outcome<Guard<'a, T>> {
+        Self::take(&self.state)
+    }
+    fn take<'a>(state: &Rc<MutexState<T>>) -> crate::Outcome<Guard<'a, T>> {
+        if state.held.replace(true) {
             return Err(crate::Failure::new("mutex.deadlock", ""));
         }
-        Ok(Guard { mutex: self })
+        state.holder.set(crate::task::identity());
+        Ok(Guard { mutex: Rc::clone(state), loan: std::marker::PhantomData, owner: true })
+    }
+    /// `await m.lock()`, cold until polled (X-1135): the task suspends until the lock is free, so another task that
+    /// holds it across a `checkpoint()` gives way. It fails `mutex.deadlock` only when this task holds the lock, or
+    /// when the holder is no task of this executor, which could never give way (12.7; X-917, X-1153, D-1614).
+    pub fn lock<'a>(&self) -> impl std::future::Future<Output = crate::task::Async<crate::Outcome<Guard<'a, T>>>> + use<'a, T>
+    where
+        T: 'a,
+    {
+        let state = Rc::clone(&self.state);
+        crate::task::lock_wait(move || {
+            let me = crate::task::identity();
+            let holder = state.holder.get();
+            if state.held.get() && holder != me && holder.0 == me.0 {
+                return None;
+            }
+            Some(Self::take(&state))
+        })
     }
 }
 
 /// A `MutexGuard[T]`: the exclusive access its lock granted, until it is dropped (12.7). Reads and writes go through
-/// `&self`, as the guard is a loan of the value, not a mutable binding (D-23).
+/// `&self`, as the guard is a loan of the value, not a mutable binding (D-23). The lifetime is the loan's in the
+/// generated code's types; the guard holds the mutex's state, so it outlives a temporary the mutex was read through.
 #[derive(Debug)]
 pub struct Guard<'a, T> {
-    mutex: &'a Mutex<T>,
+    mutex: Rc<MutexState<T>>,
+    loan: std::marker::PhantomData<&'a ()>,
+    /// the guard the lock granted, which unlocks when dropped; a copy of the loan (`recover g`) does not (D-1067)
+    owner: bool,
+}
+impl<'a, T> Guard<'a, T> {
+    /// The guard read as a value where the program keeps using it (`recover g`, then `g.get()`): the same loan of the
+    /// locked value, which leaves the lock to the guard that took it, as on the interpreter and the VM (12.7; D-1067).
+    pub fn alias(&self) -> Guard<'a, T> {
+        Guard { mutex: Rc::clone(&self.mutex), loan: std::marker::PhantomData, owner: false }
+    }
 }
 impl<T> Guard<'_, T> {
     /// `guard.get()`: a copy of the protected value.
@@ -101,39 +144,42 @@ impl<T> Guard<'_, T> {
 }
 impl<T> Drop for Guard<'_, T> {
     fn drop(&mut self) {
-        self.mutex.held.set(false);
+        if self.owner {
+            self.mutex.held.set(false);
+        }
     }
 }
 
+/// Failure reads cannot have release ordering (LR 12.7; X-1130).
+fn failure_order(order: std::sync::atomic::Ordering) -> std::sync::atomic::Ordering {
+    use std::sync::atomic::Ordering;
+    match order { Ordering::Release => Ordering::Relaxed, _ => order }
+}
+
 #[derive(Debug, Default)]
-pub struct AtomicInt(Cell<i64>);
+pub struct AtomicInt(std::sync::atomic::AtomicI64);
 impl AtomicInt {
-    pub fn create(v: i64) -> AtomicInt {
-        AtomicInt(Cell::new(v))
-    }
-    pub fn load(&self) -> i64 {
-        self.0.get()
-    }
-    pub fn store(&self, v: i64) {
-        self.0.set(v)
-    }
-    pub fn fetch_add(&self, d: i64) -> i64 {
-        let old = self.0.get();
-        self.0.set(old.wrapping_add(d));
-        old
+    pub fn create(v: i64) -> AtomicInt { AtomicInt(std::sync::atomic::AtomicI64::new(v)) }
+    pub fn load(&self) -> i64 { self.load_ordered(std::sync::atomic::Ordering::SeqCst) }
+    pub fn store(&self, v: i64) { self.store_ordered(v, std::sync::atomic::Ordering::SeqCst) }
+    pub fn fetch_add(&self, d: i64) -> i64 { self.fetch_add_ordered(d, std::sync::atomic::Ordering::SeqCst) }
+    pub fn load_ordered(&self, order: std::sync::atomic::Ordering) -> i64 { self.0.load(order) }
+    pub fn store_ordered(&self, v: i64, order: std::sync::atomic::Ordering) { self.0.store(v, order) }
+    pub fn fetch_add_ordered(&self, d: i64, order: std::sync::atomic::Ordering) -> i64 { self.0.fetch_add(d, order) }
+    pub fn compare_exchange(&self, expected: i64, new: i64, order: std::sync::atomic::Ordering) -> bool {
+        self.0.compare_exchange(expected, new, order, failure_order(order)).is_ok()
     }
 }
 #[derive(Debug, Default)]
-pub struct AtomicBool(Cell<bool>);
+pub struct AtomicBool(std::sync::atomic::AtomicBool);
 impl AtomicBool {
-    pub fn create(v: bool) -> AtomicBool {
-        AtomicBool(Cell::new(v))
-    }
-    pub fn load(&self) -> bool {
-        self.0.get()
-    }
-    pub fn store(&self, v: bool) {
-        self.0.set(v)
+    pub fn create(v: bool) -> AtomicBool { AtomicBool(std::sync::atomic::AtomicBool::new(v)) }
+    pub fn load(&self) -> bool { self.load_ordered(std::sync::atomic::Ordering::SeqCst) }
+    pub fn store(&self, v: bool) { self.store_ordered(v, std::sync::atomic::Ordering::SeqCst) }
+    pub fn load_ordered(&self, order: std::sync::atomic::Ordering) -> bool { self.0.load(order) }
+    pub fn store_ordered(&self, v: bool, order: std::sync::atomic::Ordering) { self.0.store(v, order) }
+    pub fn compare_exchange(&self, expected: bool, new: bool, order: std::sync::atomic::Ordering) -> bool {
+        self.0.compare_exchange(expected, new, order, failure_order(order)).is_ok()
     }
 }
 
@@ -237,11 +283,35 @@ impl<T> Show for Mutex<T> {
 // an atomic shows as the interpreter displays it: its current value
 impl Show for AtomicInt {
     fn show(&self) -> String {
-        self.0.get().to_string()
+        self.load().to_string()
     }
 }
 impl Show for AtomicBool {
     fn show(&self) -> String {
-        self.0.get().to_string()
+        self.load().to_string()
+    }
+}
+
+#[cfg(test)]
+mod atomic_tests {
+    use super::*;
+    use std::sync::atomic::Ordering;
+    #[test]
+    fn atomics_ordered_updates_and_failed_cas() {
+        for order in [Ordering::SeqCst, Ordering::Acquire, Ordering::Release] {
+            let int = AtomicInt::create(i64::MAX);
+            assert_eq!(int.fetch_add_ordered(1, order), i64::MAX);
+            assert_eq!(int.load_ordered(Ordering::Acquire), i64::MIN);
+            assert!(!int.compare_exchange(0, 2, order));
+            assert!(int.compare_exchange(i64::MIN, 2, order));
+            int.store_ordered(3, Ordering::Release);
+            assert_eq!(int.load(), 3);
+            let boolean = AtomicBool::create(false);
+            assert!(!boolean.compare_exchange(true, false, order));
+            assert!(boolean.compare_exchange(false, true, order));
+            assert!(boolean.load_ordered(Ordering::Acquire));
+            boolean.store_ordered(false, Ordering::Release);
+            assert!(!boolean.load());
+        }
     }
 }

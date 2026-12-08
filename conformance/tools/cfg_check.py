@@ -41,12 +41,12 @@ def main(argv):
                 failures += 1
                 continue
             if "--update" in argv or not os.path.exists(gp):
-                open(gp, "w", encoding="utf-8").write(text)
-                print(f"WROTE {os.path.relpath(gp, ROOT)}")
+                open(gp, "w", encoding="utf-8", newline="").write(text)
+                print(f"WROTE {os.path.relpath(gp, ROOT).replace(os.sep, '/')}")
                 continue
             golden = open(gp, encoding="utf-8").read()
             if golden != text:
-                print(f"FAIL {f}:{d['name']} differs from golden {os.path.relpath(gp, ROOT)}")
+                print(f"FAIL {f}:{d['name']} differs from golden {os.path.relpath(gp, ROOT).replace(os.sep, '/')}")
                 failures += 1
             else:
                 print(f"PASS {f}:{d['name']} ({len(g.blocks)} blocks) matches golden and round-trips")
@@ -55,4 +55,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

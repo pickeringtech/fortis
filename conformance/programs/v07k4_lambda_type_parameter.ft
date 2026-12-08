@@ -1,0 +1,23 @@
+// execute: 3 hi 1 4 1
+// requires: runtime
+// covers: LANG-08-02
+// D-1610, D-1438: a lambda's written result and parameter types may name the enclosing generic function's type
+// parameters, as the function type it is given to may.
+import fortis.host { Console }
+func seal[T](x: owned T) fn once() T {
+  return fn once[move x]() T => move x
+}
+func keep[T](value: T) Int {
+  let count = fn(item: T) Int => 1
+  return count(value)
+}
+func pairUp[T](x: owned T) fn once() (T, Int) {
+  return fn once[move x]() (T, Int) => (move x, 1)
+}
+func main(console: Console) {
+  let f = seal(3)
+  let g = seal("hi" as String)
+  let p = pairUp(4)
+  let r = move p()
+  console.print("${move f()} ${move g()} ${keep(5)} ${r.0} ${r.1}")
+}

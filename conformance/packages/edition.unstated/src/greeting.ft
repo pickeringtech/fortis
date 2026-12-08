@@ -1,0 +1,7 @@
+// A package that states no edition, as every v0.x package: it is edition 1 (Language Reference 4.8).
+
+export func greeting(name: StringView) String => "hello, ${name}"
+
+test "greets" {
+  expect greeting("edition") == "hello, edition"
+}

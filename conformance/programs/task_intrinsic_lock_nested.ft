@@ -1,0 +1,25 @@
+// execute: 1|2|3
+// execute-trace: launch Mutex.lock#1|launch Mutex.lock#2|launch Mutex.lock#3|suspend main|start Mutex.lock#1|complete Mutex.lock#1|resume main|join Mutex.lock#1|suspend main|start Mutex.lock#2|complete Mutex.lock#2|resume main|join Mutex.lock#2|suspend main|start Mutex.lock#3|complete Mutex.lock#3|resume main|join Mutex.lock#3
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1517: intrinsic futures are cold, named task operands.
+import fortis.host { Console }
+async func main(console: Console) {
+  let m1 = Mutex.create(1)
+  let m2 = Mutex.create(2)
+  let m3 = Mutex.create(3)
+  let (inner, c) = await join(join(m1.lock(), m2.lock()), m3.lock())
+  let (a, b) = move inner
+  match move a {
+    success(g) => { console.print("${g.get()}") }
+    failure(e) => { report e }
+  }
+  match move b {
+    success(g) => { console.print("${g.get()}") }
+    failure(e) => { report e }
+  }
+  match move c {
+    success(g) => { console.print("${g.get()}") }
+    failure(e) => { report e }
+  }
+}

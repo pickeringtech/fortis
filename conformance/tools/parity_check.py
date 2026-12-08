@@ -48,6 +48,7 @@ OUT = os.path.join(ROOT, "build", "parity")
 
 from vm_check import features, g1_subset, run_split  # noqa: E402
 from native_check import parse as parse_native, native_defect_consequence  # noqa: E402
+import hostcmd  # noqa: E402
 
 FAILED_BUILD = ("unlowered", "build-error", "unbuilt", "refused", "missing", "run-error")
 KINDS = ("runtime-failure", "defect", "observation-frame", "observation-event", "test-result", "log")
@@ -85,8 +86,20 @@ def sha(path):
 
 
 def standalone(src):
-    return all(m.startswith("fortis.") and m.split(".")[1] in ("prelude", "text", "collections", "numeric", "time", "money", "host")
+    return all(m.startswith("fortis.") and m.split(".")[1] in ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security")
                for m in re.findall(r"^import\s+([\w.]+)", src, re.M))
+
+
+def log_fields(rec) -> str:
+    """A log record's named fields (Q8, X-906) in one form: the VM's flat record holds them as JSON text, the
+    interpreter's and native code's as an object."""
+    fields = rec.get("fields") or {}
+    if isinstance(fields, str):
+        try:
+            fields = json.loads(fields)
+        except ValueError:
+            return fields                       # a flat record cut at a "; " inside a field: compared as it is
+    return json.dumps(fields, sort_keys=True)
 
 
 def parse_vm(out):
@@ -111,9 +124,22 @@ def ownership_corpus():
     readme = planning.optional(planning.SPIKES + "/SP-01/README.md", "parity", "the programs of SP-01's preregistered ownership corpus")
     text = open(readme, encoding="utf-8").read() if readme else ""
     progs = re.findall(r"^\| (conformance/programs/[\w]+\.ft) \|", text, re.M)
-    lr = sorted(os.path.join("conformance", "corpus", f) for f in os.listdir(os.path.join(ROOT, "conformance", "corpus"))
+    # `/` on every host: the fixtures are the checker results' committed paths (D-2200)
+    lr = sorted(f"conformance/corpus/{f}" for f in os.listdir(os.path.join(ROOT, "conformance", "corpus"))
                 if re.match(r"LR-7\.[3-6]-\d+\.ft$", f))
     return progs + lr
+
+
+def runs(fixtures, with_application, excluded, core, jobs):
+    """(the VM's results, native code's, application A's or None): the three are independent, so they run at once, up
+    to `jobs` at a time (`--jobs N`, by default the gate's FORTIS_JOBS). Application A's native crate is named after its
+    directory, `a`, which no fixture's file is, so its build and the fixtures' never share a crate."""
+    import parallel
+    later = [lambda: parse_vm(run_split("vm", fixtures, timeout=7200)), lambda: parse_native(run_split("native", fixtures, timeout=14400))]
+    if with_application:
+        later.append(lambda: application_a(excluded, core))
+    got = parallel.run_all(lambda run: run(), later, jobs)
+    return got[0], got[1], got[2] if with_application else None
 
 
 def main(argv):
@@ -132,8 +158,8 @@ def main(argv):
     every = list(fixtures)
     part, parts = (int(x) for x in argv[argv.index("--shard") + 1].split("/")) if "--shard" in argv else (1, 1)
     fixtures = every[part - 1::parts]
-    vm = parse_vm(run_split("vm", fixtures, timeout=7200))
-    native = parse_native(run_split("native", fixtures, timeout=14400))
+    import parallel
+    vm, native, app_a = runs(fixtures, part == 1, excluded, core, parallel.jobs(argv))
     rows = []
     for p in fixtures:
         r = checker[p]
@@ -182,10 +208,10 @@ def main(argv):
                         problems.append(f"vm trace {v.get('trace', '')[:200]!r}, interpreter {it[:200]!r}")
                     if nt != it and not (aborted and it.startswith(nt)):
                         problems.append(f"native trace {nt[:200]!r}, interpreter {it[:200]!r}")
-                # a log record (13, X-345) is compared by its level, message and writing function as well, and a
-                # reported failure by its rendered message (10.3; D-340)
+                # a log record (13, X-345) is compared by its level, message, writing function and named fields (Q8,
+                # X-906) as well, and a reported failure by its rendered message (10.3; D-340)
                 key = lambda x: (x.get("kind"), str(x.get("code", x.get("class", x.get("status", x.get("level", ""))))),
-                                 (str(x.get("message", "")), str(x.get("function", ""))) if x.get("kind") == "log"
+                                 (str(x.get("message", "")), str(x.get("function", "")), log_fields(x)) if x.get("kind") == "log"
                                  else (str(x.get("message", "")),) if x.get("kind") == "runtime-failure" else ())
                 ik = [key(x) for x in i.get("reports", []) if x.get("kind") in KINDS]
                 vk = [key(x) for x in v["records"] if x.get("kind") in KINDS]
@@ -205,8 +231,8 @@ def main(argv):
         rows.append({"path": p, "sha256": sha(p), "verdict": r["verdict"], "reference": ref, "vm": vo, "native": no,
                      "agree": not problems, "problems": problems})
     # application A's G1 part
-    app = application_a(excluded, core) if part == 1 else {"cases": [], "g1_cases": 0, "agree": 0, "unbuilt": [], "unbuilt_vm": [], "unbuilt_native": [],
-                                                           "outside_g1": [], "outside_cases": [], "ok": True, "in_part": 1}
+    app = app_a if part == 1 else {"cases": [], "g1_cases": 0, "agree": 0, "unbuilt": [], "unbuilt_vm": [], "unbuilt_native": [],
+                                   "outside_g1": [], "outside_cases": [], "ok": True, "in_part": 1}
     # SP-01's ownership corpus
     # this part's share: its own fixtures, and in part 1 the fragments, which are in no part
     own = [p for p in ownership_corpus() if p in fixtures or (part == 1 and p not in every)]
@@ -240,22 +266,22 @@ def main(argv):
     ok = all(x["agree"] for x in rows) and app["ok"] and all(x["agree"] for x in oi)
     os.makedirs(OUT, exist_ok=True)
     if "--json" in argv:
-        json.dump({"rows": rows, "application_a": app, "ownership_corpus": own_rows, "counts": counts}, open(os.path.join(OUT, ("report-core" if core else "report") + (f"-{part}of{parts}" if parts > 1 else "") + ".json"), "w", encoding="utf-8"), indent=1)
+        json.dump({"rows": rows, "application_a": app, "ownership_corpus": own_rows, "counts": counts}, open(os.path.join(OUT, ("report-core" if core else "report") + (f"-{part}of{parts}" if parts > 1 else "") + ".json"), "w", encoding="utf-8", newline=""), indent=1)
     print("parity check: " + ("OK" if ok else "FAILED"))
     return 0 if ok else 1
 
 
 def application_a(excluded, core=False):
     d = os.path.join("acceptance", "a")
-    it = subprocess.run([os.path.join(ROOT, "bin", "fortis"), "test", d, "--format", "json"], capture_output=True, text=True, cwd=ROOT, timeout=3600)
+    it = subprocess.run([*hostcmd.command(os.path.join(ROOT, "bin", "fortis")), "test", d, "--format", "json"], capture_output=True, text=True, cwd=ROOT, timeout=3600, encoding="utf-8")
     ref = {}
     for line in it.stderr.splitlines():
         if line.strip().startswith("{"):
             r = json.loads(line)
             if r.get("kind") == "test-result":
                 ref[(r["test"], r.get("case", ""))] = r["status"]
-    vm = parse_vm(subprocess.run([FORTISC, "vm", d, "--tests"], capture_output=True, text=True, cwd=ROOT, timeout=3600).stdout).get(d, {"records": []})
-    nat = parse_native(subprocess.run([FORTISC, "native", d, "--tests"], capture_output=True, text=True, cwd=ROOT, timeout=3600).stdout).get(d, {"records": []})
+    vm = parse_vm(subprocess.run([FORTISC, "vm", d, "--tests"], capture_output=True, text=True, cwd=ROOT, timeout=3600, encoding="utf-8").stdout).get(d, {"records": []})
+    nat = parse_native(subprocess.run([FORTISC, "native", d, "--tests"], capture_output=True, text=True, cwd=ROOT, timeout=3600, encoding="utf-8").stdout).get(d, {"records": []})
     vs = {(r["test"], r.get("case", "")): r["status"] for r in vm["records"] if r.get("kind") == "test-result"}
     ns = {(r["test"], r.get("case", "")): r["status"] for r in nat["records"] if r.get("kind") == "test-result"}
     # the tests outside G1: their bodies use an excluded feature
@@ -284,4 +310,6 @@ def application_a(excluded, core=False):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

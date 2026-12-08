@@ -4,18 +4,21 @@
 import fortis.host { Console }
 
 try func main(console: Console) {
-  let r1 = Decimal.add(19.99d, 0.01d) or fail
+  let r1 = 19.99d + 0.01d or fail
   console.print("${r1}")
-  let r2 = Decimal.mul(1.5d, 2.00d) or fail
+  let r2 = 1.5d * 2.00d or fail
   console.print("${r2}")
-  let r3 = Decimal.div(1d, 3d) or fail
+  let r3 = 1d / 3d or fail
   console.print("${r3}")
-  console.print("${Decimal.round(2.345d, 2, HalfEven)}")
-  console.print("${Decimal.round(2.355d, 2, HalfEven)}")
-  console.print("${Decimal.round(2.345d, 2, HalfAwayFromZero)}")
-  let r4 = Decimal.sub(2.00d, 0.5d) or fail
+  let h1 = Decimal.round(2.345d, 2, HalfEven) or fail
+  console.print("${h1}")
+  let h2 = Decimal.round(2.355d, 2, HalfEven) or fail
+  console.print("${h2}")
+  let h3 = Decimal.round(2.345d, 2, HalfAwayFromZero) or fail
+  console.print("${h3}")
+  let r4 = 2.00d - 0.5d or fail
   console.print("${r4}")
   console.print("${1.50d == 1.5d}")
-  let r5 = Decimal.rem(7.5d, 3.5d) or fail
+  let r5 = 7.5d % 3.5d or fail
   console.print("${r5}")
 }

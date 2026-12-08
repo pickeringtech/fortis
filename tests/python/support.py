@@ -1,4 +1,5 @@
 """Standard-library helpers for isolated Python unit tests. See tests/README.md."""
+from contextlib import contextmanager
 from functools import wraps
 import json
 import os
@@ -92,3 +93,28 @@ def table_tests(test_class, path, check):
         run.__name__ = name
         setattr(test_class, name, run)
     return test_class
+
+
+@contextmanager
+def databases_closed():
+    """Every SQLite connection opened in the block, by the test or by the code under test (through sqlite3.connect),
+    is closed when the block ends. Windows refuses to delete a file an open connection holds (WinError 32), so a test
+    enters this inside its temporary directory's `with`, and the databases close before the directory is removed
+    (D-2216). The code under test closes what it opens when its values are destroyed; a test holds them longer."""
+    import sqlite3
+    from unittest import mock
+    opened, real = [], sqlite3.connect
+
+    def connect(*args, **kwargs):
+        conn = real(*args, **kwargs)
+        opened.append(conn)
+        return conn
+    with mock.patch.object(sqlite3, "connect", connect):
+        try:
+            yield opened
+        finally:
+            for conn in opened:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass                    # one only its own thread may close: closed when it is collected

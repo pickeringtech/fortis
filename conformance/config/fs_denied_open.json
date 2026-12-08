@@ -1,0 +1,20 @@
+{
+  "exit": 1,
+  "stdout": [],
+  "stderr_contains": [
+    "fs.not_found"
+  ],
+  "files": {
+    "probe.txt": "keep"
+  },
+  "modes": {
+    "probe.txt": "0000"
+  },
+  "skip_root": true,
+  "unchanged": {
+    "probe.txt": "keep"
+  },
+  "payload": {
+    "path": "probe.txt"
+  }
+}

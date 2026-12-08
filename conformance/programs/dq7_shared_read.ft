@@ -1,0 +1,27 @@
+// accept
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): a `Shared[T]` of read-only configuration that every request reads.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get }
+
+export class Settings {
+  export greeting: String
+}
+
+export class Site {
+  settings: Shared[Settings]
+
+  export func create() Site => Site(settings: Shared.create(Settings(greeting: "hello")))
+
+  @get("/greeting")
+  export PublicApi func greeting(self) String => copy self.settings.greeting
+}
+
+application Web {
+  state: Site
+  routes: [Site.greeting]
+}
+
+try func main(network: Network) {
+  Web.run(network, state: Site.create()) or fail
+}

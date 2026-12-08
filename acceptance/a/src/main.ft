@@ -111,7 +111,9 @@ try func run(fs: FileSystem, out: Console) {
   for item in ledger.items {
     values.push(lineValue(item.quantity, 250))
   }
-  out.print("stock value: ${total(values) or fail} cents")
+  // an interpolated expression may not handle an outcome (LR 3.6): the checked sum is bound first
+  let stockCents = total(values) or fail
+  out.print("stock value: ${stockCents} cents")
   // fn once: the closing step consumes the ledger it captured
   let finish = fn once[move ledger]() Summary {
     return close(move ledger)

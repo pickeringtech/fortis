@@ -1,0 +1,32 @@
+// accept
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): a `Mutex` field of the state, locked in the route; a function route
+// reaches no state.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, post }
+
+export class Tally {
+  hits: Mutex[Int]
+
+  export func create() Tally => Tally(hits: Mutex.create(0))
+
+  @post("/hits")
+  export PublicApi try func hit(self) Int {
+    let guard = self.hits.lockBlocking() or fail
+    let next = Int.wrappingAdd(guard.get(), 1)
+    guard.set(next)
+    return next
+  }
+}
+
+@get("/about")
+export PublicApi func about() String => "tally"
+
+application Counter {
+  state: Tally
+  routes: [Tally.hit, about]
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally.create()) or fail
+}

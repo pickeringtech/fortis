@@ -1,0 +1,43 @@
+// X-1291: after. `try`, `async` and `recovers` removed change the call (`or fail`, `await`); an instance method's
+// parameter widened or `pure` gained are on LR 4.4's list; a function's parameter widened is not, since a function
+// value's parameter must match, nor is its result narrowed or `pure` gained, since `let mut f = plain` then refuses
+// `f = move g` for a `g` that is not `pure`, or whose result is wider (X-1307, D-2020; X-1273, D-2031).
+export error Empty {
+  code: "calls.empty"
+}
+
+export func total(n: Int) Int => n
+
+export func fetch() Int => 1
+
+export func safe() Int => 1
+
+export pure func plain(x: Int) Int => x
+
+export func small(x: Int) Int<0..5> => 1
+
+export func takes(x: Int<0..20>) Int => 1
+
+export class Meter {
+  export n: Int
+
+  export func scale(self, k: Int<0..20>) Int => k
+
+  export pure func label(self) Int => 1
+
+  export pure func make(k: Int) Int => k
+}
+
+// A written `fails` bound removed: across a module boundary the set is open again.
+export try func bounded(n: Int) Int {
+  if n == 0 { fail Empty() }
+  return n
+}
+
+export try func unbounded(n: Int) Int fails Empty {
+  if n == 0 { fail Empty() }
+  return n
+}
+
+// `@ignorable` removed: a caller that drops the result is now E-TYP-140.
+export func tick() Int => 1

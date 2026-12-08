@@ -94,6 +94,16 @@ try func roundTrips(fs: FileSystem, out: Console) {
   let d1 = Decimal.fromText(d.toText()) or fail
   let d2 = Decimal.fromBytes(d.toBytes()) or fail
   out.print("decimal ${d1 == d && d1.scale() == 2} ${d2 == d && d2.scale() == 2}")
+  let dm: Decimal = 79228162514264337593543950335d
+  save(fs, "decimal_max", dm.toText(), dm.toBytes()) or fail
+  let dm1 = Decimal.fromText(dm.toText()) or fail
+  let dm2 = Decimal.fromBytes(dm.toBytes()) or fail
+  out.print("decimal_max ${dm1 == dm && dm1.scale() == 0} ${dm2 == dm && dm2.scale() == 0}")
+  let dt = 1d / 3d or fail
+  save(fs, "decimal_third", dt.toText(), dt.toBytes()) or fail
+  let dt1 = Decimal.fromText(dt.toText()) or fail
+  let dt2 = Decimal.fromBytes(dt.toBytes()) or fail
+  out.print("decimal_third ${dt1 == dt && dt1.scale() == 28} ${dt2 == dt && dt2.scale() == 28}")
   let s: String = "héllo \"q\"\n\ttab \\ end"
   save(fs, "string", s.toText(), s.toBytes()) or fail
   let s1 = String.fromText(s.toText()) or fail
@@ -156,4 +166,26 @@ try func roundTrips(fs: FileSystem, out: Console) {
   let st1 = Set[Int].fromText(st.toText()) or fail
   let st2 = Set[Int].fromBytes(st.toBytes()) or fail
   out.print("set ${st1.toText() == st.toText()} ${st2.toText() == st.toText()}")
+  let mut om: OrderedMap[String, Int] = OrderedMap.default()
+  om.set("b", 2)
+  om.set("c", 3)
+  om.set("a", 1)
+  save(fs, "ordered_map", om.toText(), om.toBytes()) or fail
+  let om1 = OrderedMap[String, Int].fromText(om.toText()) or fail
+  let om2 = OrderedMap[String, Int].fromBytes(om.toBytes()) or fail
+  out.print("ordered_map ${om1 == om} ${om2 == om}")
+  let mut fixed: FixedList[Int, 3] = FixedList.default()
+  fixed.push(3) or fail
+  fixed.push(1) or fail
+  save(fs, "fixed_list", fixed.toText(), fixed.toBytes()) or fail
+  let fl1 = FixedList[Int, 3].fromText(fixed.toText()) or fail
+  let fl2 = FixedList[Int, 3].fromBytes(fixed.toBytes()) or fail
+  out.print("fixed_list ${fl1 == fixed} ${fl2 == fixed}")
+  let mut fixedMap: FixedMap[String, Int, 3] = FixedMap.default()
+  fixedMap.set("b", 2) or fail
+  fixedMap.set("a", 1) or fail
+  save(fs, "fixed_map", fixedMap.toText(), fixedMap.toBytes()) or fail
+  let fm1 = FixedMap[String, Int, 3].fromText(fixedMap.toText()) or fail
+  let fm2 = FixedMap[String, Int, 3].fromBytes(fixedMap.toBytes()) or fail
+  out.print("fixed_map ${fm1 == fixedMap} ${fm2 == fixedMap}")
 }

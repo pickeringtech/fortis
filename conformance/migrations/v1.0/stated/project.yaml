@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: stated
+version: 1.0.0
+edition: 1
+exports: [one]
+dependencies:
+  fortis: "1.0"

@@ -1,0 +1,6 @@
+// reject: E-OBL-005
+async func later() Int => 1
+func tick() { checkpoint() }
+func probe() Future[Int] { defer { tick() }
+  let x = later()
+  return move x }

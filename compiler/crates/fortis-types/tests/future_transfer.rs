@@ -83,7 +83,7 @@ fn future_join_laws() {
         for (i, effect) in ["alloc", "io", "mutate", "block"].iter().enumerate() {
             for phase in 0..2 { if bits & (1 << (i + 4 * phase)) != 0 { summaries[phase].add(effect, "proved", None); } }
         }
-        Some(Box::new(Deferred { poll: summaries[0].clone(), destroy: summaries[1].clone() }))
+        Some(Box::new(Deferred { pool_params: Default::default(), pool_safe: false, poll: summaries[0].clone(), destroy: summaries[1].clone() }))
     }
     fn same(a: &Option<Box<Deferred>>, b: &Option<Box<Deferred>>) {
         let (a, b) = (a.as_ref().unwrap(), b.as_ref().unwrap());

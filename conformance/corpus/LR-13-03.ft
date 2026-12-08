@@ -1,7 +1,25 @@
 // accept
 import fortis.host { Console }
-func main(console: Console) Void {
-  log.info("starting")
-  console.print("the result")
-  log.warn("finished with a warning")
+import fortis.http.server { PublicApi, get }
+export enum Size derive Encodable {
+  Small
+  Large
+}
+observation OrderPlaced {
+  size: Size
+  express: Bool
+}
+export class Shop {
+  placed: Int
+  @get("/placed")
+  export PublicApi func count(self) Int => self.placed
+}
+application Orders {
+  state: Shop
+  routes: [Shop.count]
+  metrics: [OrderPlaced]
+}
+func main(console: Console) {
+  record OrderPlaced(size: Size.Large, express: false)
+  console.print("placed")
 }

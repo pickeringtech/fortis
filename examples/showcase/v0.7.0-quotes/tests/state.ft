@@ -1,0 +1,10 @@
+import fortis.host { Network }
+import fortis.http.client { Client }
+import showcase.quotes.service { Quotes, QuoteService }
+
+test "a fresh service has no requests" (network: Network) {
+  let server = QuoteService.start(network, state: Quotes.create(Client.create(network), "http://127.0.0.1:1", "http://127.0.0.1:1"))
+  let client = server.client()
+  expect client.get("/requests").body == "0"
+  expect client.get("/health").status == 200
+}

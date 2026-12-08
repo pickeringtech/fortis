@@ -1,0 +1,78 @@
+// accept
+// covers: PLAT-04-06, PLAT-08-01, PLAT-08-04
+// D-1265, D-1266, D-1267: browser requests through all three backends.
+import fortis.config { Config }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Clock, Environment, FileSystem, Network, Path, Secret }
+import fortis.http.server { HttpMethod, PublicApi, RequestContext, get, http }
+import fortis.security { Authenticator, Authorisation, Identity }
+import fortis.security.sessions { Sessions }
+import fortis.web.ssr as web
+
+class Reader derive Codec implements Identity {
+  export name: String
+}
+enum Signed implements Authorisation[Reader] {
+  In
+  export pure func grantedTo(self, who: Reader) Bool => true
+}
+class Keys {
+  export sessionKey: Secret[String]
+}
+class State {
+  @get("/a", auth: Signed.In)
+  export PublicApi func a(self, who: Reader) web.Page => web.Page.redirect("/")
+  @get("/b", auth: Signed.In)
+  export PublicApi func b(self, who: Reader, request: RequestContext) web.Page => web.Page.redirect("/")
+  @get("/c", auth: Signed.In)
+  export PublicApi func c(self, who: Reader) web.Html[web.Flow] => ```html <p>${who.name}</p>```
+}
+@get("/login")
+PublicApi func login() web.Html[web.Flow] => ```html <p>Sign in</p>```
+@get("/d", auth: Signed.In)
+PublicApi func d(who: Reader) web.Page => web.Page.redirect("/")
+class Page derive Codec {
+  export value: Int
+}
+@get("/api", auth: Signed.In)
+PublicApi func api(who: Reader) Page => Page(value: 1)
+@get("/json")
+PublicApi func json() Page => Page(value: 1)
+@get("/destination")
+PublicApi func destination(next: Int<1..>) web.Html[web.Flow] => ```html <p>${next}</p>```
+@http(method: HttpMethod.HEAD, path: "/head")
+PublicApi func head(count: Int<1..>) web.Html[web.Flow] => ```html <p>${count}</p>```
+application App {
+  state: State
+  caller: Reader
+  routes: [State.a, State.b, State.c, d, login, api, json, destination, head]
+}
+test "pages behind a session redirect to the login page" (network: Network, environment: Environment, files: FileSystem, clock: Clock) {
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=0123456789abcdef0123456789abcdef\n") or fail
+  let keys: Keys = Config.load(environment, files, List.of()) or fail
+  let database = Sqlite.open(files, "s.db") or fail
+  let mut db = database.connect() or fail
+  Sessions.createTable(editable db) or fail
+  let sessions: Authenticator[Reader] = Sessions.cookie(database, key: keys.sessionKey, sessionLifetime: 1h, loginPage: "/login")
+  let server = App.start(network, clock, authenticate: move sessions, state: State())
+  let client = server.client().withMaxRedirects(0)
+  expect client.get("/login").status == 200
+  expect client.get("/d").status == 303
+  let away = client.get("/a")
+  expect away.status == 303
+  expect away.header("location") == "/login?next=%2Fa"
+  expect client.send("HEAD", "/a", List.of(), "").status == 303
+  expect client.get("/b").status == 303
+  expect client.get("/c").status == 303
+  expect client.get("/api").status == 401
+  expect client.get("/json?next=x").status == 422
+  expect client.get("/destination?next=2&utm_source=x").status == 200
+  expect client.get("/destination?next=0&utm_source=x").status == 422
+  expect client.get("/destination?next=2&next=3").status == 422
+  expect client.get("/destination?utm_source=x").status == 422
+  expect client.send("HEAD", "/head?count=2&utm_source=x", List.of(), "").status == 200
+  expect client.send("HEAD", "/head?count=0&utm_source=x", List.of(), "").status == 422
+  expect client.get("/login?next=%2Fa").status == 200
+  expect client.get("/login?utm_source=x").status == 200
+  expect client.send("HEAD", "/login?next=%2Fa&utm_source=x", List.of(), "").status == 200
+}

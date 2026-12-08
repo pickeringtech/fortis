@@ -8,67 +8,67 @@
 func isOdd(n: Int) Bool => n % 2 == 1
 
 func forever(n: Int) Int {
-    let mut i = n
-    while i >= 0 {
-        i = Int.wrappingAdd(i, 1)
-    }
-    return i
+  let mut i = n
+  while i >= 0 {
+    i = Int.wrappingAdd(i, 1)
+  }
+  return i
 }
 
 class Calls {
-    n: Int
-    cleanup(editable self) {
-        discard forever(self.n)
-    }
+  n: Int
+  cleanup(editable self) {
+    discard forever(self.n)
+  }
 }
 
 class Inner {
-    n: Int
-    cleanup(editable self) {
-        let mut k = 0
-        while k < self.n {
-            k = k + 1
-        }
+  n: Int
+  cleanup(editable self) {
+    let mut k = 0
+    while k < self.n {
+      k = k + 1
     }
+  }
 }
 
 func helper(n: Int) Int {
-    let g = Inner(n: n)
-    return n
+  let g = Inner(n)
+  return n
 }
 
 class Outer {
-    n: Int
-    cleanup(editable self) {
-        let v = helper(self.n)
-        let w = v
-        self.n = w
-    }
+  n: Int
+  cleanup(editable self) {
+    let v = helper(self.n)
+    let w = v
+    self.n = w
+  }
 }
 
 test "before" {
-    expect 1 == 1
+  expect 1 == 1
 }
 
 test "a failed expectation in a closure, then a cleanup calls forever" {
-    let g = Calls(n: 1)
-    let f = fn(n: Int) Int {
-        expect isOdd(n)
-        return n
-    }
-    discard f(2)
+  let g = Calls(n: 1)
+  let f = fn(n: Int) Int {
+    expect isOdd(n)
+    return n
+  }
+  discard f(2)
 }
 
 test "a failed case, the allowance runs out under a return" {
-    let o = Outer(n: 1000)
-    expect 1 == 2
+  let o = Outer(n: 1000)
+  expect 1 == 2
 }
 
 test "ran out, then a cleanup calls forever" {
-    let c = Calls(n: 1)
-    expect forever(1) == 2
+  let c = Calls(n: 1)
+  expect forever(1) == 2
 }
 
 test "after" {
-    expect 2 == 2
+  expect 2 == 2
 }

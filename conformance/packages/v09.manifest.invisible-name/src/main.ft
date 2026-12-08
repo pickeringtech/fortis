@@ -1,0 +1,8 @@
+// accept
+// a package whose name holds a zero-width space is refused at its `name` line, the character written so that it can
+// be seen, on both checkers (LR 3.1, 3.3, 4.1; D-2035)
+import fortis.host { Console }
+
+func main(console: Console) {
+  console.print("refused")
+}

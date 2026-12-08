@@ -1,0 +1,10 @@
+import fortis.host { Console }
+import bad.kc.const.private.shapes { Box, Shape }
+
+func main(console: Console) {
+  let a = Box.secret
+  let b = Shape.hidden
+  let n: Int = Box.label
+  let m: Int<0..3> = Shape.size
+  console.print("${a} ${b} ${n} ${m}")
+}

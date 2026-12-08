@@ -1,0 +1,7 @@
+// accept
+// a manifest that repeats a top-level key is refused before anything is checked, on both checkers (LR 4.1, X-1225)
+import fortis.host { Console }
+
+func main(console: Console) {
+  console.print("refused")
+}

@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: v09.trace.spec_outside
+version: 1.0.0
+entry: main
+features:
+  checkout: { spec: ../shared/checkout.md, modules: [main] }

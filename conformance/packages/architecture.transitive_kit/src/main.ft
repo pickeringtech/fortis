@@ -1,0 +1,3 @@
+// accept
+import shop.domain { ask }
+func main() { discard ask() }

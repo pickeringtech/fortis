@@ -1,0 +1,3 @@
+// accept
+import shop.domain { Boxed }
+export func forward[T](value: T) { let box: Boxed[T]? = null }

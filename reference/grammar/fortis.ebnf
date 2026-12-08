@@ -7,7 +7,8 @@
    follow "{" or precede "}" with { NL }, so `{ statement }` on one line and the usual multi-line body
    are both sentences. Two items of a body must be separated by at least one NL.
    Platform declaration heads are reserved words; their bodies are opaque here and are validated by
-   the owning kit (Language Reference 16). *)
+   the owning kit (Language Reference 16), except `application` and `model`, whose entries the grammar gives
+   and the owning kit validates (X-891, X-970). *)
 
 (* ---------- Module ---------- *)
 
@@ -35,8 +36,8 @@ linearWhereClause = "where" linearConstraint { "," linearConstraint } ;
 linearConstraint = upperIdent ":" "linear" ;
 typeParams      = "[" upperIdent { "," upperIdent } "]" ;
 lifetimeParam   = "[" "lifetime" lowerIdent "]" ;                  (* parsed so that the checker can name it: stored loans are not in v1, E-OWN-053 (X-137) *)
-upperIdentList  = ( upperIdent [ typeArgs ] | "convert" "from" typeRef )
-                  { "," ( upperIdent [ typeArgs ] | "convert" "from" typeRef ) } ; (* derive convert from Customer *)
+upperIdentList  = ( [ lowerIdent "." ] upperIdent [ typeArgs ] | "convert" "from" typeRef )
+                  { "," ( [ lowerIdent "." ] upperIdent [ typeArgs ] | "convert" "from" typeRef ) } ; (* derive convert from Customer *)
 typeList        = type { "," type } ;
 classMember     = { aspectUse NL } [ "export" ] ( fieldDecl | ( constDecl | methodHead [ funcBody ] | convertDecl ) [ [ NL ] examplesBlock ] ) | [ "export" ] injectDecl | cleanupDecl ;
                                                                     (* a method body is absent exactly when the head is trusted (LR 8.1): signature modules *)
@@ -92,13 +93,16 @@ effectName      = "alloc" | "io" | "mutate" | "nondet" | "suspend" | "block" | "
 observationDecl = "observation" upperIdent "{" { NL } [ observationItem { NL { NL } observationItem } { NL } ] "}" ;
 observationItem = "version" ":" INTEGER
                 | "encoding" ":" lowerIdent [ "(" INTEGER ")" ]
-                | lowerIdent ":" type "required" ":" ( "all" | "success" | "failure" | "none" ) ;
+                | lowerIdent ":" type [ "required" ":" ( "all" | "success" | "failure" | "none" ) ] ;
+                                                                    (* a field without `required:` is `required: all` (LR 13, X-892) *)
 
 (* ---------- Functions ---------- *)
 
 funcDecl        = funcHead [ funcBody ] ;                           (* the body is absent exactly when the head is trusted *)
-modifiers       = { upperIdent } [ "trusted" ] [ "pure" ] [ "noalloc" ] [ "async" ] [ "try" ] [ "recovers" ] ;
-                                                                   (* leading upperIdents are named contracts *)
+modifiers       = { upperIdent } { "trusted" | "pure" | "noalloc" | "async" | "try" | "recovers" } ;
+                                                                   (* leading upperIdents are named contracts; the words in
+                                                                      any order, each once: another order is E-SYN-014,
+                                                                      which `fortis fmt` fixes (LR 8.1, D-59.4) *)
 funcHead        = modifiers "func" lowerIdent funcSignature ;              (* a free function: its name is never a keyword *)
 methodHead      = modifiers "func" memberName funcSignature ;              (* a method or associated function: LR 3.4 admits a keyword *)
 funcSignature   = [ typeParams ] "(" [ paramList ] ")" ( returnType [ failureClause ] [ whereClause ] | [ failureClause ] [ whereClause ] ) ;
@@ -127,8 +131,20 @@ propertyDecl    = "property" STRING "forall" "(" paramList ")" block ;
 (* ---------- Platform heads (slot 1; bodies are kit-validated) ---------- *)
 
 headBlock       = [ "server" | "client" | "hybrid" ] headWord ( upperIdent | lowerIdent )
-                  [ "(" [ paramList ] ")" ] "{" headBody "}" ;
-headWord        = "application" | "context" | "model" | "component" | "view" | "explore" ;
+                  [ "(" [ paramList ] ")" ] "{" headBody "}"
+                | "application" upperIdent "{" { NL } [ headEntry { NL { NL } headEntry } { NL } ] "}"
+                | "model" upperIdent "{" { NL } [ modelMember { NL { NL } modelMember } { NL } ] "}" ;
+                                                                    (* the Runtime host kit's head has a body of entries in the core
+                                                                       grammar; the kit validates their keys and values (LR 16, X-891) *)
+headEntry       = lowerIdent ":" ( headList | constExpr ) ;      (* state: OrderBook   shutdownDeadline: 20s *)
+headList        = "[" [ constExpr { "," constExpr } [ "," ] ] "]" ;   (* routes: [OrderBook.getOrder, operations] *)
+modelMember     = modelTable | modelKey | fieldDecl | modelMethod ;
+modelTable      = "table" ":" STRING ;
+modelKey        = "key" lowerIdent ":" type ;
+modelMethod     = { aspectUse NL } [ "export" ] methodHead [ funcBody ] [ [ NL ] examplesBlock ] ;
+                                                                    (* table/key counts are the kit validator's; key and table are
+                                                                       contextual names, not keywords (LR 16, X-967, X-970) *)
+headWord        = "context" | "component" | "view" | "explore" ;
 headBody        = ? balanced token sequence validated by the owning kit's schema; a raw template region
                     (LR 16: a statement of the lexical shape [ "export" ] [ prefix ] "view" [ name [ "(" balanced ")" ] ]
                     "{" ... "}") is one TEMPLATE token inside it ? ;
@@ -200,7 +216,7 @@ arg             = [ lowerIdent ":" ] expr
                 | "..." ( "copy" | "move" ) place                     (* constructor spread, LR 9.2 *)
                 | "..." lowerIdent ;                                (* "...rest" only in aspect specialisations *)
 
-primaryExpr     = literal | lowerIdent | "self"
+primaryExpr     = BLOCK | literal | lowerIdent | "self"
                 | typeRef [ "." ( upperIdent | memberName ) ] [ "(" [ argList ] ")" ]
                                                                    (* Type.assoc(...), Enum.Variant(...), Name(fields), Int<0..9>.validate(x), String.from(v) *)
                 | "(" expr ")" | tupleLit | recordLit | lambda | matchExpr | ifExpr
@@ -289,6 +305,7 @@ DECIMAL         = ? digits [ "." digits ] "d" ? ;
 DURATION        = ? digits ( "ns" | "us" | "ms" | "s" | "min" | "h" ) ? ;
 STRING          = ? '"' chars with escapes and "${" expr "}" interpolation '"' ? ;
 TEMPLATE        = ? '"' chars where "${" lowerIdent "}" names a payload field '"' ? ;
+BLOCK           = ? fenced embedded-language block, Language Reference 3 ? ;
 RAWSTRING       = ? '"""' chars '"""' ? ;
 BYTESTRING      = ? 'b"' ascii chars with escapes '"' ? ;
 NL              = ? newline not suppressed by the continuation rules ? ;
@@ -312,4 +329,7 @@ NL              = ? newline not suppressed by the continuation rules ? ;
       emits a keyword as a keyword token; the grammar admits one as a name only through memberName (after "."
       or "?.", and as the declared name of a method or associated function: String.from). A keyword in any
       other identifier position is E-SYN-002.
-   7. Blank lines and comment-only lines produce no NL; a file ends with an implicit NL. *)
+   7. Blank lines and comment-only lines produce no NL; a file ends with an implicit NL.
+   8. A raw template region (LR 16) first counts every brace to fix its extent. Its interior then scans
+      ${expr} holes by LR 3.8, within that extent; a hole cut by the extent is E-SYN-013. Backtick runs
+      outside holes are raw text, never a fence. The region remains one TEMPLATE token. *)

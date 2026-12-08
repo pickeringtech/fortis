@@ -1,0 +1,13 @@
+// reject: E-SYN-004
+// a package module's operators are judged as a lone file's are: `??` and `||` unparenthesised mix families, so
+// the package is refused before it runs (LR 5.6; D-1764, D-1767)
+import fortis.host { Console }
+
+func pick(a: Bool?, b: Bool) Bool {
+  return a ?? false || b
+}
+
+func main(console: Console) {
+  console.print("${pick(false, true)}")
+  console.print("${pick(null, true)}")
+}

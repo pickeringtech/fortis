@@ -1,0 +1,5 @@
+// illustrative: what `application Orders { state: OrderBook  caller: Caller ... }` elaborates to
+export class Orders {
+  export try func run(network: Network, clock: Clock? = null, port: Int<1..65535> = 8080, tls: owned Tls? = null, authenticate: owned Authenticator[Caller]? = null, state: owned OrderBook, limits: HttpLimits? = null, trustedProxies: List[String] = List.of(), address: String = "127.0.0.1")
+  export try func start(network: Network, clock: Clock? = null, port: Int<0..65535> = 0, tls: owned Tls? = null, authenticate: owned Authenticator[Caller]? = null, state: owned OrderBook, limits: HttpLimits? = null, trustedProxies: List[String] = List.of(), address: String = "127.0.0.1") RunningServer
+}

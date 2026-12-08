@@ -1,0 +1,334 @@
+[
+  {
+    "name": "page",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.ssr { Page, Html, Body, Flow, Phrasing, Rows }\nclass State { body: Page\n@get(\"/\")\nexport PublicApi func index(self) Page => copy self.body\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "body",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.ssr { Page, Html, Body, Flow, Phrasing, Rows }\nclass State { body: Html[Body]\n@get(\"/\")\nexport PublicApi func index(self) Html[Body] => copy self.body\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "flow",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.ssr { Page, Html, Body, Flow, Phrasing, Rows }\nclass State { body: Html[Flow]\n@get(\"/\")\nexport PublicApi func index(self) Html[Flow] => copy self.body\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "phrasing",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.ssr { Page, Html, Body, Flow, Phrasing, Rows }\nclass State { body: Html[Phrasing]\n@get(\"/\")\nexport PublicApi func index(self) Html[Phrasing] => copy self.body\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "rows",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.ssr { Page, Html, Body, Flow, Phrasing, Rows }\nclass State { body: Html[Rows]\n@get(\"/\")\nexport PublicApi func index(self) Html[Rows] => copy self.body\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "page_status",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.ssr { Page, Html, Body, Flow, Phrasing, Rows }\n@get(\"/\", status: 201)\nexport PublicApi func index() Page => Page.redirect(\"/done\")\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "page_bad_status",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.ssr { Page, Html, Body, Flow, Phrasing, Rows }\n@get(\"/\", status: 400)\nexport PublicApi func index() Page => Page.redirect(\"/done\")\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "page_failures",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.ssr { Page, Html, Body, Flow, Phrasing, Rows }\nerror Missing { code: \"test.missing\"\n}\n@get(\"/\", failures: { Missing: 404 })\nexport PublicApi try func index() Page { fail Missing() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "page_bad_failure",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.ssr { Page, Html, Body, Flow, Phrasing, Rows }\nerror Missing { code: \"test.missing\"\n}\n@get(\"/\", failures: { Missing: 200 })\nexport PublicApi try func index() Page { fail Missing() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "local_root",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_query",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/login?next=/orders\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_unicode",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/café\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_relative",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"login\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "local_authority",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"//host\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "local_scheme",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"https://host/\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "local_backslash",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\\\\host\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "local_newline",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/a\\nb\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "local_tab",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/a\\tb\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "local_nul",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\\0\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "local_del",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "local_variable",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path(s: StringView) LocalPath => s\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "LocalPath.parse"
+    }
+  },
+  {
+    "name": "local_shadow",
+    "input": {
+      "source": "class LocalPath {}\nfunc path() LocalPath => \"/\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "local_alias",
+    "input": {
+      "source": "import fortis.http.server as server\nfunc path() server.LocalPath => \"/\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_raw",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"\"\"/home\"\"\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_optional",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath? => \"/home\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_optional_null",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath? => null\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_optional_value",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path(p: LocalPath) LocalPath? => copy p\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_control_c1",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/ab\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "local_interpolation",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path(n: Int) LocalPath => \"/${n}\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "page_status_constant",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\nimport fortis.web.ssr { Page }\nconst created = 201\n@get(\"/\", status: created)\nexport PublicApi func index() Page => Page.redirect(\"/\")\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_literal_allocates",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nnoalloc func path() LocalPath => \"/\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "local_parentheses",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => (\"/\")\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "local_branch",
+    "input": {
+      "source": "import fortis.http.server { LocalPath }\nfunc path(ok: Bool) LocalPath => if ok { give \"/one\" } else { give \"/two\" }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

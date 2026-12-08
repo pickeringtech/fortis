@@ -31,7 +31,7 @@ fortis_testkit::case_tests!("runtime/backends_b2.json", check;
 fn success_layers_preserve_inner_failure() {
     use fortis_vm::value::{shared, FailureVal, Value};
     fortis_testkit::forall(|rng| rng.between(1, 64), 200, Some(793), |depth| {
-        let mut value = Value::Failure(shared(FailureVal { identity: "b2.Bad".into(), code: "b2.bad".into(), payload: vec![], origin: "".into(), message: "".into(), cause: None, annotations: vec![] }));
+        let mut value = Value::Failure(shared(FailureVal { identity: "b2.Bad".into(), code: "b2.bad".into(), payload: vec![], origin: "".into(), module: "".into(), line: 0, message: "".into(), cause: None, annotations: vec![] }));
         for _ in 0..*depth { value = value.success(); }
         for _ in 0..*depth {
             assert!(matches!(value, Value::Success(_)));
@@ -47,7 +47,7 @@ fn collect_consumes_one_success_layer_and_preserves_outer_failure() {
     use fortis_vm::{intrinsics, machine::Vm, value::{shared, FailureVal, Value}};
     let program = fixture::build("func main() {}");
     let mut vm = Vm::new(&program, "unit.ft");
-    let failure = Value::Failure(shared(FailureVal { identity: "b2.Bad".into(), code: "b2.bad".into(), payload: vec![], origin: "".into(), message: "".into(), cause: None, annotations: vec![] }));
+    let failure = Value::Failure(shared(FailureVal { identity: "b2.Bad".into(), code: "b2.bad".into(), payload: vec![], origin: "".into(), module: "".into(), line: 0, message: "".into(), cause: None, annotations: vec![] }));
     let result = intrinsics::call(&mut vm, "Outcome.collect", vec![Value::list(vec![failure.clone().success()])]).unwrap();
     let Value::List(items) = result else { panic!("outer collection must succeed"); };
     assert!(items.borrow()[0].is_failure());

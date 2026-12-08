@@ -1,0 +1,41 @@
+// execute: n=3|body|n+1=8|body|n=2|body
+// requires: runtime
+// covers: LANG-11-09
+// D-2082 (X-1320): a specialisation whose parameter lies within the base parameter it is passed to forwards the
+// application's value on every backend, through a chain of specialisations too; the ones that do not are refused
+// (conformance/programs/kt_aspect_forwarded_bad.ft).
+import fortis.host { Console }
+
+aspect lim(n: Int<0..100>) {
+  needs console: Console
+  before {
+    console.print("n=${n}")
+  }
+}
+
+aspect count(n: Int) {
+  needs console: Console
+  before {
+    console.print("n+1=${Int.wrappingAdd(n, 1)}")
+  }
+}
+
+aspect narrow(m: Int<0..5>) = lim(n: m)
+aspect mid(k: Int<0..50>) = lim(n: k)
+aspect top(m: Int<0..5>) = mid(k: m)
+aspect small(m: Int<0..9>) = count(n: m)
+
+@narrow(m: 3)
+func a(console: Console) { console.print("body") }
+
+@small(m: 7)
+func b(console: Console) { console.print("body") }
+
+@top(m: 2)
+func c(console: Console) { console.print("body") }
+
+func main(console: Console) {
+  a(console)
+  b(console)
+  c(console)
+}

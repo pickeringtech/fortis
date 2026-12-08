@@ -1,0 +1,30 @@
+// accept
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): the route lends its `Mutex` field to a helper function, which locks it.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+try func bump(counter: Mutex[Int]) Int {
+  let guard = counter.lockBlocking() or fail
+  let next = Int.wrappingAdd(guard.get(), 1)
+  guard.set(next)
+  return next
+}
+
+export class Tally {
+  hits: Mutex[Int]
+
+  export func create() Tally => Tally(hits: Mutex.create(0))
+
+  @post("/hits")
+  export PublicApi try func hit(self) Int => bump(self.hits) or fail
+}
+
+application Counter {
+  state: Tally
+  routes: [Tally.hit]
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally.create()) or fail
+}

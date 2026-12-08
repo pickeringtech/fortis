@@ -1,0 +1,490 @@
+[
+ {
+  "name": "upper_empty",
+  "input": {
+   "op": "upper",
+   "text": ""
+  },
+  "expect": ""
+ },
+ {
+  "name": "lower_empty",
+  "input": {
+   "op": "lower",
+   "text": ""
+  },
+  "expect": ""
+ },
+ {
+  "name": "upper_ascii",
+  "input": {
+   "op": "upper",
+   "text": "Hello, World 42!"
+  },
+  "expect": "HELLO, WORLD 42!"
+ },
+ {
+  "name": "lower_ascii",
+  "input": {
+   "op": "lower",
+   "text": "Hello, World 42!"
+  },
+  "expect": "hello, world 42!"
+ },
+ {
+  "name": "upper_sharp_s_grows",
+  "input": {
+   "op": "upper",
+   "text": "straße"
+  },
+  "expect": "STRASSE"
+ },
+ {
+  "name": "upper_ligature",
+  "input": {
+   "op": "upper",
+   "text": "ﬁx"
+  },
+  "expect": "FIX"
+ },
+ {
+  "name": "upper_n_apostrophe",
+  "input": {
+   "op": "upper",
+   "text": "ŉ"
+  },
+  "expect": "ʼN"
+ },
+ {
+  "name": "upper_iota_dialytika_tonos",
+  "input": {
+   "op": "upper",
+   "text": "ΐ"
+  },
+  "expect": "Ϊ́"
+ },
+ {
+  "name": "upper_ypogegrammeni",
+  "input": {
+   "op": "upper",
+   "text": "ᾳ"
+  },
+  "expect": "ΑΙ"
+ },
+ {
+  "name": "lower_capital_i_dot",
+  "input": {
+   "op": "lower",
+   "text": "İ"
+  },
+  "expect": "i̇"
+ },
+ {
+  "name": "lower_i_any_locale",
+  "input": {
+   "op": "lower",
+   "text": "I"
+  },
+  "expect": "i"
+ },
+ {
+  "name": "upper_i_any_locale",
+  "input": {
+   "op": "upper",
+   "text": "i"
+  },
+  "expect": "I"
+ },
+ {
+  "name": "upper_dotless_i",
+  "input": {
+   "op": "upper",
+   "text": "ı"
+  },
+  "expect": "I"
+ },
+ {
+  "name": "lower_titlecase_digraph",
+  "input": {
+   "op": "lower",
+   "text": "ǅ"
+  },
+  "expect": "ǆ"
+ },
+ {
+  "name": "upper_titlecase_digraph",
+  "input": {
+   "op": "upper",
+   "text": "ǅ"
+  },
+  "expect": "Ǆ"
+ },
+ {
+  "name": "upper_cherokee",
+  "input": {
+   "op": "upper",
+   "text": "ꭰꮿ"
+  },
+  "expect": "ᎠᏯ"
+ },
+ {
+  "name": "lower_cherokee",
+  "input": {
+   "op": "lower",
+   "text": "ᎠᏯ"
+  },
+  "expect": "ꭰꮿ"
+ },
+ {
+  "name": "upper_deseret",
+  "input": {
+   "op": "upper",
+   "text": "𐐨𐑏"
+  },
+  "expect": "𐐀𐐧"
+ },
+ {
+  "name": "lower_georgian_mtavruli",
+  "input": {
+   "op": "lower",
+   "text": "ᲐᲑ"
+  },
+  "expect": "აბ"
+ },
+ {
+  "name": "upper_georgian",
+  "input": {
+   "op": "upper",
+   "text": "აბ"
+  },
+  "expect": "ᲐᲑ"
+ },
+ {
+  "name": "lower_kelvin_sign",
+  "input": {
+   "op": "lower",
+   "text": "K"
+  },
+  "expect": "k"
+ },
+ {
+  "name": "upper_unchanged_digits_and_han",
+  "input": {
+   "op": "upper",
+   "text": "12 中文"
+  },
+  "expect": "12 中文"
+ },
+ {
+  "name": "upper_combining_ypogegrammeni",
+  "input": {
+   "op": "upper",
+   "text": "ͅ"
+  },
+  "expect": "Ι"
+ },
+ {
+  "name": "sigma_alone",
+  "input": {
+   "op": "lower",
+   "text": "Σ"
+  },
+  "expect": "σ"
+ },
+ {
+  "name": "sigma_word_end",
+  "input": {
+   "op": "lower",
+   "text": "ΟΔΟΣ"
+  },
+  "expect": "οδος"
+ },
+ {
+  "name": "sigma_two_words",
+  "input": {
+   "op": "lower",
+   "text": "ΣΑΣ ΣΑΣ"
+  },
+  "expect": "σας σας"
+ },
+ {
+  "name": "sigma_mid_word",
+  "input": {
+   "op": "lower",
+   "text": "ΑΣΑ"
+  },
+  "expect": "ασα"
+ },
+ {
+  "name": "sigma_before_full_stop",
+  "input": {
+   "op": "lower",
+   "text": "ΑΣ."
+  },
+  "expect": "ας."
+ },
+ {
+  "name": "sigma_before_digit",
+  "input": {
+   "op": "lower",
+   "text": "ΑΣ1"
+  },
+  "expect": "ας1"
+ },
+ {
+  "name": "sigma_after_digit",
+  "input": {
+   "op": "lower",
+   "text": "1Σ"
+  },
+  "expect": "1σ"
+ },
+ {
+  "name": "sigma_after_ignorable",
+  "input": {
+   "op": "lower",
+   "text": "Α'Σ"
+  },
+  "expect": "α'ς"
+ },
+ {
+  "name": "sigma_before_ignorable_then_letter",
+  "input": {
+   "op": "lower",
+   "text": "ΑΣ'Α"
+  },
+  "expect": "ασ'α"
+ },
+ {
+  "name": "sigma_after_mark",
+  "input": {
+   "op": "lower",
+   "text": "ΆΣ"
+  },
+  "expect": "άς"
+ },
+ {
+  "name": "sigma_run",
+  "input": {
+   "op": "lower",
+   "text": "ΑΣΣ"
+  },
+  "expect": "ασς"
+ },
+ {
+  "name": "sigma_cased_ignorable_before",
+  "input": {
+   "op": "lower",
+   "text": "ʰΣ"
+  },
+  "expect": "ʰς"
+ },
+ {
+  "name": "sigma_cased_ignorable_after",
+  "input": {
+   "op": "lower",
+   "text": "ΑΣʰ"
+  },
+  "expect": "ασʰ"
+ },
+ {
+  "name": "nfc_empty",
+  "input": {
+   "op": "nfc",
+   "text": ""
+  },
+  "expect": ""
+ },
+ {
+  "name": "nfd_empty",
+  "input": {
+   "op": "nfd",
+   "text": ""
+  },
+  "expect": ""
+ },
+ {
+  "name": "nfc_ascii",
+  "input": {
+   "op": "nfc",
+   "text": "plain text"
+  },
+  "expect": "plain text"
+ },
+ {
+  "name": "nfd_ascii",
+  "input": {
+   "op": "nfd",
+   "text": "plain text"
+  },
+  "expect": "plain text"
+ },
+ {
+  "name": "nfc_composes",
+  "input": {
+   "op": "nfc",
+   "text": "é"
+  },
+  "expect": "é"
+ },
+ {
+  "name": "nfd_decomposes",
+  "input": {
+   "op": "nfd",
+   "text": "é"
+  },
+  "expect": "é"
+ },
+ {
+  "name": "nfd_recursive",
+  "input": {
+   "op": "nfd",
+   "text": "ḕ"
+  },
+  "expect": "ḕ"
+ },
+ {
+  "name": "nfd_orders_marks",
+  "input": {
+   "op": "nfd",
+   "text": "ạ́"
+  },
+  "expect": "ạ́"
+ },
+ {
+  "name": "nfc_orders_then_composes",
+  "input": {
+   "op": "nfc",
+   "text": "ạ́"
+  },
+  "expect": "ạ́"
+ },
+ {
+  "name": "nfc_same_class_blocks",
+  "input": {
+   "op": "nfc",
+   "text": "á̀"
+  },
+  "expect": "á̀"
+ },
+ {
+  "name": "nfc_lower_class_does_not_block",
+  "input": {
+   "op": "nfc",
+   "text": "ệ"
+  },
+  "expect": "ệ"
+ },
+ {
+  "name": "nfc_leading_mark",
+  "input": {
+   "op": "nfc",
+   "text": "́e"
+  },
+  "expect": "́e"
+ },
+ {
+  "name": "nfd_hangul_lv",
+  "input": {
+   "op": "nfd",
+   "text": "가"
+  },
+  "expect": "가"
+ },
+ {
+  "name": "nfd_hangul_lvt",
+  "input": {
+   "op": "nfd",
+   "text": "한"
+  },
+  "expect": "한"
+ },
+ {
+  "name": "nfc_hangul_jamo",
+  "input": {
+   "op": "nfc",
+   "text": "한"
+  },
+  "expect": "한"
+ },
+ {
+  "name": "nfc_hangul_lv_t",
+  "input": {
+   "op": "nfc",
+   "text": "각"
+  },
+  "expect": "각"
+ },
+ {
+  "name": "nfc_hangul_lvt_t",
+  "input": {
+   "op": "nfc",
+   "text": "각ᆨ"
+  },
+  "expect": "각ᆨ"
+ },
+ {
+  "name": "nfc_singleton",
+  "input": {
+   "op": "nfc",
+   "text": "Å"
+  },
+  "expect": "Å"
+ },
+ {
+  "name": "nfc_ohm_sign",
+  "input": {
+   "op": "nfc",
+   "text": "Ω"
+  },
+  "expect": "Ω"
+ },
+ {
+  "name": "nfc_exclusion",
+  "input": {
+   "op": "nfc",
+   "text": "क़"
+  },
+  "expect": "क़"
+ },
+ {
+  "name": "nfc_non_starter_decomposition",
+  "input": {
+   "op": "nfc",
+   "text": "̈́"
+  },
+  "expect": "̈́"
+ },
+ {
+  "name": "nfc_starters_compose",
+  "input": {
+   "op": "nfc",
+   "text": "ୋ"
+  },
+  "expect": "ୋ"
+ },
+ {
+  "name": "nfc_compatibility_kept",
+  "input": {
+   "op": "nfc",
+   "text": "ﬁ²"
+  },
+  "expect": "ﬁ²"
+ },
+ {
+  "name": "nfc_astral",
+  "input": {
+   "op": "nfc",
+   "text": "𝅗𝅥"
+  },
+  "expect": "𝅗𝅥"
+ },
+ {
+  "name": "nfc_idempotent_mixed",
+  "input": {
+   "op": "nfc",
+   "text": "Ạ̊ 한 Å"
+  },
+  "expect": "Ạ̊ 한 Å"
+ }
+]

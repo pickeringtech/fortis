@@ -1,0 +1,232 @@
+[
+  {
+    "name": "set_literal_in_range",
+    "input": {
+      "source": "func f(a: editable Array[Int, 2]) { a.set(1, 7) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "set_literal_out_of_range",
+    "input": {
+      "source": "func f(a: editable Array[Int, 2]) { a.set(2, 7) }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "message": "Array.set"
+    }
+  },
+  {
+    "name": "set_negative_literal",
+    "input": {
+      "source": "func f(a: editable Array[Int, 2]) { a.set(-1, 7) }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "message": "Array.set"
+    }
+  },
+  {
+    "name": "set_unproved_variable",
+    "input": {
+      "source": "func f(a: editable Array[Int, 2], i: Int) { a.set(i, 7) }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "message": "test `0 <= i && i < a.count()` first"
+    }
+  },
+  {
+    "name": "set_upper_bound_only",
+    "input": {
+      "source": "func f(a: editable Array[Int, 2], i: Int) {\n  if i < a.count() { a.set(i, 7) }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "message": "Array.set"
+    }
+  },
+  {
+    "name": "set_lower_bound_only",
+    "input": {
+      "source": "func f(a: editable Array[Int, 2], i: Int) {\n  if 0 <= i { a.set(i, 7) }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "message": "Array.set"
+    }
+  },
+  {
+    "name": "set_call_result",
+    "input": {
+      "source": "func idx() Int => 5\nfunc f(a: editable Array[Int, 2]) { a.set(idx(), 7) }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "message": "Array.set"
+    }
+  },
+  {
+    "name": "set_count_itself",
+    "input": {
+      "source": "func f(a: editable Array[Int, 2]) { a.set(a.count(), 7) }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "message": "Array.set"
+    }
+  },
+  {
+    "name": "set_proved_by_test",
+    "input": {
+      "source": "func f(a: editable Array[Int, 2], i: Int) {\n  if 0 <= i && i < a.count() { a.set(i, 7) }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "set_twice_under_one_test",
+    "input": {
+      "source": "func f(a: editable Array[Int, 4], i: Int) {\n  if 0 <= i && i < a.count() {\n    a.set(i, 1)\n    a.set(i, 2)\n  }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "set_in_else_of_bound",
+    "input": {
+      "source": "func f(a: editable Array[Int, 4], i: Int<0..>) {\n  if i >= a.count() {\n    return\n  } else {\n    a.set(i, 1)\n  }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "set_in_ranged_loop",
+    "input": {
+      "source": "func f(a: editable Array[Int, 4]) {\n  for i in 0..<a.count() { a.set(i, i) }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "set_refined_index",
+    "input": {
+      "source": "func f(a: editable Array[Int, 4], i: Int<0..3>) { a.set(i, 1) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "set_refined_index_too_wide",
+    "input": {
+      "source": "func f(a: editable Array[Int, 4], i: Int<0..4>) { a.set(i, 1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "message": "Array.set"
+    }
+  },
+  {
+    "name": "set_field_array_proved",
+    "input": {
+      "source": "class Holder { cells: Array[Int, 4] }\nfunc f(h: editable Holder, i: Int) {\n  if 0 <= i && i < h.cells.count() { h.cells.set(i, 1) }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "set_field_array_unproved",
+    "input": {
+      "source": "class Holder { cells: Array[Int, 4] }\nfunc f(h: editable Holder, i: Int) {\n  if 0 <= i { h.cells.set(i, 1) }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "message": "h.cells.set"
+    }
+  },
+  {
+    "name": "set_hex_capacity",
+    "input": {
+      "source": "func f(a: editable Array[Int, 0x4]) { a.set(3, 1) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "set_test_of_other_array",
+    "input": {
+      "source": "func f(a: editable Array[Int, 4], b: Array[Int, 8], i: Int) {\n  if 0 <= i && i < b.count() { a.set(i, 1) }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "message": "Array.set"
+    }
+  },
+  {
+    "name": "list_set_unchanged",
+    "input": {
+      "source": "try func f(xs: editable List[Int], i: Int) { xs.set(i, 1) or fail }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "read_unchanged",
+    "input": {
+      "source": "func f(a: Array[Int, 4], i: Int) Int? => a.get(i)"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "read_after_set",
+    "input": {
+      "source": "func f(a: editable Array[Int, 4], i: Int) Int {\n  if 0 <= i && i < a.count() {\n    a.set(i, 1)\n    return a[i]\n  }\n  return 0\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "index_rewritten",
+    "input": {
+      "source": "func f(a: editable Array[Int, 4], i: Int, k: Int) {\n  let mut j = i\n  if 0 <= j && j < a.count() {\n    j = k\n    a.set(j, 1)\n  }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  }
+]

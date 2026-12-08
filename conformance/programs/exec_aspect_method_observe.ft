@@ -1,0 +1,23 @@
+// execute: done
+// reports: observation-frame:truncated=['label']
+// requires: runtime
+// covers: LANG-13-03
+// 13: a String field is bounded by the schema; a longer value is truncated and the frame records which field was.
+import fortis.host { Console }
+observation Trace {
+  label: String<scalars: 0..4>       required: all
+}
+aspect peek() { before { discard self } }
+class Worker {
+  @observe(Trace)
+  @peek
+  func work(self, text: String) Int {
+    capture label = text
+    return 1
+  }
+}
+func main(console: Console) {
+  let worker = Worker()
+  discard worker.work("abcdefgh")
+  console.print("done")
+}

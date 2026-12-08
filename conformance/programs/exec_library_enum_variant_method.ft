@@ -1,0 +1,26 @@
+// execute: mode 3 1 4 true false
+// requires: runtime
+// covers: LANG-09-07, LANG-04-04
+// D-990: a method called on a variant path of the program's enum named like a library enum (`fortis.money`'s
+// RoundingMode) finds the program's enum, a written method and a derived one, on every backend. The VM and native
+// code refused it: the variant's value carries the IR name `RoundingMode@main`, which the method lookup did not read.
+import fortis.host { Console }
+
+enum RoundingMode derive Equatable {
+  Up
+  Down(by: Int)
+
+  export func weight(self) Int {
+    return match self {
+      Up => 1
+      Down(by) => by
+    }
+  }
+}
+
+func main(console: Console) {
+  let r = RoundingMode.Down(by: 3)
+  let same = RoundingMode.Up.equals(RoundingMode.Up)
+  let other = RoundingMode.Down(by: 4).equals(RoundingMode.Up)
+  console.print("mode ${r.weight()} ${RoundingMode.Up.weight()} ${RoundingMode.Down(by: 4).weight()} ${same} ${other}")
+}

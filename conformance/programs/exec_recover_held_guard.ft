@@ -1,0 +1,37 @@
+// execute: again mutex.deadlock|still held mutex.deadlock|held 1|free 1
+// reports: runtime-failure:mutex.deadlock|runtime-failure:mutex.deadlock
+// requires: runtime
+// covers: LANG-12-07, LANG-10-02
+// D-1067: a catch that recovers with the guard the task already holds (`recover g`) gives another loan of the locked
+// value: dropping it leaves the lock to the guard that took it, which the program goes on using, and the mutex is
+// free once that guard is dropped, on every backend. Native code moved the guard into the recovered value, so the
+// later use of `g` did not build (rustc E0382).
+import fortis.host { Console }
+
+func main(console: Console) {
+  let m = Shared.create(Mutex.create(1))
+  {
+    let g = m.lockBlocking() catch e {
+      report e
+      return
+    }
+    let again = m.lockBlocking() catch e {
+      console.print("again ${e.code}")
+      report e
+      recover g
+    }
+    discard again
+    let third = m.lockBlocking() catch e {
+      console.print("still held ${e.code}")
+      report e
+      recover g
+    }
+    discard third
+    console.print("held ${g.get()}")
+  }
+  let free = m.lockBlocking() catch e {
+    report e
+    return
+  }
+  console.print("free ${free.get()}")
+}

@@ -1,0 +1,84 @@
+// execute: if 7 1|if 1 7|match 7 1 2|upcast 3 7|coalesce 7 5|lists 2 2
+// requires: runtime
+// covers: LANG-09-07
+// DQ2 (X-889, X-894; D-1008, D-1004): a join of a class and a `dynamic I` is `dynamic I` in either order, each class
+// branch converting where it is produced; with two `dynamic` branches it is the one the other requires.
+import fortis.host { Console }
+
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+func dyn() dynamic Getter => Other(z: 7)
+
+func named() dynamic NamedGetter => Named(k: 3)
+
+func lookup(n: Int) dynamic Getter? => if n > 0 { give dyn() } else { give null }
+
+func dynFirst(c: Bool) dynamic Getter {
+  let g = if c { give dyn() } else { give Plain(k: 1) }
+  return g
+}
+
+func classFirst(c: Bool) dynamic Getter {
+  let g = if c { give Plain(k: 1) } else { give dyn() }
+  return g
+}
+
+func pick(n: Int) dynamic Getter {
+  return match n {
+    0 => dyn()
+    1 => Plain(k: 1)
+    _ => Named(k: 2)
+  }
+}
+
+func upcast(c: Bool) dynamic Getter {
+  let g = if c { give named() } else { give dyn() }
+  return g
+}
+
+func main(console: Console) {
+  console.print("if ${dynFirst(true).get()} ${dynFirst(false).get()}")
+  console.print("if ${classFirst(true).get()} ${classFirst(false).get()}")
+  console.print("match ${pick(0).get()} ${pick(1).get()} ${pick(2).get()}")
+  console.print("upcast ${upcast(true).get()} ${upcast(false).get()}")
+  let g = lookup(3) ?? Plain(k: 0)
+  let h = lookup(0) ?? Plain(k: 5)
+  console.print("coalesce ${g.get()} ${h.get()}")
+  let first = List.of(Plain(k: 2), dyn())
+  let second = List.of(dyn(), Plain(k: 2))
+  console.print("lists ${first.count()} ${second.count()}")
+}

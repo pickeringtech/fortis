@@ -1,0 +1,82 @@
+// execute: 4 2 3 2|99 5 5 5|42 5 42 5|99 5 5 3 2 2|1 1 0 0|3 2 cd c
+// requires: runtime
+// covers: LANG-04-02
+// Each read of a constant is its own value, on every backend, so `copy` of a constant copies and no code changes
+// what a later read gives (5.1, 9.3; X-1333). Before, the interpreter and the VM handed out one shared value, so a
+// write through a copy or a move changed the constant; the interpreter refused `copy h` and `move h` of a module
+// constant ("`h` is not declared"). An associated constant is copied through a module constant naming it.
+import fortis.host { Console }
+
+class Hidden {
+  export n: Int
+}
+
+class Cfg {
+  export items: List[Int]
+  export name: String
+}
+
+class Box {
+  k: Int
+  const h: Hidden = Hidden(n: 5)
+  const xs: List[Int] = List.of(1, 2)
+}
+
+class Counter {
+  export n: Int
+}
+
+enum Shape {
+  Dot
+  const c: Counter = Counter(n: 0)
+}
+
+const ys: List[Int] = List.of(1, 2)
+const hm: Hidden = Hidden(n: 5)
+const viaBox = Box.h
+const viaXs = Box.xs
+const base: Counter = Shape.c
+const cfg: Cfg = Cfg(items: List.of(1, 2), name: "c")
+
+func grow() Int {
+  let mut a = copy ys
+  a.push(3)
+  return a.count()
+}
+
+func peek() Int => hm.n
+
+func take() Int {
+  let mut a = move hm
+  a.n = 42
+  return a.n
+}
+
+func bump() Int {
+  let mut k = copy base
+  k.n = Int.wrappingAdd(k.n, 1)
+  return k.n
+}
+
+func main(console: Console) {
+  let mut a = copy ys
+  a.push(3)
+  a.push(4)
+  console.print("${a.count()} ${ys.count()} ${grow()} ${ys.count()}")
+  let mut b = copy hm
+  b.n = 99
+  let c = copy hm
+  console.print("${b.n} ${hm.n} ${c.n} ${peek()}")
+  console.print("${take()} ${peek()} ${take()} ${peek()}")
+  let mut d = copy viaBox
+  d.n = 99
+  let mut zs = copy viaXs
+  zs.push(3)
+  console.print("${d.n} ${viaBox.n} ${Box.h.n} ${zs.count()} ${viaXs.count()} ${Box.xs.count()}")
+  console.print("${bump()} ${bump()} ${Shape.c.n} ${base.n}")
+  let mut items = copy cfg.items
+  items.push(3)
+  let mut nm = copy cfg.name
+  nm = "${nm}d"
+  console.print("${items.count()} ${cfg.items.count()} ${nm} ${cfg.name}")
+}

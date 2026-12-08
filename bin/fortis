@@ -9,6 +9,9 @@
   fortis run   FILE.ft [--] [args...]
                                   check, then run `main` on the definitional interpreter; options are read before
                                   the program's first argument or `--` (one `--` is dropped), and the rest reach main
+  fortis run --vm FILE.ft|DIR [--] [args...]
+                                  the same on the development VM (`fortisc vm --program`): only the program's own
+                                  output on stdout, its records on stderr, and the program's exit status
   fortis test  FILE.ft...         check, then run the module's test and property declarations; a file that is a
                                   module of a package (the nearest project.yaml whose src/ holds it) is checked and
                                   tested as that package's module: its imports resolve, and only its tests run;
@@ -27,13 +30,38 @@
                                   (`fortisc build`: validated typed IR lowered to safe Rust; OUT defaults to
                                   build/bin/NAME; `--emit-only` writes the generated crate where the build would
                                   compile it, prints its directory, and builds nothing)
+  fortis lock [DIR] [--check] [--search DIR]
+                                  write or verify fortis.lock; DIR defaults to the current directory
+  fortis migrate [DIR] [--check] [--backends interpreter,vm,native]
+                                  move a package to the next edition (LR 4.8): check it and run its tests (on the
+                                  interpreter unless --backends names others), apply fmt's migrations and the
+                                  `edition:` line, check and test again, and write only if both runs pass and agree;
+                                  --check lists the edits, writes nothing and exits 1 if there are any
   fortis view [OPTIONS] PATH...   read Fortis source: files, directories, globs; --decls, --symbol NAME, --query Q,
                                   --queries, --json (the production tool; never writes)
+  fortis view --architecture [DIR]   check and show the package layers, ports, adapters and root
   fortis fmt [--check|--write] [--no-migrate] PATH...   the canonical layout, after the release migrations (X-345, X-677); refuses rather than change a program
   fortis fmt --claims[=all] [--check|--write] PATH...
                                   add `pure` and `noalloc` where `fortis effects` says they would hold, and nothing
                                   else: non-exported functions and methods only, unless `--claims=all`; never an
                                   interface or mixin member's implementation; --check lists them and exits 1
+  fortis diff OLD NEW             the guarantee records of a change between two files or two packages: authority,
+                                  effects, failures, architecture, claims, refinements, visibility and API, each
+                                  with its compatibility; --explain gives the checker's reason for each
+  fortis review OLD NEW | BASE    the review view of a change: its guarantee changes, authority first, then its
+                                  changed lines with their markers; BASE is a git revision, reviewed against the
+                                  working tree's package; --explain gives the checker's reason for each change;
+                                  through a pipe or with --format json, the diff's records
+  fortis view --review PATH | --spec ID [DIR] | --why FILE:LINE
+                                  one file's markers, routine ones dimmed and exceptional ones highlighted; a spec
+                                  item with its code and tests; the declaration at a line with its items and feature
+                                  (v0.9)
+  fortis trace [DIR] [FEATURE...] feature tracing: each spec item, what implements and verifies it, and the E-TRC
+                                  records; DIR holds a `/` or a `.` (`shop/`, `.`), and the other words name features
+  fortis lsp                      the language server over standard input and output: diagnostics, quick fixes,
+                                  formatting and the outline (v0.9)
+  fortis mcp [DIR]                the read-only MCP subset over standard input and output: check, view and explain
+                                  for the package directory DIR (v0.9)
   fortis effects FILE.ft|DIR...   one row per function and method: the effects the checker inferred, the claims
                                   written and the claims that would also hold ("could be"); --format json gives
                                   one record per row
@@ -52,25 +80,36 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "conformance", "tools"))
 
 
-def records_of(path: str, src: str):
-    import lexer, names, parser, run  # noqa: E401
-    from checker import check
+def judged(path: str, src: str):
+    """A user's file as every command reads it (X-1226, X-1297): read as a module and judged by the syntax runner's
+    judgement, with every rule it applies (its grammar, the operator families, the modifiers' order and each
+    interpolation hole), as fortisc's `judged` reads it. Returns (the module's tree, []) or (None, the records that
+    refuse it). `check`, `run`, `test` and `effects` read a file through this."""
+    import lexer, parser, run  # noqa: E401
     rec = parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))
-    # the syntax runner's judgement first, with every rule it applies (interpolations, operator families, keywords)
     run.CURRENT_FILE[0] = path
     del run.RECORDS[:]
     ok, *_ = run.try_parse(rec, src, "module")
     if not ok and run.RECORDS:
-        return list(run.RECORDS)
+        return None, list(run.RECORDS)
     try:
-        tree = rec.parse(lexer.lex(src), "module")
+        return rec.parse(lexer.lex(src), "module"), []
     except Exception as e:  # noqa: BLE001  (a syntax error is a record too)
         import re
         m = re.search(r"at (\d+):(\d+)", str(e))
         line, col = (int(m.group(1)), int(m.group(2))) if m else (getattr(e, "line", 1), getattr(e, "col", 1))
-        return [{"class": "Syntax", "code": "E-SYN-000", "message": str(e), "rule": "LANG-03-02", "file": path, "line": line, "column": col,
-                 "severity": "error", "status": "violated", "fields": {"expected_tokens": [], "found_token": ""}}]
-    lib = names.Library(rec)
+        # the file with `/` on every host, as diagnostics.make writes every other record's (D-2200)
+        return None, [{"class": "Syntax", "code": "E-SYN-000", "message": str(e), "rule": "LANG-03-02", "file": path.replace(os.sep, "/"), "line": line, "column": col,
+                       "severity": "error", "status": "violated", "fields": {"expected_tokens": [], "found_token": ""}}]
+
+
+def records_of(path: str, src: str):
+    import names, parser  # noqa: E401
+    from checker import check
+    tree, refused = judged(path, src)
+    if tree is None:
+        return refused
+    lib = names.Library(parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf")))
     return check.check_tree(lib, program_view(tree), path)
 
 
@@ -91,11 +130,14 @@ def with_module_import_lints(compute, files):
     recs = compute()
     if project.test_modules_enabled():
         return recs
+    import resolve
     want = {os.path.realpath(f) for f in files}
+    shown = {resolve.rel(f) for f in files}
 
     def program_file(r):
         f = r.get("file", "")
-        return os.path.realpath(f) in want or os.path.realpath(os.path.join(ROOT, f)) in want
+        return (resolve.rel(f) in shown or resolve.rel(os.path.join(ROOT, f)) in shown
+                or os.path.realpath(f) in want or os.path.realpath(os.path.join(ROOT, f)) in want)
     with project.with_test_modules(True):
         full = [r for r in compute() if r.get("code") == "E-NAM-007" and program_file(r)]
     kept = [r for r in recs if r.get("code") != "E-NAM-007"]
@@ -105,16 +147,11 @@ def with_module_import_lints(compute, files):
 
 
 def elaborated(path: str, src: str):
-    """A module that uses the Dependency injection kit's heads is read as the production elaboration writes it
-    (fortisc elaborate, SP-08): (text, the kit's records, the source line of each elaborated line)."""
+    """A module that uses a kit's heads is read as the production elaboration writes it (fortisc elaborate, SP-08;
+    the `application` head, Platform 2.3): (text, the kits' records, the source line of each elaborated line, the
+    lines past which the text is generated)."""
     import elaboration
-    if not elaboration.uses_di(src):     # read as tokens, as fortis-di's scan reads them (D-90)
-        return src, [], None
-    import subprocess
-    r = subprocess.run([os.path.join(ROOT, "compiler", "target", "release", "fortisc"), "elaborate", "--origins", path], capture_output=True, text=True)
-    errs = [json.loads(l) for l in r.stderr.splitlines() if l.startswith("{")]
-    origins = next((e["origins"] for e in errs if "origins" in e), None)
-    return r.stdout[:-1] if r.stdout.endswith("\n") else r.stdout, [e for e in errs if "code" in e], origins
+    return elaboration.read(path, src)
 
 
 def remapped(recs, origins, source_lines):
@@ -145,27 +182,114 @@ def plan_records(path: str, src: str):
 def package_set(d: str):
     import parser, resolve  # noqa: E401
     rec = parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))
-    return resolve.PackageSet(os.path.abspath(d), os.path.dirname(os.path.abspath(d)), rec)
+    from project import absolute_path, search_dir
+    directory = absolute_path(d)
+    return resolve.PackageSet(directory, search_dir(directory), rec)
+
+
+def path_refusal(path):
+    """Refuse two existing identities before any command reads either spelling (LR 4.1)."""
+    import diagnostics, resolve
+    from project import absolute_path
+    supplied, normal = absolute_path(path), os.path.abspath(path)
+    try:
+        different = supplied != normal and not os.path.samefile(supplied, normal)
+    except OSError:
+        different = False  # Missing/unreadable paths retain the ordinary load diagnostic.
+    if not different:
+        return None
+    file = resolve.rel(path)
+    # both spellings are written with `/` on every host, as fortisc writes them (X-1347; D-2208)
+    supplied, normal = supplied.replace(os.sep, "/"), normal.replace(os.sep, "/")
+    message = f"path `{supplied}` and lexical path `{normal}` name different files"
+    return diagnostics.make('E-NAM-001', message, 'LANG-04-01', file, 1, 1,
+                            {'name': supplied, 'candidates': [normal]})
+
+
+MAX_STREAM_SOURCE_BYTES = 16 * 1024 * 1024
+SOURCE_INPUTS = {}
+
+
+class SourceReadError(Exception):
+    def __init__(self, path, reason):
+        import diagnostics, resolve
+        super().__init__(reason)
+        self.record = diagnostics.make('E-NAM-001', f'cannot read source: {reason}', 'LANG-04-01',
+                                       resolve.rel(path), 1, 1, {'name': '', 'candidates': []})
+
+
+def read_error_text(error):
+    """Why a source cannot be read, worded as fortisc's `read_error_text` words it, never in the host's own text
+    (X-1298): no such file, permission denied, or that it cannot be read."""
+    if isinstance(error, FileNotFoundError):
+        return "no such file"
+    if isinstance(error, PermissionError):
+        return "permission denied"
+    return "the file cannot be read"
+
+
+def read_source(path):
+    """One immutable snapshot per command, with bounded pipe/FIFO reads (D-714, D-1545)."""
+    import stat
+    key = os.path.abspath(path)
+    if key in SOURCE_INPUTS:
+        return SOURCE_INPUTS[key]
+    try:
+        mode = os.stat(path).st_mode
+        regular = stat.S_ISREG(mode)
+        if not regular and not stat.S_ISFIFO(mode):
+            raise SourceReadError(path, 'not a regular file')
+        with open(path, 'rb') as stream:
+            raw = stream.read() if regular else stream.read(MAX_STREAM_SOURCE_BYTES + 1)
+        if not regular and len(raw) > MAX_STREAM_SOURCE_BYTES:
+            raise SourceReadError(path, f'source is too large (limit {MAX_STREAM_SOURCE_BYTES} bytes)')
+        import characters
+        source = characters.decode(raw)
+    except ValueError as error:                 # the one wording of where the bytes are not UTF-8 (X-1298)
+        raise SourceReadError(path, str(error)) from error
+    except OSError as error:
+        raise SourceReadError(path, read_error_text(error)) from error
+    SOURCE_INPUTS[key] = source
+    return source
+
+
+def source_refusal(path):
+    """Refuse unsupported source operands before warning analysis or source reads (LR 4.1)."""
+    import diagnostics, resolve, stat
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        return None  # Missing/unreadable paths retain their ordinary load diagnostic.
+    if stat.S_ISREG(mode) or stat.S_ISFIFO(mode) or (stat.S_ISDIR(mode) and not str(path).endswith('.ft')):
+        return None
+    return diagnostics.make('E-NAM-001', 'cannot read source: not a regular file', 'LANG-04-01',
+                            resolve.rel(path), 1, 1, {'name': '', 'candidates': []})
 
 
 def enclosing_package(path: str):
     """The package a module file belongs to: the nearest ancestor directory holding a project.yaml, when its src/
     holds the file; (the package's directory, the module's dotted path). A file the nearest package's src/ does not
-    hold is no module of it and stays standalone."""
-    ap = os.path.realpath(path)          # symlinks resolve to the module file they name, as fortisc canonicalises
-    d = os.path.dirname(ap)
-    while True:
-        if os.path.isfile(os.path.join(d, "project.yaml")):
-            for folder, prefix in (("src", ""), ("tests", "tests.")):
-                rel = os.path.relpath(ap, os.path.join(d, folder))
-                outside = rel == os.pardir or rel.startswith(os.pardir + os.sep)
-                if not outside and rel.endswith(".ft") and os.path.basename(rel) != ".ft":
-                    return d, prefix + rel[:-3].replace(os.sep, ".")
-            return None
-        parent = os.path.dirname(d)
-        if parent == d:
-            return None
-        d = parent
+    hold, or holds below a directory link the walk does not follow (D-2022), is no module of it and stays
+    standalone."""
+    from project import absolute_path, below_directory_link
+    # The supplied package role wins; an external alias can still name a package module.
+    for ap in (absolute_path(path), os.path.realpath(path)):
+        d = os.path.dirname(ap)
+        while True:
+            if os.path.isfile(os.path.join(d, "project.yaml")):
+                for folder, prefix in (("src", ""), ("tests", "tests.")):
+                    rel = os.path.relpath(ap, os.path.join(d, folder))
+                    outside = rel == os.pardir or rel.startswith(os.pardir + os.sep)
+                    if not outside and rel.endswith(".ft") and os.path.basename(rel) != ".ft":
+                        if below_directory_link(d, folder + "/" + rel.replace(os.sep, "/")):
+                            return None
+                        return d, prefix + rel[:-3].replace(os.sep, ".")
+                return None
+            parent = os.path.dirname(d)
+            if parent == d:
+                break
+            d = parent
+    return None
 
 
 def package_plan_records(ps):
@@ -192,6 +316,7 @@ def warning_data(path, strict=False, local=False):
     """Read this version's API and lints in its own package context (X-807)."""
     import lexer, names, parser
     from checker import check, api
+    from checker.decls import root_relative
     out, errors = {}, []
     directory = path if os.path.isdir(path) else package_dir_of(path)
     if directory:
@@ -207,7 +332,7 @@ def warning_data(path, strict=False, local=False):
                 continue
             if m.tree is None:
                 continue
-            shown = os.path.relpath(m.file, ROOT)
+            shown = root_relative(m.file)          # `/` on every host; absolute on another drive (D-2200)
             recs = check.check_tree(libs[ps.root.identity], m.tree, shown, f'{ps.root.name}.{m.path}', ps.root.identity, session, entry)
             ty = check.LAST_TYPER
             key = m.path if os.path.isdir(path) else ''
@@ -216,7 +341,7 @@ def warning_data(path, strict=False, local=False):
     else:
         rec = parser.load_grammar(os.path.join(ROOT, 'reference', 'grammar', 'fortis.ebnf'))
         lib = names.Library(rec)
-        src = open(path, encoding='utf-8').read()
+        src = read_source(path)
         try:
             tree = rec.parse(lexer.lex(src), 'module')
         except Exception:
@@ -233,7 +358,7 @@ def effect_rows(path):
     its rows alone) or a package directory (every module of the root package); with the error records of a target
     the checker rejects, which then has no rows: inference over a rejected module is not a fact. fortisc's
     effect_rows reads the same targets."""
-    import lexer, names, parser
+    import names, parser  # noqa: E401
     from checker import check, effect_report
     rows, errors = [], []
     directory = path if os.path.isdir(path) else package_dir_of(path)
@@ -249,22 +374,28 @@ def effect_rows(path):
             if m.tree is None or (not os.path.isdir(path) and os.path.realpath(m.file) != os.path.realpath(path)):
                 continue
             shown = os.path.join(path, os.path.relpath(os.path.realpath(m.file), os.path.realpath(path))) if os.path.isdir(path) else path
-            recs = check.check_tree(libs[ps.root.identity], m.tree, os.path.abspath(m.file), f"{ps.root.name}.{m.path}", ps.root.identity, session, entry)
+            shown = shown.replace(os.sep, "/")          # a row's and a record's file, `/` on every host (D-2200)
+            source = os.path.abspath(m.file)
+            recs = check.check_tree(libs[ps.root.identity], m.tree, source, f"{ps.root.name}.{m.path}", ps.root.identity, session, entry)
             for r in recs:
-                if r.get("file") == os.path.abspath(m.file):
+                # diagnostics.make writes the file with `/`, the source is in the host's form
+                if r.get("file") in (source, source.replace(os.sep, "/")):
                     r["file"] = shown
             errors += [r for r in recs if r.get("severity", "error") == "error" and r.get("code")]
             rows += effect_report.rows(check.LAST_TYPER, shown)
     else:
         rec = parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))
-        src = open(path, encoding="utf-8").read()
-        try:
-            tree = rec.parse(lexer.lex(src), "module")
-        except Exception:  # noqa: BLE001  (the syntax record)
-            return [], records_of(path, src)
+        # the text as the core reads it, judged as `check` judges it (X-1226, X-1297): a file it refuses has `check`'s
+        # records and no rows, as fortisc's effect_rows gives them
+        src, kit_records, _, _ = elaborated(path, read_source(path))
+        if kit_records:
+            return [], [r for r in kit_records if r.get("severity", "error") == "error"]
+        tree, refused = judged(path, src)
+        if tree is None:
+            return [], refused
         recs = check.check_tree(names.Library(rec), tree, path)
         errors = [r for r in recs if r.get("severity", "error") == "error" and r.get("code")]
-        rows = effect_report.rows(check.LAST_TYPER, path)
+        rows = effect_report.rows(check.LAST_TYPER, path.replace(os.sep, "/"))   # as its records name it (D-2200)
     return ([] if errors else sorted(rows, key=lambda r: (r["file"], r["line"], r["column"]))), errors
 
 
@@ -277,9 +408,16 @@ def effects(targets, as_json):
         sys.stderr.write("fortis effects: a source file or package is required\n")
         return 2
     for path in targets:
+        record = path_refusal(path) or source_refusal(path)
+        if record:
+            print(json.dumps(record, sort_keys=True) if as_json else render(record))
+            return 1
         if not os.path.exists(path):
             sys.stderr.write(f"fortis effects: {path}: no such file or directory\n")
             return 2
+    # `effects` reads text: a lockfile's pins verify the build and do not stop it (LR 4.2; X-1297, D-2039)
+    import package_lock
+    package_lock.TEXT_ONLY = True
     code, rows = 0, []
     for path in targets:
         try:
@@ -318,11 +456,14 @@ def warning_records(path, opts):
 
 def _records_for_file(recs, path: str):
     """The package check's records for one module, plus manifest-level records (`project.yaml`)."""
-    want = os.path.realpath(path)
+    import resolve
+    want, shown = os.path.realpath(path), resolve.rel(path)
     mine = []
     for r in recs:
         f = r.get("file", "")
-        if os.path.basename(f) == "project.yaml" or want in (os.path.realpath(f), os.path.realpath(os.path.join(ROOT, f))):
+        if (os.path.basename(f) in ("project.yaml", "fortis.lock")
+                or shown in (resolve.rel(f), resolve.rel(os.path.join(ROOT, f)))
+                or want in (os.path.realpath(f), os.path.realpath(os.path.join(ROOT, f)))):
             mine.append(r)
     return mine
 
@@ -370,7 +511,9 @@ def _package_file_records(d, path, lint_options=None, strict=False):
     # nothing (D-51.8). The file is reported as not name-checked.
     if not mine and any(str(r.get("code", "")).startswith("E-SYN") for r in recs):
         import resolve
-        mine.append(diagnostics.make("E-NAM-001", resolve.NOT_NAME_CHECKED, "LANG-04-03", os.path.relpath(os.path.join(d, "project.yaml"), ROOT), 1, 1, {"name": "", "candidates": []}))
+        # the manifest named as every record names it, repository-relative inside the checkout and absolute outside
+        # it (resolve.rel), as fortis-query-db's module_check names it (X-1298)
+        mine.append(diagnostics.make("E-NAM-001", resolve.NOT_NAME_CHECKED, "LANG-04-03", resolve.rel(os.path.join(d, "project.yaml")), 1, 1, {"name": "", "candidates": []}))
     elif ps is not None and not mine:
         # a sibling's name error made `run` skip the type pass, and the filter then dropped that sibling. This
         # file is still type-checked. A clean file stays clean. The whole-package check still stops at the name
@@ -381,6 +524,14 @@ def _package_file_records(d, path, lint_options=None, strict=False):
         typed = [r for r in typed if r.get("code")]
         mine = _records_for_file(typed, path)
     return mine
+
+
+def program_starts():
+    """The program is about to run: settle what the command built, then nothing more (interpreter/heap.py; D-2239)."""
+    heap = sys.modules.get("interpreter.heap")
+    if heap is not None:
+        heap.settle()
+        heap.disable()
 
 
 def package_interpreter(ps, entry_module, linked=None):
@@ -408,7 +559,10 @@ def package_implied(ps, mname):
     """The calls of module `mname`'s test bodies with an implied `or fail`, by name-token position, as the package
     check recorded them (14; D-319); a run without that check (`--no-check`) checks the package for them here."""
     from checker import check
-    key = os.path.relpath(ps.root.modules[mname].file, ROOT)
+    import resolve
+    # keyed as check_package_set keys it, by the record spelling of the module's file: `/` on every host and absolute
+    # outside the checkout (D-2200)
+    key = resolve.rel(ps.root.modules[mname].file)
     if key not in check.IMPLIED:
         check.check_package_set(ps)
     return check.IMPLIED.get(key, set())
@@ -417,7 +571,8 @@ def package_implied(ps, mname):
 def package_snapshot_kinds(ps, mname):
     """What each snapshot assertion of module `mname` compares, as the package check recorded it (14, X-859)."""
     from checker import check
-    key = os.path.relpath(ps.root.modules[mname].file, ROOT)
+    import resolve
+    key = resolve.rel(ps.root.modules[mname].file)      # as package_implied (D-2200)
     if key not in check.SNAPSHOT_KINDS:
         check.check_package_set(ps)
     return dict(check.SNAPSHOT_KINDS.get(key, {}))
@@ -502,6 +657,7 @@ def package(cmd, d, args, as_json, no_check, fmt, ps=None, test_options=None, wa
                 from interpreter.snapshots import Store
                 it.snapshots = Store.for_package(ps.root.dir, mname)      # tests/snapshots/<module>.<name>.txt (X-860)
                 it.json_out = (fmt == "json") if fmt else not sys.stderr.isatty()
+                program_starts()
                 p_, f_ = it.run_tests(test_options, allow_empty=True)
                 if coverage is not None: coverage.merge(it.coverage_report)
                 passed, failed = passed + p_, failed + f_
@@ -528,6 +684,7 @@ def package(cmd, d, args, as_json, no_check, fmt, ps=None, test_options=None, wa
         it = package_interpreter(ps, ps.root.entry)
         it.json_out = (fmt == "json") if fmt else not sys.stderr.isatty()
         it.stream = sys.stdout                       # console lines as printed, kept when the run ends in a defect
+        program_starts()
         code = it.run_main(args)
         if inventory:
             sys.stderr.write(json.dumps(it.runtime_inventory(), sort_keys=True) + "\n")
@@ -561,15 +718,38 @@ def build(rest, fmt):
     return production("build", args)
 
 
-FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
+# the production compiler, by its name on this host: fortisc.exe on Windows (D-2218)
+FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc.exe" if os.name == "nt" else "fortisc")
+
+
+# the commands the production toolchain (compiler/, Rust) serves, which this command runs (v0.9 R12)
+PRODUCTION = ("view", "fmt", "diff", "review", "trace", "lsp", "mcp")
 
 
 def production(cmd, rest):
-    """`view`, `fmt` and `build` are the production tools (compiler/, Rust); this command runs them."""
+    """`build` and the PRODUCTION commands are the production tools (compiler/, Rust); this command runs them."""
     if not os.path.exists(FORTISC):
         sys.stderr.write("fortis: build the production tools first: cargo build --release --manifest-path compiler/Cargo.toml\n")
         return 3
+    if os.name == "nt":
+        # Windows has no exec: os.execv starts the program and ends this process at once, with status 0, so the
+        # caller saw neither its status nor its end. There fortis runs it as a child with this process's own streams
+        # and exits with its status (D-2215).
+        import subprocess
+        for stream in (sys.stdout, sys.stderr):
+            stream.flush()
+        return subprocess.run([FORTISC, cmd] + rest).returncode
     os.execv(FORTISC, [FORTISC, cmd] + rest)
+
+
+def run_vm(rest, program, fmt):
+    """`fortis run --vm PATH [--] ARGS` (D-59.3): `main` on the development VM, with the program's own output on stdout,
+    its records on stderr, as `fortis run` writes them, and its own exit status (LR 10.8). The VM checks the program
+    first, as it always does; `--no-check` and the lint flags are the interpreter's."""
+    if len(rest) != 1:
+        sys.stderr.write("fortis run --vm: one program, a file or a package directory, is required\n")
+        return 2
+    return production("vm", ["--program"] + (["--format", fmt] if fmt else []) + [rest[0], "--"] + list(program))
 
 
 SKILL = os.path.join(ROOT, "skills", "fortis-code")
@@ -603,14 +783,18 @@ def skill(rest):
                 continue
             sys.stderr.write(f"{a}: {target} exists and is not this skill; remove it first\n")
             return 1
-        os.symlink(os.path.relpath(SKILL, d), target)
+        try:
+            link = os.path.relpath(SKILL, d)
+        except ValueError:                  # on Windows, a user directory on another drive than the checkout
+            link = SKILL
+        os.symlink(link, target, target_is_directory=True)   # a directory link on Windows; POSIX ignores it
         print(f"{a}: installed at {target}")
     return 0
 
 
 # the options of `fortis run` itself (D-924): after the program's path, the first word that is none of these starts
 # the program's arguments, and `--` ends the options without being passed on
-RUN_FLAGS = ("--no-check", "--tests", "--inventory", "-h", "--help")
+RUN_FLAGS = ("--no-check", "--tests", "--inventory", "--vm", "-h", "--help")
 RUN_VALUED = ("--format", "--lint-level", "--lint", "--api-baseline")
 
 
@@ -638,12 +822,72 @@ def program_arguments(argv):
     return tool, []
 
 
+def lock_command(args, as_json):
+    """Write the production lock format, or check every pin without writing."""
+    import argparse
+    import package_lock
+    import resolve
+    from project import ManifestError
+    parser = argparse.ArgumentParser(prog="fortis lock")
+    parser.add_argument("directory", nargs="?", default=".")
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--search")
+    parser.add_argument("--no-toolchain", action="store_true", help=argparse.SUPPRESS)
+    options = parser.parse_args(args)
+    as_json = as_json or options.json
+    from project import absolute_path, search_dir
+    for path in (options.directory, options.search):
+        record = path_refusal(path) if path is not None else None
+        if record:
+            print(json.dumps(record, sort_keys=True) if as_json else render(record))
+            return 1
+    directory = absolute_path(options.directory)
+    search = absolute_path(options.search) if options.search else search_dir(directory)
+    try:
+        if options.check:
+            records = package_lock.load_records(directory, search, "packages" if options.no_toolchain else "all", required=True)
+        else:
+            lock, records = package_lock.Lock.compute(directory, search)
+        for record in records:
+            print(json.dumps(record, sort_keys=True) if as_json else render(record))
+        if records:
+            return 1
+        if options.check:
+            print(f"{options.directory}: the lockfile holds", file=sys.stderr)
+        else:
+            path = os.path.join(directory, package_lock.FILE)
+            if os.path.lexists(path) and not os.path.isfile(path):
+                for record in package_lock.load_records(directory, search):
+                    print(json.dumps(record, sort_keys=True) if as_json else render(record))
+                return 1
+            with open(path, "w", encoding="utf-8", newline="\n") as stream:
+                stream.write(lock.render())
+            print(f"{path}: {len(lock.packages)} packages pinned", file=sys.stderr)
+        return 0
+    except ManifestError as error:
+        record = resolve.manifest_record(error, os.path.join(directory, "project.yaml"))
+        print(json.dumps(record, sort_keys=True) if as_json else render(record))
+        return 1
+    except OSError as error:
+        print(f"{options.directory}: {error}", file=sys.stderr)
+        return 1
+
+
 def main(argv):
     import project
     argv, program = program_arguments(list(argv))
     include = not argv or argv[0] not in ("run", "build", "vm", "native") or "--tests" in argv
-    with project.with_test_modules(include):
-        return command_main(argv, program)
+    SOURCE_INPUTS.clear()
+    try:
+        with project.with_test_modules(include):
+            # a copy: `command_main` takes `--format` out of its list, and a read failure is written in that format
+            # all the same (X-1296; D-2040)
+            return command_main(list(argv), program)
+    except SourceReadError as error:
+        as_json = (argv[argv.index('--format') + 1] == 'json') if '--format' in argv else not sys.stdout.isatty()
+        print(json.dumps(error.record, sort_keys=True) if as_json else render(error.record))
+        return 1
 
 
 def command_main(argv, program=()):
@@ -669,10 +913,23 @@ def command_main(argv, program=()):
     no_check = "--no-check" in argv
     argv = [a for a in argv if a != "--no-check"]
     cmd, rest = argv[0], argv[1:]
-    if cmd in ("view", "fmt"):
+    if cmd in ("check", "run", "test", "effects") and not any(a.startswith("--mutants") for a in rest) and "--vm" not in rest:
+        # one program per process: what the command builds before the program runs is settled (interpreter/heap.py)
+        from interpreter import heap
+        heap.enable()
+    if cmd in PRODUCTION:
+        # v0.9's commands take `--format` as `build` does; `view` and `fmt` keep their own forms
+        if fmt and cmd not in ("view", "fmt"):
+            rest = ["--format", fmt] + rest
         return production(cmd, rest)
+    if cmd == "run" and "--vm" in rest:
+        return run_vm([a for a in rest if a != "--vm"], program, fmt)
+    if cmd == "lock":
+        return lock_command(rest, (fmt == "json") if fmt else not sys.stdout.isatty())
     if cmd == "skill":
         return skill(rest)
+    if cmd == "migrate":
+        return __import__("migrate").main(rest, fmt=fmt, refusal=path_refusal)
     if cmd == "effects":
         return effects(rest, (fmt == "json") if fmt else not sys.stdout.isatty())
     if cmd == "build" and rest:
@@ -716,6 +973,10 @@ def command_main(argv, program=()):
     else:
         targets, modules = (rest if cmd != "run" else rest[:1]), []
     for path in targets:
+        record = path_refusal(path) or source_refusal(path)
+        if record:
+            print(json.dumps(record, sort_keys=True) if (fmt == "json" or (fmt is None and not sys.stdout.isatty())) else render(record))
+            return 1
         if not os.path.exists(path):
             # an invalid invocation (Programme 9.2: exit status 2), not a crash (D-54)
             sys.stderr.write(f"fortis {cmd}: {path}: no such file or directory\n")
@@ -776,6 +1037,8 @@ def target_main(cmd, path, args, as_json, fmt, no_check, warning_opts, test_opti
     except ManifestError as error:
         directory = path if os.path.isdir(path) else package_dir_of(path)
         return manifest_refusal(error, directory, as_json)
+    except SourceReadError:
+        raise
     except Exception as error:
         sys.stderr.write(f"fortis check: warning analysis could not read the input: {error}\n")
         return 2
@@ -810,9 +1073,8 @@ def target_main(cmd, path, args, as_json, fmt, no_check, warning_opts, test_opti
         pd = package_dir_of(path)
         if pd is not None:
             return package_file(pd, path, as_json, warnings, bool(warning_opts and warning_opts.strict), warning_opts)
-    src = open(path, encoding="utf-8").read()
-    source_lines = len(src.split("\n"))
-    src, di_recs, origins = elaborated(path, src)
+    src = read_source(path)
+    src, di_recs, origins, source_lines = elaborated(path, src)
     if cmd == "check" or not no_check:
         # a module whose elaboration failed is reported by the kit's findings alone (as fortisc does)
         import names
@@ -850,6 +1112,7 @@ def target_main(cmd, path, args, as_json, fmt, no_check, warning_opts, test_opti
             from interpreter.snapshots import Store
             it.snapshots = Store.for_file(path)          # snapshots/<file stem>.<name>.txt beside the file (X-860)
             if test_options and test_options.coverage: it.coverage_source_path = os.path.realpath(path)
+            program_starts()
             passed, failed = it.run_tests(test_options)
             print(summary_line(passed, failed, as_json, label))
             if test_options and test_options.coverage:
@@ -859,6 +1122,7 @@ def target_main(cmd, path, args, as_json, fmt, no_check, warning_opts, test_opti
                     return 2
             return 1 if failed else 0
         it.stream = sys.stdout                       # console lines as printed, kept when the run ends in a defect
+        program_starts()
         code = it.run_main(list(args))
     except FortisError as e:
         sys.stderr.write(f"dynamic check failed: {e}\n")
@@ -871,5 +1135,45 @@ def target_main(cmd, path, args, as_json, fmt, no_check, warning_opts, test_opti
     return code
 
 
+class Terminated(BaseException):
+    """SIGTERM, raised in the main thread as Python raises KeyboardInterrupt for SIGINT, so that a run's `finally`
+    blocks, the development root's removal among them (D-1298), run before the process ends (D-2109)."""
+
+
+def on_terminate(signum, frame):
+    raise Terminated()
+
+
+def die_of(signum: int) -> int:
+    """End as the signal would have ended the process, once the cleanup it would have skipped has run, and without a
+    traceback: the VM and native code die of it too, so a shell or `timeout` sees the same status on every backend."""
+    import signal
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError):
+            pass
+    if os.name == "posix":
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+    return 128 + signum
+
+
+def entry(argv) -> int:
+    import signal
+    try:
+        signal.signal(signal.SIGTERM, on_terminate)
+    except (ValueError, OSError):
+        pass
+    try:
+        return main(argv)
+    except KeyboardInterrupt:
+        return die_of(signal.SIGINT)
+    except Terminated:
+        return die_of(signal.SIGTERM)
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
+    sys.exit(entry(sys.argv[1:]))

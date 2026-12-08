@@ -1,0 +1,22 @@
+// execute: tagged 16 7 x|1|tagged 0 0 |2
+// requires: runtime
+// covers: LANG-11-09
+// 11.4 (D-1883): an argument given to an aspect's optional parameter (`n: Int? = null` given `16`, or `0x10`) is the
+// value, present, on every backend; a parameter left out takes its default.
+import fortis.host { Console }
+
+aspect tag(n: Int? = null, small: Int32? = null, label: String? = null) {
+  needs console: Console
+  before { console.print("tagged ${n ?? 0} ${small ?? 0} ${label ?? ""}") }
+}
+
+@tag(n: 0x10, small: 7, label: "x")
+func work(console: Console) Int => 1
+
+@tag()
+func rest(console: Console) Int => 2
+
+func main(console: Console) {
+  console.print("${work(console)}")
+  console.print("${rest(console)}")
+}

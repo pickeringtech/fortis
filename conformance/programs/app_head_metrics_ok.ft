@@ -1,0 +1,43 @@
+// accept
+// covers: PLAT-02-07
+// The head lists the schemas `/metrics` counts (X-930): each label of a listed schema has a finite domain (a Bool, a
+// payload-free enum, an integer refined to at most 64 values). A schema the head does not list may have any
+// Encodable field: its `record` writes an event and is never counted.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get }
+
+export enum Size derive Encodable {
+  Small
+  Large
+}
+
+observation OrderPlaced {
+  size: Size
+  express: Bool
+  shard: Int<1..64>
+}
+
+observation Searched {
+  term: String<scalars: 1..40>
+}
+
+export class Tally {
+  count: Int
+
+  @get("/hits")
+  export PublicApi func hit(self) Int {
+    record OrderPlaced(size: Size.Small, express: true, shard: 3)
+    record Searched(term: "nuts")
+    return self.count
+  }
+}
+
+application Counter {
+  state: Tally
+  routes: [Tally.hit]
+  metrics: [OrderPlaced]
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally(count: 0)) or fail
+}

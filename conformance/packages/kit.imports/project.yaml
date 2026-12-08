@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: kit.imports
+version: 1.0.0
+entry: app
+exports: [calls]
+dependencies:
+  fortis: "1.0"

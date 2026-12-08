@@ -1,0 +1,25 @@
+// reject: E-REF-002 (at the marked lines)
+// covers: LANG-06-02
+// D-1891 (X-1282): `Array.set` replaces in place and cannot fail, so its index needs the proof `a[i]` needs, in
+// [0, N) (LR 6.7).
+func index() Int => 5
+
+func called(a: editable Array[Int, 2]) {
+  a.set(index(), 7)  // reject: E-REF-002
+}
+
+func outside(a: editable Array[Int, 2]) {
+  a.set(2, 7)  // reject: E-REF-002
+}
+
+func upperOnly(a: editable Array[Int, 2], i: Int) {
+  if i < a.count() {
+    a.set(i, 7)  // reject: E-REF-002
+  }
+}
+
+func otherArray(a: editable Array[Int, 2], b: Array[Int, 4], i: Int) {
+  if 0 <= i && i < b.count() {
+    a.set(i, 7)  // reject: E-REF-002
+  }
+}

@@ -1,0 +1,52 @@
+// reject: E-OBL-003 (at the marked lines)
+// covers: LANG-10-02
+// D-2010 (X-1305): a generic class's own `T` is judged at each member as a generic function's own is, against the
+// class's `T: linear`: an associated call, written or inferred, a constructor expression (a temporary included) and a
+// function value that fix `T` at a linear type are refused where the member holds `T` by value (LR 6.12, 10.7).
+error Lost {
+  code: "demo.lost"
+}
+
+class Wiper[T] {
+  n: Int
+
+  func wipe(xs: editable List[T]) {
+    xs.clear()
+  }
+
+  func forget(x: owned T) {
+  }
+
+  func sweep(self, xs: editable List[T]) {
+    xs.clear()
+  }
+
+  func count(xs: List[T]) Int => xs.count()
+}
+
+func written(xs: editable List[Outcome[Int]]) {
+  Wiper[Outcome[Int]].wipe(editable xs)                   // reject: E-OBL-003
+}
+
+func inferred(xs: editable List[Outcome[Int]]) {
+  Wiper.wipe(editable xs)                                 // reject: E-OBL-003
+}
+
+func given(o: owned Outcome[Int]) {
+  Wiper[Outcome[Int]].forget(move o)                      // reject: E-OBL-003
+}
+
+func temporary(xs: editable List[Outcome[Int]]) {
+  Wiper[Outcome[Int]](n: 1).sweep(editable xs)            // reject: E-OBL-003
+}
+
+func value(xs: editable List[Outcome[Int]]) {
+  let f: fn(editable List[Outcome[Int]]) Void = Wiper.wipe // reject: E-OBL-003
+  f(editable xs)
+}
+
+func lending(xs: List[Outcome[Int]]) Int => Wiper[Outcome[Int]].count(xs)
+
+func plain(xs: editable List[Int]) {
+  Wiper.wipe(editable xs)
+}

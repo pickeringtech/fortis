@@ -1,0 +1,61 @@
+// execute: 233|101 769|233|233 769|101 803 769|7865 769|4370 4449 4523|54620|197|2325 2364|2891|plain plain|[] []|true true
+// requires: runtime
+// covers: LANG-06-06
+// v0.8 R3, LR 6.6: `Text.nfc` and `Text.nfd` are UAX #15's canonical normal forms over Unicode 15.1's tables, the
+// same scalars on the interpreter, the VM and native code. Each line prints the code points of a result in decimal,
+// because a composed and a decomposed text look alike. `é` (233) decomposes to `e` and the combining acute (101 769),
+// which compose back; marks are put in canonical order (the dot below, class 220, before the acute, 230), and the
+// acute still composes past a mark of a lower class only when the pair has a composite (here it has none). Hangul
+// syllables decompose and compose by the algorithm (54620 is 한). A singleton (the ANGSTROM SIGN, 8491) and a
+// composition exclusion (2392) never come back from their decompositions; two starters compose when they are
+// adjacent (2887 and 2878 to 2891). ASCII and the empty text are unchanged, and each form is idempotent.
+import fortis.host { Console }
+import fortis.text { Builder, Scalar, Text }
+
+// The text of the scalars with these code points.
+try func scalars(codes: ListView[Int]) String {
+  let mut out = Builder.create()
+  for code in codes {
+    out.appendScalar(code as Scalar or fail)
+  }
+  return out.finish()
+}
+
+// The code points of a text, in decimal, between spaces.
+try func codes(text: StringView) String {
+  let mut out = Builder.create()
+  for i in 0..<text.scalarCount() {
+    if i > 0 {
+      out.append(" ")
+    }
+    let s = text.scalarAt(i) or fail
+    out.append("${s as Int}")
+  }
+  return out.finish()
+}
+
+recovers func main(console: Console) {
+  let composed = scalars(List.of(233)) or recover ""
+  let decomposed = scalars(List.of(101, 769)) or recover ""
+  console.print(codes(Text.nfc(composed)) or recover "?")
+  console.print(codes(Text.nfd(composed)) or recover "?")
+  console.print(codes(Text.nfc(decomposed)) or recover "?")
+  let twice = scalars(List.of(233, 769)) or recover ""
+  console.print(codes(Text.nfc(twice)) or recover "?")
+  let marks = scalars(List.of(101, 769, 803)) or recover ""
+  console.print(codes(Text.nfd(marks)) or recover "?")
+  console.print(codes(Text.nfc(marks)) or recover "?")
+  let syllable = scalars(List.of(54620)) or recover ""
+  console.print(codes(Text.nfd(syllable)) or recover "?")
+  console.print(codes(Text.nfc(Text.nfd(syllable))) or recover "?")
+  let angstrom = scalars(List.of(8491)) or recover ""
+  console.print(codes(Text.nfc(angstrom)) or recover "?")
+  let excluded = scalars(List.of(2392)) or recover ""
+  console.print(codes(Text.nfc(excluded)) or recover "?")
+  let starters = scalars(List.of(2887, 2878)) or recover ""
+  console.print(codes(Text.nfc(starters)) or recover "?")
+  console.print("${Text.nfc("plain")} ${Text.nfd("plain")}")
+  console.print("[${Text.nfc("")}] [${Text.nfd("")}]")
+  let mixed = scalars(List.of(65, 778, 803, 54620, 8491, 115)) or recover ""
+  console.print("${Text.nfc(Text.nfc(mixed)) == Text.nfc(mixed)} ${Text.nfd(Text.nfd(mixed)) == Text.nfd(mixed)}")
+}

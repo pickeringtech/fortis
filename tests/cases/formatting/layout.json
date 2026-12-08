@@ -298,5 +298,15 @@
     "name": "lr3_2_gap_or",
     "input": "func\tf( )Bool=>true||false\n",
     "expect": "func f() Bool => true || false\n"
+  },
+  {
+    "name": "lr16_application_entries",
+    "input": "application Orders {\n    state :OrderBook\n  routes:[ OrderBook.getOrder ,operations ]\n}\n",
+    "expect": "application Orders {\n  state: OrderBook\n  routes: [OrderBook.getOrder, operations]\n}\n"
+  },
+  {
+    "name": "lr13_observation_without_required",
+    "input": "observation OrderPlaced {\n    large :Bool\n}\n",
+    "expect": "observation OrderPlaced {\n  large: Bool\n}\n"
   }
 ]

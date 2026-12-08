@@ -370,6 +370,21 @@ impl<V> OMap<V> {
 
 
 /// Qualify only nominal names that denote distinct declarations in this diagnostic (D-665).
+/// A record's text with each integer type argument shown as its integer (`FixedList[Int, #2]` reads
+/// `FixedList[Int, 2]`; D-1668): a `#` before a digit at the start, after `[`, `(`, `,` or a space. `show()` keeps the
+/// `#`, which the runtime's facts are keyed by. checker/types.py's `shown_capacities`.
+pub fn shown_capacities(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    for (i, c) in chars.iter().enumerate() {
+        if *c == '#' && chars.get(i + 1).is_some_and(|n| n.is_ascii_digit()) && (i == 0 || "[(, ".contains(chars[i - 1])) {
+            continue;
+        }
+        out.push(*c);
+    }
+    out
+}
+
 pub fn diagnostic_types(types: &[&Type]) -> Vec<String> {
     use std::collections::{BTreeMap, BTreeSet};
     fn map(t: &Type, f: &mut impl FnMut(&mut NamedT)) -> Type {

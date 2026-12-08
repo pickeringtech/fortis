@@ -3,9 +3,9 @@ import support
 import unittest
 import libref
 class AttachedExamples(unittest.TestCase):
-    def test_unshipped_library_keeps_the_current_release_preview(self):
+    def test_shipped_runtime_inventory_has_no_preview(self):
         for render in (libref.agent_page, libref.guide_page):
-            self.assertIn('Preview: the remaining core runtime inventory (LR 15) arrives in v0.8.', render([]))
+            self.assertNotIn('Preview:', render([]))
 
     def test_examples_on_both_pages(self):
         d = dict(name="answer", head="func answer() Int", declaration="func", doc="An answer.", examples='examples { test "answer" { expect answer() == 42 } }', _claims=[], _effects=[])

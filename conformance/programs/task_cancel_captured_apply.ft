@@ -1,0 +1,31 @@
+// execute: -1 4
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// execute-trace: launch work#1 on blocking|launch bad#2|suspend main|start work#1|checkpoint work#1|start bad#2|complete bad#2|resume main|join bad#2|loans-end|cancel work#1|suspend main|resume work#1|cancelled work#1|loans-end|defer|loans-end|defer|loans-end|defer|loans-end|defer|complete work#1|resume main|join work#1
+// D-1611: pool work hands a captured closure to a function that calls its parameter.
+import fortis.host { Console }
+error Broken {
+  code: "stream.stop"
+}
+func recursive(n: Int, count: Shared[AtomicInt]) Int {
+  defer { discard count.fetchAdd(1) }
+  if n > 0 { return recursive(n - 1, count) }
+  loop { checkpoint() }
+}
+func apply(f: owned fn once() Int) Int { return move f() }
+async try func bad() Int { fail Broken() }
+async try func run(count: Shared[AtomicInt]) Int {
+  let ownedCount = count.retain()
+  let f = fn once[move ownedCount]() Int => recursive(3, ownedCount)
+  scope tasks {
+    let work = tasks.launchBlocking(fn once[move f]() Int => apply(move f))
+    let b = tasks.launch(bad())
+    let n = await b or fail
+    return await work
+  }
+}
+async recovers func main(console: Console) {
+  let count = Shared.create(AtomicInt.create(0))
+  let n = await run(count) or recover -1
+  console.print("${n} ${count.load()}")
+}

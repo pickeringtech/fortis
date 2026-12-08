@@ -1,0 +1,441 @@
+[
+  {
+    "name": "compare_29_digits",
+    "input": {
+      "op": "compare",
+      "args": [
+        "79228162514264337593543950330",
+        "79228162514264337593543950331"
+      ]
+    },
+    "expect": "Less"
+  },
+  {
+    "name": "compare_29_digits_scaled",
+    "input": {
+      "op": "compare",
+      "args": [
+        "7922816251426433759354395033.0",
+        "7922816251426433759354395033"
+      ]
+    },
+    "expect": "Equal"
+  },
+  {
+    "name": "compare_negative_29_digits",
+    "input": {
+      "op": "compare",
+      "args": [
+        "-79228162514264337593543950331",
+        "-79228162514264337593543950330"
+      ]
+    },
+    "expect": "Less"
+  },
+  {
+    "name": "compare_scale_28",
+    "input": {
+      "op": "compare",
+      "args": [
+        "0.0000000000000000000000000001",
+        "0"
+      ]
+    },
+    "expect": "Greater"
+  },
+  {
+    "name": "compare_signed_zero",
+    "input": {
+      "op": "compare",
+      "args": [
+        "-0.00",
+        "0"
+      ]
+    },
+    "expect": "Equal"
+  },
+  {
+    "name": "round_max_scale_0",
+    "input": {
+      "op": "round",
+      "args": [
+        "79228162514264337593543950335",
+        "0",
+        "HalfEven"
+      ]
+    },
+    "expect": "79228162514264337593543950335"
+  },
+  {
+    "name": "round_max_scale_1",
+    "input": {
+      "op": "round",
+      "args": [
+        "79228162514264337593543950335",
+        "1",
+        "HalfEven"
+      ]
+    },
+    "expect": {
+      "code": "numeric.overflow"
+    }
+  },
+  {
+    "name": "round_29_digits_half_up",
+    "input": {
+      "op": "round",
+      "args": [
+        "7922816251426433759354395033.5",
+        "0",
+        "HalfEven"
+      ]
+    },
+    "expect": "7922816251426433759354395034"
+  },
+  {
+    "name": "round_29_digits_half_even",
+    "input": {
+      "op": "round",
+      "args": [
+        "7922816251426433759354395032.5",
+        "0",
+        "HalfEven"
+      ]
+    },
+    "expect": "7922816251426433759354395032"
+  },
+  {
+    "name": "round_away_from_zero",
+    "input": {
+      "op": "round",
+      "args": [
+        "-1.25",
+        "1",
+        "AwayFromZero"
+      ]
+    },
+    "expect": "-1.3"
+  },
+  {
+    "name": "round_toward_zero",
+    "input": {
+      "op": "round",
+      "args": [
+        "-1.29",
+        "1",
+        "TowardZero"
+      ]
+    },
+    "expect": "-1.2"
+  },
+  {
+    "name": "round_half_away",
+    "input": {
+      "op": "round",
+      "args": [
+        "2.345",
+        "2",
+        "HalfAwayFromZero"
+      ]
+    },
+    "expect": "2.35"
+  },
+  {
+    "name": "round_negative_max_away",
+    "input": {
+      "op": "round",
+      "args": [
+        "-79228162514264337593543950335",
+        "0",
+        "AwayFromZero"
+      ]
+    },
+    "expect": "-79228162514264337593543950335"
+  },
+  {
+    "name": "add_29_digits",
+    "input": {
+      "op": "add",
+      "args": [
+        "79228162514264337593543950334",
+        "1"
+      ]
+    },
+    "expect": "79228162514264337593543950335"
+  },
+  {
+    "name": "add_overflow",
+    "input": {
+      "op": "add",
+      "args": [
+        "79228162514264337593543950335",
+        "1"
+      ]
+    },
+    "expect": {
+      "code": "numeric.overflow"
+    }
+  },
+  {
+    "name": "add_rescaled",
+    "input": {
+      "op": "add",
+      "args": [
+        "7922816251426433759354395033.5",
+        "0.01"
+      ]
+    },
+    "expect": "7922816251426433759354395033.5"
+  },
+  {
+    "name": "sub_29_digits",
+    "input": {
+      "op": "sub",
+      "args": [
+        "79228162514264337593543950331",
+        "79228162514264337593543950330"
+      ]
+    },
+    "expect": "1"
+  },
+  {
+    "name": "sub_negative_overflow",
+    "input": {
+      "op": "sub",
+      "args": [
+        "-79228162514264337593543950335",
+        "1"
+      ]
+    },
+    "expect": {
+      "code": "numeric.overflow"
+    }
+  },
+  {
+    "name": "mul_rounded",
+    "input": {
+      "op": "mul",
+      "args": [
+        "1.6250000000000000000000000001",
+        "1.6251923076923076923076923077"
+      ]
+    },
+    "expect": "2.6409375000000000000000000002"
+  },
+  {
+    "name": "mul_max",
+    "input": {
+      "op": "mul",
+      "args": [
+        "79228162514264337593543950335",
+        "1"
+      ]
+    },
+    "expect": "79228162514264337593543950335"
+  },
+  {
+    "name": "mul_overflow",
+    "input": {
+      "op": "mul",
+      "args": [
+        "79228162514264337593543950335",
+        "1.1"
+      ]
+    },
+    "expect": {
+      "code": "numeric.overflow"
+    }
+  },
+  {
+    "name": "div_third",
+    "input": {
+      "op": "div",
+      "args": [
+        "1",
+        "3"
+      ]
+    },
+    "expect": "0.3333333333333333333333333333"
+  },
+  {
+    "name": "div_two_thirds",
+    "input": {
+      "op": "div",
+      "args": [
+        "2",
+        "3"
+      ]
+    },
+    "expect": "0.6666666666666666666666666667"
+  },
+  {
+    "name": "div_29_digits",
+    "input": {
+      "op": "div",
+      "args": [
+        "79228162514264337593543950335",
+        "79228162514264337593543950334"
+      ]
+    },
+    "expect": "1.0000000000000000000000000000"
+  },
+  {
+    "name": "div_zero",
+    "input": {
+      "op": "div",
+      "args": [
+        "1",
+        "0"
+      ]
+    },
+    "expect": {
+      "code": "numeric.divide_by_zero"
+    }
+  },
+  {
+    "name": "rem_29_digits",
+    "input": {
+      "op": "rem",
+      "args": [
+        "79228162514264337593543950335",
+        "2"
+      ]
+    },
+    "expect": "1"
+  },
+  {
+    "name": "rem_negative",
+    "input": {
+      "op": "rem",
+      "args": [
+        "-7.5",
+        "2"
+      ]
+    },
+    "expect": "-1.5"
+  },
+  {
+    "name": "rem_29_digits_scaled",
+    "input": {
+      "op": "rem",
+      "args": [
+        "7922816251426433759354395033.5",
+        "0.3"
+      ]
+    },
+    "expect": "0.0"
+  },
+  {
+    "name": "rem_zero",
+    "input": {
+      "op": "rem",
+      "args": [
+        "1",
+        "0.0"
+      ]
+    },
+    "expect": {
+      "code": "numeric.divide_by_zero"
+    }
+  },
+  {
+    "name": "from_float_huge",
+    "input": {
+      "op": "fromFloat",
+      "args": [
+        "1e308",
+        "0",
+        "HalfEven"
+      ]
+    },
+    "expect": {
+      "code": "numeric.overflow"
+    }
+  },
+  {
+    "name": "from_float_too_wide",
+    "input": {
+      "op": "fromFloat",
+      "args": [
+        "1e29",
+        "0",
+        "HalfEven"
+      ]
+    },
+    "expect": {
+      "code": "numeric.overflow"
+    }
+  },
+  {
+    "name": "from_float_wide",
+    "input": {
+      "op": "fromFloat",
+      "args": [
+        "1e28",
+        "0",
+        "HalfEven"
+      ]
+    },
+    "expect": "10000000000000000000000000000"
+  },
+  {
+    "name": "from_float_shortest_digits",
+    "input": {
+      "op": "fromFloat",
+      "args": [
+        "2.675",
+        "2",
+        "HalfEven"
+      ]
+    },
+    "expect": "2.68"
+  },
+  {
+    "name": "from_float_tenth",
+    "input": {
+      "op": "fromFloat",
+      "args": [
+        "0.1",
+        "20",
+        "HalfEven"
+      ]
+    },
+    "expect": "0.10000000000000000000"
+  },
+  {
+    "name": "from_float_negative_zero",
+    "input": {
+      "op": "fromFloat",
+      "args": [
+        "-0.0",
+        "2",
+        "HalfEven"
+      ]
+    },
+    "expect": "0.00"
+  },
+  {
+    "name": "from_float_subnormal",
+    "input": {
+      "op": "fromFloat",
+      "args": [
+        "5e-324",
+        "28",
+        "HalfEven"
+      ]
+    },
+    "expect": "0.0000000000000000000000000000"
+  },
+  {
+    "name": "from_float_negative",
+    "input": {
+      "op": "fromFloat",
+      "args": [
+        "-1234.5678",
+        "2",
+        "AwayFromZero"
+      ]
+    },
+    "expect": "-1234.57"
+  }
+]

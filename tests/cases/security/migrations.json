@@ -1,0 +1,117 @@
+[
+  {
+    "name": "trigger_fires_later",
+    "input": "CREATE TABLE t(a);\nCREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM fortis_migrations; END;\n",
+    "expect": false
+  },
+  {
+    "name": "harmless_trigger",
+    "input": "CREATE TABLE t(a); CREATE TABLE audit(a); CREATE TRIGGER tr AFTER INSERT ON t BEGIN INSERT INTO audit VALUES(new.a); END;",
+    "expect": true
+  },
+  {
+    "name": "quoted_trigger",
+    "input": "CREATE TABLE t(a); CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM \"FoRtIs_MiGrAtIoNs\"; END;",
+    "expect": false
+  },
+  {
+    "name": "session_trigger",
+    "input": "CREATE TABLE t(a); CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM [FORTIS_SESSIONS]; END;",
+    "expect": false
+  },
+  {
+    "name": "ledger_view",
+    "input": "CREATE VIEW v AS SELECT * FROM `FORTIS_MIGRATIONS`;",
+    "expect": false
+  },
+  {
+    "name": "session_view",
+    "input": "CREATE VIEW v AS SELECT * FROM fortis_sessions;",
+    "expect": false
+  },
+  {
+    "name": "temp_trigger",
+    "input": "CREATE TABLE t(a); CREATE TEMP TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM fortis_migrations; END;",
+    "expect": false
+  },
+  {
+    "name": "temp_view",
+    "input": "CREATE TEMP VIEW v AS SELECT * FROM fortis_sessions;",
+    "expect": false
+  },
+  {
+    "name": "harmless_view",
+    "input": "CREATE TABLE t(a); CREATE VIEW v AS SELECT * FROM t;",
+    "expect": true
+  },
+  {
+    "name": "ledger_named_column",
+    "input": "CREATE TABLE t(fortis_migrations INTEGER); INSERT INTO t VALUES(1); UPDATE t SET fortis_migrations = 2;",
+    "expect": true
+  },
+  {
+    "name": "ledger_named_index",
+    "input": "CREATE TABLE t(a); CREATE TEMP TABLE app(a); CREATE INDEX fortis_migrations ON app(a); REINDEX fortis_migrations; DROP INDEX fortis_migrations;",
+    "expect": true
+  },
+  {
+    "name": "tail_nbsp",
+    "input": "CREATE TABLE t(a INTEGER); ",
+    "expect": false
+  },
+  {
+    "name": "tail_vt",
+    "input": "CREATE TABLE t(a INTEGER);\u000b",
+    "expect": false
+  },
+  {
+    "name": "tail_nel",
+    "input": "CREATE TABLE t(a INTEGER);",
+    "expect": false
+  },
+  {
+    "name": "tail_ideographic_space",
+    "input": "CREATE TABLE t(a INTEGER);　",
+    "expect": false
+  },
+  {
+    "name": "tail_em_space",
+    "input": "CREATE TABLE t(a INTEGER); ",
+    "expect": false
+  },
+  {
+    "name": "tail_ff",
+    "input": "CREATE TABLE t(a INTEGER);\f",
+    "expect": true
+  },
+  {
+    "name": "tail_space",
+    "input": "CREATE TABLE t(a INTEGER); ",
+    "expect": true
+  },
+  {
+    "name": "tail_tab",
+    "input": "CREATE TABLE t(a INTEGER);\t",
+    "expect": true
+  },
+  {
+    "name": "tail_lf",
+    "input": "CREATE TABLE t(a INTEGER);\n",
+    "expect": true
+  },
+  {
+    "name": "tail_cr",
+    "input": "CREATE TABLE t(a INTEGER);\r",
+    "expect": true
+  },
+  {
+    "name": "tail_line_comment",
+    "input": "CREATE TABLE t(a INTEGER);-- trailing comment",
+    "expect": true
+  },
+  {
+    "name": "tail_block_comment",
+    "input": "CREATE TABLE t(a INTEGER);/* trailing comment */",
+    "expect": true
+  }
+]

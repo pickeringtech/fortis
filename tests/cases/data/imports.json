@@ -1,0 +1,225 @@
+[
+  {
+    "name": "nested_nominal",
+    "input": {
+      "files": {
+        "types": "export type Inner = Int\nexport type Outer = Inner\nexport type Wrong = Int\nexport const initial: Outer = Outer(Inner(3))\n"
+      },
+      "source": "import fortis.data\nimport shop.types { Inner, Outer }\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Outer = Outer(Inner(3))\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nested_nominal_wrong_inner",
+    "input": {
+      "files": {
+        "types": "export type Inner = Int\nexport type Outer = Inner\nexport type Wrong = Int\nexport const initial: Outer = Outer(Inner(3))\n"
+      },
+      "source": "import fortis.data\nimport shop.types { Inner, Outer, Wrong }\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Outer = Outer(Wrong(3))\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "nested_nominal_wrong_raw",
+    "input": {
+      "files": {
+        "types": "export type Inner = Int\nexport type Outer = Inner\nexport type Wrong = Int\nexport const initial: Outer = Outer(Inner(3))\n"
+      },
+      "source": "import fortis.data\nimport shop.types { Inner, Outer }\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Outer = Outer(3)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "nested_nominal_alias",
+    "input": {
+      "files": {
+        "types": "export type Inner = Int\nexport type Outer = Inner\nexport type Wrong = Int\nexport const initial: Outer = Outer(Inner(3))\n"
+      },
+      "source": "import fortis.data\nimport shop.types { Inner, Outer }\nimport shop.types as types\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Outer = types.Outer(Inner(3))\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nested_nominal_constant",
+    "input": {
+      "files": {
+        "types": "export type Inner = Int\nexport type Outer = Inner\nexport type Wrong = Int\nexport const initial: Outer = Outer(Inner(3))\n"
+      },
+      "source": "import fortis.data\nimport shop.types { Inner, Outer, initial }\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Outer = initial\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nested_nominal_constant_hidden_inner",
+    "input": {
+      "files": {
+        "types": "export type Inner = Int\nexport type Outer = Inner\nexport type Wrong = Int\nexport const initial: Outer = Outer(Inner(3))\n"
+      },
+      "source": "import fortis.data\nimport shop.types { Outer, initial }\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Outer = initial\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nested_nominal_constant_shadowed_inner",
+    "input": {
+      "files": {
+        "types": "export type Inner = Int\nexport type Outer = Inner\nexport type Wrong = Int\nexport const initial: Outer = Outer(Inner(3))\n"
+      },
+      "source": "import fortis.data\nimport shop.types { Outer, initial }\ntype Inner = String\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Outer = initial\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nested_nominal_constant_wrong_hidden_identity",
+    "input": {
+      "files": {
+        "types": "export type Inner = Int\nexport type Outer = Inner\nexport type Wrong = Int\nexport const initial: Outer = Outer(Inner(3))\n",
+        "other": "export type Inner = Int\nexport const initial: Inner = Inner(3)\n"
+      },
+      "source": "import fortis.data\nimport shop.types { Outer }\nimport shop.other { initial }\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Outer = Outer(initial)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "signed_overflow",
+    "input": {
+      "files": {},
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.Int8<0..128>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "unsigned_negative",
+    "input": {
+      "files": {},
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.UInt8<-1..10>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "string_negative",
+    "input": {
+      "files": {},
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.String<scalars: -1..8>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "string_wrong_measure",
+    "input": {
+      "files": {},
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.String<1..8>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "integer_wrong_measure",
+    "input": {
+      "files": {},
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.Int<scalars: 1..8>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "float_range",
+    "input": {
+      "files": {},
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.Float<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "bool_range",
+    "input": {
+      "files": {},
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.Bool<0..1>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "qualified_nominal_not_scalar",
+    "input": {
+      "files": {
+        "types": "export type Id = Int\n"
+      },
+      "source": "import fortis.prelude as p\nimport shop.types as types\nmodel Item { table: \"items\"\nkey id: Int\nvalue: types.Id<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "shadowed_scalar_not_builtin",
+    "input": {
+      "files": {},
+      "source": "import fortis.prelude as p\nclass Int {}\nmodel Item { table: \"items\"\nkey id: p.Int\nvalue: Int<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "qualified_prelude_despite_shadow",
+    "input": {
+      "files": {},
+      "source": "import fortis.prelude as p\nclass Int8 {}\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.Int8<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

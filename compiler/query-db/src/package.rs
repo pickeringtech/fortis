@@ -7,8 +7,9 @@
 //!   module, and a signature edit reruns the passes that name the declaration.
 //! - **Dirty propagation.** Every memo knows its dependents. Setting a source marks everything that can reach it as
 //!   possibly stale; a request verifies only those, and trusts the rest.
-//! - **Collection.** `Package` and every `Module(f)` are roots; a memo no other memo depends on is dropped, so the
-//!   live memos are those the roots reach.
+//! - **Collection.** `Package` is the root; a memo no other memo depends on is dropped, so the live memos are those
+//!   the root reaches. (`Module(f)` was a root too, which kept the modules' memos live after a package resolver error
+//!   stopped the check before them, where a fresh database has none: v0.9 R1.)
 //! - **The checker context.** A request builds one `Session` over the package's `Libraries`; each module whose queries
 //!   run gets one checker after `load` and `check`, and each unit's run starts a fresh `Typer` from a clone of it.
 //!
@@ -21,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use fortis_diag::paths::shown;
 use fortis_diag::{Json, Record};
 use fortis_names::resolve::{rel, PackageSet};
 use fortis_names::sha256::sha256;
@@ -121,8 +123,10 @@ impl K {
         }
     }
 
+    /// The one root: a module's records are live while the package's read them, and are collected when the
+    /// package resolver's errors stop the check before the modules (a fresh database never computes them then).
     fn is_root(&self) -> bool {
-        matches!(self, K::Package | K::Module(_))
+        matches!(self, K::Package)
     }
 }
 
@@ -171,13 +175,28 @@ pub struct Iface {
     pub labels: BTreeMap<String, String>,
     pub skeleton: String,
     pub skeleton_idents: Vec<String>,
+    /// the `application` head's route checks, which come after every unit's records (D-1167)
+    pub routes: Vec<Record>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct UnitV {
     pub records: Vec<Record>,
     pub produced: BTreeMap<String, Summary>,
     pub requested: BTreeSet<String>,
+    /// the final pass's reading of the names the resolver defers to the typer (`Typer::bare_variant_uses`,
+    /// `compared_variants` and `class_pattern_uses`; D-905, D-917, D-855); empty for a first pass
+    pub bare: BTreeMap<(usize, usize), (String, String)>,
+    pub compared: BTreeSet<(usize, usize)>,
+    pub classes: BTreeSet<(usize, usize)>,
+}
+
+/// A module's name resolution as the batch check finishes it, after the typer: its records, and the unused-import
+/// lints it publishes (`check` appends them after every record when no record is an error; LANG-04-03).
+#[derive(Clone, Debug)]
+pub struct NamesV {
+    pub records: Vec<Record>,
+    pub lints: Vec<Record>,
 }
 
 #[derive(Clone, Debug)]
@@ -199,6 +218,7 @@ pub enum V {
     Interface(Rc<Iface>),
     Unit(Rc<UnitV>),
     Summary(Option<Rc<Summary>>),
+    Names(Rc<NamesV>),
 }
 
 fn records_json(r: &[Record]) -> Json {
@@ -207,6 +227,19 @@ fn records_json(r: &[Record]) -> Json {
 
 fn strs(v: &[String]) -> Json {
     Json::strs(v.to_vec())
+}
+
+fn positions(v: &BTreeSet<(usize, usize)>) -> Json {
+    Json::Arr(v.iter().map(|(l, c)| Json::Arr(vec![Json::Int(*l as i64), Json::Int(*c as i64)])).collect())
+}
+
+/// The bare names the resolver deferred to the typer take the place in its records that they would have had
+/// undeferred (fortis_types::check's `in_source_order`, which the batch check applies).
+fn in_source_order(records: &mut Vec<Record>, deferred: Vec<Record>) {
+    for r in deferred {
+        let at = records.iter().rposition(|x| (x.line, x.column) <= (r.line, r.column)).map_or(0, |i| i + 1);
+        records.insert(at, r);
+    }
 }
 
 impl V {
@@ -260,12 +293,17 @@ impl V {
                 ("labels", Json::Obj(i.labels.iter().map(|(k, v)| (k.clone(), Json::str(v))).collect())),
                 ("skeleton", Json::str(&i.skeleton)),
                 ("skeleton_idents", strs(&i.skeleton_idents)),
+                ("routes", records_json(&i.routes)),
             ]),
             V::Unit(u) => Json::obj([
                 ("records", records_json(&u.records)),
                 ("produced", Json::Obj(u.produced.iter().map(|(k, s)| (k.clone(), inc::summary_json(s))).collect())),
                 ("requested", Json::strs(u.requested.iter().cloned().collect::<Vec<String>>())),
+                ("bare", Json::Arr(u.bare.iter().map(|((l, c), (m, e))| Json::Arr(vec![Json::Int(*l as i64), Json::Int(*c as i64), Json::str(m), Json::str(e)])).collect())),
+                ("compared", positions(&u.compared)),
+                ("classes", positions(&u.classes)),
             ]),
+            V::Names(n) => Json::obj([("records", records_json(&n.records)), ("lints", records_json(&n.lints))]),
             V::Summary(s) => s.as_ref().map_or(Json::Null, |x| inc::summary_json(x)),
         };
         j.to_line()
@@ -293,10 +331,48 @@ struct Mod {
     key: String,
     path: String,
     file: PathBuf,
+    /// the file as records name it: relative to the repository inside the toolchain's checkout
     rel: String,
+    /// the file as the package set names it, and as the batch check names it to the module's checker and resolver;
+    /// the kits find a module's elaboration by this name (fortis-di `key`), and each module's own records are renamed
+    /// from it to `rel` (fortis_types::check's `check_tree_with`)
+    shown: String,
     text: Rc<String>,
     fp: Fp,
     parsed: Option<Arc<Parsed>>,
+    /// the parse's facts that decide how a request runs: the mixins the module exports, and whether it declares a
+    /// constant
+    facts: ParseFacts,
+    /// a checker has typed this parse, and may have left facts in it (`refresh_typed`)
+    typed: Cell<bool>,
+    /// the fingerprint of the text the parse was made from, as the kits elaborated it: the `Source` input's own,
+    /// since another module's text can change it (D-1700)
+    elab: Fp,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ParseFacts {
+    mixins: Vec<String>,
+    consts: bool,
+}
+
+/// The fingerprint of a module's text as the kits elaborate it within the set (its own text's, when they cannot).
+fn elaborated_fp(ps: &PackageSet, file: &Path, text: &str) -> Fp {
+    if !crate::db::kit_relevant(text) {
+        return fp(text.as_bytes());
+    }
+    let src = fortis_di::models::with_packages(crate::db::model_packages(ps), || fortis_di::source_text(file, text.to_string()));
+    fp(src.as_bytes())
+}
+
+fn parse_facts(parsed: Option<&Arc<Parsed>>) -> ParseFacts {
+    let Some(p) = parsed else { return ParseFacts::default() };
+    let decls = fortis_syntax::view::declarations(N::new(&p.root, &p.toks));
+    ParseFacts {
+        mixins: decls.iter().filter(|d| d.kind == "mixin" && d.exported).filter_map(|d| d.name.clone()).collect(),
+        // a module constant, or an associated constant of a class or an enum: both are seeded (D-54.4, X-1317)
+        consts: decls.iter().any(|d| d.kind == "const" || ((d.kind == "class" || d.kind == "enum") && d.node.find("constDecl").is_some())),
+    }
 }
 
 /// A module's checker after `load` and `check`, for one request.
@@ -359,6 +435,8 @@ pub struct Pkg {
     /// the module key of the program's entry module (the manifest's `entry`, 4.6), whose `main` alone creates the
     /// capabilities (11.6); the manifest is read once, when the package is opened
     program_entry: Option<String>,
+    /// a request pinned a closure field (8.4): from then on every request is the batch check's (D-1699)
+    pinned: Cell<bool>,
 }
 
 /// Keep a table at the room its length needs, so its memory is a function of its contents (X-141). `grew` says
@@ -457,6 +535,7 @@ fn read_status(field: &str) -> u64 {
         .unwrap_or(0)
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 #[repr(C)]
 struct Mallinfo2 {
     arena: usize,
@@ -471,6 +550,7 @@ struct Mallinfo2 {
     keepcost: usize,
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 extern "C" {
     fn mallinfo2() -> Mallinfo2;
 }
@@ -478,10 +558,15 @@ extern "C" {
 /// The bytes the allocator has handed out and not had back (glibc's `mallinfo2`: allocated chunks plus mapped
 /// blocks): the retained-allocation count of the soak's growth check (design 7, G2).
 pub fn heap() -> u64 {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
     // SAFETY: mallinfo2 takes no arguments, returns a plain struct by value and is safe to call at any time.
     let m = unsafe { mallinfo2() };
     let _ = (m.arena, m.ordblks, m.smblks, m.hblks, m.usmblks, m.fsmblks, m.fordblks, m.keepcost);
     (m.uordblks + m.hblkhd) as u64
+    }
+    #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+    { 0 }
 }
 
 /// The resident set and its high-water mark, in KiB.
@@ -492,8 +577,8 @@ pub fn rss() -> (u64, u64) {
 impl Pkg {
     /// Open the package at `dir`: its manifest, its modules as they are on disk.
     pub fn open(dir: &Path) -> Result<Pkg, String> {
-        let search = dir.parent().unwrap_or(Path::new("."));
-        let ps = PackageSet::load(dir, search).map_err(|e| e.0)?;
+        let search = crate::db::search_dir(dir);
+        let ps = PackageSet::load(dir, &search).map_err(|e| e.0)?;
         let declared: Vec<String> = ps.packages[0].1.dependencies.iter().filter(|(d, _)| !fortis_names::compat::is_standard(d)).map(|(d, _)| d.clone()).collect();
         if ps.packages.len() != 1 || !declared.is_empty() {
             return Err(format!("the daemon checks a package with no package dependencies (SP-12 design 13); this one declares {}", declared.join(", ")));
@@ -504,22 +589,22 @@ impl Pkg {
         let mut mods = Vec::new();
         let mut by_key = HashMap::new();
         for (mpath, m) in &p.modules {
-            let text = std::fs::read_to_string(&m.file).map_err(|e| format!("{}: {e}", m.file.display()))?;
+            let text = std::fs::read_to_string(&m.file).map_err(|e| format!("{}: {e}", shown(&m.file)))?;
             if fortis_di::scan::uses_di(&text) {
-                return Err(format!("{}: the Dependency injection kit is outside the daemon's scope (SP-12 design 13)", m.file.display()));
+                return Err(format!("{}: the Dependency injection kit is outside the daemon's scope (SP-12 design 13)", shown(&m.file)));
             }
             let key = format!("{}.{}", p.name, mpath);
             by_key.insert(key.clone(), mods.len() as F);
             if let Some(p) = &m.parsed {
                 settle_holes(p);
             }
-            mods.push(Mod { key, path: mpath.clone(), file: m.file.clone(), rel: rel(&m.file), fp: fp(text.as_bytes()), text: Rc::new(text), parsed: m.parsed.clone() });
+            mods.push(Mod { key, path: mpath.clone(), file: m.file.clone(), rel: rel(&m.file), shown: shown(&m.file), fp: fp(text.as_bytes()), elab: elaborated_fp(&ps, &m.file, &text), text: Rc::new(text), facts: parse_facts(m.parsed.as_ref()), parsed: m.parsed.clone(), typed: Cell::new(false) });
         }
         let mut lib = Library::new();
         lib.note_test_modules(p);
         for m in &mods {
             if let Some(parsed) = &m.parsed {
-                lib.modules.insert(m.key.clone(), Arc::new(LibraryModule::new(&m.file.display().to_string(), &identity, parsed.clone(), Some(0))));
+                lib.modules.insert(m.key.clone(), Arc::new(LibraryModule::new(&shown(&m.file), &identity, parsed.clone(), Some(0))));
             }
         }
         // the root module is also known by the package's name, to the libraries and to import resolution
@@ -559,6 +644,7 @@ impl Pkg {
             changed: Cell::new(0),
             strs: RefCell::new(HashSet::new()),
             program_entry,
+            pinned: Cell::new(false),
         };
         pkg.graph = (0..pkg.mods.len() as F).map(|f| pkg.imports_of(f)).collect();
         pkg.replan();
@@ -742,7 +828,7 @@ impl Pkg {
     }
 
     pub fn module_file(&self, f: F) -> String {
-        self.mods[f as usize].file.strip_prefix(&self.dir).map(|p| p.display().to_string()).unwrap_or_default()
+        self.mods[f as usize].file.strip_prefix(&self.dir).map(|p| shown(&p)).unwrap_or_default()
     }
 
     /// Set a module's text: parse it, and mark everything that can reach it possibly stale. A text that uses the
@@ -756,7 +842,13 @@ impl Pkg {
         if nfp == self.mods[f as usize].fp {
             return Ok(());
         }
-        let parsed = fortis_syntax::parse_module_located(&text);
+        let relevant = crate::db::kit_relevant(&text) || crate::db::kit_relevant(&self.mods[f as usize].text);
+        // read as the package set's load reads a module: elaborated by the kits (models, `application` heads)
+        let parsed = {
+            let ps = self.ps.borrow();
+            let include = ps.packages[0].1.include_tests;
+            crate::db::parse_in_set(&ps, &self.mods[f as usize].file, &text, include)
+        };
         let m = &mut self.mods[f as usize];
         let old = std::mem::replace(&mut m.text, Rc::new(text));
         if fault("leak-text") {
@@ -772,6 +864,51 @@ impl Pkg {
             crate::alloc::leak_uncounted(16 << 10);
         }
         m.fp = nfp;
+        self.install(f, parsed);
+        self.mark(K::Source(f));
+        self.regraph(f);
+        // a module the kits read changes what they give the others they elaborate (D-1700)
+        if relevant {
+            for g in 0..self.mods.len() as F {
+                if g != f && crate::db::kit_relevant(&self.mods[g as usize].text) {
+                    self.reread(g);
+                }
+            }
+        }
+        self.refresh_typed();
+        Ok(())
+    }
+
+    /// A module's imports again after its parse changed, and the cycle plans if they moved.
+    fn regraph(&mut self, f: F) {
+        let imports = self.imports_of(f);
+        if self.mods[f as usize].parsed.is_some() && imports != self.graph[f as usize] {
+            self.graph[f as usize] = imports;
+            self.replan();
+        }
+    }
+
+    /// Elaborate and parse a module's own text again. When the elaborated text changed, it is a changed input.
+    fn reread(&mut self, g: F) {
+        let m = &self.mods[g as usize];
+        let parsed = {
+            let ps = self.ps.borrow();
+            let include = ps.packages[0].1.include_tests;
+            crate::db::parse_in_set(&ps, &m.file, &m.text, include)
+        };
+        if fp(parsed.0.as_bytes()) != m.elab {
+            self.install(g, parsed);
+            self.mark(K::Source(g));
+            self.regraph(g);
+        }
+    }
+
+    /// Put a module's new parse (or its syntax error) everywhere the database reads it: the package set, the module
+    /// and the library the checkers load.
+    fn install(&mut self, f: F, (src, parsed): (String, crate::db::ParseResult)) {
+        let m = &mut self.mods[f as usize];
+        m.typed.set(false);
+        m.elab = fp(src.as_bytes());
         let (key, path) = (m.key.clone(), m.path.clone());
         {
             let mut ps = self.ps.borrow_mut();
@@ -779,11 +916,10 @@ impl Pkg {
             match parsed {
                 Ok(p) => {
                     settle_holes(&p);
-                    let p = Arc::new(p);
                     pm.parsed = Some(p.clone());
                     pm.error = None;
                     m.parsed = Some(p.clone());
-                    let lm = Arc::new(LibraryModule::new(&m.file.display().to_string(), &self.identity, p, Some(0)));
+                    let lm = Arc::new(LibraryModule::new(&shown(&m.file), &self.identity, p, Some(0)));
                     // fault `root-stale`: the root's entry under the package's name keeps the old parse
                     if let Some((rf, name)) = &self.root {
                         if *rf == f && !fault("root-stale") {
@@ -799,13 +935,40 @@ impl Pkg {
                 }
             }
         }
-        self.mark(K::Source(f));
-        let imports = self.imports_of(f);
-        if self.mods[f as usize].parsed.is_some() && imports != self.graph[f as usize] {
-            self.graph[f as usize] = imports;
-            self.replan();
+        self.mods[f as usize].facts = parse_facts(self.mods[f as usize].parsed.as_ref());
+    }
+
+    /// The typer leaves facts in the parse it types: a lambda's inferred capture list (`Node::inferred_head`, 8.2),
+    /// which the batch check, parsing every module afresh, never sees from an earlier check. So each module whose
+    /// parse a checker has typed, and one of whose typed queries is now possibly stale, is parsed again from its own
+    /// text before the next request reads it.
+    fn refresh_typed(&mut self) {
+        let stale: BTreeSet<F> = self
+            .dirty
+            .borrow()
+            .iter()
+            .filter_map(|k| match k {
+                K::Texts(f) | K::Interface(f) | K::UnitText(f, _) | K::Pass(f, ..) | K::Summary(f, ..) | K::Names(f) | K::Module(f) => Some(*f),
+                _ => None,
+            })
+            .collect();
+        for f in stale {
+            let m = &self.mods[f as usize];
+            if !m.typed.get() || m.parsed.is_none() {
+                continue;
+            }
+            let parsed = {
+                let ps = self.ps.borrow();
+                let include = ps.packages[0].1.include_tests;
+                crate::db::parse_in_set(&ps, &m.file, &m.text, include)
+            };
+            let changed = fp(parsed.0.as_bytes()) != m.elab;
+            self.install(f, parsed);
+            if changed {
+                self.mark(K::Source(f));
+                self.regraph(f);
+            }
         }
-        Ok(())
     }
 
     /// Mark everything that reaches `start` through its dependencies as possibly stale.
@@ -826,6 +989,74 @@ impl Pkg {
                 }
             }
         }
+    }
+
+    /// A module's text as last given.
+    pub fn module_text(&self, f: F) -> &str {
+        &self.mods[f as usize].text
+    }
+
+    /// Whether requests are answered by the batch check rather than the queries (D-1699).
+    pub fn falls_back(&self) -> bool {
+        self.pinned.get() || self.mixin_applied_elsewhere()
+    }
+
+    /// Whether a mixin one module exports is named in another: its bodies are typed where it is applied, with the
+    /// private helpers of its own module, which the heads the queries read leave out (D-1699).
+    fn mixin_applied_elsewhere(&self) -> bool {
+        let mixins: Vec<(usize, &String)> = self.mods.iter().enumerate().flat_map(|(i, m)| m.facts.mixins.iter().map(move |n| (i, n))).collect();
+        if mixins.is_empty() {
+            return false;
+        }
+        self.mods.iter().enumerate().any(|(i, m)| {
+            m.parsed.as_ref().is_some_and(|p| p.toks.iter().any(|t| t.kind == Kind::Upper && mixins.iter().any(|(j, n)| *j != i && **n == t.text)))
+        })
+    }
+
+    /// The batch check notes every unannotated module constant's type before it types any module, so that an importer
+    /// sees it whichever module comes first (D-54.4; fortis_types::check's `seed_inferred_consts`). Only a package
+    /// that declares a constant needs it.
+    fn seed_consts<'a>(&'a self, sess: &'a Session<'a>) {
+        if !self.mods.iter().any(|m| m.facts.consts) {
+            return;
+        }
+        for _ in 0..self.mods.len().max(1) {
+            let before = sess.inferred_consts.borrow().len();
+            for m in &self.mods {
+                let Some(lm) = self.libs.libs[0].modules.get(&m.key) else { continue };
+                let mut dc = DeclChecker::new(sess, 0, &m.shown, &m.key, &self.identity);
+                dc.entry_module = self.program_entry.clone();
+                dc.load(lm.tree(), false);
+                let mut ty = Typer::new(dc);
+                ty.seed_consts(lm.tree());
+                m.typed.set(true);
+            }
+            if sess.inferred_consts.borrow().len() == before {
+                break;
+            }
+        }
+    }
+
+    /// The batch check over the package set with the held texts (crate::db::batch_records).
+    fn batch_check(&self) -> (Rc<Vec<Record>>, Ran) {
+        let files: Vec<PathBuf> = self.mods.iter().map(|m| m.file.clone()).collect();
+        let texts: Vec<String> = self.mods.iter().map(|m| (*m.text).clone()).collect();
+        let recs = crate::db::batch_records(&mut self.ps.borrow_mut(), &files, &texts);
+        // the batch check read each module again outside the package set: the queries read the set's elaboration
+        self.reelaborate();
+        self.requests.set(self.requests.get() + 1);
+        (Rc::new(recs), Ran::default())
+    }
+
+    /// Give the kits' registry each held text as the package set's load elaborates it, after something read the
+    /// modules otherwise (a fresh database opened from disk, the batch check's report).
+    pub fn reelaborate(&self) {
+        let ps = self.ps.borrow();
+        fortis_di::models::with_packages(crate::db::model_packages(&ps), || {
+            for m in &self.mods {
+                let _ = fortis_di::source_text(&m.file, (*m.text).clone());
+            }
+        });
     }
 
     pub fn take_log(&self) -> Vec<(K, Reason)> {
@@ -874,20 +1105,44 @@ impl Pkg {
         for e in entries {
             let m = &self.mods[*e as usize];
             if let Some(lm) = self.libs.libs[0].modules.get(&m.key) {
-                let mut dc = DeclChecker::new(&sess, 0, &m.rel, &m.key, &self.identity);
+                let mut dc = DeclChecker::new(&sess, 0, &m.shown, &m.key, &self.identity);
                 dc.load(lm.tree(), false);
             }
         }
+        // a package whose answer the queries cannot give is checked whole (D-1699): every later request too, once a
+        // closure field has been pinned
+        if self.pinned.get() || self.mixin_applied_elsewhere() {
+            drop(cx);
+            return self.batch_check();
+        }
+        self.seed_consts(&sess);
         let recs = match self.get(&cx, &K::Package) {
             Ok(V::Records(r)) => r,
             _ => Rc::new(vec![]),
         };
+        // a field that holds one lambda for the whole check (8.4) is pinned by whichever unit the batch check types
+        // first: state across units and modules that the queries do not carry
+        if !sess.field_closures.borrow().is_empty() {
+            self.pinned.set(true);
+            drop(cx);
+            self.collect();
+            self.take_log();
+            return self.batch_check();
+        }
+        // the ignored files' warnings follow the package resolver's records, as `PackageSet::run` returns them
         let warnings = self.ps.borrow().ignored_records();
         let recs = if warnings.is_empty() { recs } else {
-            let mut records = warnings;
-            records.extend(recs.iter().cloned());
+            let at = match self.get(&cx, &K::Resolver) {
+                Ok(V::Records(r)) => r.len(),
+                _ => 0,
+            };
+            let mut records = recs[..at].to_vec();
+            records.extend(warnings);
+            records.extend(recs[at..].iter().cloned());
             Rc::new(records)
         };
+        // what `fortisc check DIR` does to the records after the check (paths, a warning given once)
+        let recs = Rc::new(crate::db::finish((*recs).clone()));
         drop(cx);
         self.collect();
         // what the request ran is reported, and its log is released with the request (SP-12 closing review 1); fault
@@ -961,7 +1216,7 @@ impl Pkg {
     fn ensure<'a>(&self, cx: &Cx<'a>, key: &K) -> Result<(V, Fp), Cancelled> {
         if let K::Source(f) = key {
             let m = &self.mods[*f as usize];
-            return Ok((V::Text(m.text.clone()), m.fp));
+            return Ok((V::Text(m.text.clone()), m.elab));
         }
         if let K::CyclePlan(f) = key {
             return Ok((V::Text(Rc::new(String::new())), self.plans[*f as usize].1));
@@ -1090,10 +1345,11 @@ impl Pkg {
         let m = &self.mods[f as usize];
         let lm: &'a LibraryModule = &cx.libs.libs[0].modules[&m.key];
         let tree = lm.tree();
-        let mut dc = DeclChecker::new(cx.sess, 0, &m.rel, &m.key, &self.identity);
+        let mut dc = DeclChecker::new(cx.sess, 0, &m.shown, &m.key, &self.identity);
         dc.entry_module = self.program_entry.clone();
         dc.load(tree, false);
         dc.check();
+        m.typed.set(true);
         let p = Rc::new(Prep { dc, tree });
         cx.preps.borrow_mut().insert(f, p.clone());
         self.prepared.set(self.prepared.get() + 1);
@@ -1110,6 +1366,23 @@ impl Pkg {
     fn interface(&self, cx: &Cx, f: F) -> Result<Rc<Iface>, Cancelled> {
         match self.get(cx, &K::Interface(f))? {
             V::Interface(i) => Ok(i),
+            _ => unreachable!(),
+        }
+    }
+
+    /// A module's own records named relative to the repository, as the batch check renames them.
+    fn renamed(&self, f: F, records: &mut [Record]) {
+        let m = &self.mods[f as usize];
+        for r in records.iter_mut() {
+            if r.file == m.shown {
+                r.file = m.rel.clone();
+            }
+        }
+    }
+
+    fn names(&self, cx: &Cx, f: F) -> Result<Rc<NamesV>, Cancelled> {
+        match self.get(cx, &K::Names(f))? {
+            V::Names(n) => Ok(n),
             _ => unreachable!(),
         }
     }
@@ -1356,10 +1629,35 @@ impl Pkg {
                         self.get(cx, &K::Shape(t))?;
                     }
                 }
+                // the typer's reading of the names the resolver defers to it, from every unit's final pass, as the
+                // batch check's one typer of the module gathers it (fortis_types::check's `check_tree_with`)
+                let iface = self.interface(cx, *f)?;
+                let (mut bare, mut compared, mut classes) = (BTreeMap::new(), BTreeSet::new(), BTreeSet::new());
+                for u in &iface.units {
+                    let uid: Rc<str> = self.sym(&u.id());
+                    let p = self.pass(cx, *f, &uid, 2)?;
+                    bare.extend(p.bare.iter().map(|(k, v)| (*k, v.clone())));
+                    compared.extend(p.compared.iter().copied());
+                    classes.extend(p.classes.iter().copied());
+                }
                 let m = &self.mods[*f as usize];
                 let lm: &LibraryModule = &cx.libs.libs[0].modules[&m.key];
-                // a module of the package: the manifest's `entry` judges its `main` (`entry_records`), not this resolve
-                Ok(V::Records(Rc::new(Resolver::new(&cx.libs.libs[0], &m.rel, false).resolve_module(lm.tree()))))
+                // a module of the package: the manifest's `entry` judges its `main` (`entry_records`), not this resolve;
+                // the lints the resolver publishes are caught here, apart from its records
+                let mut records = vec![];
+                let lints = fortis_names::resolver::with_import_lints(false, || {
+                    let mut names = Resolver::new(&cx.libs.libs[0], &m.shown, false);
+                    names.defer_import_lints = true;
+                    let mut r = names.resolve_module(lm.tree());
+                    in_source_order(&mut r, names.finish_bare_variants(&bare, &compared));
+                    r.extend(names.finish_class_patterns(&classes));
+                    records = r;
+                    vec![]
+                });
+                let (mut records, mut lints) = (records, lints);
+                self.renamed(*f, &mut records);
+                self.renamed(*f, &mut lints);
+                Ok(V::Names(Rc::new(NamesV { records, lints })))
             }
             K::Texts(f) => {
                 self.get(cx, &K::Source(*f))?;
@@ -1410,10 +1708,10 @@ impl Pkg {
                 let mut ty = Typer::new(p.dc.clone());
                 let labels = inc::labels_of(&mut ty, p.tree);
                 let mut ty = Typer::new(p.dc.clone());
-                let (declarations, imports, units) = inc::interface_of(&mut ty, p.tree);
+                let (declarations, imports, units, routes) = inc::interface_of(&mut ty, p.tree);
                 let mut records = declarations;
                 records.extend(imports);
-                Ok(V::Interface(Rc::new(Iface { records, units, labels, skeleton: t.texts.skeleton.clone(), skeleton_idents: t.skeleton_idents.clone() })))
+                Ok(V::Interface(Rc::new(Iface { records, units, labels, skeleton: t.texts.skeleton.clone(), skeleton_idents: t.skeleton_idents.clone(), routes })))
             }
             K::Pass(f, uid, pn) => {
                 let iface = self.interface(cx, *f)?;
@@ -1422,7 +1720,7 @@ impl Pkg {
                 self.get(cx, &K::Implements(*f))?;
                 self.get(cx, &K::CyclePlan(*f))?;
                 let Some(idx) = iface.units.iter().position(|u| u.id() == **uid) else {
-                    return Ok(V::Unit(Rc::new(UnitV { records: vec![], produced: BTreeMap::new(), requested: BTreeSet::new() })));
+                    return Ok(V::Unit(Rc::new(UnitV::default())));
                 };
                 let unit = iface.units[idx].clone();
                 let p = self.prep(cx, *f);
@@ -1442,44 +1740,60 @@ impl Pkg {
                         }
                     }
                     if !added {
-                        return Ok(V::Unit(Rc::new(UnitV { records: out.records, produced: out.produced, requested: out.requested })));
+                        let mut u = UnitV { records: out.records, produced: out.produced, requested: out.requested, ..Default::default() };
+                        if *pn == 2 {
+                            u.bare = std::mem::take(&mut ty.bare_variant_uses);
+                            u.compared = std::mem::take(&mut ty.compared_variants);
+                            u.classes = std::mem::take(&mut ty.class_pattern_uses);
+                        }
+                        return Ok(V::Unit(Rc::new(u)));
                     }
                 }
             }
             K::Summary(f, uid, p, label) => Ok(V::Summary(self.pass(cx, *f, uid, *p)?.produced.get(label.as_ref()).cloned().map(Rc::new))),
             K::Module(f) => {
-                let names = self.records(cx, &K::Names(*f))?;
+                let names = self.names(cx, *f)?;
                 let iface = self.interface(cx, *f)?;
-                let mut out = (*names).clone();
+                let mut out = names.records.clone();
                 let mut body = iface.records.clone();
                 for u in &iface.units {
                     let uid: Rc<str> = self.sym(&u.id());
                     body.extend(self.pass(cx, *f, &uid, 2)?.records.iter().cloned());
                 }
-                out.extend(inc::dedupe(body));
+                body.extend(iface.routes.iter().cloned());
+                let mut body = inc::dedupe(body);
+                self.renamed(*f, &mut body);
+                out.extend(body);
                 Ok(V::Records(Rc::new(out)))
             }
             K::Package => {
+                // the package resolver's records, and unless one is an error, every module's (check_package_dir)
                 let r = self.records(cx, &K::Resolver)?;
-                let mut recs = if !r.is_empty() {
-                    (*r).clone()
-                } else {
-                    let mut out = vec![];
+                let mut recs = (*r).clone();
+                if !r.iter().any(|r| r.severity == "error") {
+                    let mut lints = vec![];
                     for f in 0..self.mods.len() as F {
-                        out.extend(self.records(cx, &K::Module(f))?.iter().cloned());
+                        recs.extend(self.records(cx, &K::Module(f))?.iter().cloned());
+                        lints.extend(self.names(cx, f)?.lints.iter().cloned());
                         // the module's checker is done with for this request
                         cx.preps.borrow_mut().remove(&f);
                     }
-                    out
-                };
+                    // the unused-import lints `check` adds after every record, when none is an error
+                    if !recs.iter().any(|r| r.severity == "error") {
+                        recs.extend(lints);
+                    }
+                }
                 // Cache configured lint judgements with the package query. The batch path uses the
                 // current in-memory parses and preserves the same typed binding identities as the CLI.
                 if !r.iter().any(|r| r.severity == "error") && self.ps.borrow().packages.iter().any(|(_, p)| p.lint.configured) {
                     for f in 0..self.mods.len() as F { self.get(cx, &K::Source(f))?; }
-                    recs = fortis_types::check::check_package_set_linted(&self.ps.borrow(), &Default::default());
+                    // check_package_dir_linted: the resolver's records, then the linted check's
+                    recs = (*r).clone();
+                    recs.extend(fortis_types::check::check_package_set_linted(&self.ps.borrow(), &Default::default()));
                 }
+                // the kits' report names a file relative to the repository, as fortisc's `with_di_records` does
                 let files: Vec<PathBuf> = self.mods.iter().map(|m| m.file.clone()).collect();
-                fortis_di::report(&mut recs, &files);
+                fortis_di::report_with(&mut recs, &files, &|f: &Path| rel(f));
                 Ok(V::Records(Rc::new(recs)))
             }
         }

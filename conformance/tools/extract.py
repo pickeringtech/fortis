@@ -24,12 +24,21 @@ DOCS = {
 }
 CORPUS = os.path.join(ROOT, "conformance", "corpus")
 
+_FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})([^`]*)$")
+
+
+def closing_fence(line, fence):
+    """CommonMark: a closing run is at least the opener's length, with no info string."""
+    text = line.strip()
+    return len(text) >= len(fence) and all(c == fence[0] for c in text)
+
+
 _HEADING = re.compile(r"^(#{2,3})\s+(?:(\d+(?:\.\d+)?)\.?|Appendix\s+([A-Z])\.?)\s")
 _MARKER = re.compile(r"^//\s*(accept|reject|execute|illustrative)\b\s*[:—-]?\s*(.*)$")
-_CODE = re.compile(r"E-[A-Z]{3}-\d{3}")
+_CODE = re.compile(r"[EW]-[A-Z]{3,4}-\d{3}")   # a kit's four-letter class too (E-HTTP, v0.3 X-900)
 
 
-CORE_MODULES = {"prelude", "text", "collections", "numeric", "time", "money", "host"}
+CORE_MODULES = {"prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security"}
 _IMPORT = re.compile(r"^\s*import\s+fortis\.([a-z]+)", re.M)
 
 
@@ -70,11 +79,15 @@ def extract():
             m = _HEADING.match(line)
             if m:
                 section = m.group(2) or m.group(3)
-            if line.strip() == "```fortis":
+            fence = _FENCE.match(line)
+            if fence:
                 start = i + 1
                 j = start
-                while j < len(lines) and not lines[j].startswith("```"):
+                while j < len(lines) and not closing_fence(lines[j], fence.group(1)):
                     j += 1
+                if fence.group(2).strip() != "fortis":
+                    i = j + 1
+                    continue
                 body = lines[start:j]
                 counters[section] = counters.get(section, 0) + 1
                 fid = f"{doc}-{section}-{counters[section]:02d}"
@@ -105,7 +118,7 @@ def extract():
                     "elided": any("…" in t for t in body),
                 })
                 os.makedirs(CORPUS, exist_ok=True)
-                with open(os.path.join(CORPUS, fid + ".ft"), "w", encoding="utf-8") as f:
+                with open(os.path.join(CORPUS, fid + ".ft"), "w", encoding="utf-8", newline="") as f:
                     f.write("\n".join(body) + "\n")
                 i = j + 1
                 continue
@@ -115,13 +128,16 @@ def extract():
     for name in os.listdir(CORPUS):
         if name.endswith(".ft") and name not in keep:
             os.remove(os.path.join(CORPUS, name))
-    with open(os.path.join(CORPUS, "manifest.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(CORPUS, "manifest.json"), "w", encoding="utf-8", newline="") as f:
         json.dump({"fixtures": fixtures}, f, indent=2)
         f.write("\n")
     return fixtures, unmarked
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     fixtures, unmarked = extract()
     by = {}
     for fx in fixtures:

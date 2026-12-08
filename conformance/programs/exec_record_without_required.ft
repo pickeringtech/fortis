@@ -1,0 +1,17 @@
+// execute: done
+// reports: observation-event:large=true|observation-event:large=false
+// requires: runtime
+// covers: LANG-13-01
+// A schema whose events only `record` writes names its fields alone; a field without `required:` is
+// `required: all` (13, X-892).
+import fortis.host { Console }
+
+observation OrderPlaced {
+  large: Bool
+}
+
+func main(console: Console) {
+  record OrderPlaced(large: true)
+  record OrderPlaced(large: false)
+  console.print("done")
+}

@@ -2,7 +2,7 @@
   {
     "name": "numeric_and_array",
     "input": {
-      "source": "import fortis.host { Console }\nfunc arrayCount() Int { let values = Array[Int, 4].filled(1)\nreturn values.count() }\nfunc rounded(a: Decimal) Decimal => Decimal.round(a, 1, RoundingMode.HalfEven)\nfunc main(console: Console) { let n = arrayCount()\nlet d = rounded(1.25d)\nconsole.print(\"${n}|${d}\") }\n"
+      "source": "import fortis.host { Console }\nfunc arrayCount() Int { let values = Array[Int, 4].filled(1)\nreturn values.count() }\ntry func rounded(a: Decimal) Decimal => Decimal.round(a, 1, RoundingMode.HalfEven) or fail\ntry func main(console: Console) { let n = arrayCount()\nlet d = rounded(1.25d) or fail\nconsole.print(\"${n}|${d}\") }\n"
     },
     "expect": [
       "4|1.2"

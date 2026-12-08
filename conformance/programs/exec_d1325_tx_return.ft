@@ -1,0 +1,35 @@
+// execute: 0|after
+// reports: runtime-failure:test.stop
+// requires: runtime
+// covers: LANG-10-06, PLAT-05-05
+// D-1325: a transaction consumed on a `catch` branch that returns is not moved on the path that goes on to commit
+// it: the IR validator forks its moves at the handler, so the VM and native code run the function as the
+// interpreter does. All paths are relative to the runner's private FileSystem root.
+import fortis.data { Db }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+error Stop {
+  code: "test.stop"
+}
+
+try func stopped() Int { fail Stop() }
+
+try func work(db: Db) Int {
+  let tx = db.transaction() or fail
+  let value = stopped() catch e {
+    report e
+    move tx.rollback()
+    return 0
+  }
+  move tx.commit() or fail
+  return value
+}
+
+try func main(files: FileSystem, console: Console) {
+  let database = Sqlite.open(files, "tx.db") or fail
+  let db = database.connect() or fail
+  let result = work(db) or fail
+  console.print("${result}")
+  console.print("after")
+}

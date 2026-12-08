@@ -1,0 +1,22 @@
+// execute: end
+// reports: task-completion:outcome=Completed,task=work#1|log:message=destroyed
+
+// execute-trace: launch work#1|detach work#1|suspend main|start work#1|suspend work#1|time 1ms|complete work#1|time 5ms|resume main
+// requires: runtime
+// covers: LANG-12-03
+// D-1537: a supervisor destroys a detached owned success value exactly once.
+import fortis.host { Console, Clock, Supervisor }
+class Res {
+  cleanup(editable self) { log.info("destroyed") }
+}
+async func work(clock: Clock) Res {
+  await clock.sleep(1ms)
+  return Res()
+}
+async func main(console: Console, clock: Clock, sup: Supervisor) {
+  scope tasks {
+    tasks.detach(tasks.launch(work(clock)), sup)
+  }
+  await clock.sleep(5ms)
+  console.print("end")
+}

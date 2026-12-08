@@ -1,0 +1,66 @@
+[
+ {
+  "name": "edition_one_retires_nothing",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport func main(console: Console) {\n  console.print(\"hi\")\n}\n",
+   "entry": true,
+   "edition": 1
+  },
+  "expect": []
+ },
+ {
+  "name": "exported_entry_main",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport func main(console: Console) {\n  console.print(\"hi\")\n}\n",
+   "entry": true,
+   "edition": 2
+  },
+  "expect": [
+   [
+    3,
+    1
+   ]
+  ]
+ },
+ {
+  "name": "unexported_entry_main",
+  "input": {
+   "source": "import fortis.host { Console }\n\nfunc main(console: Console) {\n  console.print(\"hi\")\n}\n",
+   "entry": true,
+   "edition": 2
+  },
+  "expect": []
+ },
+ {
+  "name": "main_of_another_module",
+  "input": {
+   "source": "import fortis.host { Console }\n\nexport func main(console: Console) {\n  console.print(\"hi\")\n}\n",
+   "entry": false,
+   "edition": 2
+  },
+  "expect": []
+ },
+ {
+  "name": "other_exported_function",
+  "input": {
+   "source": "export func helper() Int => 1\n\nfunc main() {\n}\n",
+   "entry": true,
+   "edition": 2
+  },
+  "expect": []
+ },
+ {
+  "name": "exported_try_main",
+  "input": {
+   "source": "export try func main() {\n}\n",
+   "entry": true,
+   "edition": 2
+  },
+  "expect": [
+   [
+    1,
+    1
+   ]
+  ]
+ }
+]

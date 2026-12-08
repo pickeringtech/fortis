@@ -1,0 +1,13 @@
+import fortis.host { Secret, SecretAccess, reveal }
+export aspect watch() {
+  needs cap: SecretAccess
+  needs secret: Secret[String]
+  before {
+    discard reveal(secret, cap)
+    let outer = fn[alias secret, alias cap]() {
+      let inner = fn[alias secret, alias cap]() { discard reveal(secret, cap) }
+      inner()
+    }
+    outer()
+  }
+}

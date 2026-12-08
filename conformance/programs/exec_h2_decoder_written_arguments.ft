@@ -1,0 +1,36 @@
+// execute: list 3|set 2|map 1|fixed 2 7|fixed codec.invalid|array 2 9|size 2|bytes 3
+// requires: runtime
+// covers: LANG-06-10, LANG-06-11
+// D-1651 (X-1314): a decoder of a generic type written in full decodes the type it names on every backend, and a
+// capacity is its value whatever its spelling (3.5; X-731): `FixedList[Int, 0x2]` decodes into a binding of
+// `FixedList[Int, 2]`, and a third element is malformed input. A decoder with unwritten arguments is refused
+// (conformance/programs/h2_decoder_unwritten_arguments_bad.ft). A generic class's decoder, written in full, runs on the
+// interpreter and the VM; native code refuses it loudly (D-2061, conformance/known-defects/d2061_generic_class_decoder_native.ft).
+import fortis.host { Console }
+
+func two() Array[Int, 0x2] => Array[Int, 2].filled(9)
+
+recovers func fixed(text: StringView) String {
+  let xs: FixedList[Int, 2] = FixedList[Int, 0x2].fromText(text) catch f {
+    return "fixed ${f.code}"
+  }
+  let ys: FixedList[Int, 0b10] = move xs
+  return "fixed ${ys.count()} ${ys.get(1) ?? 0}"
+}
+
+try recovers func main(console: Console) {
+  let a: List[Int] = List[Int].fromText("[1,2,3]") or fail
+  console.print("list ${a.count()}")
+  let b: Set[String] = Set[String].fromText("[\"x\",\"y\"]") or fail
+  console.print("set ${b.count()}")
+  let c: Map[String, Int] = Map[String, Int].fromText("[[\"k\",1]]") or fail
+  console.print("map ${c.count()}")
+  console.print(fixed("[1,7]"))
+  console.print(fixed("[1,7,8]"))
+  let d: Array[Int, 0o2] = two()
+  console.print("array ${d.count()} ${d[1]}")
+  let h: Array[Int, 2] = Array[Int, 0x2].fromText("[4,5]") or fail
+  console.print("size ${h.count()}")
+  let i: List[Int] = List[Int].fromBytes(a.toBytes()) or fail
+  console.print("bytes ${i.count()}")
+}

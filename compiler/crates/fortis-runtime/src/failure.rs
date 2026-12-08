@@ -4,6 +4,72 @@
 //! development VM and native code render through this one function; the interpreter's `render_message` is the
 //! same rule (D-340).
 
+/// A program's own exit statuses, the same on the interpreter, the VM and native code (D-59.2; X-1217). They are
+/// not the toolchain's (Programme 9.2): 0 success, 1 a failure escapes `main` (LR 4.6), 2 a dynamic check stopped
+/// the program, 3 a defect (LR 10.8).
+pub const EXIT_FAILURE: i32 = 1;
+pub const EXIT_DYNAMIC: i32 = 2;
+pub const EXIT_DEFECT: i32 = 3;
+
+/// The rule a `runtime-failure` record cites on every backend: a failure's code, payload, origin and causes (LR 10.3)
+/// and its report (LR 10.6). A `defect` record cites LANG-10-06 (D-57.1).
+pub const FAILURE_RULE: &str = "LANG-10-07";
+
+/// The text a person reads for a `runtime-failure` record, carrying nothing the record does not (PROG-DIA-07):
+/// `failure CODE in FUNCTION at FILE:LINE (FIELD: VALUE, …): MESSAGE`, then one `  note: …` line per annotation,
+/// oldest first (LR 10.6; D-57.10). The place is left out for a failure with no line in the program, the payload when
+/// it is empty and the message when it is empty. Every text in it goes through `text_value`, the code and the place
+/// as well as the payload, the message and the notes: an `error`'s code is the program's text too (X-1295; D-1961).
+/// The interpreter's `records.render` is the same rule.
+pub fn failure_text<K: AsRef<str>, V: AsRef<str>, A: AsRef<str>>(code: &str, function: &str, place: Option<(&str, u32)>, payload: &[(K, V)], message: &str, annotations: &[A]) -> String {
+    let mut out = format!("failure {} in {}", text_value(code), text_value(function));
+    if let Some((file, line)) = place.filter(|(_, line)| *line > 0) {
+        out.push_str(&format!(" at {}:{line}", text_value(file)));
+    }
+    if !payload.is_empty() {
+        let shown: Vec<String> = payload.iter().map(|(k, v)| format!("{}: {}", k.as_ref(), text_value(v.as_ref()))).collect();
+        out.push_str(&format!(" ({})", shown.join(", ")));
+    }
+    if !message.is_empty() {
+        out.push_str(&format!(": {}", text_value(message)));
+    }
+    for a in annotations {
+        out.push_str(&format!("\n  note: {}", text_value(a.as_ref())));
+    }
+    out
+}
+
+/// A program's text as a record's text form shows it (LR 10.3, 13; X-1228, D-1759): each control character and each
+/// line or paragraph separator is escaped, so the text of one record never breaks a line, starts another record's line
+/// or drives the terminal. The line feed, tab, carriage return and NUL are written as Fortis writes them (`\n`, `\t`,
+/// `\r`, `\0`, LR 3.5); any other control character, C0, DEL or C1, and U+2028 and U+2029, as `\u{HEX}` (X-1295;
+/// D-1962). Everything else, a backslash included, is kept. The JSON record keeps the characters themselves. The
+/// interpreter's `records.text_value` is the same rule.
+pub fn text_value(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.chars().any(escaped) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    for c in text.chars() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\0' => out.push_str("\\0"),
+            c if escaped(c) => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+/// Whether a record's text escapes `c` (`text_value`): a control character (Unicode category Cc: C0, DEL and C1, the
+/// next line U+0085 among them), or the line separator U+2028 or the paragraph separator U+2029 (categories Zl and Zp),
+/// which are not control characters but end a line for a reader that splits on Unicode's line boundaries (X-1295).
+pub fn escaped(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
+}
+
 /// The template with each `${name}` that names a payload field replaced by that field's text.
 pub fn render_message<K: AsRef<str>, V: AsRef<str>>(template: &str, payload: &[(K, V)]) -> String {
     let mut out = String::with_capacity(template.len());

@@ -26,6 +26,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use fortis_diag::paths::canonical;
 use fortis_names::reading::{call_name_token, capability_field, CAPABILITY_TYPES};
 use fortis_syntax::lexer::{Kind, Token};
 use fortis_syntax::view::{declarations, imports, C, N};
@@ -150,14 +151,14 @@ pub fn facts_alone(file: &str) -> impl Fn(&str) -> Option<Facts> + '_ {
 /// module of the package set checks with no error (the file replaced in memory; nothing is written).
 pub fn facts_in_package<'p>(dir: &'p std::path::Path, file: &'p std::path::Path) -> impl Fn(&str) -> Option<Facts> + 'p {
     move |text: &str| {
-        let search = dir.parent().unwrap_or(std::path::Path::new("."));
+        let search = &fortis_names::project::search_dir(&dir);
         let mut ps = fortis_names::resolve::PackageSet::load(dir, search).ok()?;
         let parsed = std::sync::Arc::new(fortis_syntax::parse_module(text).ok()?);
-        let target = std::fs::canonicalize(file).ok()?;
+        let target = canonical(file).ok()?;
         let mut key = None;
         for (_, pkg) in ps.packages.iter_mut() {
             for (mpath, m) in pkg.modules.iter_mut() {
-                if std::fs::canonicalize(&m.file).ok().as_ref() == Some(&target) {
+                if canonical(&m.file).ok().as_ref() == Some(&target) {
                     m.parsed = Some(parsed.clone());
                     m.error = None;
                     key = Some(format!("{}.{}", pkg.name, mpath));

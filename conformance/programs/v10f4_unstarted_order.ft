@@ -1,0 +1,25 @@
+// execute: end
+// execute-trace: launch hold2#1|cancel hold2#1|suspend main|cancelled hold2#1|complete hold2#1|resume main|join hold2#1|loans-end
+// reports: task-lifecycle:function=hold2|log:message=d-owned|log:message=c-lent|log:message=b-owned|log:message=a-lent
+// requires: runtime
+// covers: LANG-07-07, LANG-12-03
+// D-1605 (X-1152): a launched call cancelled before it starts destroys everything it took or made newest first: its
+// owned arguments and the temporaries it lent, in reverse parameter order.
+import fortis.host { Console }
+class Res {
+  export label: String
+  cleanup(editable self) { log.info(self.label) }
+}
+async func hold2(a: Res, b: owned Res, c: Res, d: owned Res) Int {
+  log.info("polled unexpectedly")
+  discard move b
+  discard move d
+  return 1
+}
+async func main(console: Console) {
+  scope tasks {
+    let t = tasks.launch(hold2(Res(label: "a-lent"), Res(label: "b-owned"), Res(label: "c-lent"), Res(label: "d-owned")))
+    move t.abandon()
+  }
+  console.print("end")
+}

@@ -1,0 +1,32 @@
+// execute: t 0|t 0|t 0|t 0|t 12|t 0|t 0|t 0|w 0|w 0|w 0|w 0|w 0
+// reports: runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid
+// failure-records: exact
+// requires: runtime
+// covers: LANG-06-10
+// 6.10 (D-2057): an integer past every native type is named in a codec failure's payload by its value's canonical text
+// (no `+`, no leading zeros) on every backend, in the canonical text and the JSON wire format, as the interpreter
+// formats the integer it parsed. The VM and native code named the input's spelling. A leading zero or a `+` is no
+// JSON number (RFC 8259), so that spelling is malformed input on every backend, named as written (D-1805).
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised }
+
+class Row derive Codec with JsonDeserialised {
+  export n: Int
+}
+
+recovers func main(console: Console) {
+  for text in List[String].of("170141183460469231731687303715884105728", "-170141183460469231731687303715884105729", "99999999999999999999", "-9223372036854775809", "12", "000170141183460469231731687303715884105728", "+170141183460469231731687303715884105728", "0012") {
+    let x = Int.fromText(text) catch f {
+      report f
+      recover 0
+    }
+    console.print("t ${x}")
+  }
+  for text in List[String].of("{\"n\":170141183460469231731687303715884105728}", "{\"n\":-9007199254740993}", "{\"n\":9007199254740993}", "{\"n\":-340282366920938463463374607431768211457}", "{\"n\":00009007199254740993}") {
+    let r = Row.fromJson(text) catch f {
+      report f
+      recover Row(n: 0)
+    }
+    console.print("w ${r.n}")
+  }
+}

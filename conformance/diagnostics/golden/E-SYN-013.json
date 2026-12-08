@@ -1,0 +1,15 @@
+{
+  "class": "Syntax",
+  "code": "E-SYN-013",
+  "column": 38,
+  "fields": {
+    "expected_tokens": [],
+    "found_token": ""
+  },
+  "file": "conformance/programs/html_b2_reject_hole.ft",
+  "line": 2,
+  "message": "a block hole needs an expression",
+  "rule": "LANG-03-06",
+  "severity": "error",
+  "status": "violated"
+}

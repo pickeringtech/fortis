@@ -1,0 +1,52 @@
+// execute: cleanup 1996|convert 999|defect:stack_exhaustion
+// requires: runtime
+// covers: LANG-10-06
+// LR 10.8 (X-1299; D-1976): a cleanup's run and a `convert` member's are activations on every backend, as functions
+// and methods are. `main`, `hold` twice and the crate's cleanup, then 1,996 activations of `deep`: exactly 2,000;
+// `main`, then `down` and the conversion taking turns: 2,000; then the cleanup one activation deeper than the bound.
+// (The interpreter once ran a cleanup's body without counting it.)
+import fortis.host { Console }
+
+func deep(n: Int) Int {
+  if n == 0 {
+    return 0
+  }
+  return Int.wrappingAdd(deep(Int.wrappingSub(n, 1)), 1)
+}
+
+class Crate {
+  n: Int
+
+  cleanup(editable self) {
+    self.n = deep(self.n)
+  }
+}
+
+func hold(n: Int, size: Int) Int {
+  if n == 0 {
+    let c = Crate(n: size)
+    return c.n
+  }
+  return Int.wrappingAdd(hold(Int.wrappingSub(n, 1), size), 1)
+}
+
+class Depth {
+  value: Int
+  export convert from Int(n) {
+    return Depth(value: down(n))
+  }
+}
+
+func down(n: Int) Int {
+  if n == 0 {
+    return 0
+  }
+  let d = Int.wrappingSub(n, 1) as Depth
+  return Int.wrappingAdd(d.value, 1)
+}
+
+func main(console: Console) {
+  console.print("cleanup ${hold(1, 1995)}")
+  console.print("convert ${down(999)}")
+  console.print("past ${hold(1, 1996)}")
+}

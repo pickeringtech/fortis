@@ -1,0 +1,37 @@
+// execute: 1|2|2|1|1|0|true|0
+// requires: runtime
+import fortis.data
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+error Missing {
+  code: "test.missing"
+}
+
+export model Item { table: "items"
+  key id: Int
+  name: String
+  stock: Int
+}
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "where.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  let c = Item.create(editable db, id: 3, name: "coffee", stock: 3) or fail
+  let a = Item.create(editable db, id: 1, name: "tea", stock: 3) or fail
+  let b = Item.create(editable db, id: 2, name: "tea", stock: 3) or fail
+  for row in Item.where(stock: 3).limit(2).all(db) or fail { console.print("${row.id}") }
+  let observed1 = Item.where(stock: 3, name: "tea").count(db) or fail
+  console.print("${observed1}")
+  let first = Item.where(name: "tea", stock: 3).limit(1).first(db) or fail
+  let observed2 = (first or fail Missing()).id
+  console.print("${observed2}")
+  let observed3 = Item.where(stock: 3).limit(1).count(db) or fail
+  console.print("${observed3}")
+  let observed4 = Item.where().limit(0).count(db) or fail
+  console.print("${observed4}")
+  let observed5 = (Item.where().limit(0).first(db) or fail) == null
+  console.print("${observed5}")
+  let observed6 = (Item.where().limit(0).all(db) or fail).count()
+  console.print("${observed6}")
+}

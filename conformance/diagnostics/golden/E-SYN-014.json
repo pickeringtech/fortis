@@ -1,0 +1,30 @@
+{
+  "class": "Syntax",
+  "code": "E-SYN-014",
+  "column": 12,
+  "correction": {
+    "edits": [
+      {
+        "column": 8,
+        "end_column": 16,
+        "end_line": 3,
+        "file": "conformance/programs/head_bad_order.ft",
+        "line": 3,
+        "replacement": "pure try"
+      }
+    ],
+    "kind": "write the modifiers in canonical order"
+  },
+  "fields": {
+    "expected_tokens": [
+      "pure try"
+    ],
+    "found_token": "pure"
+  },
+  "file": "conformance/programs/head_bad_order.ft",
+  "line": 3,
+  "message": "modifier 'pure' is out of the canonical order 'pure try'",
+  "rule": "LANG-08-01",
+  "severity": "error",
+  "status": "violated"
+}

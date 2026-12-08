@@ -1,0 +1,17 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func size(self) Int => self.s.scalarCount()
+}
+async func probe(flag: Bool) Int {
+  let w = Word(s: "abc")
+  scope tasks {
+    let pair = { future: w.lent().size(), n: 0 }
+    let { future: f, n: n } = move pair
+    return await tasks.launchParallel(move f)
+  }
+}
+
+func main() {}

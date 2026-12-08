@@ -1,0 +1,10 @@
+// accept
+import fortis.host { Console }
+class Point derive Encodable {
+  export x: Int
+}
+func main(console: Console) {
+  let id = 3
+  log.info("order placed", id: id, large: false, at: Point(x: 1))
+  console.print("placed")
+}

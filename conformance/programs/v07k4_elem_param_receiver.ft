@@ -1,0 +1,22 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+// D-1593: an element of a read parameter is the caller's: a helper may not detach a task borrowing it.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+async func spawn(console: Console, p: (Word, Int), supervisor: Supervisor) {
+  scope tasks {
+    tasks.detach(tasks.launch(p.0.show(console)), supervisor)
+  }
+}
+async func main(console: Console, supervisor: Supervisor) {
+  let t = (Word(s: "abc"), 1)
+  await spawn(console, t, supervisor)
+  console.print("done")
+}

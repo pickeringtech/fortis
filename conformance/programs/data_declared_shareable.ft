@@ -1,0 +1,17 @@
+// reject: E-TYP-080 (at the marked lines)
+// covers: LANG-09-03, LANG-12-05, PLAT-05-01
+// D-1210: a direct structural claim is checked where it is declared.
+import fortis.data { Database, Db, Tx }
+
+class ConnectionHolder implements Shareable { // reject: E-TYP-080
+  value: Db
+}
+class TransactionHolder implements Shareable { // reject: E-TYP-080
+  value: Tx
+}
+class MutableHolder implements Shareable { // reject: E-TYP-080
+  value: fn mut() Int
+}
+class DatabaseHolder implements Shareable {
+  value: Database
+}

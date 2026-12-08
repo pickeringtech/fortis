@@ -28,8 +28,26 @@ fortis-fmt = { path = "../fortis-fmt" }
 fortis-view = { path = "../fortis-view" }
 fortis-di = { path = "../fortis-di" }
 fortis-query-db = { path = "../../query-db" }
+fortis-lsp = { path = "../fortis-lsp" }
+fortis-mcp = { path = "../fortis-mcp" }
+fortis-trace = { path = "../fortis-trace" }
+
+# `fortisc migrate` ends a run's process group at its deadline with killpg (X-1336); libc is vendored for the HTTP stack
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+fortis-testkit = { path = "../fortis-testkit" }
 
 [features]
+# The HTTP host (v0.3 R1, R14; the owner's decision of 5 November 2026, X-931): on by default, so the standard
+# toolchain build includes the vendored Tokio, hyper and rustls (compiler/vendor) and runs their four reviewed build
+# scripts, and `fortisc vm` serves an `application`. `--no-default-features` builds a toolchain without them, whose VM
+# refuses an HTTP program loudly. A native program that imports no `fortis.http` still builds with no build script.
+# SQLite is compiled with the toolchain from v0.3.1 R1 (X-968); VM dispatch follows in R2.
+default = ["http", "data"]
+data = ["fortis-vm/data"]
+http = ["fortis-vm/http"]
 # SP-07's apparatus check: the VM's fault switches (fortis-vm reload-faults); never in a default build
 reload-faults = ["fortis-vm/reload-faults"]
 # SP-12's apparatus check: the package database's fault switches (fortis-query-db faults); never in a default build

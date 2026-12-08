@@ -47,5 +47,17 @@
   {"name": "lr6_ref_base", "input": {"have": ["ref", "Int", 0, 3], "want": "Int"}, "expect": true},
   {"name": "lr6_ref_contains", "input": {"have": ["ref", "Int", 0, 3], "want": ["ref", "Int", 0, 5]}, "expect": true},
   {"name": "lr6_ref_unknown", "input": {"have": "Int", "want": ["ref", "Int", 0, 3]}, "expect": null},
-  {"name": "lr6_nominal", "input": {"have": "UserId", "want": "Int"}, "expect": false}
+  {"name": "lr6_nominal", "input": {"have": "UserId", "want": "Int"}, "expect": false},
+  {"name": "h_fn_result_wider", "input": {"have": ["fn", ["Int"], ["ref", "Int", 0, 10], []], "want": ["fn", ["Int"], ["ref", "Int", 0, 5], []]}, "expect": false},
+  {"name": "h_fn_result_narrower", "input": {"have": ["fn", ["Int"], ["ref", "Int", 0, 5], []], "want": ["fn", ["Int"], ["ref", "Int", 0, 10], []]}, "expect": true},
+  {"name": "h_fn_result_unrefined", "input": {"have": ["fn", ["Int"], "Int", []], "want": ["fn", ["Int"], ["ref", "Int", 0, 5], []]}, "expect": false},
+  {"name": "h_fn_result_refined_to_plain", "input": {"have": ["fn", ["Int"], ["ref", "Int", 0, 5], []], "want": ["fn", ["Int"], "Int", []]}, "expect": true},
+  {"name": "h_fn_result_exact_within", "input": {"have": ["fn", ["Int"], ["ref", "Int", 3, 3, "exact"], []], "want": ["fn", ["Int"], ["ref", "Int", 0, 5], []]}, "expect": true},
+  {"name": "h_fn_result_optional_wider", "input": {"have": ["fn", [], ["opt", ["ref", "Int", 0, 10]], []], "want": ["fn", [], ["opt", ["ref", "Int", 0, 5]], []]}, "expect": false},
+  {"name": "h_fn_result_tuple_wider", "input": {"have": ["fn", [], ["tuple", ["ref", "Int", 0, 10], "Int"], []], "want": ["fn", [], ["tuple", ["ref", "Int", 0, 5], "Int"], []]}, "expect": false},
+  {"name": "h_fn_result_scalars_wider", "input": {"have": ["fn", [], ["ref", "String", 1, 10, "scalars"], []], "want": ["fn", [], ["ref", "String", 1, 5, "scalars"], []]}, "expect": false},
+  {"name": "h_fn_result_scalars_within", "input": {"have": ["fn", [], ["ref", "String", 1, 3, "scalars"], []], "want": ["fn", [], ["ref", "String", 1, 5, "scalars"], []]}, "expect": true},
+  {"name": "h_fn_result_scalars_unrefined", "input": {"have": ["fn", [], "String", []], "want": ["fn", [], ["ref", "String", 1, 5, "scalars"], []]}, "expect": false},
+  {"name": "h_fn_result_nested_wider", "input": {"have": ["fn", [], ["fn", ["Int"], ["ref", "Int", 0, 10], []], []], "want": ["fn", [], ["fn", ["Int"], ["ref", "Int", 0, 5], []], []]}, "expect": false},
+  {"name": "h_fn_param_refined_must_match", "input": {"have": ["fn", [["ref", "Int", 0, 5]], "Int", []], "want": ["fn", ["Int"], "Int", []]}, "expect": false}
 ]

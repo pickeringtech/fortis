@@ -1,0 +1,6 @@
+// reject: E-TYP-090 (at the marked line)
+import fortis.host { Secret }
+func refuse(token: Secret[String]) {
+  log.warn("refused with ${token}")
+  log.warn("refused", token: token)      // reject: E-TYP-090 — a Secret is not Encodable
+}

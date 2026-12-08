@@ -4,6 +4,7 @@ import random
 import tempfile
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import support
@@ -72,6 +73,37 @@ class Reducer(unittest.TestCase):
         r = check.reduce_program(p, lambda q: False, time.monotonic() + 1)
         self.assertEqual(r.program, p)
 
+    def test_first_native_build_has_the_cold_cache_deadline(self):
+        # D-1068: the campaign's first native build compiles the runtime into a cold cache; it gets its own deadline,
+        # and the builds after one that finished get the ordinary one
+        with tempfile.TemporaryDirectory() as directory:
+            runner = check.Runner(Path(directory), deadline=time.monotonic() + 3600, build_seconds=60, cold_build_seconds=300)
+            limits = []
+
+            def fake(argv, seconds, env=None):
+                limits.append(round(seconds))
+                return check.Observation(0, argv=tuple(argv))
+
+            with unittest.mock.patch.object(check, 'command', fake):
+                runner.run(['build'], build=True)
+                runner.run(['build'], build=True)
+                runner.run(['run'])
+            self.assertEqual(limits, [300, 60, 20])
+
+    def test_a_cold_build_that_times_out_keeps_the_cold_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = check.Runner(Path(directory), deadline=time.monotonic() + 3600, build_seconds=60, cold_build_seconds=300)
+            limits = []
+
+            def fake(argv, seconds, env=None):
+                limits.append(round(seconds))
+                return check.Observation(None, problem='timeout', argv=tuple(argv))
+
+            with unittest.mock.patch.object(check, 'command', fake):
+                runner.run(['build'], build=True)
+                runner.run(['build'], build=True)
+            self.assertEqual(limits, [300, 300])
+
     def test_deadline_is_reported(self):
         p = gen.generate(749, 0)
         r = check.reduce_program(p, lambda q: self.fail('called after deadline'), time.monotonic() - 1)
@@ -105,8 +137,8 @@ class Reducer(unittest.TestCase):
              patch.object(check, 'command', return_value=check.Observation(0, stdout='revision\n')), \
              redirect_stdout(io.StringIO()):
             runner.return_value.judge.side_effect = [(rejected, {}, None), check.BudgetExpired(), check.BudgetExpired()]
-            code = check.main(['--out', directory, '--binary', directory + '/missing', '--cases', '1'])
-            data = json.loads(Path(directory, 'finding-000/finding.json').read_text())
+            code = check.main(['--out', directory, '--binary', directory + '/missing', '--cases', '1', '--jobs', '1'])
+            data = json.loads(Path(directory, 'finding-000/finding.json').read_text(encoding='utf-8'))
         self.assertEqual(code, 1)
         self.assertEqual(data['reduction'], {'attempts': 1, 'exhausted': True})
         self.assertEqual(data['reduced_source'], p.source())
@@ -211,6 +243,23 @@ class Comparison(unittest.TestCase):
         obs = check.command([sys.executable, '-c', 'import time; time.sleep(10)'], 0.05)
         self.assertEqual(obs.problem, 'timeout')
 
+    def test_a_childs_deadline_stops_the_processes_below_it(self):
+        # D-2215: the whole tree, on every host: the process group on POSIX, `taskkill /T` on Windows
+        import os
+        import sys
+        grandchild = ('import sys, time\nopen(sys.argv[1], "wb").close()\ntime.sleep(4)\n'
+                      'open(sys.argv[2], "wb").close()\n')
+        child = 'import subprocess, sys\nsubprocess.run([sys.executable, "-c"] + sys.argv[1:])\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            started, finished = os.path.join(tmp, 'started'), os.path.join(tmp, 'finished')
+            begun = time.monotonic()
+            obs = check.command([sys.executable, '-c', child, grandchild, started, finished], 2.0)
+            self.assertEqual(obs.problem, 'timeout')
+            if not os.path.exists(started):
+                self.skipTest('this machine did not start the grandchild within the deadline')
+            time.sleep(max(0.0, 5.0 - (time.monotonic() - begun)))
+            self.assertFalse(os.path.exists(finished), 'the grandchild outlived its parent\'s deadline')
+
     def test_malformed_failure_record_is_a_backend_error(self):
         for text in ('{truncated', '{"code":', '["not a record"]'):
             with self.subTest(stderr=text):
@@ -233,11 +282,14 @@ class Wiring(unittest.TestCase):
         from unittest.mock import patch
         for tier in ('quick', 'full'):
             unit = next(s for s in gate.tier_steps(tier) if s[0] == 'unit')
-            with self.subTest(tier=tier), patch.object(gate, 'RUN_TMP', None), patch.object(gate.subprocess, 'run', return_value=
-                    subprocess.CompletedProcess([], 0, '', '')) as run:
+            # the step's runner is subprocess.run, or on Windows run_tree: both are this mock, so the real suite never
+            # runs inside itself (it did on Windows, recursively, D-2186)
+            run = unittest.mock.Mock(return_value=subprocess.CompletedProcess([], 0, '', ''))
+            with self.subTest(tier=tier), patch.object(gate, 'RUN_TMP', None), patch.object(gate.subprocess, 'run', run), \
+                    patch.object(gate, 'run_tree', run):
                 result = gate.run_step(check.ROOT, *unit)
                 self.assertEqual(result['status'], 'pass')
-                self.assertEqual(run.call_args.kwargs['timeout'], 300)  # X-827
+                self.assertEqual(run.call_args.kwargs['timeout'], 5400)  # X-827: 10 minutes on 4 Nov 2026 (261 s typical, 307 s on a slow runner); 60 since v1.0.0-rc.1, where 12,500 tests took 20 minutes on a two-core runner and more than 30 on the tier-1 hosts (D-2178, D-2181); 90 since Windows ran each module about twice as slowly (D-2187)
         for shard in gate.plan_shards('quick', 14, 3, 100):
             self.assertNotIn('unit', [name for name, _, _, _ in shard])
 
@@ -247,8 +299,14 @@ class Wiring(unittest.TestCase):
         full = next(s for s in gate.tier_steps('full') if s[0] == 'soundness')
         self.assertIn('--seconds 270', quick[1])
         self.assertIn('--seconds 1800', full[1])
-        self.assertEqual(gate.load_timings('quick')['soundness'], 270)
-        self.assertEqual(gate.load_timings('full')['soundness'], 1800)
+        # the campaigns are fixed amounts of work, measured on one core in those budgets (D-2253)
+        self.assertIn('--cases 27', quick[1])
+        self.assertIn('--cases 180', full[1])
+        # and the planner counts what they took, measured, never more than the budget
+        for tier, budget in (('quick', 270), ('full', 1800)):
+            with self.subTest(tier=tier):
+                self.assertGreater(gate.load_timings(tier)['soundness'], 0)
+                self.assertLessEqual(gate.load_timings(tier)['soundness'], budget)
         shards = gate.plan_shards('quick', 14, 3, 100)
         self.assertEqual(sum(n == 'soundness' and r == 'own' for s in shards for n, _, _, r in s), 1)
         self.assertFalse(gate.python_only('soundness'))

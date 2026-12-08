@@ -1,0 +1,7 @@
+// reject: E-TYP-040
+// covers: LANG-08-02
+// 8.2 (X-1095): a lambda stored with no known function type has no type for an omitted parameter.
+func main() {
+  let callback = fn(value) {}
+  callback(1)
+}

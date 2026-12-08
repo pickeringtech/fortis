@@ -1,0 +1,28 @@
+import fortis.data
+import fortis.host { Console }
+
+export enum Kind {
+  Tea
+  Coffee
+}
+
+model Item {
+  table: "items"
+  key id: Int
+  kind: Kind
+}
+
+export class Rate {
+  number: Int = 3
+}
+
+context Wiring {
+  provide Rate using Rate
+}
+
+func main(console: Console) {
+  let item = Item(id: 7, kind: Kind.Tea)
+  let query = Item.where(kind: Kind.Tea)
+  console.print(item.toText())
+  console.print("${Wiring.application().rate().number}")
+}

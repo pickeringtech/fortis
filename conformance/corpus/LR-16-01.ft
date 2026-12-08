@@ -1,0 +1,7 @@
+// illustrative
+application Orders {
+  state: OrderBook
+  routes: [OrderBook.getOrder, OrderBook.placeOrder, operations]
+  readiness: [OrderBook.loaded]
+  shutdownDeadline: 20s
+}

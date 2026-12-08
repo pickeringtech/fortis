@@ -1,0 +1,34 @@
+// execute: 4 1 2
+// execute-trace: launch work#1 on blocking|launch tick#2|launch tock#3|suspend main|start work#1|checkpoint work#1|start tick#2|suspend tick#2|start tock#3|suspend tock#3|resume work#1|checkpoint work#1|time 1ms|resume tick#2|complete tick#2|resume work#1|checkpoint work#1|time 2ms|resume tock#3|complete tock#3|resume work#1|checkpoint work#1|complete work#1|resume main|join work#1|join tick#2|join tock#3|loans-end
+// requires: runtime
+// covers: LANG-12-03, LANG-12-05
+// D-1831: finite pooled work parks at its checkpoints while two siblings sleep, so virtual time advances twice
+// before the work finishes, as on the scheduler's thread (X-1151).
+import fortis.host { Console, Clock }
+func count(n: Int) Int {
+  let mut i = 0
+  while i < n {
+    checkpoint()
+    i = Int.wrappingAdd(i, 1)
+  }
+  return i
+}
+async func tick(clock: Clock) Int {
+  await clock.sleep(1ms)
+  return 1
+}
+async func tock(clock: Clock) Int {
+  await clock.sleep(2ms)
+  return 2
+}
+async func main(console: Console, clock: Clock) {
+  scope tasks {
+    let w = tasks.launchBlocking(fn once() Int => count(4))
+    let t = tasks.launch(tick(clock))
+    let u = tasks.launch(tock(clock))
+    let n = await w
+    let a = await t
+    let b = await u
+    console.print("${n} ${a} ${b}")
+  }
+}

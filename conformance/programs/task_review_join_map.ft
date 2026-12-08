@@ -1,0 +1,31 @@
+// reject: E-OBL-003 (at the marked line)
+// D-1660 (X-1181): `Map.set` may drop the value it replaces, so a `Map` cannot be filled with a linear value such as
+// an `Outcome`; the runtime shape this program reached before v0.8's round-1 fixes is no longer reachable.
+// covers: LANG-12-03
+// D-1536: cancelled join consumes a failed Outcome inside a map.
+import fortis.host { Console, Clock }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int { fail Bad() }
+async func fast(clock: Clock) Map[Int, Outcome[Int]] {
+  await clock.sleep(1ms)
+  let mut items = Map[Int, Outcome[Int]].default()
+  items.set(1, failer())  // reject: E-OBL-003
+  return items
+}
+async func slow(clock: Clock) Int {
+  await clock.sleep(20ms)
+  return 1
+}
+async func both(clock: Clock) (Map[Int, Outcome[Int]], Int) {
+  return await join(fast(clock), slow(clock))
+}
+async func main(console: Console, clock: Clock) {
+  scope tasks {
+    let t = tasks.launch(both(clock))
+    await clock.sleep(5ms)
+    move t.abandon()
+  }
+  console.print("end")
+}

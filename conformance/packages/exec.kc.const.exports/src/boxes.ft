@@ -1,0 +1,17 @@
+// Exported associated constants read from another module, typed by their initialisers where no type is written and
+// folded over each other in their own module (9.3; X-1317, X-1318); a private one is read through an exported
+// associated function of its type.
+export class Box {
+  export n: Int
+  export const label = "box"
+  export const limit: Int<0..100> = 40
+  export const twice = Box.limit * 2
+  const hidden = 3
+  export pure func hiddenTwice() Int => Box.hidden * 2
+}
+
+export enum Shape {
+  Dot
+  export const size = 5
+  export const name: String = "shape"
+}

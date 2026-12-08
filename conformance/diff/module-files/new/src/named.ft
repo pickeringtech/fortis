@@ -1,0 +1,3 @@
+export mixin Named {
+  export func name(self) Int => 1
+}

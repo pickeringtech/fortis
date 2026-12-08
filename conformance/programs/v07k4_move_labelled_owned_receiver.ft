@@ -1,0 +1,23 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+// D-1594: a moved tuple given by label to a method on an owned temporary receiver.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+class Reader {
+  async func rd(owned self, n: Int, t: (Word, Int)) Int => n
+}
+async func main(console: Console, supervisor: Supervisor) {
+  scope tasks {
+    let w = Word(s: "abc")
+    let t = (w.lent(), 0)
+    tasks.detach(tasks.launch(Reader().rd(n: 1, t: move t)), supervisor)
+  }
+  console.print("done")
+}

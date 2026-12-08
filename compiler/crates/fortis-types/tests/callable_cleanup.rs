@@ -91,7 +91,7 @@ fn environment_join_and_identity() {
         for (i, effect) in ["alloc", "io", "mutate", "nondet", "block"].iter().enumerate() {
             if bits & (1 << i) != 0 { destroy.add(effect, "proved", None); }
         }
-        Some(Box::new(Deferred { poll: Summary::default(), destroy }))
+        Some(Box::new(Deferred { pool_params: Default::default(), pool_safe: false, poll: Summary::default(), destroy }))
     }
     fn same(a: &Option<Box<Deferred>>, b: &Option<Box<Deferred>>) {
         assert!(a.as_ref().unwrap().destroy.same_facts(&b.as_ref().unwrap().destroy));

@@ -1,0 +1,42 @@
+// reject: E-OWN-051 (at the marked lines)
+// covers: LANG-07-06, LANG-12-06
+// A guard owns its lock (12.7; D-1132): a value read from it bare or with `alias` is a loan of the guard binding, not
+// a second guard of the mutex, so it cannot leave the function, where the guard is destroyed and the mutex unlocked.
+// `return g` and `move g` hand the guard itself on.
+func recovered(m: Mutex[Int]) MutexGuard[Int] from m {
+  let g = m.lockBlocking() catch e {
+    report e
+    injectDefect("contract_violation")
+  }
+  let again = m.lockBlocking() catch e {
+    report e
+    recover g
+  }
+  return again                             // reject: E-OWN-051 — `again` is a loan of the guard g
+}
+
+func bound(m: Mutex[Int]) MutexGuard[Int] from m {
+  let g = m.lockBlocking() catch e {
+    report e
+    injectDefect("contract_violation")
+  }
+  let again = g
+  return again                             // reject: E-OWN-051 — a loan of g, not the guard
+}
+
+func handedOn(m: Mutex[Int]) MutexGuard[Int] from m {
+  let g = m.lockBlocking() catch e {
+    report e
+    injectDefect("contract_violation")
+  }
+  let again = move g
+  return again
+}
+
+func returned(m: Mutex[Int]) MutexGuard[Int] from m {
+  let g = m.lockBlocking() catch e {
+    report e
+    injectDefect("contract_violation")
+  }
+  return g
+}

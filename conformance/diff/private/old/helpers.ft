@@ -1,0 +1,4 @@
+// Before: a private helper that allocates nothing.
+func helper(x: Int) Int => x
+
+export func entry(x: Int) Int => helper(x)

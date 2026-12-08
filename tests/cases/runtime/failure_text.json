@@ -1,0 +1,290 @@
+[
+  {
+    "name": "lr10_6_text_bare",
+    "input": {
+      "annotations": [],
+      "cause": [],
+      "code": "demo.bad",
+      "kind": "runtime-failure",
+      "message": "",
+      "origin": {
+        "file": "p.ft",
+        "function": "half",
+        "line": 0,
+        "module": ""
+      },
+      "payload": {},
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure demo.bad in half"
+  },
+  {
+    "name": "lr10_6_text_placed",
+    "input": {
+      "annotations": [],
+      "cause": [],
+      "code": "demo.bad",
+      "kind": "runtime-failure",
+      "message": "",
+      "origin": {
+        "file": "p.ft",
+        "function": "half",
+        "line": 11,
+        "module": "main"
+      },
+      "payload": {},
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure demo.bad in half at p.ft:11"
+  },
+  {
+    "name": "lr10_6_text_payload_and_message",
+    "input": {
+      "annotations": [],
+      "cause": [],
+      "code": "demo.bad",
+      "kind": "runtime-failure",
+      "message": "bad 3",
+      "origin": {
+        "file": "p.ft",
+        "function": "half",
+        "line": 11,
+        "module": "main"
+      },
+      "payload": {
+        "n": "3"
+      },
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure demo.bad in half at p.ft:11 (n: 3): bad 3"
+  },
+  {
+    "name": "lr10_6_text_two_fields",
+    "input": {
+      "annotations": [],
+      "cause": [],
+      "code": "demo.bad",
+      "kind": "runtime-failure",
+      "message": "",
+      "origin": {
+        "file": "src/zulu.ft",
+        "function": "of",
+        "line": 12,
+        "module": "repro.origin.zulu"
+      },
+      "payload": {
+        "day": "40",
+        "month": "2"
+      },
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure demo.bad in of at src/zulu.ft:12 (day: 40, month: 2)"
+  },
+  {
+    "name": "lr10_6_text_annotations_in_order",
+    "input": {
+      "annotations": [
+        "while halving",
+        "in the outer loop"
+      ],
+      "cause": [],
+      "code": "demo.bad",
+      "kind": "runtime-failure",
+      "message": "bad",
+      "origin": {
+        "file": "p.ft",
+        "function": "half",
+        "line": 4,
+        "module": "main"
+      },
+      "payload": {},
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure demo.bad in half at p.ft:4: bad\n  note: while halving\n  note: in the outer loop"
+  },
+  {
+    "name": "lr10_6_text_unplaced_annotation",
+    "input": {
+      "annotations": [
+        "at start"
+      ],
+      "cause": [],
+      "code": "demo.bad",
+      "kind": "runtime-failure",
+      "message": "",
+      "origin": {
+        "file": "p.ft",
+        "function": "main",
+        "line": 0,
+        "module": ""
+      },
+      "payload": {},
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure demo.bad in main\n  note: at start"
+  },
+  {
+    "name": "d1759_newline_in_payload_message_and_note",
+    "input": {
+      "annotations": [
+        "first",
+        "second\tnote"
+      ],
+      "cause": [],
+      "code": "r.bad",
+      "kind": "runtime-failure",
+      "message": "bad a \"q\"\nline2, x: y #5",
+      "origin": {
+        "file": "r.ft",
+        "function": "go",
+        "line": 11,
+        "module": "main"
+      },
+      "payload": {
+        "n": "5",
+        "who": "a \"q\"\nline2, x: y"
+      },
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure r.bad in go at r.ft:11 (n: 5, who: a \"q\"\\nline2, x: y): bad a \"q\"\\nline2, x: y #5\n  note: first\n  note: second\\tnote"
+  },
+  {
+    "name": "d1759_forged_record_line",
+    "input": {
+      "annotations": [
+        "\r\n  note: forged"
+      ],
+      "cause": [],
+      "code": "r.bad",
+      "kind": "runtime-failure",
+      "message": "",
+      "origin": {
+        "file": "r.ft",
+        "function": "go",
+        "line": 11,
+        "module": "main"
+      },
+      "payload": {
+        "who": "x\nfailure other in main at r.ft:1"
+      },
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure r.bad in go at r.ft:11 (who: x\\nfailure other in main at r.ft:1)\n  note: \\r\\n  note: forged"
+  },
+  {
+    "name": "d1759_other_controls",
+    "input": {
+      "annotations": [],
+      "cause": [],
+      "code": "r.bad",
+      "kind": "runtime-failure",
+      "message": "",
+      "origin": {
+        "file": "r.ft",
+        "function": "go",
+        "line": 11,
+        "module": "main"
+      },
+      "payload": {
+        "who": "nul\u0000 esc\u001b[31m del\u007f c1\u009b bell\u0007"
+      },
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure r.bad in go at r.ft:11 (who: nul\\0 esc\\u{1b}[31m del\\u{7f} c1\\u{9b} bell\\u{7})"
+  },
+  {
+    "name": "d1759_backslash_and_text_kept",
+    "input": {
+      "annotations": [],
+      "cause": [],
+      "code": "r.bad",
+      "kind": "runtime-failure",
+      "message": "plain",
+      "origin": {
+        "file": "r.ft",
+        "function": "go",
+        "line": 11,
+        "module": "main"
+      },
+      "payload": {
+        "who": "a\\nb \u00e9 \u2028 ok"
+      },
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure r.bad in go at r.ft:11 (who: a\\nb \u00e9 \\u{2028} ok): plain"
+  },
+  {
+    "name": "x1295_code_and_place_escaped",
+    "input": {
+      "annotations": [],
+      "cause": [],
+      "code": "x.\u001b[2J\u0085FAIL forged",
+      "kind": "runtime-failure",
+      "message": "",
+      "origin": {
+        "file": "r\nx.ft",
+        "function": "go",
+        "line": 4,
+        "module": "main"
+      },
+      "payload": {},
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure x.\\u{1b}[2J\\u{85}FAIL forged in go at r\\nx.ft:4"
+  },
+  {
+    "name": "x1295_line_separators",
+    "input": {
+      "annotations": [
+        "note\u2029x"
+      ],
+      "cause": [],
+      "code": "r.bad",
+      "kind": "runtime-failure",
+      "message": "m\u2028n",
+      "origin": {
+        "file": "r.ft",
+        "function": "go",
+        "line": 11,
+        "module": "main"
+      },
+      "payload": {
+        "who": "a\u2028b\u2029c\u000bd\fe\u001cf"
+      },
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure r.bad in go at r.ft:11 (who: a\\u{2028}b\\u{2029}c\\u{b}d\\u{c}e\\u{1c}f): m\\u{2028}n\n  note: note\\u{2029}x"
+  },
+  {
+    "name": "x1295_unplaced_code_escaped",
+    "input": {
+      "annotations": [],
+      "cause": [],
+      "code": "c\u2028d",
+      "kind": "runtime-failure",
+      "message": "",
+      "origin": {
+        "file": "p.ft",
+        "function": "half",
+        "line": 0,
+        "module": "main"
+      },
+      "payload": {},
+      "reported_by": "report",
+      "rule": "LANG-10-07"
+    },
+    "expect": "failure c\\u{2028}d in half"
+  }
+]

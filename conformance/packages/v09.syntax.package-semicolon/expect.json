@@ -1,0 +1,20 @@
+{
+  "verdict": "reject",
+  "code": "E-SYN-001",
+  "covers": [
+    "LANG-03-01"
+  ],
+  "at": [
+    "v09.syntax.package-semicolon/src/main.ft:7"
+  ],
+  "records": [
+    {
+      "file": "main.ft",
+      "line": 7,
+      "column": 12,
+      "code": "E-SYN-001",
+      "message": "';' is not a token",
+      "candidates": null
+    }
+  ]
+}

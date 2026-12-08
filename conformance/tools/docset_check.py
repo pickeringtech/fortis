@@ -58,17 +58,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 import planning  # noqa: E402
+from extract import closing_fence  # noqa: E402
+import hostcmd  # noqa: E402
+import parallel  # noqa: E402
 
 # the open release-blocking defects that name documentation examples, as this check reads them from the defect
 # register: written when the register is present, read when it is not
 KNOWN_COPY = os.path.join(ROOT, "conformance", "known-defects", "docset.json")
-FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
+FORTISC = hostcmd.executable(os.path.join(ROOT, "compiler", "target", "release", "fortisc"))   # fortisc.exe on Windows
 FORTIS = os.path.join(ROOT, "bin", "fortis")
 WORK = os.path.join(ROOT, "build", "docset")
 BACKENDS = ("interpreter", "vm", "native")
 # the backends this run judges (`--backends`, the gate's quick tier); a release run judges all three
 RUN_BACKENDS = BACKENDS
-CODE = r"E-[A-Z]{2,3}-\d{3}"
+CODE = r"E-[A-Z]{2,4}-\d{3}"
 TIMEOUT = 900
 
 
@@ -79,7 +82,7 @@ def doc_pages():
         for root, _, files in sorted(os.walk(os.path.join(ROOT, d))):
             for f in sorted(files):
                 if f.endswith(".md"):
-                    pages.append(os.path.relpath(os.path.join(root, f), ROOT))
+                    pages.append(os.path.relpath(os.path.join(root, f), ROOT).replace(os.sep, "/"))   # `/` on every host (D-2200)
     return [p for p in pages if os.path.exists(os.path.join(ROOT, p))]
 
 
@@ -105,7 +108,7 @@ def fences(text):
             continue
         indent, tick, info = m.group(1), m.group(2), m.group(3).strip()
         j = i + 1
-        while j < len(lines) and not (lines[j].strip() == tick and lines[j].startswith(indent)):
+        while j < len(lines) and not (closing_fence(lines[j], tick) and lines[j].startswith(indent)):
             j += 1
         body = [l[len(indent):] if l.startswith(indent) else l.lstrip() for l in lines[i + 1:j]]
         bad = None
@@ -158,7 +161,7 @@ def release_counts():
     files = ["README.md"]
     for d in ("docs/guide", "docs/agent"):
         for root, _, fs in sorted(os.walk(os.path.join(ROOT, d))):
-            files += [os.path.relpath(os.path.join(root, f), ROOT) for f in sorted(fs) if f.endswith((".md", ".html", ".txt"))]
+            files += [os.path.relpath(os.path.join(root, f), ROOT).replace(os.sep, "/") for f in sorted(fs) if f.endswith((".md", ".html", ".txt"))]
     n = m = 0
     for f in files:
         for b in fences(open(os.path.join(ROOT, f), encoding="utf-8").read()):
@@ -180,7 +183,7 @@ def run(cmd, cwd=ROOT, env=None, timeout=TIMEOUT):
     e = dict(os.environ)
     e.update(env or {})
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, env=e, timeout=timeout)
+        r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, env=e, timeout=timeout, encoding="utf-8")
         return r.returncode, r.stdout, r.stderr
     except subprocess.TimeoutExpired:
         return 124, "", f"timeout after {timeout} s"
@@ -336,7 +339,7 @@ def write_single(fx):
     os.makedirs(d, exist_ok=True)
     n = fx["id"].rsplit("#", 1)[1]
     path = os.path.join(d, f"{slug(fx['page'])}_{n}.ft")
-    open(path, "w", encoding="utf-8").write(fx["src"])
+    open(path, "w", encoding="utf-8", newline="").write(fx["src"])
     return path
 
 
@@ -345,7 +348,7 @@ def write_package(fx):
     pdir = os.path.join(d, fx["package"])
     shutil.rmtree(pdir, ignore_errors=True)
     os.makedirs(pdir, exist_ok=True)
-    open(os.path.join(pdir, "project.yaml"), "w", encoding="utf-8").write(fx["manifest"])
+    open(os.path.join(pdir, "project.yaml"), "w", encoding="utf-8", newline="").write(fx["manifest"])
     for name, src in list(fx["files"].items()) + list(fx.get("snapshots", {}).items()):
         dest = os.path.join(d, name)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -406,7 +409,8 @@ def run_backend(backend, target, is_dir, stem):
         # example expecting a failing main, even when that example prints nothing.
         if code == 1 and not re.search(r"^trace: ", err, re.M):
             return 4, out, err
-        status = 3 if code == 101 else code if code in (0, 1) else 4
+        # the program's own statuses, the interpreter's on every backend (D-59.2): a defect is 3
+        status = code if code in (0, 1, 3) else 4
         return status, out, err
     exe = os.path.join(WORK, "bin", stem)
     os.makedirs(os.path.dirname(exe), exist_ok=True)
@@ -463,7 +467,7 @@ def judge(fx):
         target = fx["target"]                 # written before any fixture is judged (packages depend on each other)
         stem = fx["package"]
         base = os.path.dirname(target)
-        rel_of = lambda f: os.path.relpath(os.path.abspath(f), base) if f else ""  # noqa: E731
+        rel_of = lambda f: os.path.relpath(os.path.abspath(f), base).replace(os.sep, "/") if f else ""  # noqa: E731  (as the blocks name files)
         srcs = list(fx["files"].values())
     else:
         target = fx["target"]
@@ -572,7 +576,7 @@ def open_docset_defects():
     docset}, in the register's order: from the defect register when it is present, and then also written to
     KNOWN_COPY so that the copy follows the register; otherwise from KNOWN_COPY."""
     path = os.path.join(ROOT, planning.DEFECTS)
-    copy_rel = os.path.relpath(KNOWN_COPY, ROOT)
+    copy_rel = os.path.relpath(KNOWN_COPY, ROOT).replace(os.sep, "/")
     if not os.path.exists(path):
         if not os.path.exists(KNOWN_COPY):
             planning.skipped("docset", f"matching failures against the open defects (and {copy_rel} is missing too)", planning.DEFECTS)
@@ -594,7 +598,7 @@ def open_docset_defects():
                                 "Do not edit it by hand.",
                        "defects": entries}, indent=1, ensure_ascii=False) + "\n"
     if not os.path.exists(KNOWN_COPY) or open(KNOWN_COPY, encoding="utf-8").read() != copy:
-        with open(KNOWN_COPY, "w", encoding="utf-8") as out:
+        with open(KNOWN_COPY, "w", encoding="utf-8", newline="") as out:
             out.write(copy)
     return entries
 
@@ -841,7 +845,8 @@ def main(argv):
     ap = argparse.ArgumentParser()
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--page", action="append")
-    ap.add_argument("-j", type=int, default=max(1, (os.cpu_count() or 2) // 2))
+    # the gate gives the step its share of the cores (FORTIS_JOBS); by hand, half of them
+    ap.add_argument("-j", type=int, default=parallel.jobs([], default=max(1, (os.cpu_count() or 2) // 2)))
     ap.add_argument("-v", action="store_true")
     ap.add_argument("--release", action="store_true")
     ap.add_argument("--shard", help="I/N: judge the I-th of N groups of pages, balanced by their number of examples (CI runs the groups at once)")
@@ -892,7 +897,7 @@ def main(argv):
     # the native runtime is built once before the parallel builds share it
     os.makedirs(os.path.join(WORK, "bin"), exist_ok=True)
     warm = os.path.join(WORK, "warm.ft")
-    open(warm, "w").write("// accept\nexport func main(args: List[String]) Void {\n}\n")
+    open(warm, "w", encoding="utf-8", newline="").write("// accept\nexport func main(args: List[String]) Void {\n}\n")
     if "native" in RUN_BACKENDS:
         run([FORTISC, "build", "--format", "json", "--out", os.path.join(WORK, "bin", "warm"), warm])
     # every destination is distinct (two fixtures writing one file would judge one source twice under two ids)
@@ -900,7 +905,7 @@ def main(argv):
     for fx in fixtures:
         for dest in destinations(fx):
             if dest in seen:
-                print(f"docset check: FAILED: {fx['id']} and {seen[dest]} would both be written to {os.path.relpath(dest, ROOT)}")
+                print(f"docset check: FAILED: {fx['id']} and {seen[dest]} would both be written to {os.path.relpath(dest, ROOT).replace(os.sep, '/')}")
                 return 1
             seen[dest] = fx["id"]
     # every file is written before any fixture is judged: a page's packages depend on one another
@@ -963,7 +968,7 @@ def main(argv):
     if a.json:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
         json.dump({"rule": "PROG-TST-08", "chunk": "DEL-49", "pages": pages, "fixtures": sorted(rows, key=lambda r: (r["page"], r["line"]))},
-                  open(os.path.join(ROOT, "build", "docset.json"), "w", encoding="utf-8"), indent=1)
+                  open(os.path.join(ROOT, "build", "docset.json"), "w", encoding="utf-8", newline=""), indent=1)
     # `--release` (DEL-49 criterion 2, the release check): a KNOWN result is not a pass, so it fails too
     fails = by_status.get("FAIL", 0) + (by_status.get("KNOWN", 0) if a.release else 0)
     print("docset check: " + ("OK" if not fails else "FAILED") + (f" ({by_status['KNOWN']} known, release-blocking)" if by_status.get("KNOWN") else ""))
@@ -971,4 +976,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

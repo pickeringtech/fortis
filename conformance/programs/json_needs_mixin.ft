@@ -1,0 +1,12 @@
+// reject: E-NAM-001 (at the marked line)
+// covers: LANG-06-10
+// X-903: `fromJson` belongs to a class that applies `fortis.codec.json`'s `JsonDeserialised`; `derive Codec` alone
+// gives the canonical pair only.
+import fortis.host { Console }
+export class Plain derive Codec {
+  export n: Int
+}
+try func main(console: Console) {
+  let p = Plain.fromJson("{\"n\":1}") or fail   // reject: E-NAM-001 — Plain does not apply JsonDeserialised
+  console.print("${p.n}")
+}

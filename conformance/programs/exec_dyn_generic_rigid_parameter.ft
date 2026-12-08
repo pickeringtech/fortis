@@ -1,0 +1,53 @@
+// execute: v 3|w 4|p 1 5|q 1 false
+// requires: runtime
+// covers: LANG-09-07, LANG-06-01
+// A value is judged against a generic body's own type parameters as against any type (9.5; D-1135): a type argument
+// is no conversion position, so a value becomes `dynamic Tag` where it is made, inside a `Hold` written in place or
+// under an annotation, and `(Int, A)` takes an `Int` beside an `A`.
+import fortis.host { Console }
+
+interface Tag {
+  func n(self) Int
+}
+
+class IsTag implements Tag {
+  k: Int
+
+  func n(self) Int => self.k
+}
+
+class Hold[T] {
+  value: T
+}
+
+class Box[A] {
+  item: Hold[(dynamic Tag, A)]
+}
+
+func made[A](extra: owned A) Box[A] {
+  return Box(item: Hold(value: (IsTag(k: 3), move extra)))
+}
+
+func annotated[A](extra: owned A) Box[A] {
+  let h: Hold[(dynamic Tag, A)] = Hold(value: (IsTag(k: 4), move extra))
+  return Box(item: move h)
+}
+
+class Pair[A] {
+  x: (Int, A)
+}
+
+func pair[A](a: owned A) Pair[A] {
+  return Pair(x: (1, move a))
+}
+
+func main(console: Console) {
+  let b = made(9)
+  console.print("v ${b.item.value.0.n()}")
+  let c = annotated(true)
+  console.print("w ${c.item.value.0.n()}")
+  let p = pair(5)
+  console.print("p ${p.x.0} ${p.x.1}")
+  let q = pair(false)
+  console.print("q ${q.x.0} ${q.x.1}")
+}

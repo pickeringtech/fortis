@@ -1,0 +1,421 @@
+[
+  {
+    "name": "clear_at_linear",
+    "input": {
+      "source": "func wipe[T](xs: editable List[T]) { xs.clear() }\nfunc g(xs: editable List[Outcome[Int]]) { wipe(editable xs) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "discarded_pop_at_linear",
+    "input": {
+      "source": "func dropLast[T](xs: editable List[T]) { discard xs.pop() }\nfunc g(xs: editable List[Outcome[Int]]) { dropLast(editable xs) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "index_overwrite_at_linear",
+    "input": {
+      "source": "func rot[T](xs: editable List[T]) {\n  match xs.pop() {\n    present(a) => { if 0 < xs.count() { xs[0] = move a } }\n    null => { }\n  }\n}\nfunc g(xs: editable List[Outcome[Int]]) { rot(editable xs) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "nested_list_set_at_linear",
+    "input": {
+      "source": "try func smash[T](xs: editable List[List[T]]) {\n  if 0 < xs.count() { xs.set(0, List.default()) or fail }\n}\ntry func g(xs: editable List[List[Outcome[Int]]]) { smash(editable xs) or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "ordered_map_set_at_linear",
+    "input": {
+      "source": "func transfer[V](src: editable List[V], dst: editable OrderedMap[Int, V]) {\n  match src.pop() {\n    present(v) => dst.set(1, move v)\n    null => {}\n  }\n}\nfunc g(src: editable List[Outcome[Int]], dst: editable OrderedMap[Int, Outcome[Int]]) { transfer(editable src, editable dst) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "map_remove_at_linear",
+    "input": {
+      "source": "func forget[V](m: editable OrderedMap[Int, V]) { discard m.remove(1) }\nfunc g(m: editable OrderedMap[Int, Outcome[Int]]) { forget(editable m) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "class_field_at_linear",
+    "input": {
+      "source": "class Box[T] where T: linear { items: List[T] }\nfunc empty[T](b: editable Box[T]) { b.items.clear() }\nfunc g(b: editable Box[Outcome[Int]]) { empty(editable b) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "tuple_element_at_linear",
+    "input": {
+      "source": "func wipe[T](xs: editable List[(T, Int)]) { xs.clear() }\nfunc g(xs: editable List[(Outcome[Int], Int)]) { wipe(editable xs) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "method_at_linear",
+    "input": {
+      "source": "class Janitor {\n  n: Int\n  func wipe[T](self, xs: editable List[T]) { xs.clear() }\n}\nfunc g(j: Janitor, xs: editable List[Outcome[Int]]) { j.wipe(editable xs) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "linear_forwarder",
+    "input": {
+      "source": "func wipe[T](xs: editable List[T]) { xs.clear() }\nfunc outer[T](xs: editable List[T]) where T: linear { wipe(editable xs) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "class_value_at_linear",
+    "input": {
+      "source": "class Ticket { must: Must\n id: Int }\nfunc wipe[T](xs: editable List[T]) { xs.clear() }\nfunc g(xs: editable List[Ticket]) { wipe(editable xs) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "clear_at_int_accepted",
+    "input": {
+      "source": "func wipe[T](xs: editable List[T]) { xs.clear() }\nfunc g(xs: editable List[Int]) { wipe(editable xs) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "unconstrained_forwarder_accepted",
+    "input": {
+      "source": "func wipe[T](xs: editable List[T]) { xs.clear() }\nfunc outer[T](xs: editable List[T]) { wipe(editable xs) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "declared_linear_accepted",
+    "input": {
+      "source": "func rotate[T](xs: editable List[T]) where T: linear {\n  match xs.pop() {\n    present(v) => xs.push(move v)\n    null => {}\n  }\n}\nfunc g(xs: editable List[Outcome[Int]]) { rotate(editable xs) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "read_loan_accepted",
+    "input": {
+      "source": "func size[T](xs: List[T]) Int => xs.count()\nfunc g(xs: editable List[Outcome[Int]]) Int => size(xs)"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "owner_parameter_unchanged",
+    "input": {
+      "source": "class Stack[T] where T: linear {\n  items: List[T]\n  func size(editable self) Int => self.items.count()\n}\nfunc g(s: editable Stack[Outcome[Int]]) Int => s.size()"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "bare_editable_accepted",
+    "input": {
+      "source": "func touch[T](x: editable T) { }\nfunc g(x: editable Outcome[Int]) { touch(editable x) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_editable_accepted",
+    "input": {
+      "source": "func touch[T](x: editable T?) { }\nfunc g(x: editable Outcome[Int]?) { touch(editable x) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "function_value_editable",
+    "input": {
+      "source": "func wipe[T](xs: editable List[T]) { xs.clear() }\nfunc g(xs: editable List[Outcome[Int]]) {\n  let f: fn(editable List[Outcome[Int]]) Void = wipe\n  f(editable xs)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "function_value_callback",
+    "input": {
+      "source": "func wipe[T](xs: editable List[T]) { xs.clear() }\nfunc apply(xs: editable List[Outcome[Int]], f: fn(editable List[Outcome[Int]]) Void) {\n  f(editable xs)\n}\nfunc g(xs: editable List[Outcome[Int]]) {\n  apply(editable xs, wipe)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "function_value_owned",
+    "input": {
+      "source": "func forget[T](x: owned T) { }\nfunc g(o: owned Outcome[Int]) {\n  let f: fn(owned Outcome[Int]) Void = forget\n  f(move o)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "function_value_at_int_accepted",
+    "input": {
+      "source": "func wipe[T](xs: editable List[T]) { xs.clear() }\nfunc g(xs: editable List[Int]) {\n  let f: fn(editable List[Int]) Void = wipe\n  f(editable xs)\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "owner_explicit_editable",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func wipe(xs: editable List[T]) { xs.clear() }\n}\nfunc g(xs: editable List[Outcome[Int]]) { Wiper[Outcome[Int]].wipe(editable xs) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_inferred_editable",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func wipe(xs: editable List[T]) { xs.clear() }\n}\nfunc g(xs: editable List[Outcome[Int]]) { Wiper.wipe(editable xs) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_constructor_temporary",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func wipe(self, xs: editable List[T]) { xs.clear() }\n}\nfunc g(xs: editable List[Outcome[Int]]) { Wiper[Outcome[Int]](n: 1).wipe(editable xs) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_owned_parameter",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func forget(x: owned T) { }\n}\nfunc g(o: owned Outcome[Int]) { Wiper[Outcome[Int]].forget(move o) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_function_value_explicit",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func wipe(xs: editable List[T]) { xs.clear() }\n}\nfunc g(xs: editable List[Outcome[Int]]) {\n  let f: fn(editable List[Outcome[Int]]) Void = Wiper[Outcome[Int]].wipe\n  f(editable xs)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_function_value_inferred",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func wipe(xs: editable List[T]) { xs.clear() }\n}\nfunc g(xs: editable List[Outcome[Int]]) {\n  let f: fn(editable List[Outcome[Int]]) Void = Wiper.wipe\n  f(editable xs)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_by_value_result",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func make() Wiper[T] => Wiper(n: 1)\n}\nfunc g() Int => Wiper[Outcome[Int]].make().n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_callback_result",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nclass Wiper[T] {\n  n: Int\n  func run(make: fn() T) Int {\n    discard make()\n    return 1\n  }\n}\nfunc g() Int => Wiper[Outcome[Int]].run(fn() => Outcome.failure(Lost()))"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_constructor_in_chain",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func size(self) Int => self.n\n}\nfunc g() Int => Wiper[Outcome[Int]](n: 1).size()"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_variant_in_chain",
+    "input": {
+      "source": "enum Pick[T] {\n  Some(n: Int)\n  Nothing\n\n  func size(self) Int => 1\n}\nfunc g() Int => Pick[Outcome[Int]].Some(n: 1).size()"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_derived_default_in_chain",
+    "input": {
+      "source": "class Wiper[T] derive Default {\n  n: Int\n  func size(self) Int => self.n\n}\nfunc g() Int => Wiper[Outcome[Int]].default().size()"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_nested_linear",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func wipe(xs: editable List[T]) { xs.clear() }\n}\nfunc g(ys: editable List[List[Outcome[Int]]]) { Wiper[List[Outcome[Int]]].wipe(editable ys) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_linear_forwarder",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func wipe(xs: editable List[T]) { xs.clear() }\n}\nfunc outer[T](xs: editable List[T]) where T: linear { Wiper[T].wipe(editable xs) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_beside_own_parameter",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func both[U](xs: editable List[T], ys: editable List[U]) {\n    xs.clear()\n    ys.clear()\n  }\n}\nfunc g(xs: editable List[Outcome[Int]], ys: editable List[Int]) { Wiper.both(editable xs, editable ys) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_standard_class_in_chain",
+    "input": {
+      "source": "import fortis.collections { Deque }\nfunc g(xs: owned List[Outcome[Int]]) Int => Deque.fromList(move xs).count()"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001",
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "owner_declared_linear_accepted",
+    "input": {
+      "source": "class Keeper[T] where T: linear {\n  n: Int\n  func give(xs: editable List[T], x: owned T) { xs.push(move x) }\n}\nfunc g(xs: editable List[Outcome[Int]], o: owned Outcome[Int]) { Keeper.give(editable xs, move o) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "owner_lending_members_accepted",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func count(xs: List[T]) Int => xs.count()\n  func touch(x: editable T) { }\n  func size(k: Int) Int => k\n}\nfunc g(xs: List[Outcome[Int]], o: editable Outcome[Int]) Int {\n  Wiper.touch(editable o)\n  discard Wiper[Outcome[Int]].size(1)\n  return Wiper[Outcome[Int]].count(xs)\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "owner_at_int_accepted",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func wipe(self, xs: editable List[T]) { xs.clear() }\n  func clean(xs: editable List[T]) { xs.clear() }\n}\nfunc g(w: Wiper[Int], xs: editable List[Int]) {\n  w.wipe(editable xs)\n  Wiper[Int](n: 1).wipe(editable xs)\n  Wiper.clean(editable xs)\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

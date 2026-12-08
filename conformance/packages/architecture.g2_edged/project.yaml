@@ -1,0 +1,4 @@
+name: architecture.g2_edged
+version: 1.0.0
+exports: [edge]
+architecture: {style: hexagonal, adapters: [architecture.g2_edged.edge]}

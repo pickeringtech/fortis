@@ -1,0 +1,193 @@
+// execute: body -1|lambda -2|argument -3|handler -4|return -5|optional -6|if -7|then -8|match -9|coalesce -10|field -11|nested -12|library -13|payload -14|text -15|checked -16|class -17|variant -18|method -19|value -20|generic -21|first|order -22
+// requires: runtime
+// covers: LANG-10-01, LANG-10-02
+// D-1761: `fail` in expression position leaves the function with its failure on every backend, natively too: an
+// expression body, a lambda's body, an argument, a handler's `fail`, `return fail`, an optional result, an
+// if-expression's branches, a match arm, the right side of `??`, a record field and a lambda passed to a function.
+// D-1919: and at every argument position, natively too: a library call's argument (`console.print(fail ..)`), an
+// error's payload, a String method's argument, a checked library function's, a class constructor's, an enum variant's,
+// a method's, a function value's and a generic function's. The arguments before it are evaluated first, in order.
+import fortis.host { Console }
+
+error Bad {
+  code: "run.bad"
+  payload { n: Int }
+  message: "bad ${n}"
+}
+
+try func body() Int fails Bad => fail Bad(n: 1)
+
+try func lambda() Int {
+  let g = try fn() Int => fail Bad(n: 2)
+  return g() or fail
+}
+
+func twice(n: Int) Int => n % 1000
+
+try func argument() Int {
+  return twice(fail Bad(n: 3))
+}
+
+try func inner() Int fails Bad => fail Bad(n: 4)
+
+try func handler() Int {
+  let v = inner() catch e {
+    fail annotate(move e, "again")
+  }
+  return v
+}
+
+try func returned() Int {
+  return fail Bad(n: 5)
+}
+
+try func optional() Int? => fail Bad(n: 6)
+
+try func ifElse(c: Bool) Int => if c { give 1 } else { fail Bad(n: 7) }
+
+try func ifThen(c: Bool) Int {
+  let v = if c { fail Bad(n: 8) } else { give 4 }
+  return v
+}
+
+try func arm(n: Int) Int {
+  let v = match n {
+    0 => 1
+    _ => fail Bad(n: n)
+  }
+  return v
+}
+
+try func coalesce(m: Int?) Int {
+  let v = m ?? fail Bad(n: 10)
+  return v
+}
+
+try func field() Int {
+  let r = { a: 1, b: fail Bad(n: 11) }
+  return r.a
+}
+
+try func apply(g: try fn(Int) Int, n: Int) Int => g(n) or fail
+
+try func nested() Int => apply(try fn(k: Int) Int => if k > 1 { fail Bad(n: k) } else { give k }, 12) or fail
+
+try func library(console: Console) Int {
+  console.print(fail Bad(n: 13))
+  return 0
+}
+
+try func payload() Int {
+  fail Bad(n: fail Bad(n: 14))
+}
+
+try func text() Int {
+  let s = "abc"
+  if s.contains(fail Bad(n: 15)) {
+    return 1
+  }
+  return 0
+}
+
+try func checked() Int {
+  let v = Int.add(fail Bad(n: 16), 1) or fail
+  return v
+}
+
+class Box {
+  n: Int
+
+  func plus(self, k: Int) Int => Int.wrappingAdd(self.n, k)
+}
+
+try func construct() Int {
+  let b = Box(n: fail Bad(n: 17))
+  return b.n
+}
+
+enum Shape {
+  Square(side: Int)
+  Point
+}
+
+try func variant() Int {
+  let v = Shape.Square(side: fail Bad(n: 18))
+  return match v {
+    Square(side: s) => s
+    Point => 0
+  }
+}
+
+try func method() Int {
+  let b = Box(n: 1)
+  return b.plus(fail Bad(n: 19))
+}
+
+try func value() Int {
+  let g = fn(x: Int) Int => Int.wrappingAdd(x, 1)
+  return g(fail Bad(n: 20))
+}
+
+func same[T](x: owned T) T => move x
+
+try func generic() Int {
+  return same(fail Bad(n: 21))
+}
+
+func pair(a: Int, b: Int) Int => Int.wrappingAdd(a, b)
+
+func noted(console: Console, n: Int) Int {
+  console.print("first")
+  return n
+}
+
+try func ordered(console: Console) Int {
+  return pair(noted(console, 1), fail Bad(n: 22))
+}
+
+recovers func main(console: Console) {
+  let a = body() or recover -1
+  console.print("body ${a}")
+  let b = lambda() or recover -2
+  console.print("lambda ${b}")
+  let c = argument() or recover -3
+  console.print("argument ${c}")
+  let d = handler() or recover -4
+  console.print("handler ${d}")
+  let e = returned() or recover -5
+  console.print("return ${e}")
+  let f = optional() or recover -6
+  console.print("optional ${f ?? 0}")
+  let g = ifElse(false) or recover -7
+  console.print("if ${g}")
+  let h = ifThen(true) or recover -8
+  console.print("then ${h}")
+  let i = arm(9) or recover -9
+  console.print("match ${i}")
+  let j = coalesce(null) or recover -10
+  console.print("coalesce ${j}")
+  let k = field() or recover -11
+  console.print("field ${k}")
+  let l = nested() or recover -12
+  console.print("nested ${l}")
+  let m = library(console) or recover -13
+  console.print("library ${m}")
+  let n = payload() or recover -14
+  console.print("payload ${n}")
+  let o = text() or recover -15
+  console.print("text ${o}")
+  let p = checked() or recover -16
+  console.print("checked ${p}")
+  let q = construct() or recover -17
+  console.print("class ${q}")
+  let r = variant() or recover -18
+  console.print("variant ${r}")
+  let t = method() or recover -19
+  console.print("method ${t}")
+  let u = value() or recover -20
+  console.print("value ${u}")
+  let w = generic() or recover -21
+  console.print("generic ${w}")
+  let x = ordered(console) or recover -22
+  console.print("order ${x}")
+}

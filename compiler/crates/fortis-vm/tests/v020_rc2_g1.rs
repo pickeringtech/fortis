@@ -13,7 +13,7 @@ fn check(input: &Json, expect: &Json) {
 fortis_testkit::case_tests!("runtime/v020_rc2_g1.json", check;
     display_core_types,
     display_through_bound,
-    derived_equality_record_field,
+    derived_equality_class_field,
     record_field_holding_a_cleanup_class,
     for_over_temporary_field,
     generic_result_fixed_by_expected_type

@@ -1,0 +1,37 @@
+// execute: 0 passed, 5 failed
+// tests: run
+// reports: test-result:status=fail,line=14,column=17|test-result:status=fail,line=19,column=23|test-result:status=fail,line=25,column=12|test-result:status=fail,line=31,column=11|test-result:status=fail,line=36,column=16
+// requires: runtime
+// covers: LANG-14-03, LANG-06-04
+// 14 (D-1673): a checked operator in a test body has the implied `or fail` of its region, and the operator that
+// fails is the operation the test's evidence names: its line and column, for `Int` and `Decimal`, a nested or
+// unary operator and one under `expect`, as a call's implied `or fail` records the call's, on every backend.
+func big() Int => 9223372036854775807
+
+func price() Decimal => 79228162514264337593543950335d
+
+test "int" {
+  let x = big() + 1
+  expect x == 0
+}
+
+test "decimal" {
+  let total = price() * 2d
+  expect total == 0d
+}
+
+test "nested" {
+  let y = 1 +
+    (big() + 1) * 2
+  expect y == 0
+}
+
+test "unary" {
+  let m = -9223372036854775807 - 1
+  let n = -m
+  expect n == 0
+}
+
+test "under expect" {
+  expect big() * 2 == 0
+}

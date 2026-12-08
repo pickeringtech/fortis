@@ -1,0 +1,46 @@
+// execute: -1 5
+// execute-trace: launch work#1 on blocking|launch taker#2|launch bad#3|suspend main|start work#1|checkpoint work#1|start taker#2|suspend taker#2|start bad#3|complete bad#3|resume main|join bad#3|loans-end|cancel work#1|cancel taker#2|suspend main|resume work#1|cancelled work#1|complete work#1|resume main|join work#1|suspend main|resume taker#2|cancelled taker#2|loans-end|defer|complete taker#2|resume main|join taker#2
+// reports: log:message=taker unwinds
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-12-06
+// D-1614: a task waiting in `await m.lock()` for pool work that holds the lock across `checkpoint()` observes its
+// cancellation there: the scope fails, the waiter unwinds without the lock, and the pool work is cancelled.
+import fortis.host { Console }
+error Broken {
+  code: "stream.stop"
+}
+func hold(m: Shared[Mutex[Int]]) Int {
+  let g = m.lockBlocking() catch e {
+    report e
+    return -1
+  }
+  loop { checkpoint() }
+}
+async try func taker(m: Shared[Mutex[Int]]) Int {
+  defer { log.info("taker unwinds") }
+  let g = await m.lock() or fail
+  return g.get()
+}
+async try func bad() Int { fail Broken() }
+async try func run(m: Shared[Mutex[Int]]) Int {
+  let m2 = m.retain()
+  let m3 = m.retain()
+  scope tasks {
+    let w = tasks.launchBlocking(fn once[move m2]() Int => hold(m2))
+    let t = tasks.launch(taker(move m3))
+    let b = tasks.launch(bad())
+    discard await b or fail
+    let x = await w
+    return await t or fail
+  }
+}
+async try func peek(m: Shared[Mutex[Int]]) Int {
+  let g = await m.lock() or fail
+  return g.get()
+}
+async recovers func main(console: Console) {
+  let m = Shared.create(Mutex.create(5))
+  let n = await run(m) or recover -1
+  let v = await peek(m) or recover -2
+  console.print("${n} ${v}")
+}

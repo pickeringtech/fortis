@@ -1,0 +1,42 @@
+// execute: defect:contract_violation
+// requires: runtime
+// records: ordered
+// reports: log:message=worker-cleanup|defect:class=contract_violation,task=worker#3
+import fortis.host { Console, Clock }
+class Res {
+  cleanup(editable self) {
+    log.info("worker-cleanup")
+    injectDefect("contract_violation")
+  }
+}
+error Broken {
+  code: "test.broken"
+}
+async func worker(clock: Clock, r: owned Res) Int {
+  await clock.sleep(50ms)
+  return 1
+}
+async func nap(clock: Clock) Int {
+  await clock.sleep(50ms)
+  return 2
+}
+async try func parent(clock: Clock) Int {
+  let pair = await join(worker(clock, Res()), nap(clock))
+  return Int.wrappingAdd(pair.0, pair.1)
+}
+async try func boom(clock: Clock) Int {
+  await clock.sleep(5ms)
+  fail Broken()
+}
+async try func run(clock: Clock) Int {
+  scope tasks {
+    let p = tasks.launch(parent(clock))
+    let q = tasks.launch(boom(clock))
+    let x = await q or fail
+    return await p or fail
+  }
+}
+async recovers func main(console: Console, clock: Clock) {
+  let n = await run(clock) or recover -1
+  console.print("recovered ${n}")
+}

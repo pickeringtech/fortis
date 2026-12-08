@@ -31,11 +31,13 @@ pub fn set_tracing(on: bool) {
     TRACING.with(|t| t.set(if on { 2 } else { 1 }));
 }
 
-/// Record an event; its text is formatted only when tracing.
+/// Record an event; its text is formatted only when tracing. Blocking-pool work holds its events for its scheduler,
+/// which records them at the point of the logical schedule where the work runs (D-1526).
 pub fn record(event: impl FnOnce() -> String) {
     if tracing() {
-        let text = event();
-        EVENTS.with(|e| e.borrow_mut().push(text));
+        if let Err(text) = crate::pool::hold_trace(event()) {
+            EVENTS.with(|e| e.borrow_mut().push(text));
+        }
     }
 }
 

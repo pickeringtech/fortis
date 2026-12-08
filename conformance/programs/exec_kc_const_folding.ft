@@ -1,0 +1,25 @@
+// execute: 4 8 8
+// requires: runtime
+// covers: LANG-06-02
+// Inside a constant expression of its module an associated constant stands for its value, as a module constant does
+// (5.1, 9.3; X-1317): `Box.lim + 1` is proved on 3 + 1 and fits `Int<0..10>`, where the declared `Int<0..100>`
+// would not, across a class, an enum and a module constant; every backend prints the folded values.
+import fortis.host { Console }
+
+class Box {
+  n: Int
+  const lim: Int<0..100> = 3
+  const x: Int<0..10> = Box.lim + 1
+}
+
+enum Shape {
+  Dot
+  const y: Int<0..10> = Box.x * 2
+}
+
+const z: Int<0..10> = Shape.y + Box.lim - 3
+
+func main(console: Console) {
+  let a: Int<0..10> = Box.x
+  console.print("${a} ${Shape.y} ${z}")
+}

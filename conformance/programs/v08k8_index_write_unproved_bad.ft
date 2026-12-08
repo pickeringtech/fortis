@@ -1,0 +1,24 @@
+// reject: E-REF-002 (at the marked lines)
+// covers: LANG-06-02
+// D-1674 (X-1181): an index write is proved below the current count, as a read is (LR 6.7), never against the
+// capacity; `set` is the fallible form.
+func fixed(xs: editable FixedList[Int, 4]) {
+  xs[0] = 1  // reject: E-REF-002
+}
+
+func list(xs: editable List[Int]) {
+  if 0 < xs.count() {
+    xs[1] = 1  // reject: E-REF-002
+  }
+}
+
+func array(xs: editable Array[Int, 2]) {
+  xs[2] = 1  // reject: E-REF-002
+}
+
+func afterPop(xs: editable List[Int]) {
+  if 0 < xs.count() {
+    discard xs.pop()
+    xs[0] = 1  // reject: E-REF-002
+  }
+}

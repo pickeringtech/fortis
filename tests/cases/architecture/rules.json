@@ -1,0 +1,122 @@
+[
+  {
+    "name": "domain_adapter",
+    "input": {
+      "layer": "domain",
+      "target": "adapters"
+    },
+    "expect": {
+      "code": "E-ARC-001"
+    }
+  },
+  {
+    "name": "domain_application",
+    "input": {
+      "layer": "domain",
+      "target": "application"
+    },
+    "expect": {
+      "code": "E-ARC-001"
+    }
+  },
+  {
+    "name": "domain_root",
+    "input": {
+      "layer": "domain",
+      "target": "root"
+    },
+    "expect": {
+      "code": "E-ARC-001"
+    }
+  },
+  {
+    "name": "application_adapter",
+    "input": {
+      "layer": "application",
+      "target": "adapters"
+    },
+    "expect": {
+      "code": "E-ARC-001"
+    }
+  },
+  {
+    "name": "application_root",
+    "input": {
+      "layer": "application",
+      "target": "root"
+    },
+    "expect": {
+      "code": "E-ARC-001"
+    }
+  },
+  {
+    "name": "application_domain",
+    "input": {
+      "layer": "application",
+      "target": "domain"
+    },
+    "expect": {
+      "code": ""
+    }
+  },
+  {
+    "name": "adapter_root",
+    "input": {
+      "layer": "adapters",
+      "target": "root"
+    },
+    "expect": {
+      "code": ""
+    }
+  },
+  {
+    "name": "domain_core",
+    "input": {
+      "layer": "domain",
+      "target": "fortis.host"
+    },
+    "expect": {
+      "code": ""
+    }
+  },
+  {
+    "name": "domain_kit",
+    "input": {
+      "layer": "domain",
+      "target": "fortis.data"
+    },
+    "expect": {
+      "code": "E-ARC-002"
+    }
+  },
+  {
+    "name": "application_kit",
+    "input": {
+      "layer": "application",
+      "target": "fortis.http.server"
+    },
+    "expect": {
+      "code": "E-ARC-002"
+    }
+  },
+  {
+    "name": "adapter_kit",
+    "input": {
+      "layer": "adapters",
+      "target": "fortis.data"
+    },
+    "expect": {
+      "code": ""
+    }
+  },
+  {
+    "name": "core_boundary",
+    "input": {
+      "layer": "domain",
+      "target": "fortis.hostile"
+    },
+    "expect": {
+      "code": "E-ARC-002"
+    }
+  }
+]

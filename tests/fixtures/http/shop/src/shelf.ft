@@ -1,0 +1,29 @@
+// The endpoints of tests/fixtures/http/shop, declared in a module that is not the head's (D-1056): a method of the
+// state's type with a `failures:` map naming this module's error, and a function the module's own route group lists.
+import fortis.http.server { PublicApi, Routes, get }
+
+export error NoSuchItem {
+  code: "shop.no_such_item"
+  payload { id: Int }
+}
+
+export class Shelf {
+  count: Int<0..100>
+
+  export func create(count: Int<0..100>) Shelf => Shelf(count: count)
+
+  @get("/items/{id}", failures: { NoSuchItem: 404 })
+  export PublicApi try func item(self, id: Int<1..>) Int {
+    if id > self.count {
+      fail NoSuchItem(id: id)
+    }
+    return id * 10
+  }
+
+  export func loaded(self) Bool => true
+}
+
+@get("/about")
+export PublicApi func about() String => "shop 1"
+
+export const extras: Routes = Routes.of(about)

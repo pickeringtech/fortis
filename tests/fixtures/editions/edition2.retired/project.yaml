@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: edition2.retired
+version: 1.0.0
+edition: 2
+entry: app
+dependencies:
+  fortis: "1.0"

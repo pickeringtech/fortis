@@ -1,0 +1,8 @@
+// The package's own entry, which also declares `main`: a package that depends on this one still runs its own entry
+// `main` on every backend (D-1797).
+import fortis.host { Console }
+import edition.unstated.greeting { greeting }
+
+export func main(console: Console) {
+  console.print(greeting("tool"))
+}

@@ -1,0 +1,6 @@
+import fortis.host { Console }
+import shop.pricing { total }
+
+func main(console: Console) {
+  console.print("${total(1)}")
+}

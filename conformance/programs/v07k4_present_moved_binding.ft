@@ -1,0 +1,23 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+// D-1840: a bound `present(v)` moved into the call, and one of a tuple's element.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+async func szo(w: Word?) Int => 0
+async func main(console: Console, supervisor: Supervisor) {
+  scope tasks {
+    let w = Word(s: "abc")
+    let o = present(w.lent())
+    tasks.detach(tasks.launch(szo(move o)), supervisor)
+    let t = (w.lent(), 0)
+    tasks.detach(tasks.launch(szo(present(t.0))), supervisor)
+  }
+  console.print("done")
+}

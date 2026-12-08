@@ -1,0 +1,51 @@
+// execute: v 3|empty 0|holder 11|deep 12|items 27
+// requires: runtime
+// covers: LANG-08-04
+// D-994: an enum whose payload holds a class with a `dynamic fn` field (`Slot.Has(h: Hook)`), and a class whose field
+// is such a class (`Holder { a: Hook }`), one level and two deep, and a list of them. Natively the class with the
+// closure field has the structural `Show` its holders need; the function shows as `<fn>` there, though no program
+// can display it (a class holding a function is not Displayable).
+import fortis.host { Console }
+
+class Hook {
+  f: dynamic fn() Int
+}
+
+enum Slot {
+  Has(h: Hook)
+  Empty
+}
+
+class Holder {
+  a: Hook
+}
+
+class Nest {
+  h: Holder
+}
+
+func pick(s: Slot) Int {
+  return match s {
+    Has(h: h) => (h.f) ()
+    Empty => 0
+  }
+}
+
+func main(out: Console) {
+  let s = Slot.Has(h: Hook(f: fn() Int => 3))
+  out.print("v ${pick(s)}")
+  out.print("empty ${pick(Empty)}")
+  let hold = Holder(a: Hook(f: fn() Int => 11))
+  let hf = alias hold.a.f
+  out.print("holder ${hf()}")
+  let n = Nest(h: Holder(a: Hook(f: fn() Int => 12)))
+  let nf = alias n.h.a.f
+  out.print("deep ${nf()}")
+  let hooks = List.of(Hook(f: fn() Int => 13), Hook(f: fn() Int => 14))
+  let mut total = 0
+  for it in hooks {
+    let itf = alias it.f
+    total = Int.wrappingAdd(total, itf())
+  }
+  out.print("items ${total}")
+}

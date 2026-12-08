@@ -7,19 +7,19 @@
 import fortis.host { Console }
 
 interface Getter {
-    pure func get(self) Int
+  pure func get(self) Int
 }
 
 class Plain {
-    k: Int
+  k: Int
 }
 
 implement Getter for Plain {
-    export pure func get(self) Int => self.k
+  export pure func get(self) Int => self.k
 }
 
 class NotImpl {
-    k: Int
+  k: Int
 }
 
 func tuples(xs: owned List[(NotImpl, Int)]) List[(dynamic Getter, Int)] => move xs     // reject: E-TYP-040 — a tuple inside a type argument
@@ -31,11 +31,11 @@ func plainTuples(xs: owned List[(Plain, Int)]) List[(dynamic Getter, Int)] => mo
 func shared(s: Shared[(Plain, Int)]) Shared[(dynamic Getter, Int)] => s.retain()       // reject: E-TYP-040 — inside `Shared`
 
 func call(f: fn() dynamic Getter?) Int {
-    let g = f()
-    return g?.get() ?? 0
+  let g = f()
+  return g?.get() ?? 0
 }
 
 func main(out: Console) {
-    let v = call(fn() NotImpl? => NotImpl(k: 4))         // reject: E-TYP-040 — an optional inside a callable's result
-    out.print("made ${v}")
+  let v = call(fn() NotImpl? => NotImpl(k: 4))         // reject: E-TYP-040 — an optional inside a callable's result
+  out.print("made ${v}")
 }

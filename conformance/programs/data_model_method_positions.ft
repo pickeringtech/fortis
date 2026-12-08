@@ -1,0 +1,9 @@
+// reject: E-DATA-007
+model Item {
+  table: "items"
+  key id: Int
+  export func change(editable self) {
+    self.id = 2
+  }
+}
+func main() {}

@@ -1,0 +1,28 @@
+// accept
+// execute: read 1 1|drop 1|drop 2|drop 3|value 4|drop 4
+// requires: runtime
+// covers: LANG-06-07, LANG-07-07
+import fortis.host { Console }
+class Token {
+  n: Int
+  out: Shared[Console]
+  cleanup(editable self) { self.out.print("drop ${self.n}") }
+}
+try func main(console: Console) {
+  let out = Shared.create(move console)
+  let mut xs: FixedList[Token, 1] = FixedList.default()
+  xs.push(Token(n: 1, out: out.retain())) or fail
+  read(xs, out) or fail
+  xs.set(0, Token(n: 2, out: out.retain())) or fail
+  discard xs.pop()
+  let mut m: FixedMap[Int, Token, 1] = FixedMap.default()
+  m.set(1, Token(n: 3, out: out.retain())) or fail
+  m.set(1, Token(n: 4, out: out.retain())) or fail
+  out.print("value ${m.get(1)?.n ?? 0}")
+  discard m.remove(1)
+}
+
+try func read(xs: FixedList[Token, 1], out: Shared[Console]) {
+  let item = xs.at(0) or fail
+  out.print("read ${item.n} ${xs.first()?.n ?? 0}")
+}

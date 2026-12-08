@@ -1,0 +1,18 @@
+// execute: 6
+// reports: observation-frame:input=3,result=6
+// requires: runtime
+// covers: LANG-13-01
+// LR 15: the observation schema and completed capture frame need no kit.
+import fortis.host { Console }
+observation Inventory {
+  input: Int required: all
+  result: Int required: all
+}
+@observe(Inventory)
+func double(n: Int) Int {
+  capture input = n
+  let result = Int.wrappingMul(n, 2)
+  capture result = result
+  return result
+}
+func main(console: Console) { console.print("${double(3)}") }

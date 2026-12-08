@@ -1,0 +1,62 @@
+// execute: eq false lt true ne true cmp L|sorted true 2|ordered 2 {79228162514264337593543950330: a, 79228162514264337593543950331: b}|map 2|decoded 2|sortedBy [79228162514264337593543950330, 79228162514264337593543950331]|round 79228162514264337593543950335 79228162514264337593543950334 -79228162514264337593543950335|rounded 7922816251426433759354395034|ops 79228162514264337593543950335 0.3333333333333333333333333333 2.6409375000000000000000000002 1|big numeric.overflow|nan numeric.overflow|small 2.68 0.10000000000000000000
+// requires: runtime
+// covers: LANG-06-04, LANG-06-10
+// 6.5, 6.10 (D-1685, D-1688): every `Decimal` step is exact on every backend. Two coefficients of 29 digits that
+// agree in their first 28 are two values to `==`, `compare`, a `SortedSet`, an `OrderedMap`, a `Map` and a codec's
+// duplicate-key check; rounding the largest coefficient to scale 0 keeps it; and `Decimal.fromFloat` of a finite
+// float past the coefficient's range fails `numeric.overflow`, as a non-finite one does.
+import fortis.collections { SortedSet }
+import fortis.host { Console }
+
+func a() Decimal => 79228162514264337593543950330d
+
+func b() Decimal => 79228162514264337593543950331d
+
+func order(x: Ordering) String => match x {
+  Less => "L"
+  Equal => "E"
+  Greater => "G"
+}
+
+try recovers func main(console: Console) {
+  console.print("eq ${a() == b()} lt ${a() < b()} ne ${a() != b()} cmp ${order(a().compare(b()))}")
+  let mut s: SortedSet[Decimal] = SortedSet.default()
+  discard s.add(a())
+  console.print("sorted ${s.add(b())} ${s.count()}")
+  let mut o: OrderedMap[Decimal, String] = OrderedMap.default()
+  o.set(b(), "b")
+  o.set(a(), "a")
+  console.print("ordered ${o.count()} ${o}")
+  let mut m: Map[Decimal, String] = Map.default()
+  m.set(a(), "a")
+  m.set(b(), "b")
+  console.print("map ${m.count()}")
+  let decoded = OrderedMap[Decimal, Int].fromText("[[\"79228162514264337593543950330\",1],[\"79228162514264337593543950331\",2]]") or fail
+  console.print("decoded ${decoded.count()}")
+  let xs: List[Decimal] = List.of(b(), a())
+  console.print("sortedBy ${xs.sortedBy(fn(x) => copy x)}")
+  let r0 = Decimal.round(79228162514264337593543950335d, 0, HalfEven) or fail
+  let r1 = Decimal.round(79228162514264337593543950334d, 0, TowardZero) or fail
+  let r2 = Decimal.round(-79228162514264337593543950335d, 0, AwayFromZero) or fail
+  console.print("round ${r0} ${r1} ${r2}")
+  let r3 = Decimal.round(7922816251426433759354395033.5d, 0, HalfEven) or fail
+  console.print("rounded ${r3}")
+  let sum = 79228162514264337593543950334d + 1d or fail
+  let third = 1d / 3d or fail
+  let product = 1.6250000000000000000000000001d * 1.6251923076923076923076923077d or fail
+  let rest = 79228162514264337593543950335d % 2d or fail
+  console.print("ops ${sum} ${third} ${product} ${rest}")
+  let big = Decimal.fromFloat(1.0e308, 0, HalfEven) catch f {
+    console.print("big ${f.code}")
+    recover 0d
+  }
+  let nan = Decimal.fromFloat(0.0 / 0.0, 2, HalfEven) catch f {
+    console.print("nan ${f.code}")
+    recover 0d
+  }
+  let small = Decimal.fromFloat(2.675, 2, HalfEven) or fail
+  let tenth = Decimal.fromFloat(0.1, 20, HalfEven) or fail
+  console.print("small ${small} ${tenth}")
+  discard big
+  discard nan
+}

@@ -1,0 +1,13 @@
+[package]
+name = "fortis-lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "`fortis lsp` (v0.9 R9; Platform 11.4): the language server, a thin protocol over the workspace (query-db)"
+
+[dependencies]
+fortis-diag = { path = "../fortis-diag" }
+fortis-names = { path = "../fortis-names" }
+fortis-syntax = { path = "../fortis-syntax" }
+fortis-view = { path = "../fortis-view" }
+fortis-query-db = { path = "../../query-db" }

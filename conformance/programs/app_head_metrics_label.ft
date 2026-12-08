@@ -1,0 +1,27 @@
+// reject: E-APP-004 (at the marked line)
+// covers: PLAT-02-07
+// A schema the head lists is counted under its fields as labels, so each must have a finite domain known at check
+// (X-930): a String has none, and neither has an Int without a refinement of at most 64 values.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get }
+
+observation Searched {
+  term: String<scalars: 1..40>
+}
+
+export class Tally {
+  count: Int
+
+  @get("/hits")
+  export PublicApi func hit(self) Int => self.count
+}
+
+application Counter {
+  state: Tally
+  routes: [Tally.hit]
+  metrics: [Searched]       // reject: E-APP-004 — the label `term` has no finite domain
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally(count: 0)) or fail
+}

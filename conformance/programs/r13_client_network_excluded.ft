@@ -1,0 +1,14 @@
+// reject: E-EFF-001 (at the marked line)
+// covers: LANG-11-07
+// v0.3 R13 (X-932): a client keeps the authority of the `Network` it came from, as an open `File` keeps its
+// `FileSystem`'s (11.6, X-812), so its requests are I/O through `Network`: a contract that excludes `Network` refuses
+// a function that sends one.
+import fortis.http.client { Client, Response }
+
+export contract Offline {
+  excludes capability Network
+}
+
+export Offline try func probe(client: Client) Response {      // reject: E-EFF-001 — the request needs Network
+  return client.get("/health") or fail
+}

@@ -194,6 +194,10 @@ def check(rules: dict, start: str = "module"):
 
 
 if __name__ == "__main__":
+    import os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     path = sys.argv[1] if len(sys.argv) > 1 else "reference/grammar/fortis.ebnf"
     rules, order = load(path)
     undefined, unreachable = check(rules)

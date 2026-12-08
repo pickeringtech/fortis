@@ -1,0 +1,14 @@
+// reject: E-ASY-003
+// covers: LANG-12-05, LANG-12-03, LANG-06-09
+async func size(s: String) Int => s.scalarCount()
+func pass[T](x: owned T) T where T: linear => move x
+async func probe(flag: Bool) Int {
+  let s = String.from("abc")
+  scope tasks {
+    let f = pass(size(s))
+    let t = tasks.launchParallel(move f)
+    return await t
+  }
+}
+
+func main() {}

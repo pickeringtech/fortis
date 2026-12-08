@@ -22,7 +22,7 @@ FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
 # the examples with a main, a package, and programs that exercise the runtime's larger parts
 SAMPLE = ["examples/01_hello.ft", "examples/02_outcomes.ft", "examples/03_ownership.ft", "examples/04_collections.ft",
           "examples/05_types.ft", "examples/06_numeric.ft", "examples/apps/orders", "acceptance/a2",
-          "conformance/programs/exec_scope_defer.ft", "conformance/programs/exec_interaction_pure_closures.ft"]
+          "conformance/build/data.ft", "conformance/programs/exec_scope_defer.ft", "conformance/programs/exec_interaction_pure_closures.ft"]
 
 
 def sha(path):
@@ -36,7 +36,7 @@ def crate_dir(program):
 
 
 def build(program, out):
-    r = subprocess.run([FORTISC, "build", "--format", "json", "--out", out, program], cwd=ROOT, capture_output=True, text=True, timeout=1800)
+    r = subprocess.run([FORTISC, "build", "--format", "json", "--out", out, program], cwd=ROOT, capture_output=True, text=True, timeout=1800, encoding="utf-8")
     return r.returncode == 0 and os.path.exists(out), (r.stdout + r.stderr)[-400:]
 
 
@@ -65,11 +65,14 @@ def main(argv):
         shutil.rmtree(work, ignore_errors=True)
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
-        json.dump({"programs": rows}, open(os.path.join(ROOT, "build", "determinism.json"), "w"), indent=1)
+        json.dump({"programs": rows}, open(os.path.join(ROOT, "build", "determinism.json"), "w", encoding="utf-8", newline=""), indent=1)
     print(f"\n{len(rows)} programs, each built twice: {len(rows) - problems} identical")
     print("determinism check: " + ("OK" if not problems else "FAILED"))
     return 1 if problems else 0
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

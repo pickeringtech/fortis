@@ -3,10 +3,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use fortis_diag::paths::{canonical, shown};
 use fortis_diag::{Json, Record};
 use fortis_syntax::view::N;
 
-use crate::library::CORE_MODULES;
 use crate::project::{find_package_dir, ManifestError, Package};
 
 /// 4.6's entry forms: `async` and `try` as needed, and `recovers` when the program discharges a failure it did not report
@@ -34,24 +34,47 @@ pub fn manifest_record(e: &crate::project::ManifestError, file: &str) -> Record 
     let limit = e.0.starts_with("E-LIM-003: ");
     let collision = e.0.starts_with("E-NAM-011: ");
     let message = e.0.strip_prefix("E-LIM-003: ").or_else(|| e.0.strip_prefix("E-NAM-011: ")).unwrap_or(&e.0);
-    let (source, detail) = match message.split_once(": ") {
-        Some((source, detail)) if source.ends_with("project.yaml") => (source, detail),
-        _ => (file, message),
+    // a refusal of one line of the manifest names it, `project.yaml:LINE` (a repeated or mis-shaped key; D-1910)
+    let at = |source: &str| source.rsplit_once(':').filter(|(file, line)| file.ends_with("project.yaml")
+        && !line.starts_with('0') && !line.is_empty() && line.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|(file, line)| Some((file.to_string(), line.parse::<usize>().ok()?)));
+    let (source, detail, line) = match message.split_once(": ") {
+        Some((source, detail)) if at(source).is_some() => { let (file, line) = at(source).unwrap(); (file, detail, line) }
+        Some((source, detail)) if source.ends_with("project.yaml") => (source.to_string(), detail, 1),
+        _ => (file.to_string(), message, 1),
     };
-    let source = Path::new(source);
-    let absolute = source.canonicalize().unwrap_or_else(|_| {
-        source.parent().and_then(|p| p.canonicalize().ok()).map(|p| p.join(source.file_name().unwrap_or_default())).unwrap_or_else(|| source.to_path_buf())
-    });
+    let absolute = Path::new(&source);
     let file = rel(&absolute);
-    let message = format!("{file}: {detail}");
+    // what the manifest quotes is written so that it can be seen (fortis-syntax `characters::visible`; D-2035)
+    let message = fortis_syntax::characters::visible(&format!("{file}: {detail}"));
     if limit { return limit_record("E-LIM-003", &format!("E-LIM-003: {message}"), &file); }
-    Record::new(if collision { "E-NAM-011" } else { "E-NAM-001" }, message, "LANG-04-03", &file, 1, 1, nf("", vec![]))
+    if !collision && detail.starts_with("`edition") {
+        // an unknown edition names the editions this toolchain knows (4.8, X-1244)
+        let known = if detail.contains("is not an edition this toolchain knows") || detail.contains("is stated twice") { crate::edition::known().iter().map(u32::to_string).collect() } else { vec![] };
+        return Record::new("E-NAM-001", message, "LANG-04-11", &file, line, 1, nf("edition", known));
+    }
+    // a refused manifest breaks LR 4.1's manifest rule (LANG-04-10, D-1762); the tests/ collision keeps its own rule
+    Record::new(if collision { "E-NAM-011" } else { "E-NAM-001" }, message, if collision { "LANG-04-03" } else { "LANG-04-10" }, &file, line, 1, nf("", vec![]))
 }
 
 pub fn rel(p: &Path) -> String {
+    let absolute = if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(p) };
+    let mut normal = std::path::PathBuf::new();
+    for c in absolute.components() {
+        match c {
+            std::path::Component::CurDir => {},
+            std::path::Component::ParentDir => { normal.pop(); },
+            c => normal.push(c.as_os_str()),
+        }
+    }
     let root = crate::library::repo_root();
-    p.strip_prefix(&root).map(|r| r.display().to_string()).unwrap_or_else(|_| p.display().to_string())
+    shown(normal.strip_prefix(&root).unwrap_or(&normal))
 }
+
+/// The record a module of a package gets when another module's syntax record stops the package check before this
+/// module is checked at all, names included (D-51.8): any syntax record, one after a parse that succeeds included
+/// (`E-SYN-004`, `E-SYN-014`). conformance/tools/resolve.py's `NOT_NAME_CHECKED` is this text (X-1298).
+pub const NOT_NAME_CHECKED: &str = "this module was not checked: another module of the package has a syntax error";
 
 fn nf(name: &str, cands: Vec<String>) -> Json {
     Json::obj([("name", Json::str(name)), ("candidates", Json::strs(cands))])
@@ -91,60 +114,82 @@ fn entry_origin(m: &crate::project::Module, n: &str) -> Option<String> {
     }
 }
 
-impl PackageSet {
-    pub fn load(root_dir: &Path, search: &Path) -> Result<PackageSet, ManifestError> {
-        let root = Package::load(root_dir)?;
-        let root_key = root.name.clone();
-        let mut ps = PackageSet { records: vec![], root_key: root_key.clone(), packages: vec![], identities: vec![root.identity()], root_dir: root_dir.to_path_buf() };
-        ps.packages.push((root_key, root));
-        let mut todo = vec![0usize];
-        while let Some(i) = todo.pop() {
-            let deps = ps.packages[i].1.dependencies.clone();
-            let pdir = ps.packages[i].1.dir.clone();
-            let pid = ps.packages[i].1.identity();
-            for (dep, ver) in deps {
-                // a standard package: one of the published compatibility set, at the set's version (PLAT-01-01)
-                if crate::compat::is_standard(&dep) {
-                    if let Some(r) = crate::compat::check(&dep, &ver, &pdir.join("project.yaml")) {
-                        ps.records.push(r);
-                    }
+/// The identity-to-directory mapping shared by resolution and both lock operations.
+pub fn load_graph(root_dir: &Path, search: &Path) -> Result<(Vec<(String, Package)>, Vec<Record>), ManifestError> {
+    load_graph_with(root_dir, search, &[])
+}
+
+/// `load_graph` with `held` files added to each package's layout as if saved (`Package::load_with`; X-1293).
+pub fn load_graph_with(root_dir: &Path, search: &Path, held: &[PathBuf]) -> Result<(Vec<(String, Package)>, Vec<Record>), ManifestError> {
+    let root = Package::load_with(root_dir, held)?;
+    let mut packages = vec![(root.name.clone(), root)];
+    let mut records = vec![];
+    let mut todo = vec![0usize];
+    while let Some(i) = todo.pop() {
+        let deps = packages[i].1.dependencies.clone();
+        let pdir = packages[i].1.dir.clone();
+        let pid = packages[i].1.identity();
+        for (dep, ver) in deps {
+            // a standard package: one of the published compatibility set, at the set's version (PLAT-01-01)
+            if crate::compat::is_standard(&dep) {
+                if let Some(r) = crate::compat::check(&dep, &ver, &pdir.join("project.yaml")) {
+                    records.push(r);
+                }
+                continue;
+            }
+            let d = find_package_dir(search, &dep, Some(&ver));
+            let d = match d {
+                Some(d) => d,
+                None => {
+                    records.push(Record::new("E-NAM-001", fortis_syntax::characters::visible(&format!("dependency {dep}@{ver} of {pid} not found")), "LANG-04-03", &rel(&pdir.join("project.yaml")), 1, 1, nf(&dep, vec![])));
                     continue;
                 }
-                let d = find_package_dir(search, &dep, Some(&ver));
-                let d = match d {
-                    Some(d) => d,
-                    None => {
-                        ps.record("E-NAM-001", format!("dependency {dep}@{ver} of {pid} not found"), "LANG-04-03", &pdir.join("project.yaml"), 1, 1, nf(&dep, vec![]));
-                        continue;
-                    }
-                };
-                let p = Package::load(&d)?;
-                let existing = ps.packages.iter().find(|(k, _)| *k == p.name).map(|(_, q)| q.version.clone());
-                let key = if existing.is_some() && existing.as_deref() != Some(p.version.as_str()) { format!("{}@{}", p.name, p.version) } else { p.name.clone() };
-                if !ps.packages.iter().any(|(k, _)| *k == key) {
-                    let id = p.identity();
-                    if !ps.identities.contains(&id) {
-                        ps.identities.push(id);
-                    }
-                    ps.packages.push((key, p));
-                    todo.push(ps.packages.len() - 1);
-                }
+            };
+            let p = Package::load_with(&d, held)?;
+            if p.identity() != format!("{dep}@{ver}") {
+                records.push(Record::new("E-NAM-001", fortis_syntax::characters::visible(&format!("dependency {dep}@{ver} of {pid}: the package found is {}", p.identity())), "LANG-04-03", &rel(&pdir.join("project.yaml")), 1, 1, nf(&dep, vec![p.identity()])));
+                continue;
             }
-        }
-        for (_, p) in ps.packages.iter_mut() {
-            p.parse_all();
-        }
-        // a lockfile pins the resolution: it is verified before anything uses the package set (PROG-ARC-04)
-        let lock_path = root_dir.join(crate::lock::FILE);
-        if let Ok(text) = std::fs::read_to_string(&lock_path) {
-            match crate::lock::Lock::parse(&text) {
-                Ok(lock) => {
-                    let found = lock.verify(root_dir, search, crate::lock::Pins::InProcess);
-                    ps.records.extend(found);
+            if let Some((_, previous)) = packages.iter().find(|(_, q)| q.identity() == p.identity()) {
+                if canonical(&previous.dir).ok() != canonical(&p.dir).ok() {
+                    let mut candidates = vec![rel(&previous.dir), rel(&p.dir)];
+                    candidates.sort();
+                    records.push(Record::new("E-NAM-001", fortis_syntax::characters::visible(&format!("package identity {} resolves to more than one directory", p.identity())), "LANG-04-03", &rel(&pdir.join("project.yaml")), 1, 1, nf(&p.identity(), candidates)));
                 }
-                Err(e) if e.starts_with("E-LIM-004") => ps.records.push(limit_record("E-LIM-004", &e, &rel(&lock_path))),
-                Err(e) => ps.record("E-NAM-020", format!("the lockfile cannot be read: {e}"), "PROG-ARC-04", &lock_path, 1, 1, nf("fortis.lock", vec![])),
+                continue;
             }
+            let key = if packages.iter().any(|(k, _)| *k == p.name) { p.identity() } else { p.name.clone() };
+            packages.push((key, p));
+            todo.push(packages.len() - 1);
+        }
+    }
+    Ok((packages, records))
+}
+
+impl PackageSet {
+    pub fn load(root_dir: &Path, search: &Path) -> Result<PackageSet, ManifestError> {
+        PackageSet::load_with(root_dir, search, &[])
+    }
+
+    /// The package set with `held` files added to its packages' layouts as if saved (`Package::load_with`): the
+    /// workspace's unsaved modules are modules of the set by the loader's own rules (X-1293). Their texts are the
+    /// caller's to give; each module is first parsed from disk, as `load` parses it.
+    pub fn load_with(root_dir: &Path, search: &Path, held: &[PathBuf]) -> Result<PackageSet, ManifestError> {
+        let (packages, records) = load_graph_with(root_dir, search, held)?;
+        let mut ps = PackageSet { root_key: packages[0].0.clone(), identities: packages.iter().map(|(_, p)| p.identity()).collect(), packages, records, root_dir: root_dir.to_path_buf() };
+        let model_packages=ps.packages.iter().map(|(_,p)|fortis_di::models::SourcePackage{
+            dir:p.dir.clone(),name:p.name.clone(),version:p.version.clone(),root:p.root.clone(),
+            exports:p.exports.iter().cloned().collect(),dependencies:p.dependencies.iter().cloned().collect(),
+            modules:p.modules.iter().map(|(name,m)|(name.clone(),std::path::PathBuf::from(&m.file))).collect(),
+        }).collect();
+        fortis_di::models::with_packages(model_packages,||{
+            for (_, p) in ps.packages.iter_mut() { p.parse_all(); }
+        });
+        // a lockfile pins the resolution: it is verified before anything uses the package set (PROG-ARC-04); a command
+        // that reads text leaves its pins out, never its refusal of the lockfile's text (X-1297; D-2039)
+        for record in crate::lock::load_records(root_dir, search, crate::lock::Pins::InProcess, false) {
+            if crate::lock::text_only() && crate::lock::is_pin(&record) { continue; }
+            if !ps.records.iter().any(|r| r.to_json_line() == record.to_json_line()) { ps.records.push(record); }
         }
         Ok(ps)
     }
@@ -154,7 +199,8 @@ impl PackageSet {
     }
 
     fn record(&mut self, code: &str, msg: String, rule: &str, file: &Path, line: usize, col: usize, fields: Json) {
-        self.records.push(Record::new(code, msg, rule, &rel(file), line, col, fields));
+        // a manifest's names and versions are quoted so that they can be seen (D-2035)
+        self.records.push(Record::new(code, fortis_syntax::characters::visible(&msg), rule, &rel(file), line, col, fields));
     }
 
     /// Packages the import split may name from `pkg`: itself and its declared dependencies (pinned version).
@@ -193,7 +239,7 @@ impl PackageSet {
                 if b != a && b.starts_with(&format!("{a}.")) {
                     let rest = &b[a.len() + 1..];
                     let mods: Vec<String> = if a == "fortis" {
-                        CORE_MODULES.iter().map(|s| s.to_string()).collect()
+                        crate::library::standard_modules()
                     } else {
                         let i = self.visible_get(pkg, a).unwrap();
                         self.packages[i].1.modules.keys().cloned().collect()
@@ -248,11 +294,11 @@ impl PackageSet {
             let mut target_exports: Option<Vec<String>> = None;
             let modname;
             if pkg_name == "fortis" {
-                if rest.len() != 1 || !CORE_MODULES.contains(&rest[0].as_str()) {
-                    self.record("E-NAM-001", format!("fortis has no module {}", rest.join(".")), "LANG-04-03", &file, line, col, nf(&rest.join("."), CORE_MODULES.iter().map(|s| s.to_string()).collect()));
+                if !crate::library::is_standard_module(&rest) {
+                    self.record("E-NAM-001", format!("fortis has no module {}", rest.join(".")), "LANG-04-03", &file, line, col, nf(&rest.join("."), crate::library::standard_modules()));
                     continue;
                 }
-                modname = rest[0].clone();
+                modname = rest.join(".");
             } else {
                 let ti = self.visible_get(pkg, &pkg_name).unwrap();
                 let tp = &self.packages[ti].1;
@@ -308,6 +354,25 @@ impl PackageSet {
                 }
                 bound.entry(n).or_insert_with(|| path.join("."));
             }
+        }
+        // the module is judged by its own package's edition (4.8, X-1244): a form that edition retires is refused
+        let p = &self.packages[pkg].1;
+        let entry = p.entry.as_deref() == Some(modkey) && !p.exports.iter().any(|e| e == modkey);
+        let retired: Vec<(usize, usize, usize, String)> = p.modules[modkey].tree()
+            .map(|t| crate::edition::retired_forms(t, entry, p.edition).into_iter().map(|(x, m)| (x.line, x.col, crate::edition::removal_end(t, x), m)).collect())
+            .unwrap_or_default();
+        for (line, col, end, message) in retired {
+            self.record("E-NAM-001", message, "LANG-04-11", &file, line, col, nf("main", vec![]));
+            // the record's correction removes the retired `export` (4.8; D-2084)
+            let edit = Json::obj([
+                ("file", Json::str(rel(&file))),
+                ("line", Json::Int(line as i64)),
+                ("column", Json::Int(col as i64)),
+                ("end_line", Json::Int(line as i64)),
+                ("end_column", Json::Int(end as i64)),
+                ("replacement", Json::str("")),
+            ]);
+            self.records.last_mut().unwrap().correction = Some(Json::obj([("kind", Json::str("remove `export`")), ("edits", Json::Arr(vec![edit]))]));
         }
     }
 
@@ -368,25 +433,40 @@ impl PackageSet {
 
     pub fn ignored_records(&self) -> Vec<Record> {
         self.packages.iter().flat_map(|(_, p)| p.ignored.iter().map(|file| {
-            let name = file.strip_prefix(&p.dir).unwrap_or(file).display().to_string();
+            let name = shown(file.strip_prefix(&p.dir).unwrap_or(file));
             let mut r = Record::new("E-NAM-008", "ignored source file outside src/ and tests/", "LANG-04-02", &rel(file), 1, 1, nf(&name, vec!["src/".into(), "tests/".into()]));
             r.severity = "warning".into();
             r
         })).collect()
     }
 
-    pub fn run(&mut self) -> Vec<Record> {
-        let mut errs = Vec::new();
+    /// Each module's syntax records, in package and module order, the judgement a lone file gets however the module is
+    /// reached (D-1764, D-1767): a module that does not parse has its file records (`E-SYN-001` with its correction,
+    /// `E-SYN-000` with its tokens, `fortis_syntax::ModuleError`), and one that parses is judged after its grammar
+    /// (`E-SYN-004`, `E-SYN-014`, the interpolation holes: `fortis_syntax::check::module_records`; D-1757, X-1226), as
+    /// conformance/tools/resolve.py's `run` judges it.
+    fn syntax_records(&mut self) {
+        let mut found = Vec::new();
         for (_, p) in &self.packages {
             for m in p.modules.values() {
-                if let Some((msg, line, col)) = &m.error {
-                    errs.push((msg.clone(), m.file.clone(), *line, *col));
+                let file = rel(&m.file);
+                if let Some(e) = &m.error {
+                    let mut records = e.records.clone();
+                    if records.is_empty() {
+                        records.push(Record::new("E-SYN-000", e.message.clone(), "LANG-03-02", &file, e.line, e.col, Json::obj([("expected_tokens", Json::strs(Vec::<String>::new())), ("found_token", Json::str(""))])));
+                    }
+                    fortis_syntax::check::name_records(&mut records, &file);
+                    found.extend(records);
+                } else if let Some(parsed) = &m.parsed {
+                    found.extend(fortis_syntax::check::module_records(&file, parsed, p.include_tests));
                 }
             }
         }
-        for (msg, file, line, col) in errs {
-            self.record("E-SYN-000", msg, "LANG-03-02", &file, line, col, Json::obj([("expected_tokens", Json::strs(Vec::<String>::new())), ("found_token", Json::str(""))]));
-        }
+        self.records.extend(found);
+    }
+
+    pub fn run(&mut self) -> Vec<Record> {
+        self.syntax_records();
         self.check_prefix_ambiguity(0);
         if !self.records.is_empty() {
             let mut records = self.records.clone();
@@ -410,17 +490,7 @@ impl PackageSet {
     /// records, the syntax errors and the prefix ambiguity come first; when there are any, `run` stops there.
     pub fn opening_records(&mut self) -> Vec<Record> {
         let saved = self.records.clone();
-        let mut errs = Vec::new();
-        for (_, p) in &self.packages {
-            for m in p.modules.values() {
-                if let Some((msg, line, col)) = &m.error {
-                    errs.push((msg.clone(), m.file.clone(), *line, *col));
-                }
-            }
-        }
-        for (msg, file, line, col) in errs {
-            self.record("E-SYN-000", msg, "LANG-03-02", &file, line, col, Json::obj([("expected_tokens", Json::strs(Vec::<String>::new())), ("found_token", Json::str(""))]));
-        }
+        self.syntax_records();
         self.check_prefix_ambiguity(0);
         std::mem::replace(&mut self.records, saved)
     }

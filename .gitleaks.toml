@@ -14,6 +14,14 @@ regexes = ['''^\s*"[A-Z]+-[A-Za-z0-9_.-]+": "[0-9a-f]{64}",?\s*$''']
 condition = "AND"
 
 [[allowlists]]
+description = """The vendored crates (compiler/vendor: Tokio, hyper and rustls on ring, v0.3 R14) are crates.io's published
+files, and conformance/tools/vendor_tree.py, which the build check runs, fails unless every one of them has its published
+SHA-256 (or belongs to a stub holding only a manifest, licences and a compile_error! line), so no file of ours can hide
+there. They trip generic-api-key: each crate's .cargo-checksum.json pairs file names such as `src/rsa/keypair.rs` with
+digests, and ring's test vectors and key documentation look like keys. None is a secret."""
+paths = ['''(^|/)compiler/vendor/''']
+
+[[allowlists]]
 description = """The migration reports (conformance/migrations/*.json) record each fixture file's sha256 under its
 repository-relative path. A path with `api` in it (conformance/packages/exp.lib/src/api.ft) trips generic-api-key,
 and a sha256 looks like a key. Only a line of a migrations report that is exactly a quoted relative path and a
@@ -23,3 +31,48 @@ paths = ['''(^|/)conformance/migrations/[^/]+\.json$''']
 regexTarget = "line"
 regexes = ['''^\s*"[A-Za-z0-9_./-]+": "[0-9a-f]{64}",?\s*$''']
 condition = "AND"
+
+[[allowlists]]
+description = """The token verifiers' test vectors (v0.3 R19, X-928): the shared table tests/cases/auth/tokens.json and the
+fixtures conformance/config/auth_*.ft and .json hold JWTs signed with throwaway test keys made for them, the HMAC keys
+and API keys those tests configure, and public keys. They trip the jwt and generic-api-key rules; none is a secret of
+any deployment, and the tests need them in the open so every backend checks the same bytes. The release showcase's
+checks.json (examples/showcase/v0.3.0-orders-service, X-910) is the same: the RS256 public key the service is given
+and tokens signed with throwaway keys whose private halves were not kept. Only these paths are skipped, and only for
+those two rules."""
+targetRules = ["jwt", "generic-api-key"]
+paths = ['''(^|/)tests/cases/auth/[^/]+\.json$''', '''(^|/)conformance/config/auth_[a-z_]+\.(ft|json)$''',
+         '''(^|/)examples/showcase/v0\.3\.0-orders-service/checks\.json$''']
+
+[[allowlists]]
+description = """Test placeholders (D-2183): the session and API keys the tests, the showcase's tests, the guide's examples and
+the request-policy check write into a test's own .env or pass to a test server are fixed, obviously fake values
+(`0123456789abcdef` repeated, `test-key-0123456789`, `k-test-0123456789`, `k-orders-0123456789-test` and the wrong `k-orders-0123456789-testx` a test refuses,
+`canary-signing-key-0123456789abcdef`). Only a secret that is exactly one of them is allowed; any other value on
+those lines, or anywhere, is still scanned."""
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^(0123456789abcdef)+$''', '''^(test-key|k-test|k-orders)-0123456789(-testx?)?$''', '''^canary-signing-key-0123456789abcdef$''']
+
+[[allowlists]]
+description = """The acceptance applications' run logs (acceptance/*/run-log.json) record each input file's sha256 under its
+repository-relative path, as the migration reports do (above): a path with `api` in it (checker/api.py) trips
+generic-api-key. Only a line that is exactly a quoted path and a 64-hex digest matches (D-2183)."""
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)acceptance/[^/]+/run-log\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"[^"]+": "[0-9a-f]{64}",?\s*$''']
+condition = "AND"
+
+[[allowlists]]
+description = """The HTTP kit's shared test cases (tests/cases/http/*.json) hold bearer tokens that the tests sign and verify
+with their own test signing key, to exercise authentication: they authorise nothing outside a test (D-2183)."""
+targetRules = ["jwt"]
+paths = ['''(^|/)tests/cases/http/[^/]+\.json$''']
+
+[[allowlists]]
+description = """The TLS test fixtures: tests/fixtures/tls holds the keys of a test certificate authority's server, untrusted
+and wrong-name certificates (material.json says how they were made), and conformance/programs/http_tls_served.ft
+embeds the server's test key to serve TLS in a test. None protects anything (D-2183)."""
+targetRules = ["private-key"]
+paths = ['''(^|/)tests/fixtures/tls/[^/]+\.key$''', '''(^|/)conformance/programs/http_tls_served\.ft$''']

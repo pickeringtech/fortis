@@ -56,6 +56,15 @@ class Migration(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "FortisParser")
 
+    def test_an_isolated_root_resolves_against_the_trees_vendored_crates(self):
+        # without the tree's .cargo, cargo in the root used the machine's crates.io cache and rewrote compiler/Cargo.lock (D-2264)
+        case = {"target": "sample.ft", "files": {"sample.ft": {"before": "", "after": ""}}}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            migration.install_tree(root, case, "before")
+            self.assertIn('directory = "compiler/vendor"', (root / ".cargo" / "config.toml").read_text(encoding="utf-8"))
+            self.assertTrue((root / "compiler" / "vendor").is_dir())
+
     def test_ci_parallelism_reserves_a_core_for_each_version(self):
         for cores, expected in ((None, 1), (1, 1), (2, 1), (4, 2), (8, 4), (32, 4)):
             self.assertEqual(migration.default_workers(cores), expected)
@@ -93,7 +102,7 @@ class Migration(unittest.TestCase):
                 if "native" in args:
                     binary = root / "build/native-prod/target/release/fx_test"
                     binary.parent.mkdir(parents=True)
-                    binary.write_text(""); binary.chmod(0o700)
+                    binary.write_text("", encoding="utf-8", newline=""); binary.chmod(0o700)
                 return SimpleNamespace(returncode=0, stdout='{"kind":"test-summary","passed":1,"failed":0}\n{"kind":"test-result","test":"a","status":"pass"}\n', stderr="")
             with patch.object(migration, "install_tree", return_value=root / "shop"), \
                     patch.object(migration, "command", side_effect=run):
@@ -169,6 +178,39 @@ class Migration(unittest.TestCase):
     def test_normal_program_is_migrated(self):
         self.assertFalse(migration.preserve("examples/a.ft", '// accept\nfunc main() {}\n'))
 
+    def test_a_selected_migration_reaches_only_the_sources_its_rewrite_names(self):
+        # v0.8's migration is the Decimal family alone (X-1180): sources without a call keep their layout.
+        select = migration.re.compile(r"\bDecimal\.(add|sub|mul|div|rem)\s*\(")
+        self.assertTrue(migration.selected("let s = Decimal.add(a, b) or fail\n", select))
+        self.assertTrue(migration.selected("let q = Decimal.rem (a, b) or fail\n", select))
+        for source in ("let s = a + b or fail\n", "let r = Decimal.round(a, 2, HalfEven)\n",
+                       "let s = MyDecimal.add(a, b) or fail\n"):
+            self.assertFalse(migration.selected(source, select), source)
+        self.assertTrue(migration.selected("func main() {}\n", None))
+
+    def test_a_selected_capture_formats_only_the_selected_sources(self):
+        files = {"conformance/programs/a.ft": "let s = Decimal.add(a, b) or fail\n",
+                 "conformance/programs/b.ft": "let  s = a\n"}
+        formatted = []
+        def command(args, **kwargs):
+            if args[0] == "git":
+                return SimpleNamespace(returncode=0, stdout="\0".join(files) + "\0", stderr="")
+            path = str(args[-1])
+            formatted.append(path)
+            return SimpleNamespace(returncode=0, stdout="let s = a + b or fail\n", stderr="")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text, encoding="utf-8", newline="")
+            with patch.object(migration, "ROOT", root), patch.object(migration, "MANIFEST", root / "m.json"), \
+                    patch.object(migration, "command", side_effect=command):
+                result = migration.capture(1, migration.re.compile(r"\bDecimal\.add\("))
+            self.assertEqual(formatted, [str(root / "conformance/programs/a.ft")])
+            self.assertEqual([c["id"] for c in result["cases"]], ["conformance/programs/a.ft"])
+            self.assertEqual(result["select"], r"\bDecimal\.add\(")
+            self.assertEqual((root / "conformance/programs/b.ft").read_text(encoding="utf-8"), "let  s = a\n")
+
     def test_inline_attached_examples_are_tests(self):
         self.assertEqual(migration.source_modes('func f() {}\nexamples { test "x" { expect true } }'), (False, True))
 
@@ -177,6 +219,23 @@ class Migration(unittest.TestCase):
 
     def test_all_entry_modifiers_are_recognised(self):
         self.assertEqual(migration.source_modes('export try recovers func main() {}'), (True, False))
+
+    def test_verified_reproductions_and_pinned_mutant_positions_are_preserved(self):
+        self.assertTrue(migration.preserve("conformance/programs/exec_b5_d150_interp_temporary_order.ft", "func main() {}\n"))
+        self.assertTrue(migration.preserve("conformance/programs/b5_reject_del49_d51_duplicate_import.ft", "func main() {}\n"))
+        self.assertTrue(migration.preserve("conformance/testing/mutants/implicit.ft", "func main() {}\n"))
+        self.assertFalse(migration.preserve("conformance/testing/budget.ft", "func main() {}\n"))
+
+    def test_only_the_step_budget_fixtures_get_a_small_allowance(self):
+        self.assertEqual(migration.step_allowance("conformance/testing/budget_unwinding.ft"), {"FORTIS_TEST_STEPS": migration.BUDGET_STEPS})
+        self.assertEqual(migration.step_allowance("conformance/testing/budget.ft"), {"FORTIS_TEST_STEPS": migration.BUDGET_STEPS})
+        self.assertEqual(migration.step_allowance("conformance/testing/modes.ft"), {})
+        self.assertEqual(migration.step_allowance("conformance/programs/budget_x.ft"), {})
+
+    def test_a_served_main_is_not_run_but_its_tests_are(self):
+        served = 'export application Shop {\n  state: Shelf\n}\ntry func main(network: Network) {}\ntest "x" { expect true }'
+        self.assertEqual(migration.source_modes(served), (False, True))
+        self.assertEqual(migration.source_modes('class C { func application() {} }\nfunc main() {}'), (True, False))
 
     def test_package_members_keep_their_nearest_context(self):
         files = {"examples/shop/project.yaml": "", "examples/shop/src/app.ft": ""}
@@ -211,6 +270,15 @@ class Migration(unittest.TestCase):
         self.assertEqual(migration.runtime_record(a), migration.runtime_record(b))
         b["payload"] = {"line": 8}
         self.assertNotEqual(migration.runtime_record(a), migration.runtime_record(b))
+
+    def test_a_failure_origin_line_moves_with_the_source(self):
+        # D-57.3: the origin's line is a position; its function and module are meaning
+        a = {"kind": "runtime-failure", "code": "app.bad", "payload": {},
+             "origin": {"file": "src/app.ft", "function": "load", "line": 4, "module": "app.main"}}
+        b = dict(a, origin=dict(a["origin"], line=9))
+        self.assertEqual(migration.runtime_record(a), migration.runtime_record(b))
+        for key, value in (("function", "save"), ("module", "app.other")):
+            self.assertNotEqual(migration.runtime_record(a), migration.runtime_record(dict(a, origin=dict(a["origin"], **{key: value}))))
 
     def test_test_status_names_cases_and_typed_values_are_kept(self):
         a = {"kind": "test-result", "test": "check", "case": 2, "status": "pass",
@@ -257,21 +325,29 @@ class Migration(unittest.TestCase):
                 migration.observation("native", 0, output, "", True)
 
     def test_long_migration_step_has_a_scheduling_budget(self):
+        # a measured duration, CI's own (gate.py --timings-from), not the planner's default for an unknown step; it
+        # was 7,059 s at v0.2 and is 365 s at v1.0 (D-2198), so the test holds the entry, not a number
         import json
-        timings = json.loads(Path(gate.TIMINGS).read_text())
-        self.assertGreaterEqual(timings["full"].get("migration", 0), 900)
+        timings = json.loads(Path(gate.TIMINGS).read_text(encoding="utf-8"))
+        self.assertIn("migration", timings["full"])
+        self.assertGreater(timings["full"]["migration"], 0)
 
     def test_gate_reserves_complete_migration_proof_for_release(self):
         self.assertNotIn("migration", [s[0] for s in gate.tier_steps("quick")])
         self.assertIn("migration", gate.QUICK_SKIPS)
         self.assertIn("migration", [s[0] for s in gate.tier_steps("full")])
         self.assertNotIn("migration", gate.QUICK_FORMS)
-        self.assertIn("migration", gate.NATIVE_LANE)
+        # it builds natively, so never beside the build check, which deletes the shared runtimes (D-2265)
+        self.assertLess(gate.PHASE_OF.get("migration", gate.INDEPENDENT), gate.PHASE_OF["build"])
         quick = gate.plan_shards("quick", 14, 3, 100)
         self.assertFalse(any(name.startswith("migration") for shard in quick
                              for name, _, _, _ in shard))
+        # the full tier runs the whole proof once: the step itself, or every one of its parts (at most SPLIT_MAX),
+        # as many as its measured duration asks for (D-2198)
         shards = gate.plan_shards("full", 14, 3, 100)
         parts = [name for shard in shards for name, _, _, role in shard
-                 if name.startswith("migration[") and role == "own"]
-        self.assertEqual(set(parts), {f"migration[{i}/8]" for i in range(1, 9)})
-        self.assertEqual(len(parts), 8)
+                 if name.split("[")[0] == "migration" and role == "own"]
+        if parts != ["migration"]:
+            k = len(parts)
+            self.assertLessEqual(k, gate.SPLIT_MAX["migration"])
+            self.assertEqual(sorted(parts), sorted(f"migration[{i}/{k}]" for i in range(1, k + 1)))

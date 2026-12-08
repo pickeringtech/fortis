@@ -3,8 +3,6 @@
 <!-- covers: LR 15 -->
 *Human mode. Agent mode: [Core runtime inventory, by rule](../agent/15-runtime.md). Source of truth: LR 15.*
 
-> Preview: the core runtime inventory (LR 15) arrives in v0.8.
-
 Fortis is not only a compiler. A conforming implementation ships a small runtime with it, so that a program that
 imports no kit at all can still start, run tasks, read files, print, fail cleanly and report what happened.
 Kits add adapters and policy on top of these pieces; they never replace them (LR 15). This chapter walks through
@@ -144,8 +142,10 @@ The core states only the rule; the kits define the types (LR 15, LR 11.6).
 
 The reference toolchain's adapters are built for development and tests, and each one's contract is written above
 it in [`fortis.host`](../../library/fortis/host.ft): the file system is rooted in a fresh empty directory for each
-run, or in the directory `FORTIS_DEV_ROOT` names (a path relative to where the command runs), on every backend,
-so a program's input files live in a directory of their own, given with `FORTIS_DEV_ROOT=data fortis run app`;
+run, which the run removes when it ends, or in the directory `FORTIS_DEV_ROOT` names (a path relative to where the
+command runs), on every backend, so a program's input files live in a directory of their own, given with
+`FORTIS_DEV_ROOT=data fortis run app`, and no file operation follows a symbolic link that another process swaps in
+while it runs;
 the network is offline except that `localhost` resolves, `Random` is a seeded
 generator (`FORTIS_DEV_SEED`), `Process` only simulates `true` and `false`, and `RawSql` has no database. These
 are the development adapters' behaviour, not rules of the language. The language's part is the pair of core
@@ -181,16 +181,18 @@ function it came from. There is no `or die`: a program that wants to stop on a f
 ## The standard modules
 
 The core package `fortis` provides these modules; everything else under `fortis.…` belongs to a kit (LR 15,
-LR 4.3). The [core library](library.md) lists every operation they export, with its contract. In v0.1, `String` and `StringView` provide `lines`, `trim`, `split`, search, replacement, ASCII case mapping,
-`repeat` and `String.join`; parsing uses `as` (LR 6.6, LR 6.13). Lists support loops and functional callbacks,
-with `Deque` and `SortedSet` available by import (LR 6.7):
+LR 4.3). The [core library](library.md) lists every operation they export, with its contract. `String` and
+`StringView` provide `lines`, `trim`, `split`, search, replacement, ASCII case mapping, `repeat` and
+`String.join`, and parsing uses `as` (LR 6.6, LR 6.13). Lists support loops and functional callbacks, and the
+prelude's collections are joined by `Deque` and `SortedSet`, by import (LR 6.7):
 
 | Module | Provides |
 |---|---|
 | `fortis.prelude` | the core types, the optional and outcome operators, the built-in interfaces; imported into every module |
-| `fortis.text` | `Builder`, `Scalar`, grapheme counts and `Text.words`; LR 6.6 also places normalisation and full Unicode case mapping here, which the library does not have yet (D-58) |
+| `fortis.text` | `Builder`, `Scalar`, grapheme counts, `Text.words`, and Unicode case mapping and normalisation: `Text.upper`, `Text.lower`, `Text.nfc` and `Text.nfd` (LR 6.6) |
 | `fortis.collections` | `sorted`, `Deque[T]` and `SortedSet[T]` (LR 6.7) |
-| `fortis.numeric` | `abs`, `min` and `max`; LR 6.5 places transcendental functions in `fortis.numeric.math`, which does not exist yet (D-58) |
+| `fortis.numeric` | `abs`, `min` and `max` |
+| `fortis.numeric.math` | mathematical functions over `Float`: `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sinh`, `cosh`, `tanh`, `exp`, `ln`, `log2`, `log10`, `pow`, `hypot` and `cbrt` (LR 6.5) |
 | `fortis.time` | `Duration` and `Timestamp` operations |
 | `fortis.money` | `Money`: a `Decimal` amount with a run-time `Currency`; arithmetic fails on a currency mismatch |
 | `fortis.host` | the capabilities, `Path`, `Secret[T]` and `reveal`, and `Host.capabilities()`, which older code calls in `main` |
@@ -216,6 +218,37 @@ try func main(console: Console) {
 90min 1500ms 500ms
 true
 ```
+
+`fortis.numeric.math` has the functions that science and finance need over `Float`: growth, distances, angles and
+logarithms. Each is pure and total: outside its domain it gives NaN, as `Float.sqrt(-1.0)` does, and on overflow
+an infinity, never a failure (LR 6.5, X-1171). Angles are radians, and the natural logarithm is `ln`, because
+`log` names the logging statement (LR 13). Unlike `+` and `Float.sqrt`, these functions are not bit-exact across
+backends: each result is within 4 units in the last place of the correctly rounded value, so two backends may
+differ in the last few bits (X-1170). Round a result before you compare or print it:
+
+```fortis
+// accept
+import fortis.host { Console }
+import fortis.numeric.math { hypot, ln, pow }
+
+try func main(console: Console) {
+  let growth = Decimal.fromFloat(pow(1.05, 10.0), 6, HalfEven) or fail
+  let distance = Decimal.fromFloat(hypot(3.0, 4.0), 6, HalfEven) or fail
+  let years = Decimal.fromFloat(ln(2.0) / ln(1.05), 2, HalfEven) or fail
+  console.print("ten years at 5% multiply by ${growth}")
+  console.print("the diagonal of 3 by 4 is ${distance}")
+  console.print("money doubles in ${years} years")
+}
+```
+
+```output
+ten years at 5% multiply by 1.628895
+the diagonal of 3 by 4 is 5.000000
+money doubles in 14.21 years
+```
+
+`Float32` versions and named constants such as `pi` are not provided: compute in `Float`, and write a constant as
+a literal (LR 6.5).
 
 ## Secrets
 

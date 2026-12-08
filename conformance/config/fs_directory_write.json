@@ -1,0 +1,13 @@
+{
+  "exit": 1,
+  "stdout": [],
+  "stderr_contains": [
+    "fs.not_found"
+  ],
+  "directories": [
+    "probe.txt"
+  ],
+  "payload": {
+    "path": "probe.txt"
+  }
+}

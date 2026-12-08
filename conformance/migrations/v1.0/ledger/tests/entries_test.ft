@@ -1,0 +1,8 @@
+// A test-only module, kept in its old form.
+import ledger.entries { withdraw }
+
+test "withdraws" {
+  let left = withdraw(10, 3) or fail
+  expect left == 7
+  expect (withdraw(5, 5) or fail) == 0
+}

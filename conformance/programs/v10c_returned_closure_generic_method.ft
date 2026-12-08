@@ -1,0 +1,39 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+// D-1509's variants: a generic factory, a method factory and a closure returned through two calls each contribute
+// what their declared result type permits, whatever lambda literal their arguments hold (11.3).
+class Maker {
+  n: Int
+  func make(self, cb: owned fn() Void) fn once() String {
+    return fn once[move cb]() String { cb()
+      return "allocated" }
+  }
+}
+func generic[T](cb: owned fn() T) fn once() String {
+  return fn once[move cb]() String { discard cb()
+    return "allocated" }
+}
+func twice(m: Maker, cb: owned fn() Void) fn once() String {
+  return m.make(move cb)
+}
+noalloc func viaMethod(m: Maker) Int {
+  let f = m.make(fn() {})
+  let s = move f()
+  return s.scalarCount()
+}
+noalloc func viaGeneric() Int {
+  let f = generic(fn() Int => 1)
+  let s = move f()
+  return s.scalarCount()
+}
+noalloc func viaTwoCalls(m: Maker) Int {
+  let f = twice(m, fn() {})
+  let s = move f()
+  return s.scalarCount()
+}
+func main() {
+  let m = Maker(n: 1)
+  discard viaMethod(m)
+  discard viaGeneric()
+  discard viaTwoCalls(m)
+}

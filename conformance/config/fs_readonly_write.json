@@ -1,0 +1,17 @@
+{
+  "exit": 1,
+  "stdout": [],
+  "stderr_contains": [
+    "fs.not_found"
+  ],
+  "modes": {
+    ".": "0555"
+  },
+  "skip_root": true,
+  "still_absent": [
+    "probe.txt"
+  ],
+  "payload": {
+    "path": "probe.txt"
+  }
+}

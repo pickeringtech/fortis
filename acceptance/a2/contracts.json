@@ -154,7 +154,7 @@
    "declaration": "main",
    "file": "acceptance/a2/src/main.ft",
    "line": 65,
-   "head": "async try func main(args: List[String]) Void",
+   "head": "async try func main(fs: FileSystem, env: Environment, access: SecretAccess, console: Console)",
    "guarantees": [
     {
      "kind": "async",

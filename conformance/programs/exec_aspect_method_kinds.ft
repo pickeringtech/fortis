@@ -1,0 +1,17 @@
+// execute: before|after|3
+// requires: runtime
+// covers: LANG-11-09
+import fortis.host { Console }
+aspect logged() {
+  needs console: Console
+  before { console.print("before") }
+  after(result: Int) { console.print("after") }
+}
+enum Colour {
+  Red
+  @logged
+  func number(self, console: Console) Int => 3
+}
+func main(console: Console) {
+  console.print("${Colour.Red.number(console)}")
+}

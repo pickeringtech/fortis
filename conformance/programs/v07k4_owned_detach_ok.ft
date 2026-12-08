@@ -1,0 +1,24 @@
+// execute: done
+// requires: runtime
+// covers: LANG-12-05
+// D-1840, D-1594: `present` of an owned value and a tuple that owns its values hold no loan, so their tasks may be
+// detached.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+}
+async func szo(w: Word?) Int => 0
+async func szp(p: (Word, Int)) Int => p.1
+async func main(console: Console, supervisor: Supervisor) {
+  scope tasks {
+    let w = Word(s: "abc")
+    let u = Word(s: "u")
+    let pair = (move u, 1)
+    tasks.detach(tasks.launch(szo(present(move w))), supervisor)
+    tasks.detach(tasks.launch(szp(move pair)), supervisor)
+  }
+  console.print("done")
+}

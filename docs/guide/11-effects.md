@@ -3,7 +3,7 @@
 <!-- covers: LR 11 -->
 *Human mode. Agent mode: [Effects and contracts, by rule](../agent/11-effects.md). Source of truth: LR 11.*
 
-> v0.2 checks effect claims and authority paths (LR 11.1 to 11.6). The observation plane and general aspects (LR 11.7, 11.8) remain previews for v0.5; diagnostic reporting, logging and `@ignorable` already ship.
+> Effect claims, authority paths, the observation plane and user-declared aspects ship now (LR 11). v0.5 adds aspects on class and enum methods; LR 11.8 states the remaining ownership and grammar restrictions.
 
 A reader of a Fortis function wants to know what it may do besides compute its result: allocate, touch the
 outside world, change something it was not handed, read the clock, wait, fail, or quietly swallow a failure. The
@@ -398,7 +398,7 @@ consumer is therefore refused with `E-EFF-001` when called with that closure (LR
 ```fortis
 // reject: E-EFF-001
 class Resource {
-  cleanup(editable self) { discard String.from("cleanup") }
+  cleanup(editable self) { discard "cleanup" as String }
 }
 noalloc func consume(callback: owned pure noalloc fn() Void) {}
 func use() {
@@ -682,6 +682,7 @@ supplying `try` similarly makes the call return an outcome (LR 11.5, X-760).
 import fortis.host { Console }
 
 contract Later { async }
+// the contract supplies `async`: `fortis fmt` writes it out, and the shorter form is still accepted
 Later func answer() Int => 42
 
 async func main(console: Console) {

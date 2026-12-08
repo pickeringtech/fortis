@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-07
+export interface OrderStore { func price(self) Int }
+export class Order { export total: Int }

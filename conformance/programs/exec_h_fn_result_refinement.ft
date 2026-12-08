@@ -1,0 +1,56 @@
+// execute: 3|3|3|5|4|6|7
+// requires: runtime
+// covers: LANG-08-04
+// A function value whose result's range lies within the type's is that type (8.4; X-1273): a narrower result
+// flows wherever the wider type is written (assignment, argument, return, field, collection, optional, a lambda),
+// an exact literal result fits, and the range of a call through the value is the type's (6.3).
+import fortis.host { Console }
+
+pure func small(x: Int) Int<0..5> {
+  return 3
+}
+
+pure func four(x: Int) Int<4..4> {
+  return 4
+}
+
+pure func five(x: Int) Int<5..5> {
+  return 5
+}
+
+pure func six(x: Int) Int<6..6> {
+  return 6
+}
+
+func apply(f: fn(Int) Int<0..10>) Int<0..10> {
+  return f(1)
+}
+
+func pick() fn(Int) Int<0..10> {
+  return move five
+}
+
+class Holder {
+  f: fn(Int) Int<0..10>
+}
+
+func main(console: Console) {
+  let mut f: fn(Int) Int<0..10> = small
+  console.print("${f(1)}")
+  console.print("${apply(small)}")
+  let held = Holder(f: move small)
+  console.print("${(held.f)(1)}")
+  let picked = pick()
+  console.print("${picked(1)}")
+  f = move four
+  console.print("${f(1)}")
+  let o: (fn(Int) Int<0..10>)? = move six
+  let n = match o {
+    present(g) => g(1)
+    null => 0
+  }
+  console.print("${n}")
+  let lambda: fn(Int) Int<0..10> = fn(x: Int) => 7
+  let r: Int<0..10> = lambda(1)
+  console.print("${r}")
+}

@@ -1,0 +1,62 @@
+// Suppliers' quotes for one item: ask every supplier at once, then take the cheapest (LR 12.5).
+import fortis.http.client { Client, Response }
+
+export class Quote {
+  export supplier: String
+  export pence: Int<0..1_000_000>
+}
+
+export error Unavailable {
+  code: "prices.unavailable"
+}
+
+export error NoQuotes {
+  code: "prices.no_quotes"
+}
+
+// A supplier's answer as a quote: its body is the price in pence.
+export pure try func quoteOf(supplier: String, response: Response) Quote {
+  if response.status != 200 {
+    fail Unavailable()
+  }
+  let pence = response.body as Int<0..1_000_000> or fail
+  return Quote(supplier: copy supplier, pence)
+}
+
+// The cheapest quote; on a tie, the first.
+export pure try func cheapest(quotes: ListView[Quote]) Quote {
+  let first = quotes.get(0) ?? fail NoQuotes()
+  let mut supplier = copy first.supplier
+  let mut pence: Int<0..1_000_000> = first.pence
+  for q in quotes {
+    if q.pence < pence {
+      supplier = copy q.supplier
+      pence = q.pence
+    }
+  }
+  return Quote(supplier: move supplier, pence)
+}
+
+// Every supplier's quote. The three calls block, so each runs as blocking work: natively on the blocking pool's
+// threads, where they overlap; on the interpreter and the VM one after another (LR 12.5).
+export async try func gather(client: Client, north: String, south: String, east: String) List[Quote] {
+  scope calls {
+    let a = calls.launchBlocking(fn once[copy client, copy north]() Outcome[Response] {
+      return client.get(north)
+    })
+    let b = calls.launchBlocking(fn once[copy client, copy south]() Outcome[Response] {
+      return client.get(south)
+    })
+    let c = calls.launchBlocking(fn once[copy client, copy east]() Outcome[Response] {
+      return client.get(east)
+    })
+    let ra = await a or fail
+    let rb = await b or fail
+    let rc = await c or fail
+    let mut quotes: List[Quote] = List.of()
+    quotes.push(quoteOf("north", ra) or fail)
+    quotes.push(quoteOf("south", rb) or fail)
+    quotes.push(quoteOf("east", rc) or fail)
+    return quotes
+  }
+}

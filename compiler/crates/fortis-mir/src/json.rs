@@ -181,7 +181,151 @@ pub fn program(p: &Program) -> Json {
     if !p.impls.is_empty() {
         j.push(("impls", arr(&p.impls, impl_def)));
     }
+    // the schemas an `application` head lists (X-930): only a program with such a head has the key
+    if !p.metrics.is_empty() {
+        j.push(("metrics", Json::Arr(p.metrics.iter().map(|m| s(m)).collect())));
+    }
+    // the route table of an `application` head (X-923): only a program with such a head has the key
+    if let Some(app) = &p.http {
+        j.push(("http", http_app(app)));
+    }
+    // a module's own endpoints, for another module's head (D-1056): an assembled program has none
+    if !p.http_endpoints.is_empty() {
+        j.push(("http_endpoints", http_app(&HttpApp { routes: p.http_endpoints.clone(), readiness: vec![], name: String::new() })));
+    }
     obj("program", j)
+}
+
+// ---- the route table (X-923) -----------------------------------------------------------------------------------
+
+fn bound_text(b: &Option<i128>) -> Json {
+    b.map_or(Json::Null, |n| s(&n.to_string()))
+}
+fn de_bound_text(j: &Json, key: &str) -> R<Option<i128>> {
+    match j.get(key) {
+        None | Some(Json::Null) => Ok(None),
+        Some(x) => x.as_str().and_then(|t| t.parse().ok()).map(Some).ok_or_else(|| format!("bad bound `{key}`")),
+    }
+}
+fn http_domain(d: &HttpDomain) -> Json {
+    match d {
+        HttpDomain::Int(lo, hi) => obj("int", vec![("lo", bound_text(lo)), ("hi", bound_text(hi))]),
+        HttpDomain::Bool => obj("bool", vec![]),
+        HttpDomain::Enum(vs) => obj("enum", vec![("variants", strs(vs))]),
+        HttpDomain::Str(lo, hi) => obj("string", vec![("lo", bound_text(lo)), ("hi", bound_text(hi))]),
+    }
+}
+fn de_http_domain(j: &Json) -> R<HttpDomain> {
+    Ok(match kind(j)? {
+        "int" => HttpDomain::Int(de_bound_text(j, "lo")?, de_bound_text(j, "hi")?),
+        "bool" => HttpDomain::Bool,
+        "enum" => HttpDomain::Enum(gstrs(j, "variants")?),
+        "string" => HttpDomain::Str(de_bound_text(j, "lo")?, de_bound_text(j, "hi")?),
+        k => return Err(format!("unknown domain `{k}`")),
+    })
+}
+fn statuses(xs: &[(String, u16)]) -> Json {
+    Json::Arr(xs.iter().map(|(k, v)| Json::Arr(vec![s(k), int(*v as i64)])).collect())
+}
+fn de_statuses(j: &Json, key: &str) -> R<Vec<(String, u16)>> {
+    ga(j, key)?
+        .iter()
+        .map(|x| match x {
+            Json::Arr(p) if p.len() == 2 => Ok((p[0].as_str().ok_or("status key")?.to_string(), p[1].as_i64().ok_or("status")? as u16)),
+            _ => Err("status pair".to_string()),
+        })
+        .collect()
+}
+fn http_app(a: &HttpApp) -> Json {
+    let route = |r: &HttpRoute| {
+        let seg = |g: &HttpSegment| match g {
+            HttpSegment::Literal(t) => obj("literal", vec![("text", s(t))]),
+            HttpSegment::Param(n, d) => obj("param", vec![("name", s(n)), ("domain", http_domain(d))]),
+        };
+        let param = |p: &HttpParam| {
+            obj(
+                "param",
+                vec![
+                    ("name", s(&p.name)),
+                    ("place", s(&p.place)),
+                    ("scalar", s(&p.scalar)),
+                    ("optional", Json::Bool(p.optional)),
+                    ("whole", Json::Bool(p.whole)),
+                    ("lenient", Json::Bool(p.lenient)),
+                    ("ty", ty(&p.ty)),
+                ],
+            )
+        };
+        obj(
+            "route",
+            vec![
+                ("timeout_ns", r.timeout_ns.map(|n| Json::Int(n as i64)).unwrap_or(Json::Null)),
+                ("rate", r.rate.map(|(n,p)| Json::Arr(vec![Json::Int(n as i64),Json::Int(p as i64)])).unwrap_or(Json::Null)),
+                ("page", Json::Bool(r.page)),
+                ("body_bytes", r.body_bytes.map(|n| Json::Int(n as i64)).unwrap_or(Json::Null)),
+                ("method", s(&r.method)),
+                ("template", s(&r.template)),
+                ("kind", s(&r.kind)),
+                ("function", s(&r.function)),
+                ("on_state", Json::Bool(r.on_state)),
+                ("segments", arr(&r.segments, seg)),
+                ("params", arr(&r.params, param)),
+                ("status", int(r.status as i64)),
+                ("responses", statuses(&r.responses)),
+                ("fallback", opt(&r.fallback, |v| s(v))),
+                ("failures", statuses(&r.failures)),
+                ("auth", opt(&r.auth, expr)),
+            ],
+        )
+    };
+    let ready = |(f, m): &(String, bool)| Json::Arr(vec![s(f), Json::Bool(*m)]);
+    obj("http", vec![("name", Json::str(&a.name)), ("routes", arr(&a.routes, route)), ("readiness", arr(&a.readiness, ready))])
+}
+fn de_http_app(j: &Json) -> R<HttpApp> {
+    let seg = |g: &Json| -> R<HttpSegment> {
+        Ok(match kind(g)? {
+            "literal" => HttpSegment::Literal(gs(g, "text")?),
+            _ => HttpSegment::Param(gs(g, "name")?, de_http_domain(get(g, "domain")?)?),
+        })
+    };
+    let param = |p: &Json| -> R<HttpParam> {
+        Ok(HttpParam {
+            name: gs(p, "name")?,
+            place: gs(p, "place")?,
+            scalar: gs(p, "scalar")?,
+            optional: gb(p, "optional")?,
+            whole: gb(p, "whole")?,
+            lenient: gb(p, "lenient")?,
+            ty: de_ty(get(p, "ty")?)?,
+        })
+    };
+    let route = |r: &Json| -> R<HttpRoute> {
+        Ok(HttpRoute {
+            timeout_ns: r.get("timeout_ns").and_then(Json::as_i64).map(|n| n as u64),
+            rate: r.get("rate").and_then(Json::as_arr).and_then(|a| Some((a.first()?.as_i64()? as u32,a.get(1)?.as_i64()? as u64))),
+            page: matches!(r.get("page"), Some(Json::Bool(true))),
+            body_bytes: r.get("body_bytes").and_then(Json::as_i64).map(|n| n as usize),
+            method: gs(r, "method")?,
+            template: gs(r, "template")?,
+            kind: gs(r, "kind")?,
+            function: gs(r, "function")?,
+            on_state: gb(r, "on_state")?,
+            segments: gvec(r, "segments", seg)?,
+            params: gvec(r, "params", param)?,
+            status: gi(r, "status")? as u16,
+            responses: de_statuses(r, "responses")?,
+            fallback: r.get("fallback").and_then(Json::as_str).map(str::to_string),
+            failures: de_statuses(r, "failures")?,
+            auth: gopt(r, "auth", de_expr)?,
+        })
+    };
+    let ready = |x: &Json| -> R<(String, bool)> {
+        match x {
+            Json::Arr(p) if p.len() == 2 => Ok((p[0].as_str().ok_or("readiness function")?.to_string(), matches!(p[1], Json::Bool(true)))),
+            _ => Err("readiness pair".to_string()),
+        }
+    };
+    Ok(HttpApp { name: j.get("name").and_then(Json::as_str).unwrap_or("").to_string(), routes: gvec(j, "routes", route)?, readiness: gvec(j, "readiness", ready)? })
 }
 
 fn impl_def(i: &ImplDef) -> Json {
@@ -265,6 +409,18 @@ pub fn de_program(j: &Json) -> R<Program> {
         impls: match j.get("impls") {
             None | Some(Json::Null) => vec![],
             Some(_) => gvec(j, "impls", de_impl_def)?,
+        },
+        metrics: match j.get("metrics") {
+            Some(Json::Arr(xs)) => xs.iter().map(|x| x.as_str().map(|m| m.to_string()).ok_or("metrics".to_string())).collect::<R<Vec<_>>>()?,
+            _ => vec![],
+        },
+        http: match j.get("http") {
+            None | Some(Json::Null) => None,
+            Some(h) => Some(de_http_app(h)?),
+        },
+        http_endpoints: match j.get("http_endpoints") {
+            None | Some(Json::Null) => vec![],
+            Some(h) => de_http_app(h)?.routes,
         },
     })
 }

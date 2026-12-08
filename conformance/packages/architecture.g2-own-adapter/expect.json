@@ -1,0 +1,7 @@
+{
+  "verdict": "reject",
+  "code": "E-ARC-002",
+  "covers": [
+    "LANG-04-07"
+  ]
+}

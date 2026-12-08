@@ -1,0 +1,43 @@
+// accept
+// covers: LANG-11-09, PLAT-04-10
+import fortis.host { Network, Secret }
+import fortis.http.server { PublicApi, get, post }
+import fortis.web.forms { Form }
+import fortis.web.ssr { Html, Body }
+error Hooked {
+  code: "hook.entered"
+}
+aspect mapped() {
+  before { if self.value > 0 { fail Hooked() } }
+  on failure(f: Failure) Int {
+    report f
+    return self.value
+  }
+}
+class Entry {
+  password: Secret[String<scalars: 2..4>]
+}
+class State {
+  value: Int
+  @get("/method")
+  @mapped
+  export PublicApi func count(self) Int => 0
+
+  @post("/form")
+  export PublicApi func submit(self, form: Form[Entry]) Html[Body] {
+    match form {
+      Invalid(shown) => {
+        let field = shown.input("password", label: "Password")
+        return ```html <form>${field}</form>```
+      }
+      Valid(entry) => { return ```html <p>valid</p>``` }
+    }
+  }
+}
+application App {
+  state: State
+  routes: [State.count, State.submit]
+}
+try func main(network: Network) {
+  App.run(network, state: State(value: 7)) or fail
+}

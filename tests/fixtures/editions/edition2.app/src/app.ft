@@ -1,0 +1,11 @@
+// An edition 2 package built with an edition 1 dependency: each module is judged by its own package's edition.
+import fortis.host { Console }
+import edition1.tool.text { shout }
+
+func main(console: Console) {
+  console.print(shout("edition 2"))
+}
+
+test "shouts across editions" {
+  expect shout("edition 2") == "edition 2!"
+}

@@ -1,0 +1,188 @@
+// execute: d codec.invalid|d codec.invalid|d codec.invalid|d codec.invalid|d codec.invalid|d codec.invalid|d codec.invalid|t codec.invalid|t codec.invalid|s codec.invalid|s codec.invalid|s codec.invalid|s codec.invalid|s ok|s codec.invalid|s codec.unknown_field|s codec.invalid|sj codec.invalid|sj codec.invalid|sj codec.invalid|sj codec.invalid|r codec.invalid|r codec.invalid|r codec.invalid|r codec.invalid|r codec.invalid|r codec.invalid|r codec.invalid|r codec.invalid|r codec.invalid|rj codec.invalid|rj codec.invalid|rj codec.invalid|rj codec.invalid|l codec.invalid|l codec.invalid|l codec.invalid|m codec.invalid|m codec.invalid|m codec.invalid|m codec.invalid|o codec.invalid|o codec.invalid|fl codec.invalid|fl codec.invalid|fl codec.invalid|fm codec.invalid|fm codec.invalid|fm codec.invalid|st codec.invalid|st codec.invalid
+// reports: runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.unknown_field|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid
+// failure-records: exact
+// requires: runtime
+// covers: LANG-06-10
+// 6.10 (D-2004): a rejected text's failure payload is the same on every backend, whole: a codec diagnostic quotes the
+// text it names as the canonical text writes a string (`bad decimal "1e2"`, where the interpreter wrote Python's
+// `'1e2'` and the VM and native code Rust's debug form), a `null` where the type is not optional is "null where a
+// value is expected", a variant, a field, a number, a timestamp, a map key and a fixed capacity are judged in one order
+// with one wording, in the canonical text and the JSON wire format.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised, JsonSerialised }
+
+enum Slot derive Codec {
+  Empty
+  Full(n: Int)
+}
+
+class Rec derive Codec with JsonSerialised, JsonDeserialised {
+  export a: Int
+  export b: String
+}
+
+class Holder derive Codec with JsonSerialised, JsonDeserialised {
+  export s: Slot
+}
+
+recovers func dec(text: StringView) String {
+  let d = Decimal.fromText(text) catch f {
+    let c = f.code
+    report f
+    return "d ${c}"
+  }
+  return "d ${d}"
+}
+
+recovers func stamp(text: StringView) String {
+  let t = Timestamp.fromText(text) catch f {
+    let c = f.code
+    report f
+    return "t ${c}"
+  }
+  return "t ok"
+}
+
+recovers func slot(text: StringView) String {
+  let s = Slot.fromText(text) catch f {
+    let c = f.code
+    report f
+    return "s ${c}"
+  }
+  return "s ok"
+}
+
+recovers func slotJson(text: StringView) String {
+  let s = Holder.fromJson(text) catch f {
+    let c = f.code
+    report f
+    return "sj ${c}"
+  }
+  return "sj ok"
+}
+
+recovers func rec(text: StringView) String {
+  let r = Rec.fromText(text) catch f {
+    let c = f.code
+    report f
+    return "r ${c}"
+  }
+  return "r ${r.a}"
+}
+
+recovers func recJson(text: StringView) String {
+  let r = Rec.fromJson(text) catch f {
+    let c = f.code
+    report f
+    return "rj ${c}"
+  }
+  return "rj ${r.a}"
+}
+
+recovers func ints(text: StringView) String {
+  let xs = List[Int].fromText(text) catch f {
+    let c = f.code
+    report f
+    return "l ${c}"
+  }
+  return "l ${xs.count()}"
+}
+
+recovers func map(text: StringView) String {
+  let m = Map[Int, Int].fromText(text) catch f {
+    let c = f.code
+    report f
+    return "m ${c}"
+  }
+  return "m ${m.count()}"
+}
+
+recovers func omap(text: StringView) String {
+  let m = OrderedMap[Int, Int].fromText(text) catch f {
+    let c = f.code
+    report f
+    return "o ${c}"
+  }
+  return "o ${m.count()}"
+}
+
+recovers func fixed(text: StringView) String {
+  let m = FixedList[Int, 2].fromText(text) catch f {
+    let c = f.code
+    report f
+    return "fl ${c}"
+  }
+  return "fl ${m.count()}"
+}
+
+recovers func fmap(text: StringView) String {
+  let m = FixedMap[Int, Int, 1].fromText(text) catch f {
+    let c = f.code
+    report f
+    return "fm ${c}"
+  }
+  return "fm ${m.count()}"
+}
+
+recovers func set(text: StringView) String {
+  let m = Set[Int].fromText(text) catch f {
+    let c = f.code
+    report f
+    return "st ${c}"
+  }
+  return "st ${m.count()}"
+}
+
+recovers func main(console: Console) {
+  console.print(dec("\"1e2\""))
+  console.print(dec("\"+1\""))
+  console.print(dec("\"a\\\"b\""))
+  console.print(dec("\"tab\\t\\u0001\""))
+  console.print(dec("\"é\""))
+  console.print(dec("1.5"))
+  console.print(dec("null"))
+  console.print(stamp("\"2024-13-01T00:00:00Z\""))
+  console.print(stamp("\"nope's\""))
+  console.print(slot("\"Nope\""))
+  console.print(slot("{\"Nope\":{}}"))
+  console.print(slot("\"Full\""))
+  console.print(slot("{\"Full\":{}}"))
+  console.print(slot("{\"Empty\":{}}"))
+  console.print(slot("{\"Empty\":5}"))
+  console.print(slot("{\"Empty\":{\"x\":1}}"))
+  console.print(slot("5"))
+  console.print(slotJson("{\"s\":{\"kind\":\"Nope\"}}"))
+  console.print(slotJson("{\"s\":{\"kind\":\"Empty\"}}"))
+  console.print(slotJson("{\"s\":\"Full\"}"))
+  console.print(slotJson("{\"s\":{\"Full\":{\"n\":1}}}"))
+  console.print(rec("{\"a\":1,\"a\":2,\"b\":\"x\"}"))
+  console.print(rec("{\"a\":1}"))
+  console.print(rec("{\"a\":null,\"b\":\"x\"}"))
+  console.print(rec("{\"a\":\"1\",\"b\":\"x\"}"))
+  console.print(rec("null"))
+  console.print(rec("{\"a\":1-2,\"b\":\"x\"}"))
+  console.print(rec("{\"a\":x,\"b\":\"x\"}"))
+  console.print(rec("{\"a\":'q',\"b\":\"x\"}"))
+  console.print(rec("{\"a\":1e,\"b\":\"x\"}"))
+  console.print(recJson("{\"a\":9007199254740993,\"b\":\"x\"}"))
+  console.print(recJson("{\"a\":\"12\",\"b\":\"x\"}"))
+  console.print(recJson("{\"a\":1,\"a\":2,\"b\":\"x\"}"))
+  console.print(recJson("{\"a\":1}"))
+  console.print(ints("[1,\"x\"]"))
+  console.print(ints("null"))
+  console.print(ints("{}"))
+  console.print(map("[[1,\"x\"],[1,2]]"))
+  console.print(map("[[1,2],[1,\"x\"]]"))
+  console.print(map("[[1]]"))
+  console.print(map("null"))
+  console.print(omap("[[1,2],[1,\"x\"]]"))
+  console.print(omap("[[2,1],[1,2],[2,3]]"))
+  console.print(fixed("[1,2,\"x\"]"))
+  console.print(fixed("[1,2,3]"))
+  console.print(fixed("null"))
+  console.print(fmap("[[1,2],[2,3]]"))
+  console.print(fmap("[[1,\"x\"]]"))
+  console.print(fmap("[[1]]"))
+  console.print(set("[1,1]"))
+  console.print(set("[1,\"x\",1]"))
+}

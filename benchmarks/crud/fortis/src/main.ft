@@ -1,0 +1,124 @@
+// The CRUD service of the v1.0 performance apparatus: the reference VM CRUD of PROG-NFR-08 and, built natively, the
+// reference API of PROG-NFR-10. The PHP, Ruby and Rust services beside it answer the same requests with the same
+// statuses, bodies and access records, and run the same statements; benchmarks/crud/crud_bench.py checks that
+// before it measures anything. It keeps the v0.3.1 orders service's shape: an API key, one connection per request,
+// the data failures mapped in `failures:`.
+import fortis.config { Config }
+import fortis.data { BadRow, Busy, Conflict, Database, Unavailable }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Clock, Environment, FileSystem, Network, Secret }
+import fortis.http.server { PublicApi, delete, get, post, put }
+import fortis.security { ApiKeys, Authorisation, Identity }
+
+export type ItemId = Int<1..>
+
+export model Item {
+  table: "items"
+  key id: ItemId
+  name: String<scalars: 1..40>
+  stock: Int<0..1000000>
+}
+
+// The body of a create or an update: an unknown key, or a value outside its range, is a 422 problem before the
+// handler runs.
+export class ItemBody derive Codec {
+  export name: String<scalars: 1..40>
+  export stock: Int<0..1000000>
+}
+
+export class ItemCount derive Codec {
+  export count: Int
+}
+
+export class Deleted derive Codec {
+  export id: Int
+}
+
+export error NoSuchItem {
+  code: "crud.no_such_item"
+  payload { id: Int }
+}
+
+// The caller an API key stands for: another service.
+export class Caller implements Identity {
+  export service: Bool
+}
+
+export enum Access implements Authorisation[Caller] {
+  Service
+
+  export pure func grantedTo(self, who: Caller) Bool => who.service
+}
+
+export class CrudConfig {
+  export databasePath: String<scalars: 1..200> = "crud.db"
+  export port: Int<1..65535> = 8080
+  export apiKey: Secret[String]
+}
+
+// State shares the Database authority; each request opens its own connection.
+export class Store {
+  database: Database
+
+  export func create(database: owned Database) Store => Store(database: move database)
+
+  @get("/items/{id}", auth: Access.Service, failures: { NoSuchItem: 404, Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func readItem(self, who: Caller, id: Int<1..>) Item {
+    let db = self.database.connect() or fail
+    let found = Item.find(db, ItemId(id)) or fail
+    return move found or fail NoSuchItem(id: id)
+  }
+
+  @get("/items", auth: Access.Service, failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func countItems(self, who: Caller) ItemCount {
+    let db = self.database.connect() or fail
+    return ItemCount(count: Item.where().count(db) or fail)
+  }
+
+  @post("/items", status: 201, auth: Access.Service, failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func createItem(self, who: Caller, item: ItemBody) Item {
+    let mut db = self.database.connect() or fail
+    return Item.create(editable db, name: item.name, stock: item.stock) or fail
+  }
+
+  @put("/items/{id}", auth: Access.Service, failures: { NoSuchItem: 404, Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func updateItem(self, who: Caller, id: Int<1..>, item: ItemBody) Item {
+    let mut db = self.database.connect() or fail
+    let found = Item.find(db, ItemId(id)) or fail
+    let mut stored = move found or fail NoSuchItem(id: id)
+    stored.name = copy item.name
+    stored.stock = item.stock
+    stored.save(editable db) or fail
+    return stored
+  }
+
+  @delete("/items/{id}", auth: Access.Service, failures: { NoSuchItem: 404, Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func deleteItem(self, who: Caller, id: Int<1..>) Deleted {
+    let mut db = self.database.connect() or fail
+    let found = Item.find(db, ItemId(id)) or fail
+    let stored = move found or fail NoSuchItem(id: id)
+    move stored.delete(editable db) or fail
+    return Deleted(id: id)
+  }
+}
+
+export application Crud {
+  state: Store
+  caller: Caller
+  routes: [Store.readItem, Store.countItems, Store.createItem, Store.updateItem, Store.deleteItem]
+  shutdownDeadline: 10s
+}
+
+// Development and benchmark setup: the table is created when it is missing, and rows are never reset on restart.
+export try func openStore(files: FileSystem, path: StringView) Store {
+  let database = Sqlite.open(files, path) or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  return Store.create(move database)
+}
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: CrudConfig = Config.load(environment, files, args) or fail
+  let keys = ApiKeys.header("X-Api-Key", key: config.apiKey, caller: Caller(service: true))
+  Crud.run(network, clock, port: config.port, authenticate: move keys, state: openStore(files, config.databasePath) or fail) or fail
+}

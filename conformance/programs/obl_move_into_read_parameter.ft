@@ -1,0 +1,29 @@
+// reject: E-OBL-001 (at the marked line)
+// covers: LANG-10-01
+// DQ4 (X-889, X-894; D-1006): a value moved into a read parameter is a temporary of the statement, destroyed at its
+// end, so a linear one is never consumed.
+import fortis.host { Console }
+
+export error A {
+  code: "rv.a"
+}
+
+pure try func riskyA(x: Int) Int {
+  if x > 0 {
+    fail A()
+  }
+  return x
+}
+
+class Pending {
+  o: Outcome[Int]
+  n: Int
+}
+
+func size(p: Pending) Int => p.n
+
+func main(console: Console) {
+  let p = Pending(o: riskyA(1), n: 5)
+  let v = size(move p)                                                                // reject: E-OBL-001 — the Outcome is lost
+  console.print("v ${v}")
+}

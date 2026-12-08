@@ -1,0 +1,19 @@
+// reject: E-OWN-001
+// covers: LANG-07-01, LANG-12-05
+// D-1598, D-1842: an `owned self` method cannot take its receiver through a loan, in synchronous and async code
+// alike: the loan cannot give up the value it borrows. Copy it first.
+import fortis.host { Console }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func take(owned self) Int => self.s.scalarCount()
+  func takeNow(owned self) Int => self.s.scalarCount()
+}
+async func main(console: Console) {
+  let w = Word(s: "abc")
+  let v = w.lent()
+  let a = v.takeNow()
+  let b = await v.take()
+  let c = await move v.take()
+  console.print("${a} ${b} ${c} ${w.s}")
+}

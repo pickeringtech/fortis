@@ -162,19 +162,19 @@ mod native_optionals_b5 {
     #[test]
     fn inferred_null_payload_widens_at_an_argument() {
         let text = lower("func absent() (Never?)? { return present(null) }\nfunc consume(x: (Int?)?) {}\nfunc main() { let value = absent()\n consume(value) }");
-        assert!(text.contains("value.map(|__bottom|"), "{text}");
+        assert!(text.contains("value.map(|__bottom: Option<()>|"), "{text}");
     }
 
     #[test]
     fn inferred_null_payload_widens_at_a_return() {
         let text = lower("func absent() (Never?)? { return present(null) }\nfunc answer() (Int?)? { let value = absent()\n return value }\nfunc main() { discard answer() }");
-        assert!(text.contains("return value.map(|__bottom|"), "{text}");
+        assert!(text.contains("return value.map(|__bottom: Option<()>|"), "{text}");
     }
 
     #[test]
     fn inferred_null_payload_widens_in_a_field() {
         let text = lower("func absent() (Never?)? { return present(null) }\nclass Box { value: (Int?)? }\nfunc main() { let value = absent()\n let box = Box(value: value) }");
-        assert!(text.contains("value: value.map(|__bottom|"), "{text}");
+        assert!(text.contains("value: value.map(|__bottom: Option<()>|"), "{text}");
     }
 
     #[test]
@@ -274,5 +274,14 @@ mod native_drops_f3 {
         let code = lower(source);
         let body = function(&code, "fortis_main");
         assert!(body.contains(".as_ref())"), "{body}");
+    }
+}
+
+#[test]
+fn d1168_plain_recovery_injects_optional_result() {
+    for body in ["recover 7", "recover match move e { is Boom => 7 }", "recover match move e { is Boom => { give 7 } }"] {
+        let source = format!("error Boom {{\n code: \"test.boom\"\n }}\ntry func maybe() Int? {{ fail Boom() }}\nrecovers func main() {{ let b = maybe() catch e {{ {body} }}\n discard b }}\n");
+        let code = lower(&source);
+        assert!(code.contains("Some(7") || code.contains("Some(match"), "{code}");
     }
 }

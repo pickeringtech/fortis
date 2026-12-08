@@ -1,0 +1,29 @@
+// D-1846: natively a detached task runs only when the main task's scopes can make no progress, so detached pool work
+// that reaches `checkpoint()` interleaves with a sleeping scope child in another order than on the interpreter and the
+// VM, which run it in launch order. Both checkers accept it; every backend prints napped 1 with the same records,
+// and only the schedule (the trace) differs.
+import fortis.host { Console, Clock, Supervisor }
+func spin(count: Shared[AtomicInt]) Int {
+  let mut i = 0
+  while i < 5 {
+    checkpoint()
+    i = Int.wrappingAdd(i, 1)
+  }
+  discard count.fetchAdd(1)
+  return i
+}
+async func nap(clock: Clock) Int {
+  await clock.sleep(1ms)
+  return 1
+}
+async func main(console: Console, clock: Clock, sup: Supervisor) {
+  let count = Shared.create(AtomicInt.create(0))
+  let mine = count.retain()
+  scope tasks {
+    let w = tasks.launchBlocking(fn once[move mine]() Int => spin(mine))
+    tasks.detach(move w, sup)
+    let n = tasks.launch(nap(clock))
+    let v = await n
+    console.print("napped ${v}")
+  }
+}

@@ -1,0 +1,65 @@
+// execute: value 10|d10|me 12|d12|first 14|d14|d15|count 2|d16|d17|vmap 19|d18|d19|map 20|d20|none -1|d22|d23|let 22|d24|cond|d26|ret 26|d28|lambda 28|chain 30|d30|d31|two 32 34|d34|d32|done
+// requires: runtime
+// covers: LANG-07-07, LANG-06-08
+// 7.9 (D-2055): the receiver of a `?.` method call that is a fresh value (a call's optional result) is a temporary of
+// the statement: it is destroyed at the end of the statement, after the value read through it, on every backend. The
+// VM destroyed it at the end of the call's match arm, before its result was read (and never ran the cleanup of a
+// receiver the result aliased), and native code refused the program (E0597).
+import fortis.host { Console }
+
+enum Slot {
+  A
+  B
+}
+
+class Tok {
+  n: Int
+  out: Shared[Console]
+  cleanup(editable self) {
+    self.out.print("d${self.n}")
+    self.n = 999
+  }
+  func value(self) Int => self.n
+  func me(self) Tok from self => alias self
+}
+
+func t(n: Int, out: Shared[Console]) Tok => Tok(n: n, out: out.retain())
+
+func optT(out: Shared[Console], base: Int<0..90>) Tok? => t(base, out)
+
+func optL(out: Shared[Console], base: Int<0..90>) List[Tok]? => List.of(t(base, out), t(base + 1, out))
+
+func optV(out: Shared[Console], base: Int<0..90>) VariantMap[Slot, Tok]? => { A: t(base, out), B: t(base + 1, out) }
+
+func optM(out: Shared[Console], base: Int<0..90>) Map[String, Tok]? {
+  let mut m: Map[String, Tok] = Map.default()
+  m.set("k", t(base, out))
+  return m
+}
+
+func noneT() Tok? => null
+
+func pick(out: Shared[Console], base: Int<0..90>) Int => optT(out, base)?.value() ?? -1
+
+func main(console: Console) {
+  let out = Shared.create(move console)
+  out.print("value ${optT(out, 10)?.value() ?? 0}")
+  out.print("me ${optT(out, 12)?.me()?.n ?? 0}")
+  out.print("first ${optL(out, 14)?.first()?.n ?? 0}")
+  out.print("count ${optL(out, 16)?.count() ?? 0}")
+  out.print("vmap ${optV(out, 18)?.get(B)?.n ?? 0}")
+  out.print("map ${optM(out, 20)?.get("k")?.n ?? 0}")
+  out.print("none ${noneT()?.value() ?? -1}")
+  let x = optV(out, 22)?.get(A)?.n ?? 0
+  out.print("let ${x}")
+  if (optT(out, 24)?.value() ?? 0) > 1 {
+    out.print("cond")
+  }
+  out.print("ret ${pick(out, 26)}")
+  let o2 = out.retain()
+  let f = fn[move o2](b: Int<0..90>) Int => optT(o2, b)?.value() ?? 0
+  out.print("lambda ${f(28)}")
+  out.print("chain ${optL(out, 30)?.first()?.me()?.value() ?? 0}")
+  out.print("two ${optT(out, 32)?.value() ?? 0} ${optT(out, 34)?.me()?.value() ?? 0}")
+  out.print("done")
+}

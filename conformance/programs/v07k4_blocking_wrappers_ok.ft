@@ -1,0 +1,40 @@
+// execute: 2
+// requires: runtime
+// covers: LANG-12-05
+// D-1612: a wrapper that returns its parameter, or composes its parameters' closures, passes on the proof of the lambdas it is given.
+import fortis.host { Console }
+interface Bag {
+  func get(self) Int
+}
+class Box {
+  value: Int
+}
+implement Bag for Box {
+  func get(self) Int { return self.value }
+}
+class Job {
+  work: fn once() Int
+}
+func pick(work: owned fn once() Int) fn once() Int { return move work }
+func attach(bag: owned dynamic Bag, work: owned fn once() Int) fn once() Int {
+  return fn once[move bag, move work]() Int {
+    let n = move work()
+    discard n
+    return bag.get()
+  }
+}
+func both(a: owned fn once() Int, b: owned fn once() Int) fn once() Int {
+  return fn once[move a, move b]() Int {
+    let x = move a()
+    discard x
+    return move b()
+  }
+}
+async func main(console: Console) {
+  scope tasks {
+    let c = Shared.create(AtomicInt.create(2))
+    let t = tasks.launchBlocking(pick(both(pick(fn once() Int => 1), fn once[move c]() Int => c.load())))
+    let n = await t
+    console.print("${n}")
+  }
+}

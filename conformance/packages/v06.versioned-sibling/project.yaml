@@ -1,0 +1,5 @@
+schema: fortis.project/v1
+name: v06.versioned_sibling
+version: 1.0
+dependencies:
+  acme.util: "2.0.0"

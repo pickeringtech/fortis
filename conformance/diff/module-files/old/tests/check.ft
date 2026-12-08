@@ -1,0 +1,9 @@
+// D-2023: a test-only module (`tests.check`): no part of the package's surface, so comparing its two files gives
+// what comparing the packages gives for it, nothing, though the package's version changed.
+import shop.a { Unit }
+
+export func wrap(u: Unit) Int => u.n
+
+test "t" {
+  expect wrap(Unit(n: 1)) == 1
+}

@@ -1,0 +1,57 @@
+// accept
+// R12 (Q7; X-930): the application head lists the schemas `/metrics` counts, `metrics: [OrderPlaced, Heartbeat]`,
+// and each `record` of a listed schema counts one event under its labels. A schema the head does not list writes its
+// events and is never counted, even when its labels would be finite (`Tick`). The registry's exposition is what
+// `/metrics` serves; the development adapters write it to FORTIS_METRICS_FILE when the program ends.
+import fortis.host { Console }
+import fortis.http.server { PublicApi, get }
+
+export enum Size derive Encodable {
+  Small
+  Large
+}
+
+observation OrderPlaced {
+  size: Size
+  express: Bool
+  priority: Int<1..3>
+}
+
+observation Heartbeat {}
+
+observation Tick {
+  late: Bool
+}
+
+observation Searched {
+  term: String<scalars: 1..40>
+}
+
+export class Shop {
+  placed: Int
+
+  @get("/placed")
+  export PublicApi func count(self) Int => self.placed
+}
+
+application Orders {
+  state: Shop
+  routes: [Shop.count]
+  metrics: [OrderPlaced, Heartbeat]
+}
+
+func place(n: Int) {
+  let size = if n > 2 { give Size.Large } else { give Size.Small }
+  record OrderPlaced(express: n % 2 == 0, size: size, priority: 1)
+}
+
+func main(console: Console) {
+  for n in 0..<5 {
+    place(n)
+  }
+  record Heartbeat()
+  record Heartbeat()
+  record Tick(late: true)
+  record Searched(term: "nuts")
+  console.print("done")
+}

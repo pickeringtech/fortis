@@ -1,0 +1,15 @@
+{
+  "class": "Syntax",
+  "code": "E-SYN-012",
+  "column": 32,
+  "fields": {
+    "expected_tokens": [],
+    "found_token": ""
+  },
+  "file": "conformance/programs/html_b2_reject_info.ft",
+  "line": 2,
+  "message": "a hole mark needs at least two dollar signs",
+  "rule": "LANG-03-02",
+  "severity": "error",
+  "status": "violated"
+}

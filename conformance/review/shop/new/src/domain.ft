@@ -1,0 +1,29 @@
+// The shop's domain: orders, their totals and discounts.
+export class Order {
+  export lines: List[Int]
+}
+
+// The port the application reads orders through.
+export interface OrderStore {
+  func latest(self) Order
+}
+
+// The total of an order's lines, in pence.
+export pure try func total(order: Order) Int {
+  let mut sum = 0
+  for line in order.lines {
+    sum = sum + line or fail
+  }
+  return sum
+}
+
+// A discount of up to the whole price, in percent.
+export pure func discount(percent: Int<0..100>) Int => percent
+
+// Pence, rounded to the nearest ten.
+export pure func roundPence(pence: Int) Int => pence / 10 * 10
+
+// Keeps an order with the others.
+export func keep(orders: editable List[Order], order: owned Order) {
+  orders.push(move order)
+}

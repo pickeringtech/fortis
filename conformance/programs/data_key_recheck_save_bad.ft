@@ -1,0 +1,72 @@
+// reject: E-DATA-007
+// covers: PLAT-05-01
+import fortis.data { Conflict }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+
+class Holder[T] {
+  value: T
+  func poke(editable self, n: Int) { self.value.id = n }
+}
+
+func poke[T](value: editable T, n: Int) { value.id = n }
+
+error Missing {
+  code: "test.missing"
+}
+
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "shop.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  discard Item.create(editable db, id: 1, stock: 10) or fail
+  discard Item.create(editable db, id: 2, stock: 20) or fail
+  let loaded = (Item.find(db, 1) or fail) or fail Missing()
+  let mut slot: Item? = copy loaded
+  if slot != null {
+    slot.id = 2
+    slot.stock = 11
+  }
+  let mutated = move slot or fail Missing()
+  console.print("optional-id ${mutated.id} stock ${mutated.stock}")
+  mutated.save(editable db) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print("optional-save ${detail}")
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+  let row1 = (Item.find(db, 1) or fail) or fail Missing()
+  let row2 = (Item.find(db, 2) or fail) or fail Missing()
+  console.print("after-optional ${row1.stock} ${row2.stock}")
+  let mut held = Holder[Item](value: copy row1)
+  held.poke(2)
+  console.print("holder-id ${held.value.id} stock ${held.value.stock}")
+  held.value.save(editable db) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print("holder-save ${detail}")
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+  let again1 = (Item.find(db, 1) or fail) or fail Missing()
+  let again2 = (Item.find(db, 2) or fail) or fail Missing()
+  console.print("after-holder ${again1.stock} ${again2.stock}")
+  let mut free = (Item.find(db, 1) or fail) or fail Missing()
+  poke(editable free, 2)
+  free.stock = 77
+  console.print("free-id ${free.id} stock ${free.stock}")
+  free.save(editable db) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print("free-save ${detail}")
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+  let end1 = (Item.find(db, 1) or fail) or fail Missing()
+  let end2 = (Item.find(db, 2) or fail) or fail Missing()
+  console.print("after-free ${end1.stock} ${end2.stock}")
+}

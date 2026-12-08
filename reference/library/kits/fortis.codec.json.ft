@@ -1,5 +1,13 @@
-// Kit signature fixture (DEL-06).
+// Kit module `fortis.codec.json` (LR 6.10; Platform 4.5; v0.3 R7, X-903): the JSON wire format of Platform 4.5's
+// table. A class takes it by naming a mixin: `JsonSerialised` requires `encode` and provides `value.toJson()`, and
+// `JsonDeserialised` requires `decode` and provides `Type.fromJson(input)`, which fails `codec.invalid`,
+// `codec.unknown_field` or a refinement's own failure, as `fromText` does. A mixin body cannot provide an associated
+// function (LR 9.6), so the toolchain provides both members on a class that applies the mixin, as the core provides
+// the canonical pair (LR 6.10), and every backend runs them with one codec: interpreter/jsonwire.py, and the wire rules
+// of fortis-runtime's json.rs under fortis-vm and fortis-native.
 export mixin JsonSerialised {
   requires pure func encode(self, into: editable Encoder)
-  export pure func toJson(self) String => String.from("")
+}
+export mixin JsonDeserialised {
+  requires try func decode(source: editable Decoder) Self
 }

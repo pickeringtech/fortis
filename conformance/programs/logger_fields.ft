@@ -1,0 +1,16 @@
+// accept
+// covers: LANG-13-04
+// X-902, X-907 (MM-RID, Q8): a request's `Logger` takes the `log` statement's arguments, one message and then named
+// fields, each Encodable; a helper takes the logger, not the whole request context.
+import fortis.http.server { Logger, PublicApi, RequestContext, post }
+
+func warnLowStock(log: Logger, item: String, left: Int) {
+  log.warn("stock low", item: item, left: left)
+}
+
+@post("/orders")
+export PublicApi func placeOrder(request: RequestContext, quantity: Int<1..>) Int {
+  request.log.info("order placed", quantity: quantity, large: quantity > 10)
+  warnLowStock(request.log, "nuts", 2)
+  return quantity
+}

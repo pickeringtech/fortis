@@ -1,0 +1,312 @@
+[
+  {
+    "name": "root",
+    "input": {
+      "text": "/",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\"\n"
+    },
+    "expect": {
+      "local": true,
+      "safe": true,
+      "codes": []
+    }
+  },
+  {
+    "name": "space",
+    "input": {
+      "text": "/a b",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/a b\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "tab",
+    "input": {
+      "text": "/a\tb",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/a\\tb\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "bad_escape",
+    "input": {
+      "text": "/%zz",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/%zz\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "short_escape",
+    "input": {
+      "text": "/%2",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/%2\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "bare_percent",
+    "input": {
+      "text": "/%",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/%\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "encoded_slash",
+    "input": {
+      "text": "/%2F",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/%2F\"\n"
+    },
+    "expect": {
+      "local": true,
+      "safe": true,
+      "codes": []
+    }
+  },
+  {
+    "name": "c1",
+    "input": {
+      "text": "/",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "c1_start",
+    "input": {
+      "text": "/",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "c1_end",
+    "input": {
+      "text": "/",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "nbsp",
+    "input": {
+      "text": "/ ",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/ \"\n"
+    },
+    "expect": {
+      "local": true,
+      "safe": true,
+      "codes": []
+    }
+  },
+  {
+    "name": "backslash",
+    "input": {
+      "text": "/\\x",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\\\\x\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "authority",
+    "input": {
+      "text": "//x",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"//x\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": true,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "dot",
+    "input": {
+      "text": "/./x",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/./x\"\n"
+    },
+    "expect": {
+      "local": true,
+      "safe": true,
+      "codes": []
+    }
+  },
+  {
+    "name": "query_fragment",
+    "input": {
+      "text": "/ok?a=1#b",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/ok?a=1#b\"\n"
+    },
+    "expect": {
+      "local": true,
+      "safe": true,
+      "codes": []
+    }
+  },
+  {
+    "name": "unicode",
+    "input": {
+      "text": "/café/東京😀",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/café/東京😀\"\n"
+    },
+    "expect": {
+      "local": true,
+      "safe": true,
+      "codes": []
+    }
+  },
+  {
+    "name": "nul",
+    "input": {
+      "text": "/\u0000",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\\0\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "unit_separator",
+    "input": {
+      "text": "/\u001f",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\u001f\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "del",
+    "input": {
+      "text": "/",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"/\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "relative",
+    "input": {
+      "text": "./x",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"./x\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": true,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "https",
+    "input": {
+      "text": "https://example.test/x",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"https://example.test/x\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": true,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "https_c1",
+    "input": {
+      "text": "https://example.test/",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"https://example.test/\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "javascript",
+    "input": {
+      "text": "javascript:alert(1)",
+      "source": "import fortis.http.server { LocalPath }\nfunc path() LocalPath => \"javascript:alert(1)\"\n"
+    },
+    "expect": {
+      "local": false,
+      "safe": false,
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  }
+]

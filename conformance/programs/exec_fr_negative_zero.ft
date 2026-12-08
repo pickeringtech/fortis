@@ -1,0 +1,52 @@
+// execute: -0.0 -0.0 -0.0 -0.0|-Infinity -Infinity -Infinity -Infinity|-0.0 -0.0 -0.0 -0.0|-Infinity -Infinity -Infinity -Infinity|0.0 0.0 Infinity Infinity|-0.0 -0.0|{"f":-0.0,"g":-0.0,"fs":[-0.0,0.0,-0.0],"gs":[-0.0,-0.0]}|{"f":-0.0,"g":-0.0,"fs":[-0.0,0.0,-0.0],"gs":[-0.0,-0.0]}|-Infinity -Infinity|-Infinity -Infinity|0 0
+// requires: runtime
+// covers: LANG-06-05, LANG-06-10
+// 6.10 (v1.0 review round 2, stream FR; D-2156): every number decoded into a `Float` or a `Float32` is read from its
+// text and rounded once, on every backend, so a negative zero written as an integer (`-0`), a fraction (`-0.0`) or
+// with an exponent (`-0e0`) keeps its sign: at the top, in a field, in a list, in the canonical text and the JSON wire
+// text, and its reciprocal is negative infinity. The interpreter read `-0`'s integer value and lost the sign. An
+// integer type and a `Duration` read the value, zero. tests/cases/runtime/numeric_edges.json has the rows.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised, JsonSerialised }
+
+class Z derive Codec with JsonSerialised, JsonDeserialised {
+  export f: Float
+  export g: Float32
+  export fs: List[Float]
+  export gs: List[Float32]
+}
+
+recovers func main(console: Console) {
+  let a = Float.fromText("-0") or recover 1.0
+  let b = Float.fromText("-0.0") or recover 1.0
+  let c = Float.fromText("-0e0") or recover 1.0
+  let d = Float.fromText("-0E+5") or recover 1.0
+  console.print("${a} ${b} ${c} ${d}")
+  console.print("${1.0 / a} ${1.0 / b} ${1.0 / c} ${1.0 / d}")
+  let e = Float32.fromText("-0") or recover 1.0f32
+  let f = Float32.fromText("-0.0") or recover 1.0f32
+  let g = Float32.fromText("-0e0") or recover 1.0f32
+  let h = Float32.fromText("-1e-60") or recover 1.0f32
+  console.print("${e} ${f} ${g} ${h}")
+  console.print("${1.0f32 / e} ${1.0f32 / f} ${1.0f32 / g} ${1.0f32 / h}")
+  let p = Float.fromText("0") or recover 1.0
+  let q = Float32.fromText("0") or recover 1.0f32
+  console.print("${p} ${q} ${1.0 / p} ${1.0f32 / q}")
+  console.print("${a.toText()} ${e.toText()}")
+  let z = Z.fromText("{\"f\":-0,\"g\":-0,\"fs\":[-0,0,-0e0],\"gs\":[-0,-0.0]}") catch failed {
+    report failed
+    recover Z(f: 1.0, g: 1.0f32, fs: List.of(), gs: List.of())
+  }
+  console.print(z.toText())
+  let w = Z.fromJson("{\"f\":-0,\"g\":-0,\"fs\":[-0,0,-0e0],\"gs\":[-0,-0.0]}") catch failed {
+    report failed
+    recover Z(f: 1.0, g: 1.0f32, fs: List.of(), gs: List.of())
+  }
+  console.print(w.toJson())
+  console.print("${1.0 / z.f} ${1.0f32 / z.g}")
+  let back = Z.fromText(z.toText()) or recover Z(f: 1.0, g: 1.0f32, fs: List.of(), gs: List.of())
+  console.print("${1.0 / back.f} ${1.0f32 / back.g}")
+  let i = Int.fromText("-0") or recover 1
+  let n = Duration.fromText("-0") or recover 1s
+  console.print("${i} ${n.nanoseconds()}")
+}

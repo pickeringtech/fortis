@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: links
+version: 1.0.0
+specs: [specs]
+features:
+  pricing: { spec: specs/pricing.md, modules: [pricing] }

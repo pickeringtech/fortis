@@ -1,0 +1,23 @@
+import fortis.host { Console, Network }
+import fortis.http.server { operations }
+import trace.names.other { Seen, visit }
+class First {
+  @observe(Seen)
+  func visit(self) {}
+}
+class Second {
+  @observe(Seen)
+  func visit(self) {}
+}
+class State {}
+application Probe {
+  state: State
+  routes: [operations]
+}
+try func main(network: Network, console: Console) {
+  let server = Probe.start(network, state: State()) or fail
+  First().visit()
+  Second().visit()
+  visit()
+  console.print("driven")
+}

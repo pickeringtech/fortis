@@ -1,0 +1,25 @@
+// execute: box 3|list 1|use 3
+// requires: runtime
+// covers: LANG-08-04
+// D-2081 (X-1320): a callable whose result's type arguments are the function type's own is that type, wherever the
+// value flows, and a call through it has the type's interval on every backend. The wider ones are refused
+// (conformance/programs/kt_fn_result_type_argument_bad.ft).
+import fortis.host { Console }
+
+class Box[T] {
+  export n: T
+}
+
+func same() Box[Int<0..5>] { return Box(n: 3) }
+func smalls() List[Int<0..5>] { return List.of(4) }
+
+func use(f: fn() Box[Int<0..5>]) Int<0..5> => f().n
+
+func main(console: Console) {
+  let f: fn() Box[Int<0..5>] = same
+  let n: Int<0..5> = f().n
+  console.print("box ${n}")
+  let g: fn() List[Int<0..5>] = smalls
+  console.print("list ${g().count()}")
+  console.print("use ${use(same)}")
+}

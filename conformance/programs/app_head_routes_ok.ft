@@ -1,0 +1,33 @@
+// accept
+// covers: PLAT-04-09, PLAT-02-07
+// Routes the `application` head lists that no one request matches twice (Platform 4.1; X-901): different methods,
+// literal segments that differ, and path types whose domains do not meet (`Int<1..9>` and `Int<10..99>`).
+import fortis.host { Network }
+import fortis.http.server { PublicApi, Routes, get, post }
+
+export class Shop {
+  count: Int
+
+  @get("/items/{id}")
+  export PublicApi func item(self, id: Int<1..9>) Int => self.count
+
+  @get("/items/{code}")
+  export PublicApi func coded(self, code: Int<10..99>) Int => self.count
+
+  @post("/items/{id}")
+  export PublicApi func save(self, id: Int<1..9>) Int => self.count
+}
+
+@get("/about")
+export PublicApi func about() String => "shop 1.0"
+
+const extra: Routes = Routes.of(about)
+
+application Store {
+  state: Shop
+  routes: [Shop.item, Shop.coded, Shop.save, extra]
+}
+
+try func main(network: Network) {
+  Store.run(network, state: Shop(count: 0)) or fail
+}

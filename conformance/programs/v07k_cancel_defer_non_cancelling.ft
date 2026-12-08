@@ -1,0 +1,7 @@
+// accept
+async func later() Int => 1
+func quiet() {}
+func probe() Future[Int] {
+  defer { quiet() }
+  return later()
+}

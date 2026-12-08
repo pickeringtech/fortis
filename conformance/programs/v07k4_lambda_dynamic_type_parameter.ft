@@ -1,0 +1,8 @@
+// reject: E-TYP-172
+// covers: LANG-08-02
+// D-1610: a lambda may name the enclosing type parameter, but `dynamic T` of one still names no interface.
+func bad[T](x: owned T) Int {
+  let f = fn(item: dynamic T) Int => 1
+  discard x
+  return 0
+}

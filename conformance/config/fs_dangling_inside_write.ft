@@ -1,0 +1,9 @@
+// accept
+// D-1303: a symbolic link inside the root that does not resolve is outside the root, on all three backends.
+import fortis.host { Console, FileSystem, Path }
+
+try func main(console: Console, files: FileSystem) {
+  let path = Path.parse("probe.txt") or fail
+  files.writeAll(path, "probe") or fail
+  console.print("done")
+}

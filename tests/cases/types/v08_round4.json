@@ -1,0 +1,341 @@
+[
+  {
+    "name": "failure_in_lambda_body",
+    "input": {
+      "source": "func mk() fn() Failure => fn() Failure => Failure(code: \"p.q\")"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "records": [
+        "E-TYP-040@1:43"
+      ],
+      "replacements": [
+        "PQ()",
+        "\n\nerror PQ {\n  code: \"p.q\"\n}"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "failure_in_lambda_argument",
+    "input": {
+      "source": "func mk(f: fn() Failure) Failure => f()\nfunc use() Failure => mk(fn() Failure => Failure(code: \"p.q\"))"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "records": [
+        "E-TYP-040@2:42"
+      ],
+      "replacements": [
+        "PQ()",
+        "\n\nerror PQ {\n  code: \"p.q\"\n}"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "failure_in_enum_operand",
+    "input": {
+      "source": "enum Color {\n  Red\n  Green\n}\nfunc f() Bool => Red == Failure(code: \"a.b\")"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "records": [
+        "E-TYP-040@5:18",
+        "E-TYP-040@5:25"
+      ],
+      "replacements": [
+        "AB()",
+        "\n\nerror AB {\n  code: \"a.b\"\n}"
+      ]
+    }
+  },
+  {
+    "name": "failure_in_generic_storage_probe",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc risky() Outcome[Int] => Outcome.failure(Lost())\nfunc keep[T](x: owned T) List[T] {\n  let mut xs: List[T] = List.default()\n  xs.push(move x)\n  let n = risky() or fail\n  return xs\n}\nfunc use(s: StringView) Int {\n  let xs = keep(s)\n  return xs.count()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001",
+        "E-OWN-053"
+      ],
+      "records": [
+        "E-ERR-001@8:19",
+        "E-OWN-053@12:12",
+        "E-OWN-053@12:12",
+        "E-OWN-053@13:13"
+      ],
+      "replacements": []
+    }
+  },
+  {
+    "name": "method_of_unfixed_temporary",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nclass Wiper[T] {\n  n: Int\n  func make(n: Int) Wiper[T] => Wiper(n: n)\n  func size(self) Int => self.n\n  func wipe2(self, xs: editable List[T]) {\n    xs.clear()\n  }\n}\nfunc f() {\n  let mut xs: List[Outcome[Int]] = List.default()\n  xs.push(Outcome.failure(Lost()))\n  Wiper.make(1).wipe2(editable xs)\n  for o in move xs {\n    match move o {\n      success(_) => {}\n      failure(e) => { report e }\n    }\n  }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "records": [
+        "E-TYP-160@15:17"
+      ],
+      "message": "`.wipe2` of a value whose type arguments nothing fixed"
+    }
+  },
+  {
+    "name": "method_of_unfixed_function_result",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func make(n: Int) Wiper[T] => Wiper(n: n)\n  func size(self) Int => self.n\n  func wipe2(self, xs: editable List[T]) {\n    xs.clear()\n  }\n}\nfunc mk[U]() Wiper[U] => Wiper(n: 1)\nfunc f() Int => mk().size()"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "records": [
+        "E-TYP-160@10:22"
+      ],
+      "message": "`.size` of a value"
+    }
+  },
+  {
+    "name": "missing_method_of_unfixed_temporary",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func make(n: Int) Wiper[T] => Wiper(n: n)\n  func size(self) Int => self.n\n  func wipe2(self, xs: editable List[T]) {\n    xs.clear()\n  }\n}\nfunc f() {\n  Wiper.make(1).nonexistent(1, 2, 3)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "records": [
+        "E-TYP-160@10:17"
+      ]
+    }
+  },
+  {
+    "name": "field_of_unfixed_temporary",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func make(n: Int) Wiper[T] => Wiper(n: n)\n  func size(self) Int => self.n\n  func wipe2(self, xs: editable List[T]) {\n    xs.clear()\n  }\n}\nfunc f() Int => Wiper.make(2).n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "records": [
+        "E-TYP-160@9:31"
+      ],
+      "message": "`.n` of a value"
+    }
+  },
+  {
+    "name": "optional_member_of_unfixed_temporary",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func make(n: Int) Wiper[T] => Wiper(n: n)\n  func size(self) Int => self.n\n  func wipe2(self, xs: editable List[T]) {\n    xs.clear()\n  }\n}\nfunc mk[U]() Wiper[U]? => null\nfunc f() Int? => mk()?.n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "records": [
+        "E-TYP-160@10:24"
+      ]
+    }
+  },
+  {
+    "name": "outcome_failure_method",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc f() Bool => Outcome.failure(Lost()).isFailure()"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "records": [
+        "E-TYP-160@4:42"
+      ],
+      "message": "`.isFailure` of a value"
+    }
+  },
+  {
+    "name": "outcome_failure_discarded_map",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc f() {\n  discard Outcome.failure(Lost()).map(fn(x: Int) Int => x)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "records": [
+        "E-TYP-160@5:35"
+      ]
+    }
+  },
+  {
+    "name": "member_of_unfixed_binding_once",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func make(n: Int) Wiper[T] => Wiper(n: n)\n  func size(self) Int => self.n\n  func wipe2(self, xs: editable List[T]) {\n    xs.clear()\n  }\n}\nfunc f() Int {\n  let w = Wiper.make(1)\n  return w.size()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "records": [
+        "E-TYP-160@10:11"
+      ],
+      "message": "annotate the receiving binding"
+    }
+  },
+  {
+    "name": "member_of_written_type_arguments",
+    "input": {
+      "source": "class Wiper[T] {\n  n: Int\n  func make(n: Int) Wiper[T] => Wiper(n: n)\n  func size(self) Int => self.n\n  func wipe2(self, xs: editable List[T]) {\n    xs.clear()\n  }\n}\nfunc f() Int => Wiper[Int].make(1).size()"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "member_of_fixed_temporary",
+    "input": {
+      "source": "func f() Int => List.of(1, 2).count()"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "try_withheld_for_hole_use",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc risky() Outcome[Int] => Outcome.failure(Lost())\nfunc helper() Int {\n  return risky() or fail\n}\nfunc user() String => \"v ${helper()}\""
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ],
+      "records": [
+        "E-ERR-001@6:18"
+      ],
+      "replacements": []
+    }
+  },
+  {
+    "name": "move_withheld_for_hole_use",
+    "input": {
+      "source": "func take(xs: owned List[Int]) Int => xs.count()\nfunc f() String {\n  let xs: List[Int] = List.default()\n  let n = take(xs)\n  return \"n ${n} ${xs.count()}\"\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "records": [
+        "E-OWN-001@4:16"
+      ],
+      "replacements": [
+        "copy "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "move_offered_after_hole_use",
+    "input": {
+      "source": "func take(xs: owned List[Int]) Int => xs.count()\nfunc f() String {\n  let xs: List[Int] = List.default()\n  let s = \"c ${xs.count()}\"\n  let n = take(xs)\n  return \"${s} ${n}\"\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "records": [
+        "E-OWN-001@5:16"
+      ],
+      "replacements": [
+        "move "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "failure_name_taken_in_hole",
+    "input": {
+      "source": "func f() Failure => Failure(code: \"p.q\")\nfunc g() String => \"${PQ}\""
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001",
+        "E-TYP-040"
+      ],
+      "replacements": []
+    }
+  },
+  {
+    "name": "failure_declared_once",
+    "input": {
+      "source": "try func make() Int {\n  fail Failure(code: \"probe.bad\")\n}\ntry func make2() Int {\n  fail Failure(code: \"probe.bad\")\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "records": [
+        "E-TYP-040@2:8",
+        "E-TYP-040@5:8"
+      ],
+      "replacements": [
+        "ProbeBad()",
+        "\n\nerror ProbeBad {\n  code: \"probe.bad\"\n}",
+        "ProbeBad()"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "failure_two_on_one_line",
+    "input": {
+      "source": "func two() List[Failure] => List.of(Failure(code: \"a.b\"), Failure(code: \"c.d\"))"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "records": [
+        "E-TYP-040@1:37",
+        "E-TYP-040@1:59"
+      ],
+      "replacements": [
+        "AB()",
+        "\n\nerror AB {\n  code: \"a.b\"\n}",
+        "CD()",
+        "\n\nerror CD {\n  code: \"c.d\"\n}"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "failure_same_name_other_code",
+    "input": {
+      "source": "func f() Failure => Failure(code: \"a.b_c\")\nfunc g() Failure => Failure(code: \"a_b.c\")"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "records": [
+        "E-TYP-040@1:21",
+        "E-TYP-040@2:21"
+      ],
+      "replacements": [
+        "ABC()",
+        "\n\nerror ABC {\n  code: \"a.b_c\"\n}"
+      ]
+    }
+  }
+]

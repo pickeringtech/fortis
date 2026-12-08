@@ -1,0 +1,19 @@
+{
+  "verdict": "reject",
+  "code": "E-NAM-001",
+  "covers": [
+    "LANG-04-11"
+  ],
+  "records": [
+    {
+      "file": "project.yaml",
+      "line": 4,
+      "column": 1,
+      "code": "E-NAM-001",
+      "message": "conformance/packages/edition.malformed/project.yaml: `edition: 1.0` is not an edition this toolchain knows; it knows edition 1: state one of them, or leave `edition` out for edition 1",
+      "candidates": [
+        "1"
+      ]
+    }
+  ]
+}

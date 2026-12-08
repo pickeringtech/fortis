@@ -1,0 +1,9 @@
+// reject: E-EFF-001 (at the marked line)
+// covers: LANG-11-01
+// v0.3 R13 (X-932): a client's request blocks the calling thread and is I/O, so a `pure` function cannot send one.
+import fortis.http.client { Client }
+
+export pure try func status(client: Client) Int {
+  let response = client.get("/health") or fail       // reject: E-EFF-001 — a request is I/O and blocks
+  return response.status
+}

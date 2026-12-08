@@ -1,0 +1,15 @@
+[package]
+name = "crud-reference"
+description = "The pre-registered Rust reference of the v1.0 CRUD service (PROG-NFR-10): Tokio, hyper, rusqlite and ring"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# The crates and features fortis-runtime uses for a native service (its `http` and `data` features), at its pins.
+[dependencies]
+tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "net", "time", "sync", "io-util", "signal"] }
+hyper = { version = "=1.12.0", default-features = false, features = ["server", "http1"] }
+rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled", "limits", "hooks"] }
+libsqlite3-sys = { version = "=0.39.1", default-features = false, features = ["bundled"] }
+ring = { version = "=0.17.14" }

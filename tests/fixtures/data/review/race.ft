@@ -1,0 +1,33 @@
+// accept
+// The harness races regular files and outside symlinks against connect and create.
+import fortis.data { Database }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem, Path }
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+
+try func insert(database: Database, id: Int) Bool {
+  let mut db = database.connect() or fail
+  let item = Item.create(editable db, id: id, stock: 1) or fail
+  return true
+}
+
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "shop.db") or fail
+  {
+    let mut db = database.connect() or fail
+    Item.createTable(editable db) or fail
+  }
+  let ready = Path.parse("ready") or fail
+  files.writeAll(ready, "ready") or fail
+  let mut attempts = 0
+  while attempts < 300 {
+    let accepted = insert(database, attempts) catch e { recover false }
+    attempts = Int.saturatingAdd(attempts, 1)
+  }
+  console.print("done")
+}

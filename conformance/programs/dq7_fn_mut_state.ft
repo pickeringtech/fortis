@@ -1,0 +1,22 @@
+// reject: E-ASY-003 (at the marked line)
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): a state holding a `fn mut` closure is not Shareable: calling it writes its
+// captures, which no lock orders.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+export class Tally {
+  next: fn mut() Int
+
+  @post("/hits")
+  export PublicApi func hit(self) Int => 0
+}
+
+application Counter {
+  state: Tally             // reject: E-ASY-003 — the state is not Shareable
+  routes: [Tally.hit]
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally(next: fn mut() Int => 0)) or fail
+}

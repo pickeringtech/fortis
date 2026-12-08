@@ -1,0 +1,58 @@
+[
+  {
+    "name": "session_start_redirect",
+    "input": {
+      "fixture": "conformance/programs/v04_runtime_review.ft",
+      "test": "session start redirect forbids caching"
+    },
+    "expect": "pass"
+  },
+  {
+    "name": "session_end_redirect",
+    "input": {
+      "fixture": "conformance/programs/v04_runtime_review.ft",
+      "test": "session end redirect forbids caching"
+    },
+    "expect": "pass"
+  },
+  {
+    "name": "migration_names",
+    "input": {
+      "fixture": "conformance/programs/v04_runtime_review.ft",
+      "test": "migration application names are not the ledger"
+    },
+    "expect": "pass"
+  },
+  {
+    "name": "owned_failure_code",
+    "input": {
+      "fixture": "conformance/programs/v04_runtime_review.ft",
+      "test": "caught failure code is owned text"
+    },
+    "expect": "pass"
+  },
+  {
+    "name": "unicode_body",
+    "input": {
+      "fixture": "conformance/programs/v04_runtime_dispatch.ft",
+      "test": "unicode whitespace text body"
+    },
+    "expect": "pass"
+  },
+  {
+    "name": "json_limit",
+    "input": {
+      "fixture": "conformance/programs/v04_runtime_dispatch.ft",
+      "test": "json body over the route limit"
+    },
+    "expect": "pass"
+  },
+  {
+    "name": "explicit_head",
+    "input": {
+      "fixture": "conformance/programs/v04_runtime_dispatch.ft",
+      "test": "head route beside a get page"
+    },
+    "expect": "pass"
+  }
+]

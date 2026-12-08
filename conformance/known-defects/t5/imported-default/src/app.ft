@@ -1,4 +1,0 @@
-// accept
-import acme.defaultsource.price { price }
-func main() {}
-test "imported default constant" { expect price() == 10 }

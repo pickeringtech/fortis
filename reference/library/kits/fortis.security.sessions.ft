@@ -1,0 +1,13 @@
+// Kit module `fortis.security.sessions` (Platform 8.2; v0.4 R6; X-1000).
+// Kept separate so importing fortis.security for API credentials does not link SQLite.
+import fortis.data { Database, Db }
+import fortis.host { Secret }
+import fortis.http.server { LocalPath }
+import fortis.security { Authenticator }
+
+export class Sessions {
+  /// A cookie authenticator backed by database; the application head fixes C.
+  export trusted func cookie[C](database: Database, key: Secret[String], sessionLifetime: Duration, loginPage: LocalPath) Authenticator[C]
+  /// Creates the session table; blocks, fails data.busy or data.unavailable.
+  export trusted try func createTable(conn: editable Db)
+}

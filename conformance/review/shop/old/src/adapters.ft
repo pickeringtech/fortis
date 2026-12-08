@@ -1,0 +1,6 @@
+import shop.domain { Order, OrderStore }
+
+// Orders kept in memory, for tests and demonstrations.
+export class MemoryOrders implements OrderStore {
+  export func latest(self) Order => Order(lines: List.of(120, 80))
+}

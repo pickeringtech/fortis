@@ -1,0 +1,19 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-06-01
+// D-1675 (X-1181): a map is read with `get` and written with `set`; `m[k]` and `m[k] = v` are E-TYP-040, with a
+// correction to `m.get(k)` or `m.set(k, v)` (LR 6.7).
+func write(m: editable Map[Int, Int]) {
+  m[1] = 20  // reject: E-TYP-040
+}
+
+func read(m: OrderedMap[String, Int]) Int {
+  return m["a"] ?? 0  // reject: E-TYP-040
+}
+
+func fixedWrite(m: editable FixedMap[Int, Int, 2]) {
+  m[1] = 2  // reject: E-TYP-040
+}
+
+func setWrite(s: editable Set[Int]) {
+  s[0] = 1  // reject: E-TYP-040
+}

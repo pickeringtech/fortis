@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import sys
 from interpreter import output
 from typing import Dict, List, Optional, Tuple
@@ -25,7 +26,7 @@ class Policy:
         self.channel = open(channel, "ab", buffering=0)
 
     def canonical(self, schema: str, version: int, function: Optional[str], outcome: Optional[str],
-                  fields: List[Tuple[str, str]], truncated: List[str]) -> str:
+                  fields: List[Tuple[str, str]], truncated: List[str], start: int = 0, duration: int = 0) -> str:
         kept: Dict[str, str] = {}
         withheld = 0
         for name, text in fields:
@@ -46,6 +47,7 @@ class Policy:
                "schema": schema, "truncated": told, "version": version, "withheld": withheld}
         if function is not None:
             rec["function"] = function
+            rec["start"], rec["duration"] = start, duration
         if outcome is not None:
             rec["outcome"] = outcome
         return json.dumps(rec, sort_keys=True) + "\n"
@@ -121,7 +123,19 @@ def diagnostic_values() -> bool:
 
 
 def observe(schema: str, version: int, function: Optional[str], outcome: Optional[str],
-            fields: List[Tuple[str, str]], truncated: List[str]) -> None:
+            fields: List[Tuple[str, str]], truncated: List[str], start: int = 0, duration: int = 0) -> dict:
     m, p = mode()
     if m == POLICY and p is not None:
-        output.write(p.channel, p.canonical(schema, version, function, outcome, fields, truncated).encode("ascii"))
+        canonical = p.canonical(schema, version, function, outcome, fields, truncated, start, duration)
+        output.write(p.channel, canonical.encode("ascii"))
+        return json.loads(canonical)["fields"]
+    return {}
+
+
+_incarnation = secrets.token_hex(16)
+
+
+def producer_identity():
+    """One incarnation shared by canonical observations and the OTLP resource."""
+    _, policy = mode()
+    return policy.producer if policy is not None else _incarnation

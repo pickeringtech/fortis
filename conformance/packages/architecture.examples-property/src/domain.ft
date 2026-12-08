@@ -1,0 +1,5 @@
+// accept
+import fortis.host { Console }
+class Order {}
+examples { property "hidden" forall (n: Int) { let value: Console? = null
+  expect true } }

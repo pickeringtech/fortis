@@ -1,0 +1,29 @@
+// execute: recovered -1
+// execute-trace: launch spin#1 on parallel|launch late#2|suspend main|start spin#1|checkpoint spin#1|start late#2|suspend late#2|resume spin#1|checkpoint spin#1|time 2ms|resume late#2|complete late#2|resume main|join late#2|loans-end|cancel spin#1|suspend main|resume spin#1|cancelled spin#1|complete spin#1|resume main|join spin#1
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-12-05
+// D-1619 variant: an async worker on the parallel pool that loops on `checkpoint()`, a sleeping child that fails its
+// await, and the parent waiting on the child: virtual time advances past the loop.
+import fortis.host { Console, Clock }
+error Late {
+  code: "stream.late"
+}
+async func spin() Int {
+  loop { checkpoint() }
+}
+async try func late(clock: Clock) Int {
+  await clock.sleep(2ms)
+  fail Late()
+}
+async try func run(clock: Clock) Int {
+  scope tasks {
+    let w = tasks.launchParallel(spin())
+    let l = tasks.launch(late(clock))
+    let v = await l or fail
+    return Int.wrappingAdd(v, await w)
+  }
+}
+async recovers func main(console: Console, clock: Clock) {
+  let n = await run(clock) or recover -1
+  console.print("recovered ${n}")
+}

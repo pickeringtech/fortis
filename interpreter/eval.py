@@ -23,16 +23,18 @@ from checker.types import INT_TYPES  # noqa: E402
 RECEIVER_METHODS = {"map"}
 
 from interpreter import codec
+from interpreter import jsonwire
 from interpreter import convert
 from interpreter import intrinsics
+from interpreter import metrics
 from interpreter import numeric
 from interpreter import records
 from interpreter import telemetry
-from interpreter.executor import OBSERVATION_BOUND, CancelSignal, DefectSignal, FutureVal, JoinVal, ScopeVal, Scheduler, SleepVal, TaskVal
+from interpreter.executor import HOST_THREAD, OBSERVATION_BOUND, CancelSignal, DefectSignal, FutureVal, JoinVal, ScopeVal, Scheduler, SleepVal, TaskVal
 from interpreter.values import SharedBox, SharedVal, WeakVal
 from interpreter.values import OutcomeSuccess, outcome_success, outcome_value
 from interpreter.values import render_message  # noqa: E402
-from interpreter.values import LentRecord, LentTuple, lent_parts, retuple  # noqa: E402
+from interpreter.values import LentRecord, LentTuple, VariantMapVal, lent_parts, retuple, variant_keyed  # noqa: E402
 from interpreter.values import (VOID, BuilderVal, Capability, ClassInfo, Closure, ConvertInfo, EnumInfo, EnumValue, ErrorInfo,  # noqa: E402
                                 Failure, FailureSignal, FortisError, Instance, ListVal, Report, Void, check_int, deep_copy, display)
 
@@ -54,8 +56,9 @@ class RecoverSignal(Exception):
     def __init__(self, value, lent=False): self.value, self.lent = value, lent
 
 class RegionFailure(Exception):
-    """A checked operator failed inside a checked region (6.4, X-345): the region's value is this failure."""
-    def __init__(self, failure): self.failure = failure
+    """A checked operator failed inside a checked region (6.4, X-345): the region's value is this failure. `tok` is
+    the operator, whose line and column a test body's implied `or fail` records (14; D-1673)."""
+    def __init__(self, failure, tok=None): self.failure, self.tok = failure, tok
 
 class TestFailureSignal(FailureSignal):
     """An implied test propagation keeps its source site while unwinding as an ordinary failure."""
@@ -117,6 +120,7 @@ class Env:
         return c.value
 
 
+
 SPREAD = "..."                          # the name an argument list gives a constructor spread (`...copy p`, 9.2)
 
 
@@ -126,19 +130,63 @@ def param_owned(p) -> bool:
     return (pt is not None and any(t.text == "owned" for t in direct_tokens(pt))) or any(tree.name(c) == "inferredParamMode" and c[1] == "owned" for c in p[1])
 
 
-LIBRARY_MODULES = ("prelude", "text", "collections", "numeric", "time", "money", "host")
-DATA_MODULES = ("time", "money", "collections")       # library modules whose classes with fields, enums and errors the interpreter registers
+LIBRARY_MODULES = ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security")
+DATA_MODULES = ("time", "money", "collections", "security")       # library modules whose classes with fields, enums and errors the interpreter registers
 _LIBRARY: Optional[Dict[str, dict]] = None
 _CHECKER_LIBRARY = None
+_DATA_ERRORS = None
 
 # the values `destroy` reaches (7.9): a statement temporary of one of these types is destroyed at the end of
 # the statement unless its ownership moved; ArrayVal is a ListVal, a record is a dict, a tuple is a tuple
+LAUNCHES = ("launch", "launchParallel", "launchBlocking")
 TEMP_TYPES = (Instance, EnumValue, SharedVal, ListVal, intrinsics.MapVal, intrinsics.SetVal,
-              intrinsics.GuardVal, intrinsics.FileVal, intrinsics.MutexVal, tuple, dict)
+              intrinsics.data.Db, intrinsics.data.Tx, intrinsics.GuardVal, intrinsics.FileVal, intrinsics.MutexVal, intrinsics.RunningVal, tuple, dict)
+TEMP_OR_CLOSURE = TEMP_TYPES + (Closure,)    # the values a statement's temporary map can hold (fresh_remove)
+
+# The Python-registry intrinsics whose result is a new owned value (7.9): it is a temporary of the running statement,
+# destroyed at its end unless it moves, whether it is a `match` scrutinee, a `discard` operand or an argument. Every
+# intrinsic the library declares that hands back an element it removed or replaced (`editable self` returning `T?`,
+# `V?`, or `MutexGuard.replace`'s `T`) is here, on every collection that declares one; tests/python/evaluation/
+# test_v08_runtime_fixes.py checks the list against the declarations (D-1671).
+FRESH_RESULTS = frozenset({
+    ("List", "pop"), ("FixedList", "pop"),
+    ("Map", "remove"), ("OrderedMap", "remove"), ("FixedMap", "remove"),
+    ("MutexGuard", "replace"),
+    ("Passwords", "hash"), ("Sessions", "cookie"), ("LocalPath", "parse"), ("Database", "connect"), ("Db", "transaction"),
+    ("Shared", "retain"), ("Weak", "upgrade"), ("Mutex", "lockBlocking"), ("FileSystem", "open"), ("FileSystem", "create"),
+})
+
+# The `try` intrinsics that take owned values they may reject (7.9): when one fails, the arguments at these positions,
+# which it did not store, are destroyed inside the call in this order, the value before the key (D-1681). Every
+# library `try` intrinsic with an `owned` parameter is here but `Outcome.collect`, which destroys the elements it does
+# not return in index order (D-1682); the same unit test checks the table against the declarations.
+REJECTED_ON_FAILURE = {
+    ("List", "set"): (1,),
+    ("FixedList", "push"): (0,),
+    ("FixedList", "set"): (1,),
+    ("FixedMap", "set"): (1, 0),
+}
 
 # A tuple is immutable, so moving one element out of a temporary replaces that element with this sentinel.
 # `None` is a real Fortis value and must stay distinct. `destroy` ignores the sentinel (7.9).
 _MOVED = object()
+
+
+def die_of(signum: int) -> None:
+    """From a signal handler: the process dies of the signal (D-2109), as the VM and native code do, so a shell or
+    `timeout` sees the same status. Where signals cannot be raised, it exits with the shell's status for one."""
+    import signal
+    import time
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError):
+            pass
+    if os.name == "posix":
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+        time.sleep(5)                                # the default action ends every thread; this is only a guard
+    os._exit(128 + signum)
 
 
 def trivial(v) -> bool:
@@ -172,14 +220,13 @@ def library() -> Dict[str, dict]:
     out: Dict[str, dict] = {}
     facts_context = {"rec": rec, "library": None, "nodes": {}, "actions": {}}
     from interpreter.library_facts import read_cache
-    from conformance.generated.fortis_parser import FortisParser
     cached = read_cache()
     for mod in LIBRARY_MODULES:
         path = os.path.join(ROOT, "library", "fortis", mod + ".ft")
         # Immutable core bodies use the generated parser. The shared tree-equivalence
         # test pins its result to the recogniser; facts still require content hashes.
-        with open(path, encoding="utf-8") as source:
-            mtree = FortisParser(lexer.lex(source.read())).parse("module")
+        with open(path, encoding="utf-8", newline="") as source:
+            mtree = fparser.generated_module_parse(lexer.lex(source.read()), "module")
         pending = [mtree]
         while pending:
             node = pending.pop()
@@ -211,7 +258,79 @@ def library() -> Dict[str, dict]:
                         entry["methods"][(d["name"], tokens(find(head, "memberName"))[0].text)] = (head, body)
         out[mod] = entry
     _LIBRARY = out
+    from interpreter import heap
+    heap.settle_first("library bodies")   # what a process builds once, it settles (D-2239)
+    heap.settle()
     return out
+
+
+def data_error_tree():
+    """Cache the kit's declared failures without treating its intrinsic signatures as library bodies."""
+    global _DATA_ERRORS
+    if _DATA_ERRORS is None:
+        path = os.path.join(ROOT, "reference", "library", "kits", "fortis.data.ft")
+        with open(path, encoding="utf-8", newline="") as source:
+            _DATA_ERRORS = fparser.generated_module_parse(lexer.lex(source.read()), "module")
+    return _DATA_ERRORS
+
+
+_DECLARED_PARAMS: Optional[Dict[Tuple[Optional[str], str], List[str]]] = None
+
+
+def declared_params() -> Dict[Tuple[Optional[str], str], List[str]]:
+    """The parameter names, in declaration order and without `self`, of every function and method the core library
+    and the kits declare, bodiless ones included, by (type or None, name), parsed once per process: an intrinsic
+    takes its arguments in this order, whatever order a call names them in (5.8; D-1122)."""
+    global _DECLARED_PARAMS
+    if _DECLARED_PARAMS is not None:
+        return _DECLARED_PARAMS
+    trees = [entry["tree"] for entry in library().values()]
+    kits = os.path.join(ROOT, "reference", "library", "kits")
+    for f in sorted(os.listdir(kits)):
+        if f.endswith(".ft"):
+            with open(os.path.join(kits, f), encoding="utf-8", newline="") as source:
+                trees.append(fparser.generated_module_parse(lexer.lex(source.read()), "module"))
+
+    def names(head) -> List[str]:
+        pl = find(find(head, "funcSignature"), "paramList")
+        out = []
+        for p in ([c for c in children(pl) if name(c) == "param"] if pl is not None else []):
+            ts = [t for t in direct_tokens(p) if t.text != "..."]
+            if find(p, "selfParam") is None and ts:
+                out.append(ts[0].text)
+        return out
+
+    found: Dict[Tuple[Optional[str], str], List[str]] = {}
+    for mtree in trees:
+        for d in tree.declarations(mtree):
+            if d["kind"] == "func":
+                head = find(d["node"], "funcHead")
+                if head is not None:
+                    found.setdefault((None, d["name"]), names(head))
+                continue
+            for m in children(d["node"]):
+                if name(m) in ("classMember", "enumMember", "interfaceMember"):
+                    head = find(m, "methodHead")
+                    if head is not None:
+                        found.setdefault((d["name"], tokens(find(head, "memberName"))[0].text), names(head))
+    _DECLARED_PARAMS = found
+    return found
+
+
+def by_declaration(owners, member: str, args) -> List[Any]:
+    """The values of a call's `args` ((name or None, value), in source order, already evaluated) in the order of the
+    parameters `member` of the first of `owners` (type names, or None for a free function) declares: positional
+    arguments first, then each named one in its parameter's place (5.8; D-1122). A call that names none, or a member
+    no declaration lists, keeps source order."""
+    if all(k is None for k, _ in args):
+        return [v for _, v in args]
+    params = next((p for p in (declared_params().get((o, member)) for o in owners) if p is not None), None)
+    if params is None:
+        return [v for _, v in args]
+    given = {p: v for p, (_, v) in zip(params, [a for a in args if a[0] is None])}
+    given.update({k: v for k, v in args if k is not None})
+    ordered = [given.pop(p) for p in params if p in given]
+    return ordered + list(given.values())
 
 
 def checker_library():
@@ -286,6 +405,7 @@ class TypeRefVal:
     def __init__(self, name: str, bounds=None, core: bool = False, array_size=None):
         self.name, self.bounds, self.core = name, bounds, core
         self.array_size = array_size
+        self.web_schema = None
 
 
 class FuncVal:
@@ -316,14 +436,84 @@ class Scalar:
     def display(self): return self.text
 
 
+# The depth every backend gives a task before recursion is the stack_exhaustion defect (LR 10.8; X-1285, X-1299; D-1918,
+# D-1976): 2,000 live activations, `main`'s (or a test's body) included. The interpreter counts them as the VM and native
+# code do (`Interpreter.enter_activation`), and the 2,001st is the defect. The evaluator is recursive, so an activation
+# takes Python frames in proportion to how deep the code it runs nests: about 50 for a call written plainly, and about
+# 2.5 more for each level of the parse tree it is nested in (one level of `if` adds 3 frames, one level of call 47).
+# Python's recursion limit is raised to room for CALL_DEPTH activations of the program's deepest code
+# (`allow_call_depth`), so the count, not the limit, ends a deep recursion. On Python 3.12 a Python-to-Python call
+# uses no C stack, so the frames cost memory only: evaluation stays on the main thread, where `serve` handles its
+# signals. The limit is still a backstop: a RecursionError is the same defect. Coverage (interpreter/coverage.py) wraps
+# each evaluation step in one more frame, a plain Python call, and the margins hold it.
+CALL_DEPTH = 2000
+ACTIVATION_FRAMES = 150          # the frames of one activation beyond its nesting (133 measured under coverage)
+LEVEL_FRAMES = 6                 # the frames each level of parse-tree nesting adds, with room for coverage's wrappers
+RESERVE_FRAMES = 50_000          # the frames of the commands and the runtime around the program
+RECURSION_LIMIT = CALL_DEPTH * (ACTIVATION_FRAMES + LEVEL_FRAMES * 100) + RESERVE_FRAMES
+
+
+def recursion_limit(nesting: int) -> int:
+    """The Python recursion limit that holds CALL_DEPTH activations of code nested `nesting` parse-tree levels deep."""
+    return CALL_DEPTH * (ACTIVATION_FRAMES + LEVEL_FRAMES * nesting) + RESERVE_FRAMES
+
+
+def allow_call_depth(nesting: int = 100) -> None:
+    """Raise the Python recursion limit to room for CALL_DEPTH activations of code nested `nesting` levels deep, never
+    lower it (the parser sets its own, conformance/tools/parser.py). Every interpreter does this for each tree it
+    will evaluate (its modules, the library's and each interpolation's hole), before it evaluates the tree, so
+    `fortis run`, `fortis test`, the server's handlers and launched tasks (each thread counts its own frames) all get
+    the depth. The limit can rise while the program runs: a hole is parsed when it is first reached."""
+    limit = recursion_limit(nesting)
+    if sys.getrecursionlimit() < limit:
+        sys.setrecursionlimit(limit)
+
+
+# id(tree) -> (tree, depth) for the library's trees, which every interpreter shares and none changes
+_LIBRARY_DEPTHS: Dict[int, Tuple[Any, int]] = {}
+
+
+def tree_depth(node) -> int:
+    """The parse tree's depth: its deepest chain of nodes (tokens are leaves). Walked without recursion."""
+    best, stack = 0, [(node, 1)]
+    while stack:
+        n, d = stack.pop()
+        if isinstance(n, tuple):
+            if d > best:
+                best = d
+            stack.extend((c, d + 1) for c in n[1])
+    return best
+
+
+def library_depth(node) -> int:
+    known = _LIBRARY_DEPTHS.get(id(node))
+    if known is None or known[0] is not node:
+        known = _LIBRARY_DEPTHS[id(node)] = (node, tree_depth(node))
+    return known[1]
+
+
 # ---------------------------------------------------------------- interpreter
 class Interpreter:
     def __init__(self, src: str, file: str = "<module>", linked=None):
         """`linked`: the (Link, entry module) of a package program (interpreter/link.py); the entry module's tree is
         the linked one, whose colliding names carry their program keys."""
+        allow_call_depth()
+        self.nesting = 0                           # the deepest tree it evaluates; with the holes', its recursion limit
+        self.hole_nesting = 0                      # the deepest interpolation hole reached so far
+        self.hole_levels = 0                       # the most holes nested inside each other in one activation so far
+        self.hole_depths: Dict[int, int] = {}      # id(hole tree) -> its depth; the trees live in interp_cache or on tokens
         self.file = file
         self.src = src
         self.implied: Optional[set] = None         # the checker's implied `or fail` calls in test bodies (14; D-319)
+        self.config_targets: List[Any] = []        # the annotations of the bindings `Config.load` calls initialise (X-905)
+        self.metrics = metrics.Registry()          # this run's metric registry (X-908)
+        metrics.REGISTRY = self.metrics             # host instrumentation uses the same registry
+        # the guards that hold a lock, oldest first: a request's task that stops on a defect poisons the mutexes of
+        # the guards it took (12.7, 10.8; X-952, D-1124)
+        self.held_guards: List[Any] = []
+        self.counted: Dict[str, Optional[List[str]]] = {}   # schema -> its labels when it is counted (X-908)
+        self.observation_nodes: Dict[str, Any] = {}          # schema -> its declaration
+        self.listed_metrics: set = set()                      # the schemas an `application` head's `metrics:` lists (X-930)
         self.snapshot_kinds: dict = {}             # the checker's (line, column) of each snapshot `expect` -> its kind (14)
         self.snapshots = None                      # the module's snapshot store (interpreter/snapshots.py; X-860)
         self.regions: List[set] = []               # the operators of the checked regions being evaluated (6.4, X-345)
@@ -331,6 +521,7 @@ class Interpreter:
         self.rec = fparser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))
         self.link, entry = linked if linked is not None else (None, None)
         self.module = entry.tree if entry is not None else self.rec.parse(lexer.lex(src), "module")
+        self.allow_nesting(self.module)
         # Loading another module extends these maps. Keep the prepared module's
         # facts unchanged when a package test command reuses its linked syntax.
         self.array_sizes = dict(getattr(entry, "array_sizes", {}))
@@ -338,6 +529,9 @@ class Interpreter:
         self.test_capabilities = dict(getattr(entry, "test_capabilities", {}))
         self.optional_actions = dict(getattr(entry, "optional_actions", {}))
         self.optional_sites = {}
+        self.adjust_memo = {}                        # id(node) -> (node, module, count): optional_adjust (D-2238)
+        self.local_paths = set(getattr(entry, "local_paths", set()))
+        self.page_endpoints = set(getattr(entry, "page_endpoints", set()))
         self.test_fuel = None
         self.test_ended = False
         self.unstepped = 0
@@ -348,19 +542,31 @@ class Interpreter:
         if entry is None:
             from checker import check
             checked_library = checker_library()
-            check.check_tree(checked_library, self.module, file)
+            # the module was just checked, as this text, by whoever starts it (execute_check's static check, `fortis
+            # run|test`'s records): take that check's tree, annotated as this check would annotate it, rather than check
+            # it again; its facts are already in place (check.take_checked_tree; D-2238)
+            taken = check.take_checked_tree(checked_library, self.module, file)
+            if taken is not None:
+                self.module = taken
+            else:
+                check.check_tree(checked_library, self.module, file)
             self.snapshot_kinds = dict(check.SNAPSHOT_KINDS.get(file, {}))
             from interpreter.type_facts import array_sizes, property_domains, optional_actions, test_capabilities
-            self.optional_actions = optional_actions(self.module, checked_library, file)
+            self.optional_actions = optional_actions(self.module, checked_library, file, local_paths=self.local_paths, page_endpoints=self.page_endpoints)
             self.array_sizes = array_sizes(self.module, checked_library, file)
             self.property_domains = property_domains(self.module, checked_library, file)
             self.test_capabilities = test_capabilities(self.module, checked_library, file)
+            from checker.html import apply_expansions
+            apply_expansions(self.module, file)
             from interpreter.link import single
             self.link, entry = single(self.module, file, self.rec)
         self.module_key: Optional[str] = entry.key if entry is not None else None
-        from checker.check import LAMBDA_MODIFIERS, FUNCTION_MODIFIERS
+        self.module_files = {self.module_key: file}
+        from checker.check import LAMBDA_MODIFIERS, FUNCTION_MODIFIERS, ASPECT_BINDINGS
         self.lambda_modifiers = {path: dict(mods) for path, mods in LAMBDA_MODIFIERS.items()}
         self.function_modifiers = {path: dict(mods) for path, mods in FUNCTION_MODIFIERS.items()}
+        self.aspect_bindings = {path: dict(bindings) for path, bindings in ASPECT_BINDINGS.items()}
+        self.head_labels: Dict[int, str] = {}
         self.head_files: Dict[int, str] = {}
         self.loading_module: Optional[str] = self.module_key
         self.head_module: Dict[int, str] = {}       # id(function or method head) -> the module that declares it
@@ -383,14 +589,17 @@ class Interpreter:
         self.interp_cache: Dict[str, Any] = {}
         self.aspects: Dict[str, dict] = {}         # aspect declarations (11.8)
         self.aspect_homes: Dict[str, set] = {}     # aspect name -> the modules (program keys) that declare it
+        self.method_aspects: Dict[int, list] = {}
         self.func_aspects: Dict[str, list] = {}    # function name -> aspectUse nodes in application order
         self.observations: Dict[str, List[str]] = {}
         self.schema_versions: Dict[str, int] = {}
         self.newtypes: Dict[str, Any] = {}          # newtype name -> refinement node of its representation (6.9)
         self.newtype_repr: Dict[str, Any] = {}      # newtype name -> representation type node (codec, 6.10)
         self.decl_file: Dict[str, str] = {}         # function or method name -> declaring module file (other modules)
+        self.application_names: set = set()          # the program's `application` heads, whose `run` and `start` the kit generates
+        self.lifecycle: List[bool] = []              # per activation: whether it is one of those wrappers (D-1310, D-57.3)
         self.tests: List[dict] = []
-        self.sched = Scheduler(self)               # the cooperative executor (12.5)
+        self.program_sched = Scheduler(self)       # the program's cooperative executor (12.5); see `sched`
         self.lib = library()
         library_context = self.lib["prelude"].get("facts_context", {})
         self.library_optional_actions = library_context.get("actions", {})
@@ -399,9 +608,24 @@ class Interpreter:
         for mod, entry in self.lib.items():
             for head, _ in list(entry['funcs'].values()) + list(entry['methods'].values()):
                 self.head_files[id(head)] = os.path.join(ROOT, 'library', 'fortis', mod + '.ft')
+            if entry.get("tree") is not None:
+                self.allow_nesting(entry["tree"], library=True)   # the library's bodies are evaluated too (LR 10.8)
         self.lib_ctx: List[str] = []               # the core library module whose body is running (name resolution)
         for mod in DATA_MODULES:
             self.load_declarations(self.lib[mod]["tree"], library=True)
+        # Web values have ordinary private storage. Load their declarations before the user's names,
+        # as for the data-bearing core modules; trusted operations alone mint their values.
+        before_web_classes, before_web_enums = dict(self.classes), dict(self.enums)
+        for mod in ("fortis.web.ssr", "fortis.web.forms"):
+            self.load_declarations(checker_library().modules[mod].tree, library=True)
+        self.web_classes = {n: self.classes[n] for n in ("Page", "Shown", "Html", "SafeUrl")}
+        self.web_form = self.enums["Form"]
+        self.classes, self.enums = before_web_classes, before_web_enums
+        before_http_classes = dict(self.classes)
+        self.load_declarations(checker_library().modules["fortis.http.server"].tree, library=True, kinds=("class",))
+        self.http_policy_classes = {n: self.classes[n] for n in ("Rate", "HttpLimits")}
+        self.classes = before_http_classes
+        self.load_declarations(data_error_tree(), library=True, kinds=("error",))
         self.load_declarations(self.lib["prelude"]["tree"], library=True, kinds=("enum",))   # Ordering.Less, `Less` (9.7)
         self.trace: List[str] = []                 # scheduler and unwind events (`// execute-trace:`)
         self.json_out = False
@@ -409,6 +633,8 @@ class Interpreter:
         self.returned_lent = True                    # whether the last call that ran returned a loan or its own value (D-373)
         self.test_label: Optional[str] = None        # the running test's function name, as the VM names it (`test "title"`)
         self.load_declarations()
+        from interpreter import heap
+        heap.interpreter_made()                      # program values may exist from now on (heap.settle_first; D-2239)
 
     # ---- declarations ---------------------------------------------------
     def load_module(self, mtree, file: str, key: Optional[str] = None):
@@ -423,7 +649,11 @@ class Interpreter:
         if self.link is not None and key in self.link.modules:
             self.array_sizes.update(self.link.modules[key].array_sizes)
             self.optional_actions.update(self.link.modules[key].optional_actions)
+            self.local_paths.update(self.link.modules[key].local_paths)
+            self.page_endpoints.update(self.link.modules[key].page_endpoints)
         tests = list(self.tests)
+        self.allow_nesting(mtree)
+        self.module_files[key] = file
         self.loading_module = key
         self.load_declarations(mtree)
         self.loading_module = self.module_key
@@ -439,6 +669,8 @@ class Interpreter:
     def load_declarations(self, mtree=None, library: bool = False, kinds: Optional[Tuple[str, ...]] = None):
         """The module's declarations; with `library`, a core library module's data classes, enums and errors
         (its functions are resolved through `library_name`, its intrinsics through the registry)."""
+        if mtree is not None:
+            self.allow_nesting(mtree, library=library)
         def find_decl(node, rule):
             if not library:
                 return find(node, rule)
@@ -452,6 +684,15 @@ class Interpreter:
         if not library:
             for imp in tree.imports(mtree):
                 path = ".".join(imp["path"])
+                if path in ("fortis.web.ssr", "fortis.web.forms"):
+                    available = ("Page", "Html", "SafeUrl") if path == "fortis.web.ssr" else ("Form", "Shown")
+                    for member in (imp["members"] or available):
+                        if member == "Form": self.enums.setdefault("Form", self.web_form)
+                        elif member in self.web_classes: self.classes.setdefault(member, self.web_classes[member])
+                    self._open_names = None
+                if path == "fortis.http.server":
+                    for member in (imp["members"] or self.http_policy_classes):
+                        if member in self.http_policy_classes: self.classes.setdefault(member, self.http_policy_classes[member])
                 if not imp["members"]:
                     self.module_imports[self.loading_module, imp["alias"] or imp["path"][-1]] = path
                 for m in (imp["members"] or [imp["alias"] or imp["path"][-1]]):
@@ -486,6 +727,8 @@ class Interpreter:
                     if head is not None:
                         methods[tokens(find_decl(head, "memberName"))[0].text] = (head, find_decl(m, "funcBody"))
                         self.note_module(head)
+                        self.head_labels[id(head)] = f"method {nm.split('@', 1)[0]}.{self.func_name(head)}"
+                        self.method_aspects[id(head)] = [a for a in children(m) if name(a) == "aspectUse"]
                 self.classes[nm] = ClassInfo(nm, fields, exported, methods, node)
                 self.note_module(node)
                 self.classes[nm].converts = converts
@@ -534,6 +777,8 @@ class Interpreter:
                     if head is not None:
                         methods[tokens(find_decl(head, "memberName"))[0].text] = (head, find_decl(m, "funcBody"))
                         self.note_module(head)
+                        self.head_labels[id(head)] = f"method {nm.split('@', 1)[0]}.{self.func_name(head)}"
+                        self.method_aspects[id(head)] = [a for a in children(find_decl(m, "classMember") or m) if name(a) == "aspectUse"]
                 self.enums[nm] = EnumInfo(nm, variants, methods)
                 self.enums[nm].node = node
                 self.enums[nm].converts = converts
@@ -555,6 +800,7 @@ class Interpreter:
                 key = self.decl_key(nm)
                 self.funcs[key] = (find_decl(node, "funcHead"), find_decl(node, "funcBody"))
                 self.note_module(self.funcs[key][0])
+                self.head_labels[id(self.funcs[key][0])] = f"function {nm}"
                 if d.get("aspects"):
                     self.func_aspects[key] = list(d["aspects"])
             elif kind == "const":
@@ -566,8 +812,15 @@ class Interpreter:
                 self.newtype_repr[nm] = next((c for c in children(node) if name(c) == "type"), None)
             elif kind == "aspect":
                 self.aspects[nm] = self.load_aspect(node)
+                self.aspects[nm]["name"] = nm
                 self.aspect_homes.setdefault(nm, set()).add(self.loading_module)
+            elif kind == "head":
+                from checker import heads
+                for h in heads.heads_of_node(node):
+                    self.listed_metrics.update(r.parts[-1] for r in h.metrics)   # the schemas `/metrics` counts (X-930)
+                    self.application_names.add(h.name)
             elif kind == "observation":
+                self.observation_nodes[nm] = node
                 bounds = {}
                 for it in [c for c in children(node) if name(c) == "observationItem"]:
                     fname = direct_tokens(it)[0].text
@@ -639,6 +892,8 @@ class Interpreter:
         return True
 
     def associated_const(self, owner, member: str):
+        """`Type.name`: the constant's one value, built at its first read. No code changes it: the checkers refuse a write,
+        an `editable` use and an unmarked transfer of it, and `copy` and `move` of a constant take a copy (9.3; X-1333)."""
         key = (id(owner), member)
         if key not in self.assoc_consts:
             node, module = owner.consts[member]
@@ -648,6 +903,14 @@ class Interpreter:
             self.fresh_remove(v)                          # the cached constant outlives the statement that first reads it (9.3)
             self.assoc_consts[key] = v
         return self.assoc_consts[key]
+
+    @property
+    def sched(self) -> Scheduler:
+        """The scheduler of the task the calling host thread runs: a served request's own on the request's thread and
+        its tasks' threads, the program's on any other (12.5, LR 10.8; D-2036). A thread never replaces another's, so a
+        handler still running after the shutdown deadline leaves `main` its own task (D-1872)."""
+        s = HOST_THREAD.scheduler
+        return self.program_sched if s is None or s.it is not self else s
 
     # per-task state (frames, function stack, cleanup depth, statement temporaries) lives on the running task
     @property
@@ -743,6 +1006,9 @@ class Interpreter:
 
     def module_member(self, ref: ModuleRef, n: str):
         """A function or constant of an aliased module."""
+        if ref.module in ("fortis.runtime", "fortis.data") and f"{ref.module}.{n}" in intrinsics.FUNCS:
+            # the Runtime host kit's `serve` and `start`, which the `application` head's `run` and `start` call
+            return BoundMember(TypeRefVal(f"{ref.module}.{n}"), f"{ref.module}.{n}")
         if ref.module.startswith("fortis."):
             value = self.library_name(ref.module[len("fortis."):], n)
             if value is not None:
@@ -756,7 +1022,7 @@ class Interpreter:
         raise FortisError(f"module {ref.module} has no member `{n}`")
 
     def load_aspect(self, node) -> dict:
-        a = {"params": [], "needs": [], "before": [], "after": None, "on_failure": None, "base": None, "rest": False}
+        a = {"module": self.loading_module, "params": [], "types": {}, "needs": [], "before": [], "after": None, "on_failure": None, "base": None, "rest": False}
         ap = find(node, "aspectParams")
         if ap is not None:
             for p in [c for c in children(ap) if name(c) == "param"]:
@@ -764,13 +1030,14 @@ class Interpreter:
                     a["rest"] = True
                     continue
                 ts = direct_tokens(p)
-                a["params"].append((next(t.text for t in ts if t.kind == "LOWER"), own_expr(p)))
+                pn = next(t.text for t in ts if t.kind == "LOWER")
+                a["params"].append((pn, own_expr(p)))
+                a["types"][pn] = find(p, "paramType")
         for part in [c for c in children(node) if name(c) == "aspectPart"]:
             ws = [t.text for t in direct_tokens(part)]
             blk = find(part, "block")
             if ws[0] == "needs" and len(ws) > 2:
-                pt = find(part, "paramType")
-                a["needs"].append((ws[1], next(t.text for t in tokens(pt) if t.kind == "UPPER")))
+                a["needs"].append(ws[1])
             elif ws[0] == "before":
                 a["before"].append(blk)
             elif ws[0] == "after":
@@ -799,6 +1066,9 @@ class Interpreter:
         return t
 
     def const(self, nm):
+        """A module constant's one value, built at its first read. No code changes it: the checkers refuse a write, an
+        `editable` use and an unmarked transfer of it, and `copy` and `move` of a constant take a copy, so every read
+        gives the value the constant was built with, as native code's per-read build does (4.2, 9.3; X-1333)."""
         if nm not in self.consts:
             env = Env(self.globals)
             env.module = self.const_module.get(nm) or env.module
@@ -807,29 +1077,141 @@ class Interpreter:
             self.consts[nm] = v
         return self.consts[nm]
 
+    # ---- call depth (LR 10.8; X-1299) ------------------------------------------
+    def allow_nesting(self, tree, hole: int = 0, library: bool = False) -> None:
+        """Room in Python's recursion limit for CALL_DEPTH activations of code as deep as `tree`, a module's tree or
+        a hole's: a hole's depth adds to that of the code around it, once for each hole it is nested in within one
+        activation (`hole`, its level: 1 for a hole in the body itself)."""
+        if library:
+            d = library_depth(tree)
+        elif hole:
+            d = self.hole_depths.get(id(tree))
+            if d is None:
+                d = self.hole_depths[id(tree)] = tree_depth(tree)
+        else:
+            d = tree_depth(tree)
+        if hole:
+            if d <= self.hole_nesting and hole <= self.hole_levels:
+                return
+            self.hole_nesting, self.hole_levels = max(self.hole_nesting, d), max(self.hole_levels, hole)
+        elif d <= self.nesting:
+            return
+        else:
+            self.nesting = d
+        allow_call_depth(self.nesting + self.hole_nesting * self.hole_levels)
+
+    def enter_activation(self):
+        """An activation of a function, method, closure, `convert` member, cleanup or library function with a body, or a
+        test's body, starts in the running task: past CALL_DEPTH live ones it is the stack_exhaustion defect, as
+        on the VM and natively (LR 10.8). Returns what `leave_activation` takes back: the task, and the holes its
+        caller was evaluating."""
+        t = self.sched.current
+        if t.activations >= CALL_DEPTH:
+            raise DefectSignal("stack_exhaustion")
+        t.activations += 1
+        holes, t.holes = t.holes, 0                  # its own holes nest from its body (`allow_nesting`)
+        return t, holes
+
+    @staticmethod
+    def leave_activation(entered) -> None:
+        t, holes = entered
+        t.activations -= 1
+        t.holes = holes
+
     # ---- entry -------------------------------------------------------------
     def run_main(self, args: List[str]) -> int:
+        restore = self.end_on_signal(self.end_steps())
         try:
             return self._run_main(args)
         finally:
-            output.flush()
+            try:
+                for step in self.end_steps():
+                    step()
+            finally:
+                restore()
+
+    def end_steps(self):
+        """The host's part of a run's end, however it ends (a signal's too): the output written, the metrics file
+        (X-908), and the development root this run made removed with it (D-1298)."""
+        return (output.flush, self.write_metrics, lambda: intrinsics.release_dev_root(self))
+
+    @staticmethod
+    def end_on_signal(steps):
+        """While a program or its tests run, SIGTERM and SIGINT end them as they end the VM and native code (D-2109,
+        D-2174): the host's part of the end (`steps`) runs, then the process dies of the signal, without a traceback.
+        No Fortis code runs and nothing is awaited. Unwinding the program instead would join its scopes, and a blocking
+        task still computing held the process, its pool thread running beside the unwinding one until the executor
+        found no task to run. A signal the process ignores stays ignored; off the main thread, nothing changes.
+        Returns the restore."""
+        import signal
+        import threading
+        if threading.current_thread() is not threading.main_thread():
+            return lambda: None
+
+        def end(signum, frame):
+            for step in steps:
+                try:
+                    step()
+                except Exception:  # noqa: BLE001  (the process ends of the signal whatever the cleanup met)
+                    pass
+            die_of(signum)
+
+        previous = {}
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            try:
+                if signal.getsignal(sig) is not signal.SIG_IGN:
+                    previous[sig] = signal.signal(sig, end)
+            except (ValueError, OSError):
+                pass
+
+        def restore():
+            for sig, handler in previous.items():
+                try:
+                    signal.signal(sig, handler if handler is not None else signal.SIG_DFL)
+                except (ValueError, OSError, TypeError):
+                    pass
+        return restore
+
+    def write_metrics(self):
+        """The development adapters' view of the metric registry (X-908): when the program ends, however it ends, its
+        exposition goes to the file FORTIS_METRICS_FILE names, as the VM and native code write it."""
+        path = os.environ.get("FORTIS_METRICS_FILE")
+        if path:
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(self.metrics.exposition())
+
+    def counted_fields(self, schema: str) -> Optional[List[str]]:
+        """The labels of a counted schema, its fields in declaration order, or None (X-930): a schema is counted when
+        the program's `application` head lists it in `metrics:`, which the checkers hold to labels of finite domain;
+        `version` and `encoding` are not fields. A schema no head lists is never counted."""
+        if schema not in self.counted:
+            node = self.observation_nodes.get(schema)
+            names = [direct_tokens(it)[0].text for it in children(node) if name(it) == "observationItem"] if node is not None else []
+            listed = node is not None and schema in self.listed_metrics
+            self.counted[schema] = [f for f in names if f not in ("version", "encoding")] if listed else None
+        return self.counted[schema]
 
     def _run_main(self, args: List[str]) -> int:
-        if "main" not in self.funcs:
+        # the entry module's `main`, under its program key when another module of the set also declares one, such as
+        # a dependency's own entry module (X-136; D-1797)
+        main = self.resolve("main", None)
+        if main not in self.funcs:
             raise FortisError("no main")
         telemetry.mode()                             # the adapter opens its channel before any frame completes (SP-09 design 3.1.5)
-        head, body = self.funcs["main"]
+        head, body = self.funcs[main]
         try:
-            result = self.call(head, body, self.entry_arguments(head, args), None, self.func_aspects.get("main"))
+            result = self.call(head, body, self.entry_arguments(head, args), None, self.func_aspects.get(main))
             if isinstance(result, FutureVal):
                 result = self.run_future(result)          # an async main runs as the main task (4.6)
         except FailureSignal as f:
             result = f.failure
         except DefectSignal as d:
-            self.defect_record(d.kind, "main")
+            self.sched.stop_descendants(self.sched.main, include_detached=True)
+            self.defect_record(d.kind, getattr(d, "task", "main"))
             self.flush_records()
             raise
         except RecursionError:
+            self.sched.stop_descendants(self.sched.main, include_detached=True)
             self.defect_record("stack_exhaustion", "main")
             self.flush_records()
             raise DefectSignal("stack_exhaustion")
@@ -854,11 +1236,16 @@ class Interpreter:
     # ---- tests (14) ----------------------------------------------------------------
     def run_tests(self, options=None, allow_empty=False) -> Tuple[int, int]:
         from interpreter.testing import run
+        from interpreter.test_capabilities import close_supplied
         telemetry.mode()
+        restore = self.end_on_signal((output.flush, close_supplied))     # a signal removes the test's folders (D-2174)
         try:
             return run(self, options, allow_empty)
         finally:
-            output.flush()
+            try:
+                output.flush()
+            finally:
+                restore()
 
     def runtime_inventory(self) -> dict:
         """What runtime work the run started (Programme 14 A/A2: none unless requested): tasks per executor, detached
@@ -877,13 +1264,20 @@ class Interpreter:
         if getattr(self, "test_quiet", False):
             return
         records.validate(rec)
+        if len(self.reports) >= OBSERVATION_BOUND and records.never_dropped(rec):
+            # a defect's record and the report of a failure escaping `main` are never dropped (LR 15; D-1871, X-1274):
+            # past the bound each is written when it happens and is not counted; the record held at the bound, or the
+            # overflow record, is still written when the run ends
+            self.reports.append(rec)
+            output.write(sys.stderr, (json.dumps(rec, sort_keys=True) if self.json_out else records.render(rec)) + "\n")
+            return
         if len(self.reports) >= OBSERVATION_BOUND:
             # the reporter's buffer has a declared bound (PROG-NFR-13): overflow is visible as one record whose count
             # grows; it replaces the held record and is written when the run ends, with its final count
-            last = self.reports[-1]
+            last = self.reports[OBSERVATION_BOUND - 1]
             if last.get("kind") != "buffer-overflow":
                 last = {"kind": "buffer-overflow", "bound": OBSERVATION_BOUND, "dropped": 1, "rule": "PROG-NFR-13"}   # the replaced record counts
-                self.reports[-1] = last
+                self.reports[OBSERVATION_BOUND - 1] = last
             last["dropped"] += 1
             return
         self.reports.append(rec)
@@ -893,9 +1287,9 @@ class Interpreter:
 
     def flush_records(self):
         """The end of a run: the held record, or the overflow record with its final count (as the VM and native)."""
-        if len(self.reports) == OBSERVATION_BOUND and not getattr(self, "_flushed", False):
+        if len(self.reports) >= OBSERVATION_BOUND and not getattr(self, "_flushed", False):
             self._flushed = True
-            last = self.reports[-1]
+            last = self.reports[OBSERVATION_BOUND - 1]       # a never-dropped record past the bound follows it (D-1871)
             output.write(sys.stderr, (json.dumps(last, sort_keys=True) if self.json_out else records.render(last)) + "\n")
 
     def implied_calls(self) -> set:
@@ -909,8 +1303,13 @@ class Interpreter:
                 raise FortisError("the tests of a package module run with the package check's implied `or fail` positions")
             from checker import check
             import names
-            check.check_source(names.Library(self.rec), self.src, self.file)
-            self.implied = set(check.LAST_TYPER.implied_fails)
+            library = names.Library(self.rec)
+            # the last check, when it was of this module (`fortis test`'s records), has them (D-2238)
+            typer = check.last_typer_of(library, self.src, self.file)
+            if typer is None:
+                check.check_source(library, self.src, self.file)
+                typer = check.LAST_TYPER
+            self.implied = set(typer.implied_fails)
         return self.implied
 
     def implied_fail(self, v, tok):
@@ -938,7 +1337,11 @@ class Interpreter:
         where = self.stack[-1] if self.stack else (self.test_label or "main")       # a test body is named as the VM names it
         if self.writers and self.writers[-1][1] == len(self.stack):
             where = self.writers[-1][0]                  # a lambda or a cleanup, as the IR names it (`lambda@3:11`, `cleanup Box`; D-323)
-        self.emit({"kind": "log", "level": level, "message": message, "function": where, "rule": "LANG-13-04"})
+        rec = {"kind": "log", "level": level, "message": message, "function": where, "rule": "LANG-13-04"}
+        if len(args) > 1:
+            # named fields (Q8, X-889): each field's canonical text (6.10), a string as its own text
+            rec["fields"] = {n: records.field_text(codec.to_text(v)) for n, v in args[1:]}
+        self.emit(rec)
 
     def emit_report(self, f: Failure, where: str):
         chain, c = [], f.cause
@@ -947,9 +1350,13 @@ class Interpreter:
             c = c.cause
         shown = {k: display(v) for k, v in f.payload.items()}
         # the message template rendered with the payload as the record shows it (10.3; D-340)
+        # a failure placed in the program names its module's file; any other, the function that reports it (D-57.3)
+        origin = ({"file": self.module_files.get(f.module, self.file), "function": f.origin, "line": f.line, "module": f.module} if f.line else
+                  {"file": self.decl_file.get(f.origin or where, self.file), "function": f.origin or where, "line": 0, "module": ""})
         self.emit({"kind": "runtime-failure", "code": f.code, "message": render_message(f.message or "", shown), "payload": shown,
-                   "origin": {"file": self.decl_file.get(f.origin or where, self.file), "function": f.origin or where}, "cause": chain, "annotations": list(f.annotations),
-                   "reported_by": "cleanup" if self.cleanup_depth else where, "rule": "LANG-10-06"})
+                   "origin": origin, "cause": chain, "annotations": list(f.annotations),
+                   "reported_by": "cleanup" if self.cleanup_depth else where, "rule": records.FAILURE_RULE,
+                   **({"task": self.sched.current.name} if where == "supervisor" else {})})
 
     # ---- calls ---------------------------------------------------------------
     def params_of(self, head) -> List[Tuple[str, Optional[Any], bool]]:
@@ -1013,6 +1420,10 @@ class Interpreter:
         """Bind arguments (positional, then named, then defaults) and run the body. A `try`
         function returns a Failure value instead of raising. Aspect hooks wrap the body (11.8).
         An `async` call binds its arguments and returns a Future without running (12.3)."""
+        if aspects is None:
+            # Standard kit metadata has no runtime declaration; user aspects (including shadows) do.
+            aspects = [u for u in self.method_aspects.get(id(head), [])
+                       if direct_tokens(u)[1].text in self.aspects or direct_tokens(u)[1].text in ('observe', 'ignorable')]
         env = self.bind(head, args, self_value)
         if body is not None:
             self.step(body)
@@ -1032,11 +1443,23 @@ class Interpreter:
 
     def run_future(self, fut: FutureVal):
         with output.executor():
-            return self._run_future(fut)
+            if not fut.temporaries:
+                return self._run_future(fut)
+            defect = False
+            try:
+                return self._run_future(fut)
+            except (DefectSignal, RecursionError):
+                defect = True
+                raise
+            finally:
+                if not defect:
+                    self.destroy_launch_temporaries(fut)
 
     def _run_future(self, fut: FutureVal):
         """Run a future's body in the current task (inline at its first await, or as a launched task)."""
         fut.polled = True
+        if isinstance(fut, (SleepVal, intrinsics.ReadyVal, JoinVal)):
+            return self.await_value(fut)
         if fut.head is None:
             # launchParallel / launchBlocking work (DEL-24 pools run it here), or an async closure's call
             if fut.consumes is None:
@@ -1060,6 +1483,15 @@ class Interpreter:
             if not defect:
                 self.destroy(closure)
 
+    @staticmethod
+    def raise_child_defect(t):
+        """A child task's defect reaches the task that joins it, awaits it or exits its scope, and its record names
+        the task that raised it, unless a task below already did (12.5, X-1104; D-1451, D-1455, D-1456)."""
+        if isinstance(t.error, DefectSignal):
+            if not hasattr(t.error, "task"):
+                t.error.task = t.name
+            raise t.error
+
     def await_value(self, v):
         """`await e` (12.3): a never-polled future runs inline; a task is awaited through the scheduler;
         cancellation of the current task is observed here and only here."""
@@ -1068,11 +1500,24 @@ class Interpreter:
             self.trace.append(f"cancelled {me.name}")
             raise CancelSignal()
         if isinstance(v, intrinsics.ReadyVal):
-            return self.fresh_add(v.value)                # an async intrinsic that completed without suspending
+            v.polled = True
+            return self.fresh_add(v.operation())
         if isinstance(v, JoinVal):
+            v.polled = True
             # both futures run to completion inside the parent, even when one fails or the parent is cancelled (12.5)
-            tasks = [self.sched.launch(f, None) for f in v.futures]
-            results = []
+            # Flatten only scheduling: retain the shape to rebuild nested join tuples.
+            def launch(f):
+                if isinstance(f, JoinVal):
+                    return tuple(launch(x) for x in f.futures)
+                return self.sched.launch(f, None)
+            shape = launch(v)
+            def leaves(node):
+                if isinstance(node, tuple):
+                    for x in node:
+                        yield from leaves(x)
+                else:
+                    yield node
+            tasks = list(leaves(shape))
             for t in tasks:
                 try:
                     self.sched.block_until(t)
@@ -1082,19 +1527,30 @@ class Interpreter:
                     for u in tasks:
                         if not u.done:
                             self.sched.block_until(u, observe_cancel=False)
+                        self.raise_child_defect(u)       # a child's defect overrides the cancellation (X-1104; D-1455)
+                    for u in tasks:
+                        if u.completion == "Completed":
+                            self.abandon_join_result(u.result)
+                            u.result = None
+                            u.consumed = True
                     self.trace.append(f"cancelled {me.name}")
                     raise
                 self.trace.append(f"join {t.name}")
                 t.consumed = True
+                self.raise_child_defect(t)
                 if t.error is not None:
                     raise t.error
-                results.append(t.result)
-            return self.fresh_add(tuple(results))
+            def regroup(node):
+                if isinstance(node, tuple):
+                    return tuple(regroup(x) for x in node)
+                return node.result
+            return self.fresh_add(regroup(shape))
         from interpreter.test_capabilities import TestSleep
         if isinstance(v, TestSleep):
             v.advance()
             return VOID
         if isinstance(v, SleepVal):
+            v.polled = True
             try:
                 self.sched.block_until(None, self.sched.now + v.ns)
             except CancelSignal:
@@ -1114,6 +1570,7 @@ class Interpreter:
                     raise
             self.trace.append(f"join {v.name}")
             v.consumed = True
+            self.raise_child_defect(v)
             if v.error is not None:
                 raise v.error
             if v.completion == "Cancelled":
@@ -1123,15 +1580,47 @@ class Interpreter:
         # did less than the interface allows (9.5), and its result is already the awaited value (D-89)
         return v
 
-    def not_started(self, fut: Optional[FutureVal]):
+    def abandon_join_result(self, value, where="abandoned"):
+        """Consume an unobserved completed result along its ownership edges (12.5, D-1536)."""
+        self.destroy(value, abandoned=where)
+
+    def consume_task_result(self, task, where="abandoned"):
+        """Transfer a completed task's result to the runtime consumer exactly once."""
+        if not getattr(task, "consumed", False):
+            task.consumed = True
+            if task.completion == "Completed":
+                value, task.result = task.result, None
+                self.abandon_join_result(value, where)
+
+    def not_started(self, fut: Optional[FutureVal], where: str = "abandoned"):
         self.emit({"kind": "task-lifecycle", "function": fut.fname if fut else "", "state": "not_started", "rule": "LANG-12-03"})
-        if fut is not None and self.schema_of(fut.fname):
-            self.observation(self.schema_of(fut.fname), fut.fname, {}, "not_started", [])
+        if fut is not None and self.schema_of(fut.fname, fut.head):
+            self.observation(self.schema_of(fut.fname, fut.head), fut.fname, {}, "not_started", [])
         if fut is not None:
-            self.destroy_unrun(fut)                          # what the task's work owned goes with it (D-30)
+            # what the task's work owned goes with it, through the owned-result consumer: a failure among its owned
+            # arguments or captures is reported, as abandoned by its scope or by a detached task's supervisor (12.5;
+            # D-30, D-1603)
+            self.destroy_unrun(fut, abandoned=where)
 
     def task_completion(self, t: TaskVal):
+        if getattr(t, "completion_reported", False):
+            return
+        t.completion_reported = True
         self.emit({"kind": "task-completion", "task": t.name, "outcome": t.completion, "rule": "LANG-12-04"})
+        owner = self.sched.current
+        try:
+            self.sched.current = t
+            self.consume_task_result(t, "supervisor")
+        except (DefectSignal, RecursionError) as error:
+            if isinstance(error, RecursionError):
+                error = DefectSignal("stack_exhaustion")
+            error.task = t.name
+            t.error, t.completion = error, "Defect"
+            self.poison_task_guards(t)
+            self.sched.stop_descendants(t)
+            self.emit({"kind": "defect", "class": error.kind, "task": t.name, "rule": "LANG-10-06"})
+        finally:
+            self.sched.current = owner
 
     def bind(self, head, args, self_value) -> Env:
         env = Env(self.globals)
@@ -1171,16 +1660,70 @@ class Interpreter:
             raise FortisError("too many positional arguments")
         return env
 
-    def run_bound(self, head, body, env: Env):
+    def run_bound(self, head, body, env: Env, uses=None):
+        """One observation lifetime around the entire elaborated activation (11.8, X-1074)."""
         if body is None:
             raise FortisError("call to a trusted function with no body in the kernel")
         fname = self.func_name(head)
-        schema = self.schema_of(fname)
-        self.frames.append({} if schema else None)
+        schema = self.schema_of(fname, head)
+        from interpreter.timing import Clock
+        from interpreter import tracing
+        span = tracing.start(f"{self.head_module.get(id(head)) or 'main'}.{self.head_labels.get(id(head), fname).removeprefix('function ').removeprefix('method ')}", 1, {"fortis.schema": f"{schema}.v{self.schema_versions.get(schema, 1)}"}) if schema else None
+        activation_clock = Clock.start() if schema else None
+        task = self.enter_activation()
+        self.frames.append({"__schema": schema} if schema else None)
         self.stack.append(fname)
+        self.lifecycle.append(self.lifecycle_wrapper(head))
         outcome = "success"
         lent = True                                      # whether the value returned is a loan; a `from` result that is
         try:                                             # the function's own is owned by the binding that receives it (D-373)
+            try:
+                result = self.weave_aspects(head, body, env, uses) if uses is not None else self.run_body(head, body, env)
+                lent = self.returned_lent
+                if isinstance(result, Failure) and self.is_try(head):
+                    outcome = "failure"
+                return result
+            except (DefectSignal, RecursionError):
+                outcome = "defect"
+                raise
+            finally:
+                if outcome != "defect":
+                    # Only parameters not handed to the body remain, e.g. a failing before hook.
+                    self.destroy_parameters(head, env)
+        except CancelSignal:
+            outcome = "cancelled"
+            raise
+        except (DefectSignal, RecursionError):
+            # Cleanup may itself end the activation in a defect; finish its frame regardless.
+            outcome = "defect"
+            raise
+        finally:
+            self.leave_activation(task)
+            self.stack.pop()
+            self.lifecycle.pop()
+            frame = self.frames.pop()
+            # A sibling stopped by another task's defect never completed an activation.
+            # Retire its host stack without manufacturing a second observation outcome.
+            if schema and not self.sched.current.stopped:
+                frame.pop("__schema", None)
+                truncated = frame.pop("__truncated", [])
+                self.observation(schema, fname, {k: display(v) for k, v in frame.items()}, outcome, truncated, *activation_clock.finish(), span=span)
+            self.returned_lent = lent                    # last, so the destructors' own calls cannot overwrite it (D-373)
+
+    def destroy_parameters(self, head, env: Env):
+        """Owned inputs end with the body, or with the wrapper if no body ran (7.9, 11.8)."""
+        for pn in reversed(self.owned_params(head)):
+            cell = env.vars.get(pn)
+            if cell is not None and not cell.moved:
+                self.announce_drop(cell.value)
+                cell.moved = True
+                self.destroy(cell.value)
+
+    def run_body(self, head, body, env: Env):
+        """Execute the source body in its activation's observation frame."""
+        lent = True
+        defect = False
+        try:
             blk = find(body, "block") if name(children(body)[0]) == "block" else None
             if blk is not None:
                 self.run_block(blk, env)
@@ -1191,49 +1734,39 @@ class Interpreter:
             lent = r.lent
             return outcome_success(self.expected(r.value, self.return_type(head))) if self.is_try(head) else self.expected(r.value, self.return_type(head))
         except FailureSignal as f:
-            outcome = "failure"
             if self.is_try(head):
                 return f.failure
             raise FortisError(f"`fail` in a function without `try` ({f.failure.code})")   # plug-in: effects (DEL-19)
-        except CancelSignal:
-            # the outcome class of an activation that ends by cancellation or a defect (13)
-            outcome = "cancelled"
-            raise
-        except DefectSignal:
-            outcome = "defect"
+        except (DefectSignal, RecursionError):
+            defect = True
             raise
         finally:
-            if outcome != "defect":                      # a defect runs no cleanup (10.8)
-                # the owned parameters are the function's oldest values: destroyed last, unless moved (7.9)
-                for pn in reversed(self.owned_params(head)):
-                    cell = env.vars.get(pn)
-                    if cell is not None and not cell.moved:
-                        self.announce_drop(cell.value)
-                        cell.moved = True
-                        self.destroy(cell.value)
-            self.stack.pop()
-            frame = self.frames.pop()
-            if schema:
-                truncated = frame.pop("__truncated", [])
-                self.observation(schema, fname, {k: display(v) for k, v in frame.items()}, outcome, truncated)
-            self.returned_lent = lent                    # last, so the destructors' own calls cannot overwrite it (D-373)
+            if not defect:
+                self.destroy_parameters(head, env)
+            self.returned_lent = lent
 
-    def observation(self, schema: str, function: Optional[str], fields: Dict[str, str], outcome: Optional[str], truncated: List[str]):
+    def observation(self, schema: str, function: Optional[str], fields: Dict[str, str], outcome: Optional[str], truncated: List[str], start: int = 0, duration: int = 0, span=None):
         """A completed frame (`function` and `outcome` given) or an executed `record`: under a telemetry policy the
         canonical permitted record (Platform 6.3), and the diagnostic plane's record, which carries captured values
         only under `permit-all` (Language Reference 15)."""
-        telemetry.observe(schema, self.schema_versions.get(schema, 1), function, outcome, list(fields.items()), truncated)
+        permitted = telemetry.observe(schema, self.schema_versions.get(schema, 1), function, outcome, list(fields.items()), truncated, start, duration)
+        from interpreter import tracing
+        if span is not None and outcome == "failure":
+            span.error("failure")
+        tracing.finish(span, permitted)
         values = telemetry.diagnostic_values()             # a cut is about the value too: withheld with it
         shown = fields if values else {}
         if function is None:
             self.emit({"kind": "observation-event", "schema": schema, "fields": shown, "rule": "LANG-13-01"})
         else:
-            self.emit({"kind": "observation-frame", "schema": schema, "function": function, "fields": shown, "outcome": outcome, "truncated": truncated if values else [], "rule": "LANG-13-02"})
+            self.emit({"kind": "observation-frame", "schema": schema, "function": function, "fields": shown, "outcome": outcome, "truncated": truncated if values else [], "start": start, "duration": duration, "rule": "LANG-13-02"})
 
-    def schema_of(self, fname: str) -> Optional[str]:
-        for use in self.func_aspects.get(fname, []):
+    def schema_of(self, fname: str, head=None) -> Optional[str]:
+        if id(head) in getattr(self, "http_schemas", {}):
+            return self.http_schemas[id(head)]
+        for use in self.method_aspects.get(id(head), self.func_aspects.get(fname, [])):
             uts = direct_tokens(use)
-            if uts[1].text == "observe" and self.core_aspect("observe"):
+            if uts[1].text == "observe" and self.core_aspect("observe", head):
                 al = find(use, "argList")
                 return tokens(al)[0].text if al is not None else None
         return None
@@ -1305,10 +1838,15 @@ class Interpreter:
         return out
 
     def call_with_aspects(self, head, body, env: Env, uses: list):
+        return self.run_bound(head, body, env, uses)
+
+    def weave_aspects(self, head, body, env: Env, uses: list):
         """Elaboration (11.8): before hooks in application order, the body, after hooks in reverse,
         failure handlers innermost first; a handler that returns completes the function."""
         chain = []
-        ptypes = self.param_types(head)
+        parameters = [pn for pn, _, _ in self.params_of(head)]
+        file = os.path.abspath(self.head_files.get(id(head), self.file))
+        checked = self.aspect_bindings.get(file, {})
         for use in uses:
             uts = direct_tokens(use)
             if self.core_aspect(uts[1].text, head):
@@ -1316,12 +1854,20 @@ class Interpreter:
             al = find(use, "argList")
             a, bound = self.resolve_aspect(uts[1].text, self.args(al, self.globals) if al is not None else [])
             henv = Env(self.globals)
+            henv.module = a["module"]
+            for pn in parameters:
+                henv.vars[pn] = env.cell(pn)
             for pn, v in bound.items():
-                henv.declare(pn, v)
-            for n2, tname in a["needs"]:
-                pn = next((p for p, t in ptypes.items() if t == tname), None)
-                if pn is not None:
-                    henv.vars[n2] = env.cell(pn)             # the hook uses the target's parameter under the needs name
+                # an argument is a value of its parameter's type (11.8, X-1182): a bare payload variant where a
+                # function is expected is that variant's constructor, as for an argument of a call (9.7; D-1678)
+                henv.declare(pn, self.expected(v, a["types"].get(pn)))
+            bindings = checked.get((uts[1].line, uts[1].col), {})
+            for n2 in a["needs"]:
+                if n2 not in bindings:
+                    raise FortisError(f"missing checked aspect binding for `{n2}`")
+                pn, mode = bindings[n2]
+                # The alias shares the checked parameter's cell, including its ownership and mode.
+                henv.vars[n2] = env.cell(pn)
             chain.append((a, henv))
         def failing(step):
             try:
@@ -1329,19 +1875,26 @@ class Interpreter:
             except FailureSignal as f:
                 return f.failure, True
             return v, isinstance(v, Failure) and self.is_try(head)
-        def run_hook(blk, henv, extra=None):
+        def run_hook(a, kind, blk, henv, extra=None):
+            target = self.head_labels.get(id(head), self.func_name(head))
+            module = self.head_module.get(id(head)) or "main"
+            label = f"aspect {a['name']} {kind}@{tokens(blk)[0].line} for {module}::{target}"
             e = Env(henv)
             for k, v in (extra or {}).items():
-                e.declare(k, v)
+                e.declare(k, v, owns=kind == "failure")
+            self.stack.append(label)
             try:
                 self.run_block(blk, e)
             except ReturnSignal as r:
+                self.returned_lent = r.lent
                 return r.value
+            finally:
+                self.stack.pop()
             return VOID
         failure = None
         for a, henv in chain:
             for blk in a["before"]:
-                _, failed = failing(lambda: run_hook(blk, henv))
+                _, failed = failing(lambda: run_hook(a, "before", blk, henv))
                 if failed:
                     failure = _
                     break
@@ -1350,33 +1903,51 @@ class Interpreter:
         result = VOID
         lent = True
         if failure is None:
-            result, failed = failing(lambda: self.run_bound(head, body, env))
+            result, failed = failing(lambda: self.run_body(head, body, env))
             lent = self.returned_lent                      # the body's own answer, kept across the hooks' calls (D-373)
             if failed:
                 failure = result
+        abandoned = failure is None and not lent
         if failure is None:
             for a, henv in reversed(chain):
                 if a["after"] is not None:
                     rn, blk = a["after"]
-                    _, failed = failing(lambda: run_hook(blk, henv, {rn: result}))
+                    _, failed = failing(lambda: run_hook(a, "after", blk, henv, {rn: outcome_value(result) if self.is_try(head) else result}))
                     if failed:
                         failure = _
                         break
         if failure is None:
             self.returned_lent = lent
             return result
-        for a, henv in reversed(chain):
-            if a["on_failure"] is not None:
-                fn, blk = a["on_failure"]
-                try:
-                    v = run_hook(blk, henv, {fn: failure})
-                except FailureSignal as f:
-                    failure = f.failure
-                    continue
-                return v                                   # a handler that returns a value completes the function
-        if self.is_try(head):
-            return failure
-        raise FortisError(f"`fail` in a function without `try` ({failure.code})")
+        try:
+            for a, henv in reversed(chain):
+                if a["on_failure"] is not None:
+                    fn, blk = a["on_failure"]
+                    try:
+                        v = run_hook(a, "failure", blk, henv, {fn: failure})
+                    except FailureSignal as f:
+                        failure = f.failure
+                        continue
+                    # A returned Failure is a success payload, not an escaping failure (X-793, D-1396).
+                    return outcome_success(v) if self.is_try(head) else v
+            if self.is_try(head):
+                return failure
+            raise FortisError(f"`fail` in a function without `try` ({failure.code})")
+        except (DefectSignal, RecursionError):
+            abandoned = False                  # a defect runs no further destruction (10.8)
+            raise
+        finally:
+            if abandoned:
+                # The hooks only borrowed the body's result. Its owner is the activation, even when a
+                # handler replaces it or the failure escapes (11.8, D-1450). Keep the replacement's mode
+                # across calls made by cleanup, and finish cleanup before run_bound completes the frame.
+                replacement_lent = self.returned_lent
+                value = outcome_value(result) if self.is_try(head) else result
+                if self.cleanup_runs(value):
+                    self.trace.append("loans-end")
+                self.announce_drop(value)
+                self.destroy(value)
+                self.returned_lent = replacement_lent
 
     # ---- statements ----------------------------------------------------------
     def step(self, node):
@@ -1474,7 +2045,7 @@ class Interpreter:
         in it are cancelled and joined; then deferred blocks LIFO; then, when unwinding, `abandon` on every
         live Abandonable local in reverse initialisation order; then locals drop in reverse order."""
         scope = getattr(inner, "scope", None)
-        abandonables = [(n, c) for n, c in inner.vars.items() if not c.moved and c.owns and n != "self" and isinstance(c.value, Instance) and "Abandonable" in c.value.cls.implements] if unwinding else []
+        abandonables = [(n, c) for n, c in inner.vars.items() if not c.moved and c.owns and n != "self" and (isinstance(c.value, intrinsics.data.Tx) or isinstance(c.value, Instance) and "Abandonable" in c.value.cls.implements)] if unwinding else []
         noisy = bool(inner.defers) or (scope is not None and scope.tasks) or abandonables or any(self.cleanup_runs(c.value) and not c.moved and not c.returned and c.owns for c in inner.vars.values())
         if noisy:
             self.trace.append("loans-end")
@@ -1486,12 +2057,12 @@ class Interpreter:
                 if getattr(t, "consumed", False):
                     continue                     # already awaited: joined there
                 if not t.done:
-                    self.sched.block_until(t)
+                    self.sched.block_until(t, observe_cancel=False)
                 self.trace.append(f"join {t.name}")
+                self.raise_child_defect(t)
                 if t.error is not None and not unwinding:
                     raise t.error
-                if isinstance(t.result, Failure):
-                    self.emit_report(t.result, "abandoned")     # a never-awaited result: its failure is reported (12.5)
+                self.consume_task_result(t)
             scope.tasks.clear()
         ended = None
         try:
@@ -1516,6 +2087,11 @@ class Interpreter:
                     raise
             raise ended
         for n, c in reversed(abandonables):
+            if isinstance(c.value, intrinsics.data.Tx):
+                self.trace.append("abandon Tx")
+                intrinsics.data_rollback(self, c.value, [])
+                c.moved = True
+                continue
             self.trace.append(f"abandon {c.value.cls.name}")
             head, body = c.value.cls.methods["abandon"]
             self.call(head, body, [], c.value)
@@ -1541,13 +2117,13 @@ class Interpreter:
         if first is not None:
             raise first
 
-    def destroy_all(self, values):
+    def destroy_all(self, values, abandoned=None):
         """Destroy each value in turn: one whose cleanup ends the test case does not excuse the others, which are
         still destroyed before the first ending is passed on, as native drop glue does (7.9, X-878, D-998)."""
         first = None
         for x in values:
             try:
-                self.destroy(x)
+                self.destroy(x, abandoned=abandoned)
             except (FortisError, CleanupAbandoned) as e:
                 if not self.ends_case(e):
                     raise
@@ -1579,14 +2155,84 @@ class Interpreter:
         finally:
             self.writers.pop()
 
-    def destroy(self, v):
+    def released(self, g) -> None:
+        """A guard that no longer holds its lock leaves `held_guards`."""
+        for i in range(len(self.held_guards) - 1, -1, -1):
+            if self.held_guards[i] is g:
+                del self.held_guards[i]
+                return
+
+    def poison_guards(self, mark: int) -> None:
+        """A task that took the guards from `mark` on stopped on a defect or a dynamic check, so its frames never
+        drop them: each one's mutex is unlocked and poisoned, and a later lock fails `concurrency.poisoned` (12.7,
+        10.8; X-952, D-1124)."""
+        for g in self.held_guards[mark:]:
+            g.mutex.held = False
+            g.mutex.poisoned = True
+        del self.held_guards[mark:]
+
+    def poison_task_guards(self, task) -> None:
+        """A task that stopped on a defect never drops the guards it took: each one's mutex is unlocked and poisoned,
+        and a later lock fails `concurrency.poisoned`, whichever task the defect ended, a handler's or a detached one
+        (12.7, 10.8; X-952, D-1150)."""
+        for g in [g for g in self.held_guards if getattr(g, "task", None) is task]:
+            g.mutex.held = False
+            g.mutex.poisoned = True
+            self.released(g)
+
+    def destroy(self, v, abandoned=None):
         if v is _MOVED:
+            return
+        if abandoned is not None:
+            if isinstance(v, Failure):
+                self.emit_report(v, abandoned)
+                return
+            if isinstance(v, (OutcomeSuccess, OptionalPresent)):
+                self.destroy(v.value, abandoned=abandoned)
+                return
+            if isinstance(v, Instance) and "Abandonable" in v.cls.implements:
+                if not v.destroyed:
+                    self.trace.append(f"abandon {v.cls.name}")
+                    head, body = v.cls.methods["abandon"]
+                    self.call(head, body, [], v)
+                return
+            if isinstance(v, TaskVal):
+                intrinsics.task_abandon(self, v, [])
+                return
+        if isinstance(v, intrinsics.data.Tx):
+            if abandoned is not None:
+                self.trace.append("abandon Tx")
+            intrinsics.data_rollback(self, v, [])
+            return
+        if isinstance(v, intrinsics.data.Db):
+            v.close()
             return
         if isinstance(v, intrinsics.GuardVal):
             v.mutex.held = False                       # dropping the guard unlocks (12.7)
+            self.released(v)
             return
         if isinstance(v, intrinsics.FileVal):
-            v.closed = True                            # dropping an open file closes it
+            v.close()                                  # dropping an open file closes it
+            return
+        if isinstance(v, intrinsics.RunningVal):
+            from interpreter import lifecycle, server
+            unfinished = v.running.stop()              # a running server stops when it is destroyed (Platform 2.3)
+            if unfinished:
+                # its deadline passed with a request still running: the process ends at once, with exit 1, on every
+                # backend (X-960), and the state is not destroyed under the handler
+                self.flush_records()
+                output.write(sys.stderr, lifecycle.stop_deadline_line(len(unfinished)) + "\n")
+                output.flush()
+                sys.stdout.flush()
+                sys.stderr.flush()
+                os._exit(1)
+            try:
+                for owned in (v.state, v.authenticate):    # then what it served with, which it owns (R13)
+                    if owned is not None:
+                        self.destroy(owned, abandoned=abandoned)
+                v.state = v.authenticate = None
+            finally:
+                server.let_go_for_program()            # the baton is the program's alone again (D-1126)
             return
         if isinstance(v, Instance):
             # a class value: its own cleanup if declared, then its fields in declaration order (7.9), whether or
@@ -1600,7 +2246,9 @@ class Interpreter:
                 e = Env(None)
                 e.declare("self", v, mutable=True)
                 self.cleanup_depth += 1                  # a report from `cleanup` is labelled as cleanup's (12.1; D-154)
+                task = None
                 try:
+                    task = self.enter_activation()       # a cleanup's run is an activation, as on the VM (LR 10.8)
                     self.step(v.cls.cleanup)
                     self.writing(f"cleanup {v.cls.name}", lambda: self.run_block(v.cls.cleanup, e))
                 except ReturnSignal:
@@ -1610,10 +2258,12 @@ class Interpreter:
                         raise
                     first = ended                        # its fields are still destroyed (7.9, X-878)
                 finally:
+                    if task is not None:
+                        self.leave_activation(task)
                     self.cleanup_depth -= 1
             for fv in v.fields.values():
                 try:
-                    self.destroy(fv)
+                    self.destroy(fv, abandoned=abandoned)
                 except (FortisError, CleanupAbandoned) as ended:
                     if not self.ends_case(ended):
                         raise
@@ -1621,16 +2271,16 @@ class Interpreter:
             if first is not None:
                 raise first
         elif isinstance(v, EnumValue):
-            self.destroy_all(list(v.payload.values()))
+            self.destroy_all(list(v.payload.values()), abandoned=abandoned)
         elif isinstance(v, SharedVal):
             v.box.strong -= 1
             if v.box.strong == 0:
-                self.destroy(v.box.value)
+                self.destroy(v.box.value, abandoned=abandoned)
         elif isinstance(v, ListVal):
             first = None
             for x in v.items:
                 try:
-                    self.destroy(x)
+                    self.destroy(x, abandoned=abandoned)
                 except (FortisError, CleanupAbandoned) as ended:
                     if not self.ends_case(ended):
                         raise
@@ -1639,15 +2289,15 @@ class Interpreter:
                 raise first
         elif isinstance(v, tuple):
             lent = lent_parts(v)                            # a borrowed element is its owner's, not the tuple's (D-349)
-            self.destroy_all([x for i, x in enumerate(v) if i not in lent])
+            self.destroy_all([x for i, x in enumerate(v) if i not in lent], abandoned=abandoned)
         elif isinstance(v, dict):
             lent = lent_parts(v)
             # a record literal: its fields in written order (7.9)
-            self.destroy_all([x for k, x in v.items() if k not in lent])
+            self.destroy_all([x for k, x in v.items() if k not in lent], abandoned=abandoned)
         elif isinstance(v, intrinsics.MapVal):
-            self.destroy_all([y for k, x in list(v.entries.values()) for y in (k, x)])
+            self.destroy_all([y for k, x in list(v.entries.values()) for y in (k, x)], abandoned=abandoned)
         elif isinstance(v, intrinsics.SetVal):
-            self.destroy_all(list(v.items.values()))
+            self.destroy_all(list(v.items.values()), abandoned=abandoned)
         elif isinstance(v, Closure):
             # a closure owns its `copy`, `move` and bare captures: destroying it destroys those its body has not
             # moved out, in capture-list order; `alias` and `editable` captures are loans (7.9, X-250; D-30)
@@ -1657,40 +2307,60 @@ class Interpreter:
                     if cell is not None and not cell.moved:
                         cell.moved = True
                         yield cell.value
-            self.destroy_all(owned())
+            self.destroy_all(owned(), abandoned=abandoned)
         elif isinstance(v, intrinsics.MutexVal):
             inner, v.value = v.value, VOID                  # a Mutex owns its value (7.9, X-250; D-30)
-            self.destroy(inner)
+            self.destroy(inner, abandoned=abandoned)
+        elif isinstance(v, intrinsics.SecretVal):
+            self.destroy(v.value, abandoned=abandoned)      # a Secret owns its value, as every backend says (7.9; D-2000)
         elif isinstance(v, FutureVal):
             # an async call that never ran owns its owned arguments: they go with it (7.9, 12.3; reachable only
             # through a future held in shared state, D-33)
             if v.task is None and not v.polled:
-                self.destroy_unrun(v)
+                self.destroy_unrun(v, abandoned=abandoned)
 
-    def destroy_unrun(self, v: FutureVal):
+    def destroy_unrun(self, v: FutureVal, abandoned=None):
         """A future that never ran, destroyed (held in shared state, D-33) or cancelled before its task started: its
         owned arguments go with it, and so does a closure it consumed and that closure's owned parameters (7.9, 12.3,
         X-250; D-30)."""
         if v.released:
             return
         v.released = v.polled = True
-        if v.head is not None:
-            for pn in reversed(self.owned_params(v.head)):
-                cell = v.env.vars.get(pn)
-                if cell is not None and not cell.moved:
-                    cell.moved = True
-                    self.destroy(cell.value)
+        if isinstance(v, JoinVal):
+            for future in v.futures:
+                self.destroy_unrun(future, abandoned=abandoned)
             return
+        if v.head is not None:
+            # everything the call took or made, newest first: its owned arguments and the temporaries it lent, in
+            # reverse parameter order, the receiver last (7.9, 12.3; X-1152, D-1605)
+            temps = {id(x): x for x in v.temporaries}
+            v.temporaries = []
+            owned = set(self.owned_params(v.head))
+            for pn, _, _ in reversed(self.params_of(v.head)):
+                cell = v.env.vars.get(pn)
+                if cell is None:
+                    continue
+                if pn in owned:
+                    if not cell.moved:
+                        cell.moved = True
+                        self.destroy(cell.value, abandoned=abandoned)
+                elif id(cell.value) in temps:
+                    self.destroy(temps.pop(id(cell.value)), abandoned=abandoned)
+            for x in reversed(list(temps.values())):
+                self.destroy(x, abandoned=abandoned)
+            return
+        if v.temporaries:
+            self.destroy_launch_temporaries(v)
         wrapper = v.closure
         if wrapper is not None and wrapper is not v.consumes:
             for pn in reversed(wrapper.owned_params):       # an async closure's call: its bound owned parameters
                 cell = wrapper.env.vars.get(pn)
                 if cell is not None and not cell.moved:
                     cell.moved = True
-                    self.destroy(cell.value)
+                    self.destroy(cell.value, abandoned=abandoned)
         if v.consumes is not None:
             c, v.consumes = v.consumes, None
-            self.destroy(c)                                  # the closure it owns goes with it
+            self.destroy(c, abandoned=abandoned)                                  # the closure it owns goes with it
 
     # ---- statement temporaries (5.7, 7.9) -------------------------------------------
     def fresh_add(self, v):
@@ -1702,7 +2372,11 @@ class Interpreter:
         return v
 
     def fresh_remove(self, v):
-        """Ownership of `v` moved (a binding, a store, an owned argument, a signal): it is no temporary."""
+        """Ownership of `v` moved (a binding, a store, an owned argument, a signal): it is no temporary. Only a value
+        of TEMP_TYPES or a closure is ever one (fresh_add, fresh_closure and detach_from_temps put nothing else in a
+        statement's map, each under its own id), so any other value is in none of the maps (D-2233)."""
+        if not isinstance(v, TEMP_OR_CLOSURE):
+            return
         for d in self.temps:
             d.pop(id(v), None)
 
@@ -1972,20 +2646,40 @@ class Interpreter:
         state stops being a statement temporary, and a result that is a new owned value becomes one. A result
         loaning a stored value (`get`, `at`, a cursor's `next`) is not recorded. The prelude declares these
         modes (`item: owned T`); the registry runs them in Python, so the kernel mirrors them here."""
+        if tn == "FixedList" and mname in ("get", "at", "asView") and not isinstance(out, Failure):
+            return self.lend(out)
+        if tn == "FixedMap" and mname in ("keys", "values"):
+            return self.fresh_add(out)
+        named = tn
+        tn = {"FixedList": "List", "FixedMap": "Map"}.get(tn, tn)
         if isinstance(out, Failure):
-            return out                                    # a failed intrinsic stored nothing
-        if (tn, mname) in (("List", "get"), ("Array", "get"), ("Array", "asView"), ("Map", "get"), ("ListCursor", "next")):
+            # a failed intrinsic stored nothing. The owned values it rejected are its own: they are destroyed in the
+            # call, newest first (the value, then the key), before any handler runs, as on the VM and natively (D-1681)
+            for i in REJECTED_ON_FAILURE.get((named, mname), ()):
+                if i < len(pos):
+                    self.release(pos[i])
+                    self.destroy(pos[i])
+            if (named, mname) == ("Outcome", "collect") and pos and isinstance(pos[0], ListVal):
+                # the first failure is the result; the call owns every other element, and destroys each in index
+                # order, a success's value with its cleanup (7.9, 10.7; D-1682)
+                rest, pos[0].items = pos[0].items, []
+                self.release(pos[0])
+                for x in rest:
+                    if x is not out and not isinstance(x, Failure):
+                        self.destroy(x)
+            return out
+        if (tn, mname) in (("List", "get"), ("Array", "get"), ("Array", "asView"), ("Map", "get"), ("ListCursor", "next"),
+                           ("OrderedMap", "get"), ("VariantMap", "get")):
             return self.lend(out)                         # `(alias T from self)?`: a loan of the stored value (D-338)
         if tn == "List" and mname == "push":
             self.release(pos[0])
         elif tn in ("List", "Array") and mname == "set":
             self.release(pos[1])
-        elif tn == "Map" and mname == "set":
+        elif tn in ("Map", "OrderedMap") and mname == "set":
             self.release(pos[0])
             self.release(pos[1])
         elif tn == "Set" and mname == "add":
-            if out is True:
-                self.release(pos[0])                       # a duplicate was not stored
+            self.release(pos[0])                           # stored, or a duplicate `set_add` destroyed (D-1001)
         elif tn == "List" and mname == "of":
             for x in pos:
                 self.release(x)
@@ -2001,8 +2695,14 @@ class Interpreter:
         elif tn == "MutexGuard" and mname == "replace":
             self.release(pos[0])                           # the stored value leaves the statement; the old one returns to the caller
             return self.fresh_add(out)
-        elif (tn, mname) in (("List", "pop"), ("Shared", "retain"), ("Weak", "upgrade"),
-                             ("Mutex", "lockBlocking"), ("FileSystem", "open"), ("FileSystem", "create")):
+        elif tn == "fortis.runtime.start":
+            self.release(pos[3])                           # the running server owns its TLS identity (X-942),
+            self.release(pos[4])                           # the authenticator and the state until it is destroyed
+            self.release(pos[5])                           # (Platform 2.3; R13)
+            return self.fresh_add(out)
+        elif tn == "fortis.data.query":
+            return self.fresh_add(out)
+        elif (tn, mname) in FRESH_RESULTS or (named, mname) in FRESH_RESULTS:
             return self.fresh_add(out)
         return out
 
@@ -2130,7 +2830,16 @@ class Interpreter:
                 return
             nm = next(t for t in ts if t.kind == "LOWER")
             init = next(c for c in children(first) if name(c) == "expr")
-            value = self.eval(init, env)
+            ann = next((c for c in children(first) if name(c) == "type"), None)
+            if ann is not None and reading.config_load_site(init) is not None:
+                # `Config.load`'s type argument is this annotation (Platform 10.1, X-905)
+                self.config_targets.append(ann)
+                try:
+                    value = self.eval(init, env)
+                finally:
+                    self.config_targets.pop()
+            else:
+                value = self.eval(init, env)
             # a loan the statement produced is held, not owned: the binding's end destroys nothing (7.3; D-338). So is a
             # bare read of a place (`let a = t`, `let a = pair.0`): the checkers accept one only where its type is a loan
             # or trivial, so the new binding holds a loan of what the place holds, even where the place owns it (a `??`
@@ -2152,7 +2861,20 @@ class Interpreter:
             # before `e` runs, and the result is stored into the place `x` names after `e` has run (D-60)
             old = self.eval_place(place, env, move=False)
             value = self.eval(find(first, "expr"), env)
-            self.assign(place, self.binary(op[0], old, value), env)
+            result = None
+            if self.in_test_body:
+                # in a test body the compound operator is the checked operation with an implied `or fail`, as the
+                # expanded `x = x op e` is (14, 6.4; D-1665): its failure fails the test
+                optok = next(t for t in direct_tokens(first) if t.text == op)
+                self.regions.append({(optok.line, optok.col)})
+                try:
+                    result = self.checked(Token("PUNCT", op[0], optok.line, optok.col), old, value)
+                except RegionFailure as rf:
+                    # the compound operator is the operation the evidence names, as in any implied region (14; D-1673)
+                    raise TestFailureSignal(rf.failure, rf.tok)
+                finally:
+                    self.regions.pop()
+            self.assign(place, result if result is not None else self.binary(op[0], old, value), env)
             return
         if n == "ifStmt":
             kids = children(first)
@@ -2337,7 +3059,7 @@ class Interpreter:
                 raise FortisError("capture outside a function carrying @observe")
             frame = self.frames[-1]
             fname_ = ts[1].text
-            bound = self.observations.get(self.schema_of(self.stack[-1]) or "", {}).get(fname_)
+            bound = self.observations.get(frame.get("__schema") or "", {}).get(fname_)
             if isinstance(v, str) and bound is not None and len(v) > bound:
                 v = v[:bound]                                   # truncated as the schema declares; the frame records it (13)
                 frame.setdefault("__truncated", []).append(fname_)
@@ -2346,8 +3068,13 @@ class Interpreter:
         if n == "recordStmt":
             ts = direct_tokens(first)
             al = find(first, "argList")
-            fields = {k: display(deep_copy(v)) for k, v in (self.args(al, env) if al is not None else [])}
+            fields: Dict[str, str] = {}
+            for k, v in (self.args(al, env) if al is not None else []):
+                fields.setdefault(k, display(deep_copy(v)))     # a field named twice: its first value, as the VM's
             self.observation(ts[1].text, None, fields, None, [])
+            labels = self.counted_fields(ts[1].text)
+            if labels is not None:
+                self.metrics.count(ts[1].text, [(f, fields.get(f, "")) for f in labels])   # one event counted (R12, X-908)
             return
         if n == "expectStmt":
             e = find(first, "expr")
@@ -2562,40 +3289,91 @@ class Interpreter:
                 # operator that fails fails the test (14, 6.4; X-345)
                 self.regions.append(ops)
                 try:
-                    return self.eval_node(node, n, kids, env)
+                    return self.stamped(self.eval_node(node, n, kids, env), node, env)
                 except RegionFailure as rf:
-                    raise FailureSignal(rf.failure)
+                    # the operator that failed is the operation the evidence names, as a call's name is (14; D-1673)
+                    raise (TestFailureSignal(rf.failure, rf.tok) if rf.tok is not None else FailureSignal(rf.failure))
                 finally:
                     self.regions.pop()
         value = self.eval_node(node, n, kids, env)
+        if type(value) is Failure:                   # only a failure is stamped (D-2238)
+            value = self.stamped(value, node, env)
+        memo = self.adjust_memo.get(id(node))       # a node known to need no optional wrapping (optional_adjust)
+        if memo is not None and memo[0] is node and not memo[2] and memo[1] == env.module:
+            return value
         return self.optional_adjust(value, node, env)
 
+    def lifecycle_wrapper(self, head) -> bool:
+        """Whether `head` is the `run` or `start` the Runtime host kit generates for an `application` head: a wrapper the
+        program did not write, transparent to a failure's origin (D-1310, D-57.3), as fortis_mir's
+        `Program::is_lifecycle_wrapper`."""
+        for app in self.application_names:
+            cls = self.classes.get(app)
+            if cls is not None and any(cls.methods.get(m, (None, None))[0] is head for m in ("run", "start")):
+                return True
+        return False
+
+    def stamped(self, value, node, env):
+        """A failure takes its origin where it first appears as the value of an expression written in the program
+        (10.3; D-57.3, X-1218): that expression's line, and the module and function whose body holds it. A failure
+        the standard library makes, or that a library body passes on, is placed at the program's expression that
+        received it; one already placed keeps its place. The VM and native code place it at the same expression."""
+        if type(value) is Failure and not value.line and id(node) not in self.library_node_modules \
+                and not (self.lifecycle and self.lifecycle[-1]):
+            ts = tokens(node)
+            if ts and ts[0].line:
+                value.origin = self.stack[-1] if self.stack else (self.test_label or "main")
+                value.module = env.module or self.module_key or "main"
+                value.line = ts[0].line
+        return value
+
     def optional_adjust(self, value, node, env):
-        from interpreter.type_facts import optional_site
-        action = self.library_optional_actions.get(id(node))
+        """The value with the optional wrappings the checker found at `node` added or removed (`optional_count`).
+        A node's count in a module never changes once found: every table it is read from is filled before it is
+        first read or keeps the first answer it gives (`optional_sites`, `library_optional_actions`), and a module's
+        file is fixed when the interpreter is made. So it is kept per node, with the node and the module it was
+        found for, and found again only for another node or module (D-2238)."""
+        memo = self.adjust_memo.get(id(node))
+        if memo is not None and memo[0] is node and memo[1] == env.module:
+            count = memo[2]
+        else:
+            count = self.optional_count(node, env)
+            self.adjust_memo[id(node)] = (node, env.module, count)
+        if count:
+            for _ in range(abs(count)):
+                value = optional_present(value) if count > 0 else optional_value(value)
+        return value
+
+    def optional_count(self, node, env) -> int:
+        """How many optional wrappings the checker added (positive) or removed (negative) at `node` in `env`'s module:
+        a library node's from the library's facts, a program node's from the program's (type_facts.optional_actions)."""
+        nid = id(node)
+        action = self.library_optional_actions.get(nid)
         if action is None:
-            owner = self.library_node_modules.get(id(node))
+            owner = self.library_node_modules.get(nid)
             if owner is not None:
+                from interpreter.type_facts import optional_site
                 entry = self.lib[owner]
                 cached = entry["cached_actions"]
                 if cached is not None:
                     count = cached.get(optional_site(entry["file"], node)[1:], 0) if name(node) in entry["cached_action_kinds"] else 0
                     action = (node, count)
-                    self.library_optional_actions[id(node)] = action
+                    self.library_optional_actions[nid] = action
                 else:
                     library_optional_facts(entry)
-                    action = self.library_optional_actions.get(id(node), (node, 0))
+                    action = self.library_optional_actions.get(nid, (node, 0))
         if action is not None and action[0] is node:
             count = action[1]
         else:
-            file = self.link.modules[env.module].file if self.link is not None and env.module in self.link.modules else self.file
-            key = (file, id(node))
-            if key not in self.optional_sites:
-                self.optional_sites[key] = (node, self.optional_actions.get(optional_site(file, node), 0))
-            count = self.optional_sites[key][1]
-        for _ in range(abs(count)):
-            value = optional_present(value) if count > 0 else optional_value(value)
-        return value
+            link = self.link
+            file = link.modules[env.module].file if link is not None and env.module in link.modules else self.file
+            key = (file, nid)
+            site = self.optional_sites.get(key)
+            if site is None:
+                from interpreter.type_facts import optional_site
+                site = self.optional_sites[key] = (node, self.optional_actions.get(optional_site(file, node), 0))
+            count = site[1]
+        return count
 
     def eval_node(self, node, n, kids, env: Env):
         if n in ("expr", "constExpr", "exprStmt", "literal") and len(kids) == 1:
@@ -2629,7 +3407,7 @@ class Interpreter:
                 cenv = Env(env)
                 cenv.declare(ident.text, v)
                 try:
-                    self.run_block(find(node, "block"), cenv)
+                    self.run_block(tree.child(node, "block"), cenv)      # the handler, not a lambda's block (D-941)
                 except RecoverSignal as r:
                     return self.lend(r.value) if r.lent else self.fresh_add(r.value)
                 raise FortisError("catch block fell through without recover/return/fail")      # plug-in: obligations (DEL-17)
@@ -2691,7 +3469,7 @@ class Interpreter:
                 v = self.eval_place(place, env, move=(marker == "move"))
             # a binding that holds a loan moves that loan: a tuple, a record or a binding that takes it borrows it, and
             # its end destroys nothing (7.9; D-368)
-            held = marker == "move" and len(pts) == 1 and pts[0].text != "self" and not env.cell(pts[0].text).owns
+            held = marker == "move" and len(pts) == 1 and pts[0].text != "self" and self.has_binding(env, pts[0].text) and not env.cell(pts[0].text).owns
             if marker in ("alias", "editable"):
                 self.lend(v)                                 # a loan of the place, held by whatever takes it (7.3; D-338)
             elif marker == "move" and not held:
@@ -2725,6 +3503,7 @@ class Interpreter:
                         else:
                             v = self.consuming(closure, lambda: self.call_value(closure, args))
                     else:
+                        self.call_site(node, env)
                         v = self.call_value(v, args)
                     i += 2 if al else 1
                 i += 1
@@ -2822,8 +3601,8 @@ class Interpreter:
                 if k not in lent:
                     self.release(x)                        # the record takes its fields, even a field of a temporary (7.9)
             # every record literal records which fields it borrows, none at first where none lends: a field assigned
-            # later may hold a loan, or stop holding one (7.9; D-366, D-376)
-            return self.fresh_add(LentRecord(out, lent))
+            # later may hold a loan, or stop holding one (7.9; D-366, D-376); a variant-keyed one is a VariantMap (6.9)
+            return self.fresh_add((VariantMapVal if variant_keyed(out) else LentRecord)(out, lent))
         if n == "rangeExpr":
             raise FortisError("range outside a for")
         if n == "place":
@@ -2853,11 +3632,15 @@ class Interpreter:
         """The checked operation of an operator in the current region, or None outside one (6.4, X-345)."""
         if not self.regions or (tok.line, tok.col) not in self.regions[-1] or tok.text not in self.CHECKED:
             return None
-        if not isinstance(a, int) or not isinstance(b, int) or isinstance(a, bool) or isinstance(b, bool):
+        if isinstance(a, numeric.Dec) and isinstance(b, numeric.Dec) and tok.text in ("+", "-", "*", "/", "%"):
+            op = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "rem"}[tok.text]
+            r = intrinsics.ASSOC[("Decimal", op)](self, [a, b])
+        elif isinstance(a, int) and isinstance(b, int) and not isinstance(a, bool) and not isinstance(b, bool):
+            r = self.CHECKED[tok.text](self, [a, b])
+        else:
             return None
-        r = self.CHECKED[tok.text](self, [a, b])
         if isinstance(r, Failure):
-            raise RegionFailure(r)
+            raise RegionFailure(r, tok)
         return r
 
     def convert(self, kids, env):
@@ -3050,50 +3833,64 @@ class Interpreter:
         `convert from S(s)` binds the source to its parameter. An `owned` head owns the value and destroys it at
         the member's exit unless the body moved it (7.9). A `try` member gives its failure as the conversion's
         value; any other member's failure is the defect the checker refused (10.2)."""
+        if cv.derived_target in self.enums:
+            # an enum's text derivation matches a variant's name, with no body to run: no activation, as on the VM
+            info = self.enums[cv.derived_target]
+            fold = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+            for variant in info.variants:
+                if v.translate(fold) == variant.translate(fold):
+                    return EnumValue(info.name, variant)
+            return convert.failure("conversion.parse", {"text": v, "variants": ", ".join(info.variants)}, self.stack[-1] if self.stack else (self.test_label or "main"))
         if cv.derived_target:
-            if cv.derived_target in self.enums:
-                info = self.enums[cv.derived_target]
-                fold = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
-                for variant in info.variants:
-                    if v.translate(fold) == variant.translate(fold):
-                        return EnumValue(info.name, variant)
-                return convert.failure("conversion.parse", {"text": v, "variants": ", ".join(info.variants)}, self.stack[-1] if self.stack else (self.test_label or "main"))
-            cls = self.classes[cv.derived_target]
-            fields, temporaries = {}, []
-            defect = False
+            # a class's field-wise derivation is a generated `convert` member: its run is an activation of the task,
+            # with its field conversions inside it, as on the VM and natively (LR 10.8; X-1310, D-2037)
+            task = self.enter_activation()
             try:
-                for field, tnode in cls.field_types.items():
-                    value = deep_copy(v.fields[field])
-                    source_subst = dict(zip(v.cls.type_params, cv.derived_source_args))
-                    source_type = "".join(source_subst.get(t.text, t.text) for t in tokens(v.cls.field_types[field]))
-                    target_type = "".join(t.text for t in tokens(tnode))
-                    if source_type != target_type:
-                        temporaries.append(value)
-                        ref = type_ref(tnode)
-                        ts = direct_tokens(ref)
-                        target = ts[2].text if ts[0].kind == "LOWER" else ts[0].text
-                        source_ref = type_ref(v.cls.field_types[field])
-                        source_ts = direct_tokens(source_ref)
-                        source = source_ts[2].text if source_ts[0].kind == "LOWER" else source_ts[0].text
-                        source = source_subst.get(source, source)
-                        member = self.find_convert_member(value, target, source)
-                        if member is not None:
-                            value = self.call_convert(member, value)
-                        elif target in self.newtypes or source in self.newtypes:
-                            pass  # the checker proved a visible, total, trivial representation step (X-552)
-                        else:
-                            value = convert.convert(value, target, self.stack[-1] if self.stack else (self.test_label or "main"), Scalar, intrinsics.BytesVal)
-                    fields[field] = value
-                return Instance(cls, fields)
-            except DefectSignal:
-                defect = True
-                raise
+                return self.derived_convert(cv, v)
             finally:
-                if not defect:
-                    for temporary in reversed(temporaries):
-                        self.announce_drop(temporary)
-                        self.destroy(temporary)
+                self.leave_activation(task)
+        return self.member_convert(cv, v)
 
+    def derived_convert(self, cv: ConvertInfo, v):
+        """A class's derived conversion, field by field in the target's declaration order (6.13)."""
+        cls = self.classes[cv.derived_target]
+        fields, temporaries = {}, []
+        defect = False
+        try:
+            for field, tnode in cls.field_types.items():
+                value = deep_copy(v.fields[field])
+                source_subst = dict(zip(v.cls.type_params, cv.derived_source_args))
+                source_type = "".join(source_subst.get(t.text, t.text) for t in tokens(v.cls.field_types[field]))
+                target_type = "".join(t.text for t in tokens(tnode))
+                if source_type != target_type:
+                    temporaries.append(value)
+                    ref = type_ref(tnode)
+                    ts = direct_tokens(ref)
+                    target = ts[2].text if ts[0].kind == "LOWER" else ts[0].text
+                    source_ref = type_ref(v.cls.field_types[field])
+                    source_ts = direct_tokens(source_ref)
+                    source = source_ts[2].text if source_ts[0].kind == "LOWER" else source_ts[0].text
+                    source = source_subst.get(source, source)
+                    member = self.find_convert_member(value, target, source)
+                    if member is not None:
+                        value = self.call_convert(member, value)
+                    elif target in self.newtypes or source in self.newtypes:
+                        pass  # the checker proved a visible, total, trivial representation step (X-552)
+                    else:
+                        value = convert.convert(value, target, self.stack[-1] if self.stack else (self.test_label or "main"), Scalar, intrinsics.BytesVal)
+                fields[field] = value
+            return Instance(cls, fields)
+        except DefectSignal:
+            defect = True
+            raise
+        finally:
+            if not defect:
+                for temporary in reversed(temporaries):
+                    self.announce_drop(temporary)
+                    self.destroy(temporary)
+
+    def member_convert(self, cv: ConvertInfo, v):
+        """A declared `convert` member's run (6.13): an activation of its own."""
         if cv.legacy_head is not None:
             return self.call(cv.legacy_head, cv.body, [(None, v)], None)
         env = Env(self.globals)
@@ -3104,6 +3901,7 @@ class Interpreter:
         if cv.owned:
             self.release(v)                                 # the member becomes the value's owner (7.9)
         fname = f"convert:{cv.direction}:{cv.other}"
+        task = self.enter_activation()
         self.frames.append(None)
         self.stack.append(fname)
         outcome = "success"
@@ -3137,6 +3935,7 @@ class Interpreter:
                     self.announce_drop(cell.value)
                     cell.moved = True
                     self.destroy(cell.value)
+            self.leave_activation(task)
             self.stack.pop()
             self.frames.pop()
             self.returned_lent = lent
@@ -3154,21 +3953,14 @@ class Interpreter:
             eq = self.equal(a, b)
             return eq if op == "==" else not eq
         if op in ("<", "<=", ">", ">="):
-            if isinstance(a, (Instance, EnumValue)) and isinstance(b, (Instance, EnumValue)):
-                c = self.compare3(a, b)                                    # derived Comparable or its own compare (X-516)
-                return {"<": c < 0, "<=": c <= 0, ">": c > 0, ">=": c >= 0}[op]
-            if isinstance(a, intrinsics.TimestampVal) and isinstance(b, intrinsics.TimestampVal):
-                a, b = a.ns, b.ns
-            if isinstance(a, bool) or isinstance(b, bool) or type(a) is not type(b) or not isinstance(a, (int, str, float, numeric.F32, numeric.Dec, numeric.Dur)):
-                raise FortisError(f"`{op}` on non-comparable values")     # plug-in: typing (DEL-12)
-            if isinstance(a, numeric.Dec):
-                c = numeric.dec_cmp(a, b)
-                return {"<": c < 0, "<=": c <= 0, ">": c > 0, ">=": c >= 0}[op]
-            if isinstance(a, numeric.Dur):
-                a, b = a.ns, b.ns
-            if isinstance(a, numeric.F32):
+            if isinstance(a, numeric.F32) and isinstance(b, numeric.F32):
                 a, b = a.v, b.v
-            return {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[op]   # IEEE: every comparison with NaN is false
+            if isinstance(a, float) and isinstance(b, float):
+                return {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[op]   # IEEE: every comparison with NaN is false
+            # every other operand pair is the order `compare` gives, so `<` and a `compare` that a sorted container
+            # or a generic function calls agree for every type the checkers call Comparable (6.10; D-1670)
+            c = self.compare3(a, b)
+            return {"<": c < 0, "<=": c <= 0, ">": c > 0, ">=": c >= 0}[op]
         if isinstance(a, float) and isinstance(b, float) and op in ("+", "-", "*", "/"):
             return numeric.f64_op(op, a, b)
         if isinstance(a, numeric.F32) and isinstance(b, numeric.F32) and op in ("+", "-", "*", "/"):
@@ -3210,6 +4002,15 @@ class Interpreter:
         # two maps are equal when they hold as many entries and each key of one finds, by the containers' own lookup,
         # an equal value in the other; two sets when each item of one is in the other. Insertion order does not count
         # (6.7, X-851; D-946)
+        if isinstance(a, intrinsics.OrderedMapVal) and isinstance(b, intrinsics.OrderedMapVal):
+            # an ordered map's own lookup finds a key by `compare` (6.7; X-1174)
+            if len(a.entries) != len(b.entries):
+                return False
+            for k, x in a.entries.values():
+                _, slot = intrinsics.ordered_find(self, b, k)
+                if slot is None or not self.equal(x, b.entries[slot][1]):
+                    return False
+            return True
         if isinstance(a, intrinsics.MapVal) and isinstance(b, intrinsics.MapVal):
             if len(a.entries) != len(b.entries):
                 return False
@@ -3295,6 +4096,10 @@ class Interpreter:
             return 0
         if isinstance(a, bool) and isinstance(b, bool):
             return -1 if a < b else (1 if a > b else 0)          # False before True
+        if isinstance(a, bool) or isinstance(b, bool):
+            raise FortisError("`compare` on non-comparable values")
+        if isinstance(a, Scalar) and isinstance(b, Scalar):
+            a, b = a.text, b.text                                # by code point, as text is (6.6; D-1670)
         if isinstance(a, intrinsics.TimestampVal) and isinstance(b, intrinsics.TimestampVal):
             a, b = a.ns, b.ns
         if isinstance(a, numeric.Dur) and isinstance(b, numeric.Dur):
@@ -3323,10 +4128,13 @@ class Interpreter:
         if tok.kind == "INT":
             t = tok.text.replace("_", "")
             return int(t, 0) if t[:2].lower() in ("0x", "0b", "0o") else int(t)
-        if tok.kind == "STR":
-            return self.interpolate(tok, env)
-        if tok.kind == "RAW":
-            return tok.text[3:-3]
+        if tok.kind in ("STR", "RAW"):
+            value = self.interpolate(tok, env) if tok.kind == "STR" else tok.text[3:-3]
+            file = self.link.modules[env.module].file if self.link is not None and env.module in self.link.modules else self.file
+            if not self.lib_ctx and (os.path.abspath(file), tok.line, tok.col) in self.local_paths:
+                from interpreter import web_adapter
+                return web_adapter.instance(self, "LocalPath", {"value": value})
+            return value
         if tok.kind == "BYTES":
             return intrinsics.BytesVal(unescape_bytes(tok.text[2:-1]))     # `b"…"`: static ASCII bytes (3.5)
         if tok.kind == "KW":
@@ -3367,7 +4175,7 @@ class Interpreter:
         if tok.kind == "FLOAT":
             t = tok.text.replace("_", "")
             if t.endswith("f32"):
-                return numeric.F32.of(float(t[:-3]))
+                return numeric.F32.of_text(t[:-3])      # rounded once from the digits, as fortis-mir reads it (D-2133)
             return float(t)
         if tok.kind == "DUR":
             return self.numeric_call(numeric.Dur.parse, tok.text)
@@ -3405,7 +4213,13 @@ class Interpreter:
                         self.interp_cache[key] = check.elaborate_captures(self.rec.parse(Typer.hole_tokens(tok, hole, src), "expr"), self.file)
                     node = self.interp_cache[key]
                 hole += 1
-                out.append(self.show(self.eval(node, env)))
+                task = self.sched.current
+                task.holes += 1
+                try:
+                    self.allow_nesting(node, hole=task.holes)
+                    out.append(self.show(self.eval(node, env)))
+                finally:
+                    task.holes -= 1
                 i = j
             else:
                 out.append(c)
@@ -3473,6 +4287,19 @@ class Interpreter:
         root = ts[0].text
         if root == "self":
             v = self.read_binding(env, "self")
+            cell = env.cell("self")
+            if move and len(ts) == 1 and cell.owns:
+                # `move self` of an `owned self` hands the receiver on (`let me = move self`, `[move self]`): the
+                # method no longer owns it, and its exit destroys nothing (7.9; D-1604)
+                cell.moved = True
+        elif not self.has_binding(env, root) and self.resolve(root, env) in self.const_nodes:
+            # a module constant is a place no code changes: `move h` takes a copy of it, as `copy h` does (7.2, 9.3; X-1333)
+            v = self.const(self.resolve(root, env))
+            v = self.fresh_add(deep_copy(v)) if move else v
+        elif len(ts) > 2 and self.module_alias(root, env) is not None and not self.has_binding(env, root):
+            v = self.module_member(self.module_alias(root, env), ts[2].text)       # `copy boxes.h`, as `boxes.h` reads
+            v = self.fresh_add(deep_copy(v)) if move else v
+            ts = [ts[0]] + list(ts[3:])
         else:
             cell = env.cell(root)
             if cell.moved:
@@ -3492,6 +4319,14 @@ class Interpreter:
         if move and len(ts) > 1:
             raise FortisError("partial move (E-OWN-040)")
         return v
+
+    @staticmethod
+    def has_binding(env: Env, n: str) -> bool:
+        try:
+            env.cell(n)
+            return True
+        except FortisError:
+            return False
 
     def read_binding(self, env: Env, n: str):
         """A binding's value. Read through a binding that holds a loan, it is that loan (7.3; D-338)."""
@@ -3529,6 +4364,11 @@ class Interpreter:
         if isinstance(v, Instance):
             if fname in v.fields:
                 return v.fields[fname]
+            if fname in ("session", "csrf"):
+                from interpreter.http_host import REQUEST_CONTEXT
+                if v.cls is REQUEST_CONTEXT:
+                    owner = "Session" if fname == "session" else "CsrfToken"
+                    intrinsics._unavailable_seed("fortis.http.server", owner)()
             return BoundMember(v, fname)
         if isinstance(v, dict):
             return v[fname]
@@ -3566,7 +4406,9 @@ class Interpreter:
             return self.method_call(v, first, env)
         if isinstance(first, Token) and first.text == "(":
             al = next((c for c in kids if name(c) == "argList"), None)
-            return self.call_value(v, self.args(al, env) if al else [])
+            args = self.args(al, env) if al else []
+            self.call_site(k, env)
+            return self.call_value(v, args)
         if isinstance(first, Token) and first.text == "[":
             return self.index(v, self.eval(kids[1], env))
         raise FortisError("postfix")
@@ -3650,7 +4492,7 @@ class Interpreter:
         ts = direct_tokens(node)
         tname = next(t.text for t in ts if t.kind == "UPPER")
         ta = find(node, "typeArgs")
-        args = [self.type_desc(find(a, "type"), tenv, depth + 1) if find(a, "type") is not None else ("n", int(tokens(a)[0].text))
+        args = [self.type_desc(find(a, "type"), tenv, depth + 1) if find(a, "type") is not None else ("n", self.literal(tokens(a)[0], self.globals))
                 for a in children(ta) if name(a) == "typeArg"] if ta is not None else []
         ref = own_refinement(node)                      # the type's own: `List[Int<0..9>]` is not length-refined
         if tname in tenv:
@@ -3668,12 +4510,15 @@ class Interpreter:
             if ref is not None:
                 lo, hi = self.range_bounds(ref, self.globals)
             return ("string", lo, hi)
-        if tname in ("List", "ListView", "Set", "Map"):
-            d = ("list", args[0]) if tname in ("List", "ListView") else ("set", args[0]) if tname == "Set" else ("map", args[0], args[1])
+        if tname in ("List", "ListView", "Set", "Map", "OrderedMap"):
+            d = (("list", args[0]) if tname in ("List", "ListView") else ("set", args[0]) if tname == "Set"
+                 else ("ordered_map", args[0], args[1]) if tname == "OrderedMap" else ("map", args[0], args[1]))
             if ref is not None:                             # a length refinement (List[T]<length: 0..100>) checks the count
                 lo, hi = self.range_bounds(ref, self.globals)
                 return ("sized", d, lo, hi)
             return d
+        if tname == "FixedList": return ("fixedlist", args[0], args[1][1])
+        if tname == "FixedMap": return ("fixedmap", args[0], args[1], args[2][1])
         if tname == "Array": return ("array", args[0], args[1][1])
         if tname in self.newtypes:
             rep = self.type_desc(self.newtype_repr[tname], tenv, depth + 1)
@@ -3693,9 +4538,107 @@ class Interpreter:
         node = cls.fields.get(field_name)
         return None if node is None else self.eval(node, self.globals)
 
+    def config_schema(self, cls: ClassInfo) -> List[Dict[str, Any]]:
+        """The loader's schema of a configuration class (Platform 10.1, X-905; interpreter/config.py), in declaration
+        order, each section carrying its class for `config_value`."""
+        out = []
+        for f, tnode in cls.field_types.items():
+            kids = children(tnode)
+            optional = any(isinstance(k, Token) and k.text == "?" for k in kids)
+            tr = find(tnode, "typeRef")
+            tname = next(t.text for t in direct_tokens(tr) if t.kind == "UPPER")
+            ref = own_refinement(tr)
+            init = cls.fields.get(f)
+            # an optional field initialised `null` holds no text: to the loader it has no initialiser (X-953)
+            given = init is not None and not (optional and [t.text for t in tokens(init)] == ["null"])
+            row = {"name": f, "optional": optional, "default": given, "lo": None, "hi": None}
+            if tname in self.INT_RANGES:
+                lo, hi = self.INT_RANGES[tname]
+                if ref is not None:
+                    rlo, rhi = self.range_bounds(ref, self.globals)
+                    lo, hi = max(lo, rlo) if rlo is not None else lo, min(hi, rhi) if rhi is not None else hi
+                row.update(type="int", lo=lo, hi=hi)
+            elif tname == "Bool":
+                row["type"] = "bool"
+            elif tname == "String":
+                if ref is not None:
+                    row["lo"], row["hi"] = self.range_bounds(ref, self.globals)
+                row["type"] = "string"
+            elif tname == "Secret":
+                row["type"] = "secret"
+            else:
+                sub = self.classes[tname]
+                row.update(type="section", cls=sub, fields=self.config_schema(sub))
+            out.append(row)
+        return out
+
+    def config_value(self, cls: ClassInfo, schema: List[Dict[str, Any]], tree: Dict[str, Any]) -> Instance:
+        """The configuration value from the loader's tree: a set leaf converted, an unset one its initialiser or null,
+        a section the loader did not visit its initialiser (Platform 10.1, X-905)."""
+        values = {}
+        for row in schema:
+            f = row["name"]
+            if row["type"] == "section" and f in tree:
+                values[f] = self.config_value(row["cls"], row["fields"], tree[f])
+            elif f in tree:
+                values[f] = intrinsics.SecretVal(tree[f]) if row["type"] == "secret" else tree[f]
+            elif row["default"]:
+                values[f] = self.class_default(cls, f)
+            else:
+                values[f] = None
+        return Instance(cls, values)
+
+    def config_load(self, environment, files, args):
+        """`Config.load(environment, files, args)` (Platform 10.1, X-905): the annotated binding's class, loaded by
+        interpreter/config.py from the layers this run's capabilities reach."""
+        import os as _os
+        from interpreter import config
+        from interpreter.test_capabilities import TestCapability
+        tr = find(self.config_targets[-1], "typeRef")
+        cls = self.classes[next(t.text for t in direct_tokens(tr) if t.kind == "UPPER")]
+        schema = self.config_schema(cls)
+        env = {} if isinstance(environment, TestCapability) else dict(_os.environ)
+        stage = env.get("FORTIS_STAGE", "development")
+        texts, world = {}, False
+        for path in ("config/base.yaml", f"config/{stage}.yaml" if config.STAGE.fullmatch(stage) else None, ".env"):
+            if path is None or files.state.get("root") is None:
+                continue
+            full, err = intrinsics._fs_resolve(files, intrinsics.PathVal(path))
+            if err is not None:
+                continue
+            fd, err = intrinsics._fs_handle(files, intrinsics.PathVal(path), write=False)   # no link followed (D-1305)
+            if err is not None:
+                continue
+            with open(fd, "rb") as layer:
+                data = layer.read()
+            try:
+                texts[path] = data.decode("utf-8")
+            except UnicodeDecodeError:
+                texts[path] = None
+            if path == ".env" and _os.name == "posix":
+                world = config.world_readable(full, files.state["root"])
+        got = config.load({"fields": schema}, {"environment": env, "files": texts, "dotenv_world_readable": world,
+                                               "args": list(args.items)})
+        if "failure" in got:
+            f = got["failure"]
+            return intrinsics.fail(f["code"], key=f["key"], source=f["source"], reason=f["reason"])   # as every intrinsic's failure
+        value = self.config_value(cls, schema, got["value"])
+        try:
+            config.initialised(schema, got["value"], value, [])
+        except config.Fail as e:
+            f = e.failure
+            return intrinsics.fail(f["code"], key=f["key"], source=f["source"], reason=f["reason"])
+        return value
+
+    def json_mixin(self, cls, mixin: str) -> bool:
+        """The class applies `fortis.codec.json`'s mixin: the checker resolved the name, and no program mixin has it."""
+        return mixin in getattr(cls, "mixins", []) and mixin not in self.mixin_methods
+
     def decode(self, which: str, tr, data):
         d = self.type_desc(tr)
         try:
+            if which == "fromJson":
+                return jsonwire.from_json(d, data, self)
             if which == "fromText":
                 return codec.from_text(d, data, self)
             return codec.from_bytes(d, data.data if isinstance(data, intrinsics.BytesVal) else data, self)
@@ -3704,6 +4647,10 @@ class Interpreter:
 
     def library_name(self, module: str, n: str):
         """A module-level name of a core library module: a Fortis body, an intrinsic, or an import of it."""
+        if module == "numeric.math" and n in intrinsics.FUNCS:
+            return BoundMember(TypeRefVal(n), n)
+        if module == "data" and f"fortis.data.{n}" in intrinsics.FUNCS:
+            return BoundMember(TypeRefVal(f"fortis.data.{n}"), f"fortis.data.{n}")
         entry = self.lib.get(module)
         if entry is None:
             return None
@@ -3730,6 +4677,10 @@ class Interpreter:
                 return mod, hb
         return None
 
+    def call_site(self, node, env):
+        file = self.module_files.get(env.module, self.file)
+        self.intrinsic_at = f"{file}:{tokens(node)[0].line}"
+
     def call_value(self, v, args):
         if isinstance(v, BoundMember):
             if v.via is not None:
@@ -3750,16 +4701,20 @@ class Interpreter:
             for i, (pn, (_, av)) in enumerate(zip(v.params, args)):
                 env.declare(pn, self.expected(av, v.ptypes[i] if i < len(v.ptypes) else None), owns=pn in v.owned_params)
             if v.is_async:
-                # an async lambda's call binds its arguments and returns a Future; its body runs when polled (12.3)
+                # an async lambda's call binds its arguments and returns a Future; its body runs when polled (12.3).
+                # The call takes its step here, where the future is made, as an async function's does (D-989)
+                self.step(v.body)
                 fut = FutureVal("lambda", None, None, None, False)
                 fut.closure = Closure(params=[], body=v.body, env=env, kind=v.kind, is_async=False,
-                                      owned_params=v.owned_params, label=v.label, is_try=v.is_try)
+                                      owned_params=v.owned_params, label=v.label, is_try=v.is_try, stepped=True)
                 return fut
             body = v.body
-            self.step(body)
+            if not v.stepped:
+                self.step(body)
             blk = find(body, "block") if name(children(body)[0]) == "block" else None
             defect = False
             in_test, self.in_test_body = self.in_test_body, False  # a lambda's body is not the test's (14)
+            task = self.enter_activation()
             self.writers.append((v.label, len(self.stack)))        # a log record in the body names the lambda (13; D-323)
             self.stack.append(v.label)
             try:
@@ -3790,6 +4745,7 @@ class Interpreter:
                                 cell.moved = True
                                 self.destroy(cell.value)
                 finally:
+                    self.leave_activation(task)
                     self.stack.pop()
                     self.writers.pop()
         # a payload-free variant used as its constructor (`let f: fn() Coin = Coin.Penny`) is the value itself;
@@ -3803,7 +4759,11 @@ class Interpreter:
             return None
         mname = tokens(find(mc, "memberName"))[0].text
         al = find(mc, "argList")
+        launching = isinstance(v, ScopeVal) and mname in LAUNCHES and bool(self.temps)
+        before = set(self.temps[-1]) if launching else None
         args = self.args(al, env) if al else []
+        if launching:
+            return self.launch_call(v, mname, args, before)
         fields = v.fields if isinstance(v, Instance) else v if isinstance(v, dict) else {}
         if mname in fields:
             return self.call_value(self.through(v, fields[mname]), args)
@@ -3832,6 +4792,7 @@ class Interpreter:
                     target = self.link.modules[env.module].scope.get(target, target)
                 member = self.find_convert_member(v, target)
                 return self.call_convert(member, v) if member is not None else convert.convert(v, target, self.stack[-1] if self.stack else (self.test_label or "main"), Scalar, intrinsics.BytesVal)
+        self.call_site(mc, env)
         return self.invoke_method(v, mname, args)
 
     def receiver_method(self, env, tok):
@@ -3853,14 +4814,51 @@ class Interpreter:
     def negate(self, v):
         if isinstance(v, numeric.Dec): return numeric.Dec(not v.neg and v.coeff != 0, v.coeff, v.scale)
         if isinstance(v, numeric.F32): return numeric.F32.of(-v.v)
-        if isinstance(v, numeric.Dur): return self.numeric_call(numeric.Dur.make, -v.ns)
+        if isinstance(v, numeric.Dur):
+            # unary `-` is total, so negating the minimum count is a defect, as the unit constructors' overflow is,
+            # never a failure kept as the duration (10.8; D-1687)
+            if -v.ns > numeric.INT64_MAX:
+                from interpreter.executor import DefectSignal
+                raise DefectSignal("numeric.overflow")
+            return numeric.Dur(-v.ns)
         if isinstance(v, bool) or not isinstance(v, (int, float)): raise FortisError("unary minus on a non-numeric value")
         return -v
 
+    def launch_call(self, scope, mname, args, before):
+        """`scope.launch(f(...))` and the pool variants: a directly launched call's task owns the temporaries that
+        are its call's arguments or receiver, so they live until its body has run, not to the end of the launch
+        statement (12.3, 7.9, X-251; D-150.3). A temporary made inside an argument and not passed itself (`f(make().n)`)
+        still ends with the statement. Launched work that is a closure owns only the closure (X-250)."""
+        work = args[0][1] if args else None
+        task = self.invoke_method(scope, mname, args)
+        if isinstance(work, FutureVal) and work.head is not None and self.temps:
+            temps = self.temps[-1]
+            bound = {id(cell.value) for cell in work.env.vars.values()}
+            made = [x for k, x in temps.items() if k not in before and k in bound]
+            for x in made:
+                temps.pop(id(x), None)
+            work.temporaries = made
+        return task
+
+    def destroy_launch_temporaries(self, fut: FutureVal):
+        """The temporaries a launched call made, newest first (7.9; D-150.3)."""
+        made, fut.temporaries = fut.temporaries, []
+        for x in reversed(made):
+            self.destroy(x)
+
     def invoke_method(self, v, mname, args):
+        if isinstance(v, TypeRefVal) and v.web_schema is not None and mname == "blank":
+            from interpreter import web, web_adapter
+            return web_adapter.instance(self, "Shown", {"state": web.blank(v.web_schema)})
         if isinstance(v, ModuleRef):
             return self.call_value(self.module_member(v, mname), args)
         pos = [a for _, a in args]
+        if isinstance(v, Instance) and getattr(v.cls, "request_logger", False) and mname in ("info", "warn", "error"):
+            from interpreter.http_host import logger_record
+            logger_record(self, v, mname, args)                 # a request's Logger (R11; X-902)
+            return None
+        if mname == "toJson" and isinstance(v, Instance) and self.json_mixin(v.cls, "JsonSerialised"):
+            return jsonwire.to_json(v)                  # the JSON format's method (6.10, Platform 4.5; X-903)
         if mname in ("toText", "toBytes"):
             # the canonical pair (6.10), never overridable
             return codec.to_text(v) if mname == "toText" else intrinsics.BytesVal(codec.to_bytes(v, self))
@@ -3872,6 +4870,7 @@ class Interpreter:
                     return self.call_library(lm[0], lm[1][0], lm[1][1], args, v)   # a Fortis body of the core (DEL-26)
             fn = intrinsics.lookup_method(v, mname)
             if fn is not None and tn != "Scope":
+                pos = by_declaration((tn,) + intrinsics.ALIASES.get(tn, ()), mname, args)
                 return self.intrinsic_ownership(tn, mname, pos, fn(self, v, pos))
         if isinstance(v, SharedVal):
             return self.invoke_method(v.box.value, mname, args)          # reading through a Shared is a read loan (7.8)
@@ -3891,7 +4890,6 @@ class Interpreter:
                 if t in v.tasks:
                     v.tasks.remove(t)
                 self.sched.detach(t)
-                self.trace.append(f"detach {t.name}")
                 return VOID
         if isinstance(v, TypeRefVal):
             # a core member kept as a value (`clock.Duration.seconds`, `money.Currency.GBP`) stays the core
@@ -3910,6 +4908,7 @@ class Interpreter:
                 head, body = v.cls.methods[mname]
                 if body is None and (v.cls.name, mname) in intrinsics.METHODS:
                     # a trusted method of a library class written in Fortis (`Deque.iterate`): the registry runs it
+                    pos = by_declaration((v.cls.name,), mname, args)
                     return self.intrinsic_ownership(v.cls.name, mname, pos, intrinsics.METHODS[(v.cls.name, mname)](self, v, pos))
                 return self.call(head, body, args, v)
             if v.cls.name == "Capabilities":
@@ -3976,6 +4975,7 @@ class Interpreter:
         else:
             tname = trs[0].text
             type_tok_text = tname
+        via_core = getattr(trs[0], "_html_origin", None) or via_core
         member = None
         idx = 1
         if idx < len(kids) and isinstance(kids[idx], Token) and kids[idx].text == ".":
@@ -3998,6 +4998,23 @@ class Interpreter:
             return TypeRefVal(type_tok_text, bounds, array_size=array_size)
         if member in ("fromText", "fromBytes") and called:
             return self.decode(member, tr, args[0][1])              # the canonical decoders (6.10)
+        if member == "fromJson" and called and type_tok_text in self.classes and self.json_mixin(self.classes[type_tok_text], "JsonDeserialised"):
+            return self.decode(member, tr, args[0][1])              # the JSON format's decoder (6.10, Platform 4.5; X-903)
+        if type_tok_text == "Shown" and member == "blank" and (via_core == "fortis.web.forms" or self.classes.get("Shown") is self.web_classes["Shown"]):
+            from interpreter import web, web_adapter
+            desc = web_adapter.form_desc(self, tr)
+            if called:
+                return web_adapter.instance(self, "Shown", {"state": web.blank(desc[2])})
+            receiver = TypeRefVal("Shown", core=True)
+            receiver.web_schema = desc[2]
+            return BoundMember(receiver, "blank")
+        if via_core == "fortis.http.server" and type_tok_text in self.http_policy_classes and called:
+            if member is None: return self.construct(self.http_policy_classes[type_tok_text], args)
+            if member == "default": return self.derived_default(self.http_policy_classes[type_tok_text])
+        if via_core is not None and member is None and called:
+            kit_class = intrinsics.KIT_CLASSES.get((via_core, type_tok_text))
+            if kit_class is not None:
+                return self.construct(kit_class, args)
         # a program method must not shadow a core intrinsic reached through the alias (D-142)
         if via_core is not None and member is not None and (
                 intrinsics.ASSOC.get((type_tok_text, member)) is not None or self.library_method(type_tok_text, member) is not None):
@@ -4080,12 +5097,16 @@ class Interpreter:
             raise FortisError(f"{en.name} has no variant or associated function `{member}`")
         if type_tok_text in self.errors:
             e = self.errors[type_tok_text]
-            payload = {}
+            given = {}
             named = {k: v for k, v in args if k is not None}
             for i, (k, v) in enumerate(args):
                 if k is None and i < len(e.payload):
-                    payload[e.payload[i]] = v
-            payload.update(named)
+                    given[e.payload[i]] = v
+            given.update(named)
+            # the payload holds its fields in the order the error declares them, however the call orders its
+            # arguments, so its text form is the same wherever it is made, as on the VM (LR 10.3; X-1227, D-1755)
+            payload = {k: given[k] for k in e.payload if k in given}
+            payload.update((k, v) for k, v in given.items() if k not in payload)
             return Failure(e.code, payload, origin=self.stack[-1] if self.stack else (self.test_label or "main"), message=e.message or "", identity=e.identity)
         if member is None and self.declares_variant(type_tok_text):
             return self.unprefixed_variant(type_tok_text, args if called else [])
@@ -4119,8 +5140,8 @@ class Interpreter:
         owners = [en for en in self.enums.values() if vname in en.variants]
         if len(owners) == 1:
             return self.variant(owners[0], vname, args)
-        fieldnames = owners[0].variants[vname]
-        ev = EnumValue("", vname, {k if k is not None else fieldnames[i]: v for i, (k, v) in enumerate(args)})
+        # Positional payloads belong to the expected enum, not whichever declaration was loaded first.
+        ev = EnumValue("", vname, {k if k is not None else f"#{i}": v for i, (k, v) in enumerate(args)})
         for _, v in args:
             self.release(v)                                # the payload values move into the variant (7.9)
         return self.fresh_add(ev)
@@ -4170,7 +5191,10 @@ class Interpreter:
                 if isinstance(v, EnumValue) and v.variant in en.variants and v.enum in ("", en.name):
                     inner = {p: (a, tenv) for p, a in zip(en.type_params, targs)}
                     ptypes = dict(en.payload_types.get(v.variant, []))
-                    payload = {k: self.expected(x, ptypes.get(k), inner) for k, x in v.payload.items()}
+                    payload = {}
+                    for key, x in v.payload.items():
+                        k = en.variants[v.variant][int(key[1:])] if key.startswith("#") else key
+                        payload[k] = self.expected(x, ptypes.get(k), inner)
                     if v.enum == "" or any(payload[k] is not v.payload[k] for k in payload):
                         v = EnumValue(en.name, v.variant, payload)
                 return v
@@ -4318,6 +5342,11 @@ class Interpreter:
             return ""
         if tn == "Bytes":
             return intrinsics.BytesVal(b"")
+        if tn in ("FixedList", "FixedMap"):
+            # empty, at the capacity the field's type names: its last argument, an integer literal (6.7, X-1178; D-1653)
+            from interpreter.fixed import create
+            capacity = [a for a in children(find(tnode, "typeArgs")) if name(a) == "typeArg"][-1]
+            return create(self, [], self.literal(tokens(capacity)[0], self.globals), tn == "FixedMap")
         fn = intrinsics.ASSOC.get((tn, "default"))
         if fn is not None:
             return fn(self, [])
@@ -4391,11 +5420,21 @@ class Interpreter:
                 return self.call_library(lm[0], lm[1][0], lm[1][1], args, None)
             fn = intrinsics.ASSOC.get((tname, member))
             if fn is not None:
+                if tname in ("FixedList", "FixedMap") and member == "default":
+                    from interpreter.fixed import create
+                    return create(self, pos, array_size, tname == "FixedMap")
                 if (tname, member) == ("Array", "filled"):
                     return intrinsics.array_filled(self, pos, array_size)
+                pos = by_declaration((tname,), member, args)
                 return self.intrinsic_ownership(tname, member, pos, fn(self, pos))
         if tname in intrinsics.FUNCS and member in (None, tname):
+            pos = by_declaration((None,), tname.rsplit(".", 1)[-1], args)
             return self.intrinsic_ownership(tname, member, pos, intrinsics.FUNCS[tname](self, pos))
+        kit_class = intrinsics.KIT_CLASSES.get((self.imported.get(tname), tname))
+        if kit_class is not None and member is None:
+            for _, v in args:
+                self.release(v)                        # a kit class's fields, given by name, move into the value
+            return self.fresh_add(Instance(kit_class, {k: v for k, v in args}))
         if tname in self.imported and self.imported[tname] not in ("fortis.prelude", "fortis.text", "fortis.collections", "fortis.numeric", "fortis.time", "fortis.money", "fortis.host"):
             raise FortisError(f"kit not available: `{tname}` comes from {self.imported[tname]}, which this kernel does not implement")
         raise FortisError(f"`{tname}.{member}` is not implemented in the kernel")
@@ -4583,11 +5622,13 @@ class Interpreter:
                 rest = self.take_scrutinee_parts(v, aenv, fresh) if owning else None
                 terminated = False
                 given = None
+                has_given = False
                 given_lent = False
                 try:
                     self.run_block(body, aenv)
                 except GiveSignal as g:
                     given, given_lent = g.value, g.lent
+                    has_given = True
                 except ReturnSignal as r:
                     self.mark_given(aenv, r.value)   # the returned binding leaves with the return (7.9)
                     raise
@@ -4599,7 +5640,7 @@ class Interpreter:
                     raise
                 finally:
                     if not terminated:
-                        if given is not None:
+                        if has_given:
                             self.mark_given(aenv, given)
                         if owning:
                             self.drop_locals(aenv)   # an owning arm's bindings die at the end of the arm (7.9, 9.8)
@@ -4607,7 +5648,7 @@ class Interpreter:
                             self.release_wildcard_move(cell, aenv, any_binds, v)
                         elif rest is not None:
                             self.destroy(rest)       # an opened moved scrutinee: what no binding took drops after the arm (7.9)
-                if given is not None:
+                if has_given:
                     return self.lend(given) if given_lent else self.fresh_add(given)
                 return VOID                      # a statement-position arm block (the checker requires `give` in expression position)
             result = self.eval(body, aenv)
@@ -4661,6 +5702,17 @@ class Interpreter:
                 return True
             if t == "is":
                 kind = next(k.text for k in kids if isinstance(k, Token) and k.kind == "UPPER")
+                if isinstance(v, Instance):
+                    # DQ1 (X-889, X-894): a checked downcast out of `dynamic I` matches the value behind the interface
+                    # when it is an instance of that class
+                    if not self.is_class_named(v, kind, kids):
+                        return False
+                    pf = find(pat, "patternFields")
+                    if pf is not None and not self.match_fields(pf, v.fields, env):
+                        return False
+                    if "as" in [k.text for k in kids if isinstance(k, Token)]:
+                        env.declare(kids[-1].text, v)
+                    return True
                 if not isinstance(v, Failure) or kind not in self.errors or (self.errors[kind].code != v.code or self.errors[kind].identity != v.identity):
                     return False
                 pf = find(pat, "patternFields")
@@ -4728,6 +5780,11 @@ class Interpreter:
                     c.owns = False
         return True
 
+    def is_class_named(self, v, kind: str, kids) -> bool:
+        """Is instance `v` of the class an `is` pattern names (DQ1): the same declaration, not merely the same spelling."""
+        info = self.classes.get(kind)
+        return info is not None and (v.cls is info or (v.cls.name == info.name and v.cls.node is info.node))
+
     def match_fields(self, pf, payload: Dict[str, Any], env) -> bool:
         fields = [c for c in children(pf) if name(c) == "patternField"]
         keys = list(payload)
@@ -4754,7 +5811,7 @@ class Interpreter:
                 for i in range(0, len(ks), 2):
                     key = ks[i].text if isinstance(ks[i], Token) else tokens(ks[i])[0].text
                     out[key] = self.eval(ks[i + 1], env)
-                return out
+                return VariantMapVal(out, ()) if variant_keyed(out) else out     # a constant VariantMap (6.9; X-1173)
             if first.kind == "LOWER":
                 return self.literal(first, env)
         if name(first) == "literal":

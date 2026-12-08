@@ -146,6 +146,15 @@ pub fn map_types(prog: &mut Program, f: &mut dyn FnMut(&mut Type)) {
         t.cases.iter_mut().for_each(|(_, e)| expr(e, f));
         t.generators.iter_mut().for_each(|(_, t)| f(t));
     }
+    // the route table's parameter types and `auth:` rules (X-923)
+    if let Some(app) = &mut prog.http {
+        for r in &mut app.routes {
+            r.params.iter_mut().for_each(|p| f(&mut p.ty));
+            if let Some(a) = &mut r.auth {
+                expr(a, f);
+            }
+        }
+    }
 }
 
 fn block(b: &mut Block, f: &mut dyn FnMut(&mut Type)) {

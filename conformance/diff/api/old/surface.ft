@@ -1,0 +1,13 @@
+// Before: the module's API.
+export func kept(x: Int) Int => x
+
+export func retyped(x: Int) Int => x
+
+export func dropped(x: Int) Int => x
+
+export enum Colour {
+  Red
+  Green
+}
+
+export const limit: Int = 10

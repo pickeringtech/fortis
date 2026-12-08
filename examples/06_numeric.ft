@@ -11,9 +11,9 @@ recovers func main(console: Console) {
   }
   console.print("wrapping: ${Int.wrappingAdd(big, 1)}")
   console.print("saturating: ${Int.saturatingAdd(big, 1)}")
-  let price = Decimal.mul(19.99d, 3d) or recover 0d
+  let price = 19.99d * 3d or recover 0d
   console.print("price ${price}")
-  let third = Decimal.div(1d, 3d) catch e {
+  let third = 1d / 3d catch e {
     console.print("inexact division: ${e.code}")
     recover 0d
   }

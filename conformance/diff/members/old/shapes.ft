@@ -1,0 +1,13 @@
+// Before: a class's method, an interface's member and an implementation.
+import fortis.host { Console }
+
+export interface Shape {
+  func area(self) Int
+}
+
+export class Square implements Shape {
+  export side: Int
+  export func area(self) Int => self.side
+  export func show(self, console: Console) Void {
+  }
+}

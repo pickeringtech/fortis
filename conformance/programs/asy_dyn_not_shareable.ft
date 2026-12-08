@@ -1,0 +1,26 @@
+// reject: E-ASY-003 (at the marked line)
+// covers: LANG-12-05
+// DQ6 (X-889, X-894): a `dynamic I` whose interface does not require Shareable stays within its task: the class behind
+// it is unknown where it crosses.
+interface Getter {
+  pure func get(self) Int
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Shop {
+  rule: dynamic Getter
+}
+
+async func price(s: owned Shared[Shop]) Int {
+  scope pool {
+    let t = pool.launchBlocking(fn once[move s]() Int => s.rule.get())               // reject: E-ASY-003 — dynamic Getter is not Shareable
+    return await t
+  }
+}

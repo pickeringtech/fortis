@@ -1,0 +1,20 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+}
+async func sz(w: Word) Int => w.s.scalarCount()
+async func spawn(p: Word, supervisor: Supervisor) {
+  scope tasks {
+    let v = p.lent()
+    let job = tasks.launch(sz(v))
+    tasks.detach(move job, supervisor)
+  }
+}
+async func main(console: Console, supervisor: Supervisor) {
+  let w = Word(s: "abc")
+  await spawn(w, supervisor)
+  console.print("done")
+}

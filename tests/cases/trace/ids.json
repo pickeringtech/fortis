@@ -1,0 +1,110 @@
+[
+  {
+    "name": "two_parts",
+    "input": {
+      "word": "A-1"
+    },
+    "expect": {
+      "id": true
+    }
+  },
+  {
+    "name": "three_parts",
+    "input": {
+      "word": "SHOP-CHK-01"
+    },
+    "expect": {
+      "id": true
+    }
+  },
+  {
+    "name": "digits_after_first",
+    "input": {
+      "word": "A1-2B-C3"
+    },
+    "expect": {
+      "id": true
+    }
+  },
+  {
+    "name": "one_part",
+    "input": {
+      "word": "SHOP"
+    },
+    "expect": {
+      "id": false
+    }
+  },
+  {
+    "name": "lower_case",
+    "input": {
+      "word": "Shop-1"
+    },
+    "expect": {
+      "id": false
+    }
+  },
+  {
+    "name": "digit_first",
+    "input": {
+      "word": "1A-1"
+    },
+    "expect": {
+      "id": false
+    }
+  },
+  {
+    "name": "empty_part",
+    "input": {
+      "word": "A--1"
+    },
+    "expect": {
+      "id": false
+    }
+  },
+  {
+    "name": "trailing_hyphen",
+    "input": {
+      "word": "A-1-"
+    },
+    "expect": {
+      "id": false
+    }
+  },
+  {
+    "name": "underscore",
+    "input": {
+      "word": "A_B-1"
+    },
+    "expect": {
+      "id": false
+    }
+  },
+  {
+    "name": "trailing_dot",
+    "input": {
+      "word": "A-1."
+    },
+    "expect": {
+      "id": false
+    }
+  },
+  {
+    "name": "empty",
+    "input": {
+      "word": ""
+    },
+    "expect": {
+      "id": false
+    }
+  },
+  {
+    "name": "non_ascii",
+    "input": {
+      "word": "Ä-1"
+    },
+    "expect": {
+      "id": false
+    }
+  }
+]

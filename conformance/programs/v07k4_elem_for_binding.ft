@@ -1,0 +1,21 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+// D-1593: an element of a `for` binding over a borrowed list borrows the list.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+async func main(console: Console, supervisor: Supervisor) {
+  let pairs = List.of((Word(s: "a"), 1), (Word(s: "bc"), 2))
+  scope tasks {
+    for p in pairs {
+      tasks.detach(tasks.launch(p.0.size()), supervisor)
+    }
+  }
+  console.print("done")
+}

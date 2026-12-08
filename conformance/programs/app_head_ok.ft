@@ -1,0 +1,43 @@
+// accept
+// covers: PLAT-02-07
+// The `application` head (Platform 2.3; v0.3 R2, X-895): the state's type, whose methods are routes and readiness
+// checks, a function route, and the shutdown deadline. `main` stays the entry, takes its capabilities and starts the
+// host with the call the head elaborates to, passing the state's value, the clock and the port.
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, get, post }
+
+export class Tally {
+  hits: Mutex[Int]
+  limit: Int<1..1000> = 100
+
+  export func create() Tally => Tally(hits: Mutex.create(0))
+
+  @post("/hits")
+  export PublicApi try func hit(self) Int {
+    let guard = self.hits.lockBlocking() or fail
+    let next = guard.get() + 1 or fail
+    guard.set(next)
+    return next
+  }
+
+  export func loaded(self) Bool => true
+
+  export try func underLimit(self) Bool {
+    let guard = self.hits.lockBlocking() or fail
+    return guard.get() < self.limit
+  }
+}
+
+@get("/about")
+export PublicApi func about() String => "tally 1.0"
+
+export application Counter {
+  state: Tally
+  routes: [Tally.hit, about]
+  readiness: [Tally.loaded, Tally.underLimit]
+  shutdownDeadline: 20s
+}
+
+try func main(network: Network, clock: Clock) {
+  Counter.run(network, clock, port: 8081, state: Tally.create()) or fail
+}

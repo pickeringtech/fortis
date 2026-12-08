@@ -1,0 +1,6 @@
+// reject: E-HTTP-003 (at the marked line)
+// covers: PLAT-04-09
+// Platform 4.1: a path parameter's type comes from the path-type domain, so conflicts stay decidable.
+import fortis.http.server { PublicApi, get }
+@get("/scores/{score}")   // reject: E-HTTP-003 — Float is outside the path-type domain
+export PublicApi func score(score: Float) Int => 1

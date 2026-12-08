@@ -35,18 +35,26 @@ Start with the tour, then read in order; each chapter follows one section of the
 | [Tests](14-tests.md) | 14 |
 | [The core runtime](15-runtime.md) | 15 |
 | [Kits and declaration heads](16-kits.md) | 16 |
-| [Embedded languages](embedded-languages.md): what 1.0 has, and what a later edition plans | 3, 16 |
+| [Embedded languages](embedded-languages.md): fenced blocks and checked HTML | 3, 16 |
 | [Keywords](appendix-a-keywords.md), [closed decisions](appendix-b-decisions.md), [lowering to Rust](appendix-c-lowering.md), [rule index](appendix-d-rules.md) | A, B, C, D |
 
 Further reading:
 
 - [Model a domain](worked-example.md): the v0.1 coffee shop, from checked types to a receipt and tests.
+- [Build a web service](web-service.md): the v0.3 orders service, from its configuration and secrets to its
+  endpoints, authentication, logs, metrics and tests over loopback.
+- [Keep a service's data](data.md): v0.3.1's SQLite models, connection calls and transactions.
+- [Build web apps](web-apps.md): the v0.4 shop, checked HTML, forms, password login, cookie sessions, CSRF and migrations.
+- [Run in production](production.md): the v0.5 shop, OTLP traces, metrics, readiness, request limits and proxies.
+- [Work at scale](scale.md): the v0.9 checkout, reviewing a change by its guarantees, tracing a feature to its
+  spec, and the checker in your editor and your agent's tools.
 - [Worked examples](worked-examples.md): larger programs, each explained line by line.
 - Notes for readers coming from [Rust](from-rust.md), [TypeScript](from-typescript.md) and [Python](from-python.md).
 - The [glossary](glossary.md): kit, package, head, binding, verifier and the other terms.
-- [Known limitations of v0.2.0](known-limitations.md): what this release refuses or does not yet do, and the workaround for each.
-- The [core library](library.md): every operation of the standard modules, with its signature, effects and contract, generated
-  from the library's declarations.
+- [Known limitations of v0.9.0](known-limitations.md): the current generated inventory; the
+  [v0.9.0 notes](../releases/v0.9.0.md) record the scope and the release check.
+- The [core library](library.md): every operation of the standard modules and of the kits that ship with the
+  toolchain, with its signature, effects and contract, generated from the library's declarations.
 
 ## How the examples are checked
 

@@ -1,0 +1,2 @@
+// implements NOTE-1
+export func note() String => "n"

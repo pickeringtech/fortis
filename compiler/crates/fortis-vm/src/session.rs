@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 
+use fortis_diag::paths::shown;
 use fortis_diag::Json;
 use fortis_mir::model::{Mode, Program};
 use fortis_types::types::Type;
@@ -171,7 +172,25 @@ fn type_name(t: &Type) -> Option<&str> {
 }
 
 fn rss_kb() -> i64 {
-    std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| s.split_whitespace().nth(1).and_then(|p| p.parse::<i64>().ok())).map(|p| p * 4).unwrap_or(0)
+    std::fs::read_to_string("/proc/self/status").ok().and_then(|s| rss_from_status(&s)).unwrap_or(0)
+}
+
+fn rss_from_status(status: &str) -> Option<i64> {
+    let fields: Vec<_> = status.lines().find(|line| line.starts_with("VmRSS:"))?.split_whitespace().collect();
+    if fields.len() != 3 || fields[2] != "kB" { return None; }
+    fields[1].parse::<i64>().ok().filter(|n| *n >= 0)
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+    #[test]
+    fn rss_is_already_kib_and_does_not_assume_four_kib_pages() {
+        assert_eq!(rss_from_status("Name: fortisc\nVmRSS:\t64000 kB\n"), Some(64000));
+        for s in ["", "VmRSS: bad kB", "VmRSS: -1 kB", "VmRSS: 42 pages"] {
+            assert_eq!(rss_from_status(s), None);
+        }
+    }
 }
 
 impl<'c> Session<'c> {
@@ -1068,10 +1087,12 @@ impl<'c> Session<'c> {
             ],
         );
         let tasks = self.sched.lock().tasks.len();
+        let rss = rss_kb();
         self.metrics.push(
             Json::obj([
                 ("op", Json::Int(op as i64)),
-                ("rss_kb", Json::Int(rss_kb())),
+                ("rss_kb", Json::Int(rss)),
+                ("rss_available", Json::Bool(rss > 0)),
                 ("objects", Json::Int(objects as i64)),
                 ("threads", Json::Int(crate::executor::THREADS_LIVE.load(Ordering::SeqCst) as i64)),
                 ("task_records", Json::Int(tasks as i64)),
@@ -1183,7 +1204,7 @@ fn recipe_problem(g: &Generation, factory: &str, args: &[(String, Json)]) -> Opt
 pub fn run_script<'c>(compile: Compile<'c>, script: &Path, sink: &'c mut (dyn std::io::Write + Send), frames: Option<&'c mut (dyn std::io::Write + Send)>) -> Result<Vec<String>, String> {
     let _output_drain = fortis_runtime::output::Drain;
     let _ = fortis_runtime::telemetry::mode();
-    let text = std::fs::read_to_string(script).map_err(|e| format!("{}: {e}", script.display()))?;
+    let text = std::fs::read_to_string(script).map_err(|e| format!("{}: {e}", shown(&script)))?;
     let ops = match Json::parse(&text)? {
         Json::Arr(xs) => xs,
         _ => return Err("a session script is a JSON array of operations".into()),

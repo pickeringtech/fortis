@@ -1,0 +1,19 @@
+// execute: 1|0
+// reports: log:level=info,message=viewed,items=[7],name=Ada|log:level=info,message=viewed,items=[],name=
+// requires: runtime
+// covers: LANG-13-04
+// Q8 (X-889): a view is a log field like the value it views: a `ListView[Int]` field is written as the list's
+// canonical text and a `StringView` field as its own text.
+import fortis.host { Console }
+
+func describe(items: ListView[Int], name: StringView) Int {
+  log.info("viewed", items: items, name: name)
+  return items.count()
+}
+
+func main(console: Console) {
+  let one = List.of(7)
+  let none: List[Int] = List.of()
+  console.print("${describe(one, "Ada")}")
+  console.print("${describe(none, "")}")
+}

@@ -1,0 +1,31 @@
+// execute: compare L E G|equals true false|match less|max 1.50 eq true
+// requires: runtime
+// covers: LANG-06-10
+// 6.10 (D-1881): a core type's `compare` and `equals` are ordinary methods on every backend, `Decimal`'s included:
+// called directly, matched on, and passed as a function, never treated as a fallible `Decimal` operation.
+import fortis.host { Console }
+
+func letter(x: Ordering) String => match x {
+  Less => "L"
+  Equal => "E"
+  Greater => "G"
+}
+
+func main(console: Console) {
+  let a = 1.5d
+  let b = 2d
+  console.print("compare ${letter(a.compare(b))} ${letter(1.0d.compare(1.00d))} ${letter(b.compare(a))}")
+  console.print("equals ${a.equals(1.50d)} ${a.equals(b)}")
+  let word = match a.compare(b) {
+    Less => "less"
+    Equal => "equal"
+    Greater => "greater"
+  }
+  console.print("match ${word}")
+  let pick = match a.compare(1.50d) {
+    Less => 0d
+    Equal => 1.50d
+    Greater => 0d
+  }
+  console.print("max ${pick} eq ${pick.equals(a)}")
+}

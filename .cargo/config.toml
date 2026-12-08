@@ -1,0 +1,9 @@
+# Every Cargo build in this repository takes crates.io's crates from compiler/vendor: the HTTP stack (Tokio, hyper and
+# rustls on ring; v0.3 R14) and SQLite 3.54.1 (rusqlite 0.41.1 over libsqlite3-sys 0.39.1; v0.3.1 R1).
+# fortis-runtime gates these under its `http` and `data` features. No build reaches the network, and a crate that is not vendored does not resolve. conformance/tools/vendor_tree.py checks the
+# tree against the published checksums and says how to update it.
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "compiler/vendor"

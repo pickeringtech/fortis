@@ -26,6 +26,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -36,8 +37,10 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 from cite_check import SPECS, CITE, doc_pages, present_specs, spec_sections  # noqa: E402
 import planning  # noqa: E402
+from extract import closing_fence  # noqa: E402
+import hostcmd  # noqa: E402
 
-FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
+FORTISC = hostcmd.executable(os.path.join(ROOT, "compiler", "target", "release", "fortisc"))   # fortisc.exe on Windows
 ASSETS = os.path.join(ROOT, "docs", "site")
 SPEC_PAGES = ["docs/Fortis_Specification.md", "docs/Fortis_Language_Reference.md", "docs/Fortis_Platform_Specification.md",
               planning.PROGRAMME]
@@ -69,7 +72,7 @@ def strip_comments(text):
     for l in text.split("\n"):
         s = l.strip()
         if fence:
-            if s == fence:
+            if closing_fence(s, fence):
                 fence = None
             out.append(l)
             continue
@@ -175,7 +178,7 @@ class Page:
             if fm:
                 tick, lang = fm.group(2), fm.group(3)
                 j = i + 1
-                while j < n and lines[j].strip() != tick:
+                while j < n and not closing_fence(lines[j], tick):
                     j += 1
                 body = "\n".join(l[len(fm.group(1)):] if l.startswith(fm.group(1)) else l for l in lines[i + 1:j])
                 idx = len(self.code_blocks)
@@ -351,12 +354,13 @@ class Linker:
         path, _, anchor = target.partition("#")
         if not path:
             return f"#{anchor}"
-        full = os.path.normpath(os.path.join(os.path.dirname(page), path))
+        # a page and its link are `/` paths: posixpath keeps them so on every host, where they are keys (D-2200)
+        full = posixpath.normpath(posixpath.join(posixpath.dirname(page), path))
         if full.endswith(".md") and full in self.page_set:
             return self.rel(page, full[:-3] + ".html", anchor)
         if os.path.isdir(os.path.join(ROOT, full)):
             self.copies.add(full + "/")
-            return self.rel(page, os.path.join(full, "index.html"), anchor)
+            return self.rel(page, f"{full}/index.html", anchor)
         self.copies.add(full)
         return self.rel(page, full, anchor)
 
@@ -412,12 +416,13 @@ def highlight_all(blocks, work):
     paths = {}
     for key, text in blocks.items():
         p = os.path.join(work, f"{key}.ft")
-        open(p, "w", encoding="utf-8").write(text + "\n")
+        open(p, "w", encoding="utf-8", newline="").write(text + "\n")
         paths[os.path.abspath(p)] = key
     out = {}
     if not paths or not os.path.exists(FORTISC):
         return out
-    r = subprocess.run([FORTISC, "view", "--json"] + sorted(paths), capture_output=True, text=True, cwd=ROOT)
+    r = hostcmd.run_batches([FORTISC, "view", "--json"], sorted(paths), capture_output=True, text=True, encoding="utf-8", cwd=ROOT,
+                            timeout=600)   # in batches Windows' command line takes (D-2218)
     if r.returncode != 0:
         return out                     # nothing is highlighted; the check then fails on the count
     lines, texts = {}, {}
@@ -457,7 +462,7 @@ def order(index_page, members):
     text = open(os.path.join(ROOT, index_page), encoding="utf-8").read()
     seen = [index_page]
     for t in re.findall(r"\]\(([^)#\s]+\.md)", text):
-        p = os.path.normpath(os.path.join(os.path.dirname(index_page), t))
+        p = posixpath.normpath(posixpath.join(posixpath.dirname(index_page), t))
         if p in members and p not in seen:
             seen.append(p)
     return seen + sorted(p for p in members if p not in seen)
@@ -502,7 +507,7 @@ def render_site(out_dir):
             if lang == "fortis":
                 fortis_blocks[f"{slugify(page)}-{idx}"] = code
     hl = highlight_all(fortis_blocks, os.path.join(ROOT, "build", "site-work"))
-    commit = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    commit = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout.strip()
     if os.path.isdir(out_dir):
         shutil.rmtree(out_dir)
     os.makedirs(out_dir)
@@ -531,7 +536,7 @@ def render_site(out_dir):
         html_page = template(page, mode, title_of(page), body, nav, linker, counterpart, commit)
         dest = os.path.join(out_dir, page[:-3] + ".html")
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        open(dest, "w", encoding="utf-8").write(html_page)
+        open(dest, "w", encoding="utf-8", newline="").write(html_page)
         # the search index: one entry per section
         sections = re.split(r'(?=<h[1-3] id=")', body)
         for sec in sections:
@@ -547,8 +552,8 @@ def render_site(out_dir):
     # assets, the landing page, the index and the linked repository files
     for f in ("style.css", "site.js"):
         shutil.copy(os.path.join(ASSETS, f), os.path.join(out_dir, f))
-    open(os.path.join(out_dir, "search.js"), "w", encoding="utf-8").write("window.FORTIS_SEARCH = " + json.dumps(index, separators=(",", ":")) + ";\n")
-    open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8").write(landing(nav, commit))
+    open(os.path.join(out_dir, "search.js"), "w", encoding="utf-8", newline="").write("window.FORTIS_SEARCH = " + json.dumps(index, separators=(",", ":")) + ";\n")
+    open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8", newline="").write(landing(nav, commit))
     for path in sorted(linker.copies):
         src = os.path.join(ROOT, path.rstrip("/"))
         if path.endswith("/"):
@@ -556,7 +561,7 @@ def render_site(out_dir):
             os.makedirs(d, exist_ok=True)
             items = sorted(os.listdir(src))
             rows = "".join(f"<li><code>{html.escape(i)}{'/' if os.path.isdir(os.path.join(src, i)) else ''}</code></li>" for i in items if not i.startswith("."))
-            open(os.path.join(d, "index.html"), "w", encoding="utf-8").write(
+            open(os.path.join(d, "index.html"), "w", encoding="utf-8", newline="").write(
                 f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{html.escape(path)}</title></head>'
                 f'<body><h1><code>{html.escape(path)}</code></h1><p>A directory of the repository.</p><ul>{rows}</ul></body></html>')
         elif os.path.isfile(src):
@@ -668,14 +673,14 @@ def check_links(out_dir):
                 if href.rstrip("/") == "https://fortis.picktech.co.uk":
                     continue  # the published site (website/) renders these same documents, so linking to it is not external
                 if re.match(r"^[a-z]+:", href):
-                    problems.append((os.path.relpath(path, out_dir), href, "external link"))
+                    problems.append((os.path.relpath(path, out_dir).replace(os.sep, "/"), href, "external link"))
                     continue
                 target, _, anchor = href.partition("#")
                 full = os.path.normpath(os.path.join(root, target)) if target else path
                 if not os.path.exists(full):
-                    problems.append((os.path.relpath(path, out_dir), href, "missing target"))
+                    problems.append((os.path.relpath(path, out_dir).replace(os.sep, "/"), href, "missing target"))
                 elif anchor and full.endswith(".html") and anchor not in ids_of(full):
-                    problems.append((os.path.relpath(path, out_dir), href, "missing anchor"))
+                    problems.append((os.path.relpath(path, out_dir).replace(os.sep, "/"), href, "missing anchor"))
     return problems, n
 
 
@@ -699,16 +704,18 @@ def main(argv):
     print(f"site: {len(built)} pages, {sections} searchable sections, {blocks} Fortis blocks ({highlighted} highlighted by fortisc view); "
           f"{n} links checked, {len(problems)} broken, {len(spec_external)} external links in the specification (not followed)")
     if "--json" in argv:
-        json.dump({"rule": "PROG-AGT-07", "chunk": "DEL-49", "out": os.path.relpath(out_dir, ROOT), "pages": built, "sections": sections,
+        json.dump({"rule": "PROG-AGT-07", "chunk": "DEL-49", "out": os.path.relpath(out_dir, ROOT).replace(os.sep, "/"), "pages": built, "sections": sections,
                    "links": n, "broken": [{"page": p, "href": h, "problem": w} for p, h, w in problems],
                    "spec_external": [{"page": p, "href": h} for p, h, _ in spec_external]},
-                  open(os.path.join(ROOT, "build", "site.json"), "w", encoding="utf-8"), indent=1)
+                  open(os.path.join(ROOT, "build", "site.json"), "w", encoding="utf-8", newline=""), indent=1)
     ok = not problems and blocks == highlighted
     if blocks != highlighted:
         print(f"FAIL {blocks - highlighted} Fortis blocks were not highlighted by fortisc view")
-    print("site: " + ("OK" if ok else "FAILED") + f" ({os.path.relpath(out_dir, ROOT)}/index.html)")
+    print("site: " + ("OK" if ok else "FAILED") + f" ({os.path.relpath(out_dir, ROOT).replace(os.sep, '/')}/index.html)")
     return 0 if ok else 1
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

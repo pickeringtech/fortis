@@ -2,7 +2,7 @@
   "verdict": "reject",
   "code": "E-NAM-004",
   "covers": [
-    "LANG-04-05",
+    "LANG-04-09",
     "LANG-09-04"
   ],
   "at": [
@@ -22,7 +22,7 @@
       "file": "app.ft",
       "line": 5,
       "message": "method `secret` of Vault is not exported; Vault is declared in bad.mixin.visibility.shapes",
-      "rule": "LANG-04-05",
+      "rule": "LANG-04-09",
       "severity": "error",
       "status": "violated"
     },
@@ -37,7 +37,7 @@
       "file": "app.ft",
       "line": 7,
       "message": "method `hidden` of HiddenVault is not exported; HiddenVault is declared in bad.mixin.visibility.shapes",
-      "rule": "LANG-04-05",
+      "rule": "LANG-04-09",
       "severity": "error",
       "status": "violated"
     },
@@ -52,7 +52,7 @@
       "file": "shapes.ft",
       "line": 8,
       "message": "method `secret` of Vault is not exported; a mixin (Sneaks) sees only the exported members of Vault (9.6) (mixin Sneaks applied to bad.mixin.visibility.shapes.Vault)",
-      "rule": "LANG-04-05",
+      "rule": "LANG-04-09",
       "severity": "error",
       "status": "violated"
     }

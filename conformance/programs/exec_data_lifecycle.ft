@@ -1,0 +1,52 @@
+// execute: true|committed|rolled back|data.busy|abandoned|false
+// requires: runtime
+// covers: PLAT-05-05, LANG-11-07
+// All paths are relative to the runner's private FileSystem root.
+import fortis.host { Console, FileSystem, Path }
+import fortis.data { Database, Db, Tx }
+import fortis.data.sqlite { Sqlite }
+
+export error Stop {
+  code: "test.stop"
+}
+
+try func beginDetached(database: Database) Tx {
+  let db = database.connect() or fail
+  return db.transaction() or fail
+}
+
+try func abandon(db: Db) Int {
+  let tx = db.transaction() or fail
+  fail Stop()
+}
+
+try func beginAndRollback(db: Db) Int {
+  let tx = db.transaction() or fail
+  move tx.rollback()
+  return 0
+}
+
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "lifecycle.db") or fail
+  console.print("${database.reachable()}")
+  let db = database.connect() or fail
+  let committed = beginDetached(database) or fail
+  move committed.commit() or fail
+  console.print("committed")
+  let rolled = db.transaction() or fail
+  move rolled.rollback()
+  console.print("rolled back")
+  let live = db.transaction() or fail
+  let busy = beginAndRollback(db) catch e {
+    console.print(e.code)
+    recover 0
+  }
+  move live.rollback()
+  let stopped = abandon(db) or recover 0
+  let again = db.transaction() or fail
+  move again.commit() or fail
+  console.print("abandoned")
+  let other = Sqlite.open(files, "unreachable.db") or fail
+  files.writeAll(Path.parse("unreachable.db") or fail, "not a database") or fail
+  console.print("${other.reachable()}")
+}

@@ -62,7 +62,7 @@ def main(argv):
             if not head or head.group(1) != code:
                 diags.append(f"{f}: header names {head.group(1) if head else 'no rejection'}, the table {code}")
             marked = [i + 1 for i, l in enumerate(src.splitlines()) if re.search(r"//\s*reject:\s*E-", l) and not l.lstrip().startswith("//")]
-            r = subprocess.run([FORTISC, "check", "--format", "text", f], capture_output=True, text=True, cwd=ROOT, timeout=600)
+            r = subprocess.run([FORTISC, "check", "--format", "text", f], capture_output=True, text=True, cwd=ROOT, timeout=600, encoding="utf-8")
             found = {(int(m.group(1)), m.group(2)) for m in re.finditer(r"^[^:]+:(\d+):\d+: error (E-[A-Z]+-\d+)", r.stdout + r.stderr, re.M)}
             if not any(c == code and (not marked or ln in marked) for ln, c in found):
                 diags.append(f"{f}: fortisc check reports {sorted(found)}, not {code} at line {marked}")
@@ -75,9 +75,12 @@ def main(argv):
     print(f"\nC.2: {len(out)} shapes, {sum(r['ok'] for r in out)} rejected before lowering with their listed code by both checkers")
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
-        json.dump({"rule": "LANG-07-09", "shapes": out}, open(os.path.join(ROOT, "build", "shapes.json"), "w"), indent=1)
+        json.dump({"rule": "LANG-07-09", "shapes": out}, open(os.path.join(ROOT, "build", "shapes.json"), "w", encoding="utf-8", newline=""), indent=1)
     return 1 if problems else 0
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

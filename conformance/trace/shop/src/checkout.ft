@@ -1,0 +1,15 @@
+import shop.domain.orders { price }
+
+// A checkout: it places orders.
+// implements SHOP-CHK-01
+export class Checkout {
+  export lines: Int
+
+  // Places an order of `quantity` items at `pence` each.
+  export try func place(self, pence: Int, quantity: Int) Int {
+    return price(pence, quantity) or fail
+  }
+}
+
+// A receipt's heading. Nothing in the spec asks for it.
+export func heading() String => "Receipt"

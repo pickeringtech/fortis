@@ -6,6 +6,10 @@ import docset_check as docs
 
 
 class DiagnosticWarnings(unittest.TestCase):
+    def test_form_diagnostic_is_a_rejection_marker(self):
+        self.assertEqual(docs.judge_marker('// reject: E-FORM-001'),
+                         ('reject', ['E-FORM-001'], 0, None))
+
     def judge(self, prod, ref, found, reference):
         fixture = dict(id='unit#1', page='unit.md', line=1, verdict='accept',
                        target='example.ft', display='example.ft', src='func main() {}', exit=0)

@@ -9,6 +9,10 @@ from checker.types import Named, OptionalT, LoanT, TupleT, RecordT, TypeParam, U
 class Deferred:
     poll: Summary
     destroy: Summary
+    pool_safe: bool = False  # proved Shareable environment without hidden loans
+    # the parameter values (`$callable:p`, `$future:p`) whose own proofs the pool proof still waits on: a parameter's
+    # value is proved where the call binds it (12.5; D-1612)
+    pool_params: frozenset = frozenset()
 
 
 def is_future(t):
@@ -36,7 +40,7 @@ def join(a, b):
         for (parameter, operation), claims in y.terms.items():
             result.term(parameter, operation, claims)
         return result
-    return Deferred(merge(a.poll, b.poll), merge(a.destroy, b.destroy))
+    return Deferred(merge(a.poll, b.poll), merge(a.destroy, b.destroy), a.pool_safe and b.pool_safe, a.pool_params | b.pool_params)
 
 
 def map_values(t, visit, path=''):
@@ -82,7 +86,7 @@ def facts(t):
     result = []
     def visit(value, path):
         if value.deferred is not None:
-            result.append((path, value.deferred.poll.semantic_key(), value.deferred.destroy.semantic_key()))
+            result.append((path, value.deferred.poll.semantic_key(), value.deferred.destroy.semantic_key(), value.deferred.pool_safe, tuple(sorted(value.deferred.pool_params))))
         return value
     if t is not None:
         map_values(t, visit)
@@ -95,8 +99,11 @@ def parameter_type(t, parameter):
         key = ('$callable:' if isinstance(value, FnT) else '$future:') + parameter + path
         if not isinstance(value, FnT):
             poll.term(key, 'poll')
+        else:
+            poll.cancel_params.add(key)
         destroy.term(key, 'destroy')
-        return replace(value, deferred=Deferred(poll, destroy))
+        # a parameter's value is as pool-safe as the argument the call binds to it (12.5; D-1612)
+        return replace(value, deferred=Deferred(poll, destroy, True, frozenset({key})))
     return map_values(t, visit)
 
 
@@ -111,7 +118,7 @@ class FutureAnalysis:
     def future_operation(self, value, operation):
         if value.deferred is not None:
             return flat(value.deferred.poll if operation == 'poll' else value.deferred.destroy)
-        result = Summary(authority_exclusions=set())
+        result = Summary(authority_exclusions=set(), cancels=isinstance(value, FnT))
         # Missing value facts at an opaque boundary give permissions, never purity.
         for effect in ('alloc', 'io', 'mutate', 'nondet'):
             result.add_uncertain(effect, 'proved', 'possible')
@@ -128,6 +135,10 @@ class FutureAnalysis:
         try:
             self.import_call(summary, tok, receiver, places, env, False, [])
             self.instantiate_terms(summary, mapping, tok)
+            self.eff.cancels, parameters = self.cancellation(self.eff.cancels, self.eff.cancel_params, mapping, tok)
+            self.eff.cancel_params = set(parameters)
+            self.eff.cancel_guards = {(self.subst(t, mapping), *self.cancellation(d, p, mapping, tok))
+                                     for t, d, p in self.eff.cancel_guards}
             return self.eff
         finally:
             self.eff = saved
@@ -138,7 +149,18 @@ class FutureAnalysis:
                 return t
             poll = self.resolve_future_summary(t.deferred.poll, mapping, tok, receiver, places, env)
             destroy = self.resolve_future_summary(t.deferred.destroy, mapping, tok, receiver, places, env)
-            return replace(t, deferred=Deferred(poll, destroy))
+            # the parameter values the proof waits on take the proofs of the arguments the call binds (D-1612)
+            safe, params = t.deferred.pool_safe, set()
+            for key in t.deferred.pool_params:
+                if key not in mapping:
+                    params.add(key)
+                    continue
+                proof = self.env_proof(mapping[key])
+                if proof is None:
+                    safe = False
+                else:
+                    params |= proof
+            return replace(t, deferred=Deferred(poll, destroy, safe, frozenset(params)))
         return map_values(value, visit)
 
     def complete_future_values(self, value):
@@ -154,6 +176,7 @@ class FutureAnalysis:
 
     def import_future(self, value, tok, pool=False):
         summary = self.future_operation(value, 'poll')
+        summary.cancel_guards = self.check_cancellation_guards(summary.cancel_guards, {}, tok)
         saved = self.eff.needs_auth
         self.eff.imports(summary, tok, {'fail', 'block'} if pool else {'fail'})
         self.eff.footprint.update(summary.footprint)

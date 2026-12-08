@@ -1,0 +1,25 @@
+// execute: 1 42 42 42
+// requires: runtime
+// covers: LANG-08-02
+// 8.2 (X-1095): an omitted lambda parameter type comes from any known function type: an annotated `let`, also over
+// the enclosing function's type parameter, a field set by a constructor argument, and a function's result.
+import fortis.host { Console }
+
+class Handler {
+  export run: fn(Int) Int
+}
+
+func keep[T](value: T) Int {
+  let count: fn(T) Int = fn(item) => 1
+  return count(value)
+}
+
+func doubler() fn(Int) Int => fn(x) => Int.wrappingMul(x, 2)
+
+func main(console: Console) {
+  let double: fn(Int) Int = fn(x) => Int.wrappingMul(x, 2)
+  let handler = Handler(run: fn(x) => Int.wrappingMul(x, 2))
+  let run = alias handler.run
+  let made = doubler()
+  console.print("${keep("item")} ${double(21)} ${run(21)} ${made(21)}")
+}

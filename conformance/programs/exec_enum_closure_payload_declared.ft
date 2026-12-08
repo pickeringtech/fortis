@@ -1,0 +1,12 @@
+// execute: end
+// requires: runtime
+// covers: LANG-08-02
+// D-1608: an enum whose payload holds a closure, declared and not used.
+import fortis.host { Console }
+enum Slot {
+  Full(f: fn once() Int)
+  Empty
+}
+func main(console: Console) {
+  console.print("end")
+}

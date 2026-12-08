@@ -1,0 +1,48 @@
+// accept
+// The harness replaces shop.db after the first connection and releases the bounded wait.
+import fortis.data { Unavailable }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem, Path }
+
+error Timeout {
+  code: "test.timeout"
+}
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "shop.db") or fail
+  {
+    let mut first = database.connect() or fail
+    Item.createTable(editable first) or fail
+  }
+  let ready = Path.parse("ready") or fail
+  let release = Path.parse("release") or fail
+  files.writeAll(ready, "ready") or fail
+  let mut completed = false
+  let mut attempts = 0
+  while attempts < 100000 {
+    let value = files.readText(release) or fail
+    if value == "go" {
+      completed = true
+      break
+    }
+    attempts = Int.saturatingAdd(attempts, 1)
+  }
+  if !completed { fail Timeout() }
+  console.print("${database.reachable()}")
+  let connection = database.connect() catch e {
+    recover match move e {
+      is Unavailable(message: detail) => {
+        console.print(detail)
+        give null
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  console.print("${connection == null}")
+}

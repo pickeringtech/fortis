@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: data.store
+version: 1.0.0
+exports: [store]
+dependencies:
+  fortis: "1.0"

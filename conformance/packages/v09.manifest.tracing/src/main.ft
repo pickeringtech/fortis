@@ -1,0 +1,8 @@
+// accept
+import fortis.host { Console }
+
+// Greets the customer at the checkout.
+// implements SHOP-CHK-01
+func main(console: Console) {
+  console.print("traced")
+}

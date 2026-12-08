@@ -8,13 +8,14 @@ The small schema evaluator uses no third-party dependencies.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import re
 from pathlib import Path
 from typing import Dict, List, Optional
 
 # One published contract, shared with fortis-diag's embedded schema (X-810).
-SCHEMA = json.loads((Path(__file__).resolve().parents[2] / 'reference/schemas/diagnostic.schema.json').read_text())
+SCHEMA = json.loads((Path(__file__).resolve().parents[2] / 'reference/schemas/diagnostic.schema.json').read_text(encoding='utf-8'))
 CLASSES: List[dict] = [dict(name=name, **metadata, fields=next(
     branch['then']['properties']['fields']['required'] for branch in SCHEMA['allOf']
     if branch.get('if', {}).get('properties', {}).get('class', {}).get('const') == name
@@ -40,6 +41,8 @@ def class_of(code: str) -> Optional[dict]:
 def make(code: str, message: str, rule: str, file: str, line: int, column: int, fields: Dict, *,
          severity: str = "error", status: str = "violated", correction: Optional[dict] = None) -> dict:
     cls = class_of(code)
+    if isinstance(file, str):
+        file = file.replace(os.sep, "/")    # a record's file is a portable path, `/` on every host (D-2200)
     rec = {"class": cls["name"] if cls else None, "code": code, "message": message, "rule": rule,
            "file": file, "line": line, "column": column, "severity": severity, "status": status, "fields": fields}
     if correction is not None:
@@ -85,6 +88,8 @@ def schema_errors(value, schema, path='$'):
 def validate(rec: dict) -> List[str]:
     if isinstance(rec, dict) and rec.get("kind") == "coverage":
         return validate_coverage(rec)
+    if isinstance(rec, dict) and rec.get("kind") in ("guarantee", "diff-summary"):
+        return validate_review(rec)
     """Reject malformed input against the published schema and its code/class identity table."""
     errors = schema_errors(rec, SCHEMA)
     if isinstance(rec, dict):
@@ -123,10 +128,19 @@ def emit(records: List[dict], stream=None, fmt: Optional[str] = None) -> None:
 
 def validate_coverage(rec):
     from pathlib import Path
-    schema = json.loads((Path(__file__).resolve().parents[2] / 'reference/schemas/coverage.schema.json').read_text())
+    schema = json.loads((Path(__file__).resolve().parents[2] / 'reference/schemas/coverage.schema.json').read_text(encoding='utf-8'))
     errors = schema_errors(rec, schema)
     for key in ('lines', 'branches', 'failures'):
         c = rec.get(key)
         if type(c) is dict and type(c.get('hit')) is int and type(c.get('total')) is int and c['hit'] > c['total']:
             errors.append(f'{key}: hits exceed total')
     return errors
+
+
+REVIEW_SCHEMA = json.loads((Path(__file__).resolve().parents[2] / 'reference/schemas/review.schema.json').read_text(encoding='utf-8'))
+
+
+def validate_review(rec) -> List[str]:
+    """A record of the guarantee diff (`guarantee` or `diff-summary`; v0.9 R3, PROG-PRD-03) against
+    reference/schemas/review.schema.json, the contract fortis-diag's `validate_review` embeds too."""
+    return schema_errors(rec, REVIEW_SCHEMA)

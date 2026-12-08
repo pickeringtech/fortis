@@ -36,10 +36,10 @@ def main(argv):
         return 1
     path = os.path.join(ROOT, "build", "bench", "fmt-1k.ft")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    open(path, "w", encoding="utf-8").write(text)
+    open(path, "w", encoding="utf-8", newline="").write(text)
     subprocess.run(["cargo", "build", "--release", "-q", "-p", "fortis-fmt", "--example", "edit_bench"], cwd=os.path.join(ROOT, "compiler"), check=True)
     exe = os.path.join(ROOT, "compiler", "target", "release", "examples", "edit_bench")
-    r = subprocess.run([exe, path, "--passes", "5", "--edits", "1000"], capture_output=True, text=True, timeout=3600)
+    r = subprocess.run([exe, path, "--passes", "5", "--edits", "1000"], capture_output=True, text=True, timeout=3600, encoding="utf-8")
     if r.returncode != 0:
         print(r.stderr)
         return 1
@@ -53,9 +53,12 @@ def main(argv):
           "(development machine, not a dedicated runner)")
     if "--json" in argv:
         json.dump({"rule": "PROG-NFR-01", "workload_sha256": digest, "budget_ms": BUDGET_MS, "met": met, **res},
-                  open(os.path.join(ROOT, "build", "bench", "fmt-results.json"), "w"), indent=1)
+                  open(os.path.join(ROOT, "build", "bench", "fmt-results.json"), "w", encoding="utf-8", newline=""), indent=1)
     return 0 if met else 1
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "conformance", "tools"))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

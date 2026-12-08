@@ -1,0 +1,345 @@
+[
+  {
+    "name": "aspect_enum_name_for_int",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@weigh(weight: Colour)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "type `Colour` is used as a value"
+    }
+  },
+  {
+    "name": "aspect_class_name_for_int",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@weigh(weight: Box)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "aspect_newtype_name_for_string",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@weigh(name: Count)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "aspect_interface_name_for_bool",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@weigh(flag: Shape)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "aspect_enum_name_for_its_enum",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@weigh(colour: Colour)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "aspect_class_name_for_its_class",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@weigh(box: Box)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "aspect_generic_class_name_for_list",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@weigh(marks: Pair)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "aspect_observation_name_for_int",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@weigh(weight: Trace)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "aspect_positional_type_name",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@weigh(Colour)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "aspect_specialisation_fixes_type_name",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\naspect heavy(name: String? = null) = weigh(weight: Box, name: name)\n@heavy\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "aspect_required_enum_parameter_type_name",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@paint(Colour)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "aspect_bare_variant_accepted",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@paint(colour: Green)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aspect_qualified_variant_accepted",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@weigh(colour: Colour.Red, box: Box(n: 1))\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aspect_constructor_and_function_accepted",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@build(make: Large, count: tag)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aspect_observation_schema_accepted",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@traced(Trace)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aspect_class_for_observation_schema",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\nenum Size {\n  Small\n  Large(weight: Int)\n}\nclass Box {\n  export n: Int\n}\nclass Pair[T] {\n  export a: T\n}\ntype Count = Int\ninterface Shape {\n  func area(self) Int\n}\nobservation Trace {\n  label: String<scalars: 0..64>      required: none\n}\npure func tag(n: Int<0..100>) Int => n + 4\naspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {\n  before {}\n}\naspect paint(colour: Colour) {\n  before {}\n}\naspect build(make: fn(Int) Size, count: fn(Int<0..100>) Int) {\n  before {}\n}\naspect traced(schema: ObservationSchema) {\n  metadata\n}\n@traced(Box)\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "decoder_list_unwritten",
+    "input": {
+      "source": "try func work() Int {\n  let xs: List[Int] = List.fromText(\"[1]\") or fail\n  return xs.count()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "message": "write them all, `List[T].fromText`"
+    }
+  },
+  {
+    "name": "decoder_list_unannotated",
+    "input": {
+      "source": "try func work() Int {\n  let xs = List.fromText(\"[1]\") or fail\n  discard xs\n  return 1\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ]
+    }
+  },
+  {
+    "name": "decoder_set_bytes_unwritten",
+    "input": {
+      "source": "try func work(data: BytesView) Int {\n  let xs: Set[Int] = Set.fromBytes(data) or fail\n  return xs.count()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ]
+    }
+  },
+  {
+    "name": "decoder_map_unwritten",
+    "input": {
+      "source": "try func work() Int {\n  let m: Map[String, Int] = Map.fromText(\"{}\") or fail\n  return m.count()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "message": "`Map[K, V].fromText`"
+    }
+  },
+  {
+    "name": "decoder_ordered_map_unwritten",
+    "input": {
+      "source": "try func work() Int {\n  let m: OrderedMap[String, Int] = OrderedMap.fromText(\"[]\") or fail\n  return m.count()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ]
+    }
+  },
+  {
+    "name": "decoder_fixed_list_unwritten",
+    "input": {
+      "source": "try func work() Int {\n  let xs: FixedList[Int, 2] = FixedList.fromText(\"[1]\") or fail\n  return xs.count()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "message": "`FixedList[T, N].fromText`"
+    }
+  },
+  {
+    "name": "decoder_fixed_map_unwritten",
+    "input": {
+      "source": "try func work() Int {\n  let m: FixedMap[String, Int, 2] = FixedMap.fromText(\"[]\") or fail\n  return m.count()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ]
+    }
+  },
+  {
+    "name": "decoder_array_unwritten",
+    "input": {
+      "source": "try func work() Int {\n  let xs: Array[Int, 2] = Array.fromText(\"[1,2]\") or fail\n  return xs.count()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ]
+    }
+  },
+  {
+    "name": "decoder_generic_class_unwritten",
+    "input": {
+      "source": "class Holder[T] derive Codec {\n  export item: T\n}\ntry func work() Int {\n  let b: Holder[Int] = Holder.fromText(\"{}\") or fail\n  discard b\n  return 1\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "message": "`Holder[T].fromText`"
+    }
+  },
+  {
+    "name": "decoder_generic_class_json_unwritten",
+    "input": {
+      "source": "import fortis.codec.json { JsonDeserialised }\nclass Holder[T] derive Codec with JsonDeserialised {\n  export item: T\n}\ntry func work() Int {\n  let b: Holder[Int] = Holder.fromJson(\"{}\") or fail\n  discard b\n  return 1\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "message": "`Holder[T].fromJson`"
+    }
+  },
+  {
+    "name": "decoder_argument_position",
+    "input": {
+      "source": "func size(xs: List[Int]) Int => xs.count()\ntry func work() Int {\n  return size(List.fromText(\"[1]\") or fail)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ]
+    }
+  },
+  {
+    "name": "decoder_written_accepted",
+    "input": {
+      "source": "try func work() Int {\n  let xs: List[Int] = List[Int].fromText(\"[1]\") or fail\n  return xs.count()\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "decoder_generic_class_written_accepted",
+    "input": {
+      "source": "class Holder[T] derive Codec {\n  export item: T\n}\ntry func work() Int {\n  let b: Holder[Int] = Holder[Int].fromText(\"{}\") or fail\n  return b.item\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "decoder_capacity_spelling_accepted",
+    "input": {
+      "source": "try func work() Int {\n  let xs: FixedList[Int, 2] = FixedList[Int, 0x2].fromText(\"[1]\") or fail\n  let ys: FixedList[Int, 0b10] = move xs\n  return ys.count()\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "decoder_capacity_value_differs",
+    "input": {
+      "source": "try func work() Int {\n  let xs: FixedList[Int, 3] = FixedList[Int, 0x2].fromText(\"[1]\") or fail\n  return xs.count()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "2 is not 3"
+    }
+  },
+  {
+    "name": "decoder_plain_class_accepted",
+    "input": {
+      "source": "class Point derive Codec {\n  export x: Int\n}\ntry func work() Int {\n  let p: Point = Point.fromText(\"{}\") or fail\n  return p.x\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

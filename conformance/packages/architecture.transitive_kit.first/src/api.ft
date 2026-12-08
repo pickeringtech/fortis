@@ -1,0 +1,3 @@
+// accept
+import architecture.transitive_kit.second as next
+export func price() Int => next.price()

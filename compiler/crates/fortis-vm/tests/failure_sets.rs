@@ -22,3 +22,27 @@ aspect_recovers_failure,
 aspect_result_specialisation,
 aspect_outer_hook_to_inner_handler
 );
+
+#[test]
+fn message_payload_is_distinct_from_failure_message() {
+    let program = fixture::build(r#"
+import fortis.host { Console }
+error RowProblem {
+  code: "unit.row"
+  payload { column: String, message: String }
+  message: "${column}: ${message}"
+}
+recovers func main(console: Console) {
+  let problem = RowProblem(column: "active: flag", message: "stored value is invalid")
+  match move problem {
+    is RowProblem(column: column, message: message) => {
+      console.print(column)
+      console.print(message)
+    }
+  }
+}
+"#);
+    let observed = fortis_vm::run_main(&program, "data-error.ft", &[], &Default::default());
+    assert_eq!(observed.exit_code, 0, "{}", observed.text);
+    assert_eq!(observed.out, vec!["active: flag", "stored value is invalid"]);
+}

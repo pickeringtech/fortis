@@ -1,0 +1,16 @@
+// accept
+// Pre-runtime boundary probe: this declared Connection is not a database handle.
+import fortis.host { Console }
+import fortis.data { Connection }
+class Probe implements Authority, Connection {
+  source: Shared[Console]
+}
+export model Item {
+  table: "items"
+  key id: Int
+  name: String
+}
+try func main(console: Console) {
+  let mut conn = Probe(source: Shared.create(move console))
+  Item.createTable(editable conn) or fail
+}

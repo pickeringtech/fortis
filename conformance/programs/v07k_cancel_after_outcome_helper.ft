@@ -1,0 +1,6 @@
+// reject: E-OBL-005
+try func later() Int => 1
+func tick() { checkpoint() }
+aspect wrap() { after(result: Outcome[Int]) { tick() } }
+@wrap
+func probe() Outcome[Int] => later()

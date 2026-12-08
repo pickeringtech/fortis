@@ -1,0 +1,55 @@
+[
+  {
+    "name": "load_release",
+    "input": {
+      "source": "func main() {\nlet a = AtomicBool.create(false)\ndiscard a.load(order: Release)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "store_acquire",
+    "input": {
+      "source": "func main() {\nlet a = AtomicBool.create(false)\na.store(true, order: Acquire)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "qualified_load_release",
+    "input": {
+      "source": "func main() {\nlet a = AtomicBool.create(false)\ndiscard a.load(order: StoreOrder.Release)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "qualified_store_acquire",
+    "input": {
+      "source": "func main() {\nlet a = AtomicBool.create(false)\na.store(true, order: LoadOrder.Acquire)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "update_orders",
+    "input": {
+      "source": "func main() {\nlet a = AtomicBool.create(false)\ndiscard a.compareExchange(expected: false, new: true, order: Acquire)\ndiscard a.compareExchange(expected: true, new: false, order: Release)\ndiscard a.compareExchange(expected: false, new: true)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

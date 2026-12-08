@@ -1,0 +1,32 @@
+// execute: 2 passed, 0 failed
+// tests: run
+// requires: runtime
+// covers: LANG-14-02, LANG-06-06
+// 14, 6.7 (X-1174): a generated OrderedMap is in ascending key order on every backend.
+func ascending(m: OrderedMap[Int, String]) Bool {
+  let mut previous: Int? = null
+  for entry in m {
+    match previous {
+      present(p) => {
+        if !(p < entry.0) {
+          return false
+        }
+      }
+      null => {
+      }
+    }
+    previous = entry.0
+  }
+  return true
+}
+
+property "an ordered map iterates in ascending key order" forall (m: OrderedMap[Int, String]) {
+  expect ascending(m)
+}
+
+property "keys come out once each" forall (m: OrderedMap[Int, Bool]) {
+  let ks = m.keys()
+  expect ks.count() == m.count()
+}
+
+func main() {}

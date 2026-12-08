@@ -122,7 +122,7 @@ def main():
     while total < a.lines:
         text = module(m, a.units)
         name = f"m{m:05d}.ft"
-        open(os.path.join(a.out, name), "w", encoding="utf-8").write(text)
+        open(os.path.join(a.out, name), "w", encoding="utf-8", newline="").write(text)
         total += sum(1 for l in text.splitlines() if l.strip())
         manifest.append(f"{hashlib.sha256(text.encode()).hexdigest()}  {name}")
         m += 1
@@ -131,4 +131,8 @@ def main():
 
 
 if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "conformance", "tools"))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     main()

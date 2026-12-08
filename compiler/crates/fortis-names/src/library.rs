@@ -5,23 +5,37 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use fortis_diag::paths::shown;
 use fortis_syntax::view::{declarations, N};
 use fortis_syntax::{parse_module, Parsed};
 
-pub const CORE_MODULES: &[&str] = &["prelude", "text", "collections", "numeric", "time", "money", "host"];
+pub const CORE_MODULES: &[&str] = &["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security"];
 
-/// The repository root: FORTIS_ROOT, else the directory three levels above this crate.
-pub fn repo_root() -> PathBuf {
-    if let Ok(r) = std::env::var("FORTIS_ROOT") {
-        return PathBuf::from(r);
-    }
-    // the toolchain root holds the standard library: found from this executable's location (it lives in
-    // compiler/target/release/ or debug/), then from the working directory; never a path fixed at compile time, so the
-    // compiler built in two directories is the same executable (PROG-NFR-22)
-    let holds_library = |d: &Path| d.join("library").join("fortis").join("prelude.ft").is_file();
-    let from = |start: Option<PathBuf>| start.and_then(|s| s.ancestors().find(|d| holds_library(d)).map(|d| d.to_path_buf()));
-    from(std::env::current_exe().ok().and_then(|e| e.canonicalize().ok())).or_else(|| from(std::env::current_dir().ok())).unwrap_or_else(|| PathBuf::from("."))
+/// The standard package's modules, as an import names them after `fortis.`: the core modules, then the kits'
+/// signature modules of reference/library/kits (`http.server`, `runtime`), which a package imports as a one-module
+/// program does (D-1055). conformance/tools/resolve.py's `standard_modules` gives the same list.
+pub fn standard_modules() -> Vec<String> {
+    let mut out: Vec<String> = CORE_MODULES.iter().map(|s| s.to_string()).collect();
+    let kits = repo_root().join("reference").join("library").join("kits");
+    let mut found: Vec<String> = std::fs::read_dir(&kits)
+        .map(|rd| rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|f| f.strip_prefix("fortis.").and_then(|m| m.strip_suffix(".ft")).map(str::to_string))
+        .filter(|m| !CORE_MODULES.contains(&m.as_str()))
+        .collect();
+    found.sort();
+    out.extend(found);
+    out
 }
+
+/// Whether `fortis.` and these segments name a module of the standard package (tests/cases/names/standard_modules.json).
+pub fn is_standard_module(path: &[String]) -> bool {
+    standard_modules().contains(&path.join("."))
+}
+
+/// The installed toolchain root, shared with head elaboration.
+pub fn repo_root() -> PathBuf { fortis_di::toolchain_root() }
 
 #[derive(Clone, Debug)]
 pub struct LibDecl {
@@ -97,6 +111,23 @@ pub fn members_of(node: N) -> BTreeSet<String> {
                 }
             }
         }
+        // the JSON format's mixins provide `toJson` and the associated `fromJson` (6.10; X-903): the declaration
+        // checker checks that the name is `fortis.codec.json`'s mixin
+        if k.text_is("with") {
+            let listed: Vec<String> = match kids.get(i + 1) {
+                Some(c) => match c.node() {
+                    Some(n) => n.tokens().iter().map(|t| t.text.clone()).collect(),
+                    None => c.tok().map(|t| vec![t.text.clone()]).unwrap_or_default(),
+                },
+                None => vec![],
+            };
+            if listed.iter().any(|t| t == "JsonSerialised") {
+                out.insert("toJson".into());
+            }
+            if listed.iter().any(|t| t == "JsonDeserialised") {
+                out.insert("fromJson".into());
+            }
+        }
     }
     out
 }
@@ -105,7 +136,7 @@ fn parse_file(path: &Path) -> Arc<Parsed> {
     let src = std::fs::read_to_string(path).unwrap_or_default();
     match parse_module(&src) {
         Ok(p) => Arc::new(p),
-        Err(e) => panic!("reference library module {} does not parse: {:?}", path.display(), e),
+        Err(e) => panic!("reference library module {} does not parse: {:?}", shown(&path), e),
     }
 }
 
@@ -118,7 +149,7 @@ fn reference_modules() -> &'static Vec<(String, String, String, Arc<Parsed>)> {
         for m in CORE_MODULES {
             let p = lib.join(format!("{m}.ft"));
             if p.exists() {
-                out.push((format!("fortis.{m}"), "fortis".to_string(), p.display().to_string(), parse_file(&p)));
+                out.push((format!("fortis.{m}"), "fortis".to_string(), shown(&p), parse_file(&p)));
             }
         }
         for sub in ["kits", "examples"] {
@@ -129,7 +160,7 @@ fn reference_modules() -> &'static Vec<(String, String, String, Arc<Parsed>)> {
                 for f in files {
                     let key = f[..f.len() - 3].to_string();
                     let package = if sub == "kits" { "fortis".to_string() } else { format!("{}@0.0.0", key.rsplit_once('.').map_or(key.as_str(), |(a, _)| a)) };
-                    out.push((key, package, d.join(&f).display().to_string(), parse_file(&d.join(&f))));
+                    out.push((key, package, shown(d.join(&f)), parse_file(&d.join(&f))));
                 }
             }
         }
@@ -161,7 +192,7 @@ impl Library {
         }
         for (path, module) in &package.modules {
             if package.is_test_path(path) {
-                self.test_files.insert(module.file.display().to_string());
+                self.test_files.insert(shown(&module.file));
                 self.test_files.insert(crate::resolve::rel(&module.file));
             }
             for import in module.imports() {

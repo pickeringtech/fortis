@@ -110,3 +110,56 @@ fortis_testkit::case_tests!("intervals/arithmetic.json", check;
     subtype_to_base,
     subtype_from_base_unproved
 );
+
+/// LR 6.3 (D-1892, X-1282): a write or loan of a place discards its facts and those of a place holding it, but not a
+/// collection's length fact when only an element is written; an Array's `i < N` sits under the index. An index may be
+/// below several collections at once, one pair each (D-2014).
+fn check_invalidation(input: &Json, expect: &Json) {
+    let pairs = |j: &Json| -> Vec<(String, Json)> { j.as_arr().unwrap().iter().map(|p| { let p = p.as_arr().unwrap(); (p[0].as_str().unwrap().to_string(), p[1].clone()) }).collect() };
+    let mut facts = iv::Facts::default();
+    for (k, v) in pairs(input.get("below").unwrap()) {
+        facts.add_below(&k, v.as_str().unwrap());
+    }
+    for (k, v) in pairs(input.get("ints").unwrap()) {
+        facts.ints.insert(k, interval(&v));
+    }
+    facts.invalidate(input.get("invalidate").unwrap().as_str().unwrap());
+    let mut below: Vec<(String, String)> = facts.below.iter().flat_map(|(k, v)| v.iter().map(move |c| (k.clone(), c.clone()))).collect();
+    below.sort();
+    let mut want: Vec<(String, String)> = pairs(expect.get("below").unwrap()).into_iter().map(|(k, v)| (k, v.as_str().unwrap().to_string())).collect();
+    want.sort();
+    assert_eq!(below, want);
+    let ints: Vec<String> = facts.ints.keys().cloned().collect();
+    let mut want: Vec<String> = expect.get("ints").unwrap().as_arr().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+    want.sort();
+    assert_eq!(ints, want);
+}
+
+#[test]
+fn below_key_sits_under_the_place() {
+    assert_eq!(iv::below_key("i"), "i.#below");
+    assert!(iv::overlaps(&iv::below_key("i"), "i"));
+}
+
+#[test]
+fn shown_place_writes_index_steps() {
+    assert_eq!(iv::shown_place("xss.[0].[1]"), "xss[0][1]");
+    assert_eq!(iv::shown_place("h.items"), "h.items");
+}
+
+mod invalidation {
+    use super::*;
+    fortis_testkit::case_tests!("intervals/invalidation.json", check_invalidation;
+        element_write_keeps_length_fact,
+        nested_element_write_keeps_outer,
+        element_replaced_discards_its_own,
+        collection_write_discards,
+        holder_write_discards,
+        field_of_holder_keeps_other,
+        index_write_discards,
+        array_bound_survives_array_write,
+        write_of_one_collection_keeps_the_other,
+        index_write_discards_every_collection,
+        element_write_keeps_both_collections
+    );
+}

@@ -1,3 +1,3 @@
-// reject: E-SYN-000 (at the marked line)
+// reject: E-SYN-014 (at the marked line)
 // covers: LANG-08-01
-export try pure func parse(text: StringView) Int => 1    // reject: E-SYN-000 — modifiers out of order
+export try pure func parse(text: StringView) Int => 1    // reject: E-SYN-014 — modifiers out of order (LR 8.1, D-59.4)

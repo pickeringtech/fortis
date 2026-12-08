@@ -1,0 +1,22 @@
+// reject: E-APP-002 (at the marked line)
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): a route that takes `owned self` would consume the state every request shares;
+// the head refuses it (D-1027).
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+export class Tally {
+  hits: Int
+
+  @post("/take")
+  export PublicApi func take(owned self) Int => self.hits
+}
+
+application Counter {
+  state: Tally
+  routes: [Tally.take]     // reject: E-APP-002 — a route reads the state through `self`
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally(hits: 0)) or fail
+}

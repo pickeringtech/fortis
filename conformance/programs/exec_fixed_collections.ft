@@ -1,0 +1,33 @@
+// accept
+// requires: runtime
+// covers: LANG-06-07
+// execute: [3, 8]|8|3|[1, 2]|{2: 21, 1: 10}|[2, 1]|[21, 10]|true|{1: 10, 2: 22}
+import fortis.host { Console }
+
+noalloc try func numbers() FixedList[Int, 2] {
+  let mut xs: FixedList[Int, 2] = FixedList.default()
+  xs.push(4) or fail
+  xs.push(8) or fail
+  xs.set(0, 3) or fail
+  return xs
+}
+try func main(console: Console) {
+  let mut xs = numbers() or fail
+  console.print("${xs}")
+  console.print("${xs.pop()}")
+  console.print("${xs.asView().get(0) ?? 0}")
+  let mut m: FixedMap[Int, Int, 2] = FixedMap.default()
+  m.set(2, 20) or fail
+  m.set(1, 10) or fail
+  m.set(2, 21) or fail
+  let ys: FixedList[Int, 2] = FixedList[Int, 2].fromText("[1,2]") or fail
+  console.print("${ys}")
+  console.print("${m}")
+  console.print("${m.keys()}")
+  console.print("${m.values()}")
+  let other: FixedMap[Int, Int, 2] = FixedMap[Int, Int, 2].fromText("[[1,10],[2,21]]") or fail
+  console.print("${m == other}")
+  discard m.remove(2)
+  m.set(2, 22) or fail
+  console.print("${m}")
+}

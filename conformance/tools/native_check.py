@@ -7,7 +7,13 @@
 2. Every G1-subset accepted program (execute fixtures and `// accept` programs) lowers and builds; the copy and
    reference-count audit attributes every clone to a source `copy` or `retain`; no closure is boxed.
 
-  python3 -I conformance/tools/native_check.py [--json] [-v] [--only SUBSTRING]"""
+The step's checks run in five lanes at once (LANES; `--jobs N`, by default the gate's FORTIS_JOBS), every row and line
+reported in the checks' order.
+
+`--shard J/K` runs the J-th of K parts, for CI: every K-th program of each list, and every K-th of the checks that
+take no list (CHECKS); the parts together run exactly what the whole step runs.
+
+  python3 -I conformance/tools/native_check.py [--json] [-v] [--only SUBSTRING] [--jobs N] [--shard J/K]"""
 from __future__ import annotations
 
 import json
@@ -23,7 +29,7 @@ os.environ.setdefault("FORTIS_TELEMETRY", "permit-all")
 sys.path.insert(0, HERE)
 FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
 
-from vm_check import features, g1_subset, run_split, failures  # noqa: E402
+from vm_check import features, g1_subset, run_split, failures, data_execute, audits, audit_execute, timing_problems, observation_outcomes, ordered_record_problems  # noqa: E402
 
 
 def parse(out):
@@ -77,7 +83,7 @@ def optional_layer_cases(root, table, runner=run_split):
     expected = {}
     for case in cases:
         path = folder / (case["name"] + ".ft")
-        path.write_text(case["input"]["source"], encoding="utf-8")
+        path.write_text(case["input"]["source"], encoding="utf-8", newline="")
         expected[str(path)] = "|".join(case["expect"])
     observed = parse(runner("native", list(expected), timeout=300))
     rows = []
@@ -88,12 +94,85 @@ def optional_layer_cases(root, table, runner=run_split):
         problems = [] if actual == want else [f"expected {want!r}, observed {actual!r}"]
         if "rustc=generated_checked" not in evidence:
             problems.append("missing compiled native execution evidence")
-        rows.append({"path": path, "kind": "shared", "agree": not problems,
+        # the report names the case's file with `/` on every host, as it names every other row's (D-2200)
+        rows.append({"path": Path(path).as_posix(), "kind": "shared", "agree": not problems,
                      "problems": problems, "audit": result.get("audit", ""), "evidence": evidence})
     return rows
 
 
+# The step's runs in five lanes, each a worker process (conformance/tools/parallel.py), the lanes at once. A program's
+# native crate is named after its file (build/native-prod/fx_<stem>, build/native-build/fb_<stem>), so two programs
+# with the same name never build at once: the corpus's runs (the execute fixtures, the library differential, the
+# accepted programs), the HTML rendering cases (corpus programs) and the web security fixtures (two are corpus
+# programs) share the first lane, one after another; the optional layers' cases, the output fixtures, the
+# configuration cases and the data review fixtures each have a lane, and no name of theirs is another lane's
+# (tests/python/native_build/test_native_lanes.py checks that over the repository's inputs). Each lane returns what
+# its checks printed, and main prints it in the checks' order.
+LANES = ("corpus", "optional", "output", "config", "data")
+# the checks beside the programs' lists, as `--shard` deals them out: html, web_security, and config with data_review, the
+# costly ones in a cold checkout (each builds runtimes of its own), go to different parts of three
+CHECKS = ("html", "web_security", "config", "optional", "output", "data_review")
+
+
+def shard(argv):
+    """`--shard J/K` as (J, K); (1, 1) without it."""
+    if "--shard" not in argv:
+        return 1, 1
+    spec = argv[argv.index("--shard") + 1]
+    if not re.fullmatch(r"[1-9]\d*/[1-9]\d*", spec) or int(spec.split("/")[0]) > int(spec.split("/")[1]):
+        raise SystemExit("native check: --shard takes J/K with 1 <= J <= K")
+    return tuple(int(x) for x in spec.split("/"))
+
+
+def dealt(items, j, k):
+    """The J-th of K parts of a list: every K-th item, so that neighbours, often alike in cost, are spread."""
+    return list(items)[j - 1::k]
+
+
+def captured(run):
+    """run() with what it prints on standard output kept: (its result, the text)."""
+    import io
+    saved, sys.stdout = sys.stdout, io.StringIO()
+    try:
+        result = run()
+        return result, sys.stdout.getvalue()
+    finally:
+        sys.stdout = saved
+
+
+def run_lane(case):
+    """One lane's runs (a worker's case): {check: (rows or output, printed text)}."""
+    lane, only, g1_exec, diff, g1_accept, checks = case
+    got = {}
+    if lane == "corpus":
+        got["out"] = (parse(run_split("native", g1_exec, timeout=7200)), "")
+        got["lowered"] = (parse(run_split("native", diff, env={**os.environ, "FORTIS_NATIVE_LIBRARY_BODIES": "0"}, timeout=7200)), "")
+        got["accept"] = (parse(run_split("native", g1_accept, timeout=7200)), "")
+        if "html" in checks and (only is None or "html" in only):
+            from html_render_check import check as check_html
+            got["html"] = captured(check_html)
+        if "web_security" in checks and (only is None or "data" in only):
+            from web_security_check import check as check_web_security
+            got["web_security"] = captured(check_web_security)
+    elif lane == "optional" and "optional" in checks and (only is None or "optional" in only or "d815" in only):
+        got["optional"] = captured(lambda: optional_layer_cases(ROOT, os.path.join(ROOT, "tests/cases/runtime/optional_layers.json")))
+    elif lane == "output" and "output" in checks and (only is None or "output" in only):
+        from output_check import check as check_output
+        got["output"] = captured(check_output)
+    elif lane == "config" and "config" in checks and (only is None or "config" in only):
+        # Config.load's real layers and the secret canaries on the interpreter, the VM and native code (R8, R9; X-905)
+        from config_check import check as check_config
+        got["config"] = captured(check_config)
+    elif lane == "data" and "data_review" in checks and (only is None or "data" in only):
+        from data_review_check import check as check_data_review
+        got["data_review"] = captured(check_data_review)
+    return got
+
+
 def main(argv):
+    import parallel
+    j, k = shard(argv)
+    checks = dealt(CHECKS, j, k)
     only = argv[argv.index("--only") + 1] if "--only" in argv else None
     interp = {r["path"]: r for r in json.load(open(os.path.join(ROOT, "conformance", "execution", "results.json"), encoding="utf-8"))["results"]}
     # `--core`: every core-stage whole program (DEL-39), not only the G1 subset
@@ -113,24 +192,41 @@ def main(argv):
     def standalone(p):
         """A program whose imports are all core-library modules (a fragment importing an absent package cannot be built)."""
         src = open(os.path.join(ROOT, p), encoding="utf-8").read()
-        return all(m.startswith("fortis.") and m.split(".")[1] in ("prelude", "text", "collections", "numeric", "time", "money", "host") for m in re.findall(r"^import\s+([\w.]+)", src, re.M))
+        return all(m.startswith("fortis.") and m.split(".")[1] in ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security") for m in re.findall(r"^import\s+([\w.]+)", src, re.M))
     rows = []
     g1_exec = []
     for p in execs:
         ok, src = g1(p)
-        if ok:
+        # R3: checked data programs are required alongside the historical G1 subset.
+        if ok or data_execute(src) or audit_execute(src):
             g1_exec.append(p)
-    out = parse(run_split("native", g1_exec, timeout=7200))
+    g1_exec = dealt(g1_exec, j, k)
+    # library differential (X-119): programs using a library function with a hand-written native body are built
+    # again with the bodies lowered from library/fortis, and both builds must print the same
+    uses = re.compile(r"\.(map|filter|countWhere|reversed|concat)\(|\bsorted\(")
+    diff = [p for p in g1_exec if uses.search(open(os.path.join(ROOT, p), encoding="utf-8").read())]
+    # accepted programs of the G1 subset lower and build
+    g1_accept = dealt([p for p in accept if p not in interp and g1(p)[0] and standalone(p)], j, k)
+    lanes = {}
+    for got in parallel.run_all(run_lane, [(lane, only, g1_exec, diff, g1_accept, checks) for lane in LANES], parallel.jobs(argv), processes=True):
+        lanes.update(got)
+    out = lanes["out"][0]
     kinds = ("runtime-failure", "defect", "observation-frame", "observation-event", "test-result", "buffer-overflow")
     for p in g1_exec:
         r = interp[p]
         n = out.get(p, {"observed": "missing", "records": []})
-        problems = []
+        problems = ordered_record_problems(src_of(p), n["records"])
         if n["observed"] != r["observed"] and not native_defect_consequence(r, n, os.path.join(ROOT, p)):
             problems.append(f"output: interpreter {r['observed']!r}, native {n['observed']!r}")
         key = lambda x: (x.get("kind"), str(x.get("code", x.get("class", x.get("status", "")))))
+        problems.extend("interpreter " + p for p in timing_problems(r.get("reports", [])))
+        problems.extend("native " + p for p in timing_problems(n["records"]))
+        if observation_outcomes(r.get("reports", [])) != observation_outcomes(n["records"]):
+            problems.append("observation activation/outcome differs")
         ir = [key(x) for x in r.get("reports", []) if x.get("kind") in kinds and x.get("kind") != "buffer-overflow"]
         nr = [key(x) for x in n["records"] if x.get("kind") in kinds and x.get("kind") != "buffer-overflow"]
+        if audits(r.get("reports", [])) != audits(n["records"]):
+            problems.append(f"audit records: interpreter {audits(r.get('reports', []))}, native {audits(n['records'])}")
         if ir != nr and n["observed"] == r["observed"]:
             problems.append(f"records: interpreter {ir[:6]}, native {nr[:6]}")
         if "// failure-records: exact" in src_of(p) and failures(r.get("reports", [])) != failures(n["records"]):
@@ -147,30 +243,32 @@ def main(argv):
         if n["observed"] == r["observed"] and "rustc=generated_checked" not in n.get("evidence", ""):
             problems.append(f"evidence: rustc acceptance not recorded as generated_checked ({n.get('evidence', '')!r})")
         rows.append({"path": p, "kind": "execute", "agree": not problems, "problems": problems, "audit": n.get("audit", ""), "evidence": n.get("evidence", "")})
-    # library differential (X-119): programs using a library function with a hand-written native body are built
-    # again with the bodies lowered from library/fortis, and both builds must print the same
-    uses = re.compile(r"\.(map|filter|countWhere|reversed|concat)\(|\bsorted\(")
-    diff = [p for p in g1_exec if uses.search(open(os.path.join(ROOT, p), encoding="utf-8").read())]
-    lowered = parse(run_split("native", diff, env={**os.environ, "FORTIS_NATIVE_LIBRARY_BODIES": "0"}, timeout=7200))
+    lowered = lanes["lowered"][0]
     for p in diff:
         a, b = out.get(p, {}).get("observed"), lowered.get(p, {}).get("observed")
         rows.append({"path": p, "kind": "library", "agree": a == b and a is not None, "problems": [] if a == b else [f"hand-written bodies {a!r}, lowered bodies {b!r}"], "audit": lowered.get(p, {}).get("audit", "")})
-    # accepted programs of the G1 subset lower and build
-    g1_accept = [p for p in accept if p not in interp and g1(p)[0] and standalone(p)]
-    acc = parse(run_split("native", g1_accept, timeout=7200))
+    acc = lanes["accept"][0]
     for p in g1_accept:
         o = acc.get(p, {}).get("observed") or ""
         bad = o.startswith(("unlowered", "build-error", "unbuilt", "refused", "missing", "run-error"))
         ev = acc.get(p, {}).get("evidence", "")
         problems = [o] if bad else ([] if "rustc=generated_checked" in ev and "proved" not in ev else [f"evidence: {ev!r}"])
         rows.append({"path": p, "kind": "accept", "agree": not problems, "problems": problems, "audit": acc.get(p, {}).get("audit", ""), "evidence": ev})
-    if only is None or "optional" in only or "d815" in only:
-        shared = optional_layer_cases(ROOT, os.path.join(ROOT, "tests/cases/runtime/optional_layers.json"))
+    if "html" in lanes:
+        rendered, text = lanes["html"]
+        sys.stdout.write(text)
+        rows.extend(rendered)
+        print(f"HTML rendering: {len(rendered)} cases, {sum(x['agree'] for x in rendered)} agree on interpreter, VM and native bytes")
+    if "optional" in lanes:
+        shared, text = lanes["optional"]
+        sys.stdout.write(text)
         rows.extend(shared)
         print(f"shared optional layers: {len(shared)} cases, {sum(x['agree'] for x in shared)} match the LR oracle")
-    if only is None or "output" in only:
-        from output_check import check as check_output
-        rows.extend(check_output())
+    for check in ("output", "config", "data_review", "web_security"):
+        if check in lanes:
+            found, text = lanes[check]
+            sys.stdout.write(text)
+            rows.extend(found)
     for x in rows:
         if not x["agree"] and ("-v" in argv or True):
             print(f"DISAGREE {x['kind']} {x['path']}")
@@ -190,9 +288,11 @@ def main(argv):
     print(f"audit: {unattributed} programs with unattributed clones, {boxed} with boxed closures")
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build", "native-prod"), exist_ok=True)
-        json.dump({"rows": rows}, open(os.path.join(ROOT, "build", "native-prod", "results-core.json" if core else "results.json"), "w"), indent=1)
+        json.dump({"rows": rows}, open(os.path.join(ROOT, "build", "native-prod", ("results-core" if core else "results") + (f"-{j}of{k}" if k > 1 else "") + ".json"), "w", encoding="utf-8", newline=""), indent=1)
     return 0 if all(x["agree"] for x in rows) else 1
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

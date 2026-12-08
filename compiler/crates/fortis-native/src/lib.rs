@@ -1,19 +1,25 @@
 //! The runtime of natively lowered Fortis programs (Delivery Programme 5.3; DEL-36): the typed intrinsics of the
 //! core library, the display form, failures and the record stream, built on the exact semantics of fortis-runtime
 //! so that native code, the VM and the interpreter agree. Generated application crates carry
-//! `#![forbid(unsafe_code)]`; so does this crate, except for the allocator probe of the `alloc-probe` feature
-//! (SP-04-async), whose counting global allocator is the one `unsafe` impl and is never in a production build.
+//! `#![forbid(unsafe_code)]`; so does this crate's own code, except for the allocator probe of the `alloc-probe`
+//! feature (SP-04-async), whose counting global allocator is the one `unsafe` impl written here and is never in a
+//! production build. The join tree (task_join.rs) also relies on audited `unsafe` it does not write: the pinned
+//! projections that the unchanged, checksummed pin-project-lite 0.2.17 macros expand to, through the
+//! fortis-pin-project path crate (X-1145, D-1838).
 #![cfg_attr(not(feature = "alloc-probe"), forbid(unsafe_code))]
 #![cfg_attr(feature = "alloc-probe", deny(unsafe_code))]
 
 pub mod codec;
 pub mod collections;
+pub mod fixed;
+pub mod config;
 pub mod convert;
 pub mod hash;
 pub mod failure;
 pub mod host;
 pub mod test_capabilities;
 pub mod numeric;
+pub mod pool;
 #[cfg(feature = "alloc-probe")]
 pub mod probe;
 pub mod pyrandom;
@@ -21,12 +27,23 @@ pub mod records;
 pub mod shared;
 pub mod show;
 pub mod snapshot;
+// `OrderedMap` (6.7; X-1174), stream O
+pub mod sorted_map;
 pub mod stack;
 pub mod task;
 pub mod trace;
 pub mod text;
+// the token verifiers' signatures need ring, which only the HTTP runtime links (X-930, X-926)
+#[cfg(feature = "http")]
+pub mod tokens;
+#[cfg(feature = "http")]
+pub mod passwords;
+// the host and the handlers' values of an `application` (v0.3 R1, R5; X-923), in the HTTP runtime alone
+#[cfg(feature = "http")]
+pub mod http;
 
 pub use collections::{OrderedMap, OrderedSet};
+pub use sorted_map::SortedMap;
 pub use failure::{outcome_err, Dyn, Failure, IntoDyn, Outcome, Report};
 pub use fortis_runtime::{float, Decimal, Rounding};
 pub use numeric::{Duration, Timestamp};
@@ -43,15 +60,25 @@ pub fn value<T>(o: Outcome<T>) -> T {
     }
 }
 
-/// A defect (10.8): the program stops at once with a `defect` record; no cleanup runs.
+/// A defect (10.8): the program stops at once with a `defect` record; no cleanup runs. Raised in blocking-pool work,
+/// the process ends when the scheduler reaches that work, after the output that logically precedes it (D-1526).
 #[inline]
 pub fn defect(class: &str) -> ! {
+    records::defect_frames();
     records::defect(class, &task::running_task());
+    pool::end_work(pool::Ending::Defect);
+    defect_exit()
+}
+
+/// The end of a defect, once its records are written.
+pub(crate) fn defect_exit() -> ! {
     test_capabilities::release();
     host::release_dev_root();
     records::flush();
+    fortis_runtime::metrics::write_file(); // the registry's exposition, however the program ends (X-908)
     fortis_runtime::output::flush();
-    std::process::exit(101)
+    // the program's defect status, as on the interpreter and the VM (D-59.2)
+    std::process::exit(fortis_runtime::failure::EXIT_DEFECT)
 }
 
 /// `dynamic` typed as whatever its context needs (it never returns).
@@ -63,9 +90,11 @@ pub fn dynamic_t<T>(message: &str) -> T {
 /// A dynamic check the static layers exclude (the interpreter's `dynamic:` outcome): exit 2 with the message.
 #[inline]
 pub fn dynamic(message: &str) -> ! {
+    pool::end_work(pool::Ending::Dynamic(message.to_string()));
     test_capabilities::release();
     host::release_dev_root();
     records::flush();
+    fortis_runtime::metrics::write_file();
     fortis_runtime::output::line(fortis_runtime::output::Stream::Stderr, &format!("dynamic:{message}"));
     fortis_runtime::output::flush();
     std::process::exit(2)
@@ -91,6 +120,7 @@ pub fn run_main(file: &str, main: impl FnOnce() -> Outcome<()>) -> i32 {
     test_capabilities::release();
     host::release_dev_root();
     records::flush();
+    fortis_runtime::metrics::write_file();
     code
 }
 
@@ -163,3 +193,8 @@ pub fn run_tests(file: &str, cases: Vec<(String, String, Box<dyn FnOnce() -> Cas
 }
 
 pub mod testing;
+
+#[cfg(feature = "data")]
+pub mod data;
+
+pub use fortis_runtime::web;

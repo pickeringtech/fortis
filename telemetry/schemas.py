@@ -51,7 +51,7 @@ def read(paths: List[str]) -> Dict[str, Schema]:
                 elif ws[0] == "encoding":
                     continue
                 elif len(ws) > 2 and ws[1] == ":":
-                    req = ws[ws.index("required") + 2] if "required" in ws else "none"
+                    req = ws[ws.index("required") + 2] if "required" in ws else "all"     # LR 13, X-892
                     type_ = "".join(ws[2:ws.index("required")] if "required" in ws else ws[2:])
                     s.fields[ws[0]] = Field(ws[0], type_, req)
             schemas[s.name] = s

@@ -3,8 +3,11 @@ name = "fortis-di"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The Dependency injection kit's validator and elaboration (Platform 3; SP-08): `inject`, `provide` and `context` become ordinary constructor parameters, scope classes and factory methods before the core checker runs"
+description = "The kits' head elaborations: the Dependency injection kit's validator and elaboration (Platform 3; SP-08), where `inject`, `provide` and `context` become ordinary constructor parameters, scope classes and factory methods before the core checker runs, and the Runtime host kit's `application` head (Platform 2.3)"
 
 [dependencies]
 fortis-syntax = { path = "../fortis-syntax" }
 fortis-diag = { path = "../fortis-diag" }
+
+[dev-dependencies]
+fortis-testkit = { path = "../fortis-testkit" }

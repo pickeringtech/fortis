@@ -21,7 +21,7 @@ The words are grouped by what they do; each group is defined in the LR section n
 | Values | `true` `false` `null` `present` `success` `failure` `self` `Self` | LR 3.5, LR 6.8, LR 9.3, LR 9.5, LR 10.1 |
 | Observation | `capture` `record` `report` `observation` `required` `version` `encoding` | LR 10.6, LR 13 |
 | Testing | `test` `cases` `property` `forall` `fuzz` `bench` `expect` | LR 14 |
-| Kit heads (reserved by the core, defined by kits) | outer heads `application` `context` `model` `component` `view` `explore`; prefixes `server` `client` `hybrid`; words inside head bodies `inject` `provide` `state` `action` `view` `resource` | LR 16 |
+| Kit heads (reserved by the core, defined by kits) | outer heads `application` `context` `model` `component` `view` `explore`; words inside head bodies `inject` `provide` `action` `view` `resource` | LR 16 |
 
 Some words are reserved although your own code rarely or never writes them. `lifetime` is reserved, but stored
 loans are not in Language 1.0, so no user type declares a lifetime parameter (LR 7.7). `trusted` is accepted only
@@ -87,8 +87,9 @@ func main(console: Console) {
 
 A handful of words have a fixed meaning in one place but are not reserved: `launch`, `launchParallel`,
 `launchBlocking` and `detach` (methods on a scope), `retain`, `validate`, `checkpoint`, `join`, `annotate`,
-`cleanup`, `capability` and `lazy` (LR A). They are ordinary names everywhere else, so a variable may be called
-`capability` or `lazy`:
+`cleanup`, `capability`, `lazy`, `state`, the head prefixes `server`, `client` and `hybrid`, and `api`, kept free for
+a later version's API contracts declaration (LR A). They are ordinary names everywhere else, so a variable may be called
+`capability`, `lazy` or `api`:
 
 ```fortis
 // accept
@@ -107,4 +108,5 @@ read true
 
 Each of these words is a method of a standard type (`launch`, `retain`, `validate`), a function of the prelude
 (`checkpoint`, `join`, `annotate`), the name of the special method `cleanup` (LR 9.4), or a word that only means
-something inside one clause (`capability` in a contract, `lazy` in an `inject` member; LR 11.5, LR 16).
+something inside one clause (`capability` in a contract, `lazy` in an `inject` member, `state` in the `application`
+head, `server`, `client` and `hybrid` before a head word; LR 11.5, LR 16).

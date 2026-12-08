@@ -1,0 +1,7 @@
+import fortis.host { FileSystem }
+import fortis.data.sqlite { Sqlite }
+
+export try func ready(files: FileSystem) Bool {
+  let database = Sqlite.open(files, "dependency.db") or fail
+  return database.reachable()
+}

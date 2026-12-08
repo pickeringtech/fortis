@@ -1,0 +1,28 @@
+// execute: 2 passed, 0 failed
+// requires: runtime
+// covers: LANG-10-06
+// tests: run
+// LR 10.8 (X-1299; D-1976): a test's body is an activation, so a test runs 1,999 more below it on every runner; a call
+// nested deep in an expression and one in a closure reach the bound alike (`fortis test` once stopped short of it
+// where `fortisc test` passed).
+func deep(n: Int) Int {
+  if n == 0 {
+    return 0
+  }
+  return Int.wrappingAdd(Int.wrappingAdd(Int.wrappingAdd(Int.wrappingAdd(deep(Int.wrappingSub(n, 1)), 0), 0), 0), 1)
+}
+
+func viaClosure(n: Int) Int {
+  let f = fn(k: Int) Int => deep(k)
+  return f(n)
+}
+
+examples {
+  test "within" {
+    expect deep(1998) == 1998
+  }
+
+  test "through a closure" {
+    expect viaClosure(1996) == 1996
+  }
+}

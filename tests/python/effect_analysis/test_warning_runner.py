@@ -25,7 +25,7 @@ class WarningCommandErrors(unittest.TestCase):
         from pathlib import Path
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / 'bad.ft'
-            source.write_text('func broken(\n')
+            source.write_text('func broken(\n', encoding='utf-8', newline='')
             results = []
             for flags in ([], ['--lint-level', 'strict']):
                 out, err = io.StringIO(), io.StringIO()

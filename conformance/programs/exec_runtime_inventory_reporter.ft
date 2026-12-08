@@ -1,0 +1,17 @@
+// execute: 9
+// reports: runtime-failure:inventory.retry|log:level=info,message=recovered,function=main
+// records: ordered
+// requires: runtime
+// covers: LANG-10-06, LANG-13-04
+// LR 15: task reporter and log sink are core operations without a kit.
+import fortis.host { Console }
+error Retry {
+  code: "inventory.retry"
+}
+try func work() Int { fail Retry() }
+func main(console: Console) {
+  let value = work() catch err { report err
+recover 9 }
+  log.info("recovered")
+  console.print("${value}")
+}

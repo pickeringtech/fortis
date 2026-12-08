@@ -1,0 +1,164 @@
+$ fortis diff before checkout
+checkout/src/orders.ft:41:17: authority added: orders.place: {} -> {Console} (breaking, exported)
+checkout/src/main.ft:4:10: effects added: main.main: {alloc, io, fail} -> {alloc, io, mutate, nondet, block, fail} (none)
+checkout/src/orders.ft:41:17: effects added: orders.place: {alloc, fail} -> {alloc, io, fail} (breaking, exported)
+checkout/src/orders.ft:16:22: failures added: orders.total: {...} -> {EmptyCart, ...} (breaking, exported)
+checkout/src/orders.ft:41:17: failures added: orders.place: {...} -> {EmptyCart, ...} (breaking, exported)
+checkout/src/orders.ft:41:17: claims removed: orders.place: {pure, try} -> {try} (breaking, exported)
+checkout/src/orders.ft:35:22: refinements widened: orders.discounted: {percent: Int<0..50>} -> {percent: Int<0..100>} (breaking, exported)
+checkout/src/orders.ft:41:17: refinements widened: orders.place: {percent: Int<0..50>} -> {percent: Int<0..100>} (breaking, exported)
+checkout/src/orders.ft:29:14: api added: orders.EmptyCart: {} -> {error EmptyCart { code: "checkout.empty-cart" }} (compatible, exported)
+checkout/src/orders.ft:41:17: api changed: orders.place: {func place(lines: List[Line], percent: Int) Int} -> {func place(console: Console, lines: List[Line], percent: Int) Int} (breaking, exported)
+diff before checkout: 5 declarations changed, 3 breaking; authority 1, effects 2, failures 2, claims 1, refinements 2, api 2
+
+$ fortis review before checkout --explain
+orders.place        src/orders.ft:41   exported, breaking
+  authority    + Console                 the parameter `console: Console`                                                      41:23
+  effects      + io                      `console.print("receipt: ${due} pence due")`                                          44:11
+  failures     + EmptyCart               `let sum = total(lines) or fail`                                                      42:13
+  claims       - pure                    the head no longer says `pure`                                                        41:17
+  refinements  ~ widened percent: Int<0..50> → percent: Int<0..100>
+                                         the parameter `percent: Int<0..100>`, before `percent: Int<0..50>`                    41:60
+  api          ~ func place(lines: List[Line], percent: Int) Int → func place(console: Console, lines: List[Line], percent: Int) Int
+                                         the head is now `func place(console: Console, lines: List[Line], percent: Int) Int`   41:17
+main.main           src/main.ft:4
+  effects      + mutate, nondet, block   `let due = place(console, cart, 10) or fail`                                          6:13
+                                         `let due = place(console, cart, 10) or fail`                                          6:13
+                                         `let due = place(console, cart, 10) or fail`                                          6:13
+orders.total        src/orders.ft:16   exported, breaking
+  failures     + EmptyCart               `fail EmptyCart()`                                                                    18:5
+orders.discounted   src/orders.ft:35   exported, breaking
+  refinements  ~ widened percent: Int<0..50> → percent: Int<0..100>
+                                         the parameter `percent: Int<0..100>`, before `percent: Int<0..50>`                    35:45
+orders.EmptyCart    src/orders.ft:29   exported, compatible
+  api          + error EmptyCart { code: "checkout.empty-cart" }
+                                         the declaration `error EmptyCart { code: "checkout.empty-cart" }`                     29:14
+
+5 changed, 3 breaking: authority 1, effects 2, failures 2, claims 1, refinements 2, api 2
+
+src/main.ft
+@@ -3,6 +3,6 @@
+ 
+ try func main(console: Console) {
+   let cart = List.of(Line(pence: 250, quantity: 2), Line(pence: 120, quantity: 3))
+-  let due = place(cart, 10) or fail
++  let due = place(console, cart, 10) or fail
+   console.print("paid ${due}")
+ }
+
+src/orders.ft
+@@ -1,3 +1,5 @@
++import fortis.host { Console }
++
+ // A line of a cart: a unit price in pence, and a quantity.
+ // implements CHK-01
+ export class Line {
+@@ -10,8 +12,11 @@
+ export pure func linePrice(line: Line) Int => line.pence * line.quantity
+ 
+ // The total of a cart's lines, in pence.
+-// implements CHK-01
++// implements CHK-01, CHK-03
+ export pure try func total(lines: List[Line]) Int {
++  if lines.count() == 0 {
++    fail EmptyCart()
++  }
+   let mut sum = 0
+   for line in lines {
+     sum = sum + linePrice(line) or fail
+@@ -19,15 +24,23 @@
+   return sum
+ }
+ 
++// A cart with no lines.
++// implements CHK-03
++export error EmptyCart {
++  code: "checkout.empty-cart"
++}
++
+ // The amount due on a total after a discount of `percent` percent, rounded down to a whole penny.
+ // implements CHK-02
+-export pure try func discounted(total: Int, percent: Int<0..50>) Int {
++export pure try func discounted(total: Int, percent: Int<0..100>) Int {
+   return total * (100 - percent) / 100 or fail
+ }
+ 
+-// Places an order, and returns the amount due.
+-// implements CHK-01, CHK-02
+-export pure try func place(lines: List[Line], percent: Int<0..50>) Int {
++// Places an order: prints its receipt, and returns the amount due.
++// implements CHK-01, CHK-02, CHK-04
++export try func place(console: Console, lines: List[Line], percent: Int<0..100>) Int {
+   let sum = total(lines) or fail
+-  return discounted(sum, percent) or fail
++  let due = discounted(sum, percent) or fail
++  console.print("receipt: ${due} pence due")
++  return due
+ }
+
+tests/orders.ft
+@@ -1,4 +1,4 @@
+-import showcase.checkout.orders { Line, linePrice, total, discounted }
++import showcase.checkout.orders { Line, linePrice, total, discounted, EmptyCart }
+ 
+ // verifies CHK-01
+ test "a line costs its price times its quantity" {
+@@ -11,7 +11,13 @@
+ }
+ 
+ // verifies CHK-02
+-test "a discount is rounded down" {
++test "a discount is rounded down, and can take everything" {
+   expect discounted(860, 10) == 774
+   expect discounted(999, 50) == 499
++  expect discounted(860, 100) == 0
++}
++
++// verifies CHK-03
++test "an empty cart cannot be totalled" {
++  expect total(List.of()) fails EmptyCart
+ }
+
+$ fortis trace before/
+checkout  (before/specs/checkout.md)
+  CHK-01  Pricing a cart  implemented by orders.Line, orders.linePrice, orders.total, orders.place  verified by 2 tests
+  CHK-02  Discount codes  implemented by orders.discounted, orders.place                            verified by 1 test
+  CHK-03  An empty cart   not implemented                                                           not verified
+  CHK-04  The receipt     not implemented                                                           not verified
+
+before/specs/checkout.md:14:1: warning E-TRC-002 [PROG-PRD-45] (Tracing, violated): item CHK-03 has no `implements` line naming it
+    features: ["checkout"]
+    item: "CHK-03"
+    subject: "before/specs/checkout.md"
+before/specs/checkout.md:18:1: warning E-TRC-002 [PROG-PRD-45] (Tracing, violated): item CHK-04 has no `implements` line naming it
+    features: ["checkout"]
+    item: "CHK-04"
+    subject: "before/specs/checkout.md"
+
+$ fortis trace checkout/
+checkout  (checkout/specs/checkout.md)
+  CHK-01  Pricing a cart  implemented by orders.Line, orders.linePrice, orders.total, orders.place  verified by 2 tests
+  CHK-02  Discount codes  implemented by orders.discounted, orders.place                            verified by 1 test
+  CHK-03  An empty cart   implemented by orders.total, orders.EmptyCart                             verified by 1 test
+  CHK-04  The receipt     implemented by orders.place                                               not verified
+
+$ fortis view --spec CHK-03 checkout/
+checkout/specs/checkout.md:14: CHK-03 An empty cart
+  feature checkout
+
+## CHK-03 An empty cart
+
+Placing an order from an empty cart fails with `checkout.empty-cart`.
+
+implemented by
+  checkout/src/orders.ft:16:22: orders.total  pure try func total(lines: List[Line]) Int
+  checkout/src/orders.ft:29:14: orders.EmptyCart  error EmptyCart
+verified by
+  checkout/tests/orders.ft:21:6: test "an empty cart cannot be totalled"  (in tests.orders)
+
+$ fortis view --why checkout/src/orders.ft:44
+checkout/src/orders.ft:41:17: func orders.place  try func place(console: Console, lines: List[Line], percent: Int<0..100>) Int
+  feature checkout  (checkout/specs/checkout.md)
+  implements CHK-01 Pricing a cart  (checkout/specs/checkout.md:5)
+  implements CHK-02 Discount codes  (checkout/specs/checkout.md:9)
+  implements CHK-04 The receipt  (checkout/specs/checkout.md:18)

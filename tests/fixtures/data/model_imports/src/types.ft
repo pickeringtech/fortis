@@ -1,0 +1,8 @@
+export type ItemId = Int
+export type Stock = Int<0..100>
+export enum Kind derive Codec {
+  Tea
+  Coffee
+}
+
+export const initialStock = Stock(3)

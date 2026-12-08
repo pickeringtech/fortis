@@ -1,0 +1,23 @@
+$ fortis migrate prices --check
+prices: no edition stated; migrating to edition 1
+  src/main.ft: rewritten by fmt
+  src/quotes.ft: rewritten by fmt
+  tests/quotes.ft: rewritten by fmt
+  project.yaml: edition: 1
+prices: 4 edits; nothing written
+$ fortisc migrate prices --check
+prices: no edition stated; migrating to edition 1
+  src/main.ft: rewritten by fmt
+  src/quotes.ft: rewritten by fmt
+  tests/quotes.ft: rewritten by fmt
+  project.yaml: edition: 1
+prices: 4 edits; nothing written
+$ fortis migrate prices
+prices: no edition stated; migrating to edition 1
+  before: check passed; 2 tests passed (interpreter)
+  src/main.ft: rewritten by fmt
+  src/quotes.ft: rewritten by fmt
+  tests/quotes.ft: rewritten by fmt
+  project.yaml: edition: 1
+  after: check passed; 2 tests passed (interpreter)
+prices: migrated to edition 1

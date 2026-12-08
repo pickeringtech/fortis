@@ -1,0 +1,50 @@
+[
+  {
+    "name": "function_read",
+    "input": {
+      "source": "// execute: hook 7|7\n// covers: LANG-11-09\nimport fortis.host { Console }\nclass Box[T] { value: T }\naspect peek() {\n needs console: Console\n needs box: Box[Int]\n before { console.print(\"hook ${box.value}\") }\n}\n@peek\nfunc work(label: Box[String], count: Box[Int], console: Console) Int => count.value\nfunc main(console: Console) {\n \n let label = Box(value: \"secret-label\" as String)\n let count = Box(value: 7)\n console.print(\"${work(label, count, console)}\")\n}\n"
+    },
+    "expect": [
+      "hook 7",
+      "7"
+    ]
+  },
+  {
+    "name": "function_editable",
+    "input": {
+      "source": "// execute: 8\n// covers: LANG-11-09\nimport fortis.host { Console }\nclass Box[T] { value: T }\naspect peek() {\n needs console: Console\n needs box: editable Box[Int]\n before { box.value = Int.saturatingAdd(box.value, 1) }\n}\n@peek\nfunc work(label: editable Box[String], count: editable Box[Int], console: Console) Int => count.value\nfunc main(console: Console) {\n \n let mut label = Box(value: \"secret-label\" as String)\n let mut count = Box(value: 7)\n console.print(\"${work(editable label, editable count, console)}\")\n}\n"
+    },
+    "expect": [
+      "8"
+    ]
+  },
+  {
+    "name": "method_read",
+    "input": {
+      "source": "// execute: hook 7|7\n// covers: LANG-11-09\nimport fortis.host { Console }\nclass Box[T] { value: T }\naspect peek() {\n needs console: Console\n needs box: Box[Int]\n before { console.print(\"hook ${box.value}\") }\n}\nclass Counter {\n@peek\nfunc work(self, label: Box[String], count: Box[Int], console: Console) Int => count.value\n}\nfunc main(console: Console) {\n let c = Counter()\n let label = Box(value: \"secret-label\" as String)\n let count = Box(value: 7)\n console.print(\"${c.work(label, count, console)}\")\n}\n"
+    },
+    "expect": [
+      "hook 7",
+      "7"
+    ]
+  },
+  {
+    "name": "method_editable",
+    "input": {
+      "source": "// execute: 8\n// covers: LANG-11-09\nimport fortis.host { Console }\nclass Box[T] { value: T }\naspect peek() {\n needs console: Console\n needs box: editable Box[Int]\n before { box.value = Int.saturatingAdd(box.value, 1) }\n}\nclass Counter {\n@peek\nfunc work(self, label: editable Box[String], count: editable Box[Int], console: Console) Int => count.value\n}\nfunc main(console: Console) {\n let c = Counter()\n let mut label = Box(value: \"secret-label\" as String)\n let mut count = Box(value: 7)\n console.print(\"${c.work(editable label, editable count, console)}\")\n}\n"
+    },
+    "expect": [
+      "8"
+    ]
+  },
+  {
+    "name": "inner_refinement",
+    "input": {
+      "source": "// execute: hook 3|3\n// covers: LANG-11-09\nimport fortis.host { Console }\nclass Box[T] { value: T }\naspect peek() {\n needs console: Console\n needs box: Box[Int<1..5>]\n before { console.print(\"hook ${box.value}\") }\n}\nclass Counter {\n @peek\n func work(self, wide: Box[Int], narrow: Box[Int<1..5>], console: Console) Int => narrow.value\n}\nfunc main(console: Console) {\n let c = Counter()\n let wide: Box[Int] = Box(value: 9)\n let narrow: Box[Int<1..5>] = Box(value: 3)\n console.print(\"${c.work(wide, narrow, console)}\")\n}\n"
+    },
+    "expect": [
+      "hook 3",
+      "3"
+    ]
+  }
+]

@@ -19,11 +19,13 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+import hostcmd  # noqa: E402  (a corpus in batches Windows' command line takes; D-2218)
 FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
 
 
 def check(paths):
-    r = subprocess.run([FORTISC, "check", "--json"] + paths, capture_output=True, text=True, cwd=ROOT, timeout=3600)
+    r = hostcmd.run_batches([FORTISC, "check", "--json"], paths, capture_output=True, text=True, encoding="utf-8", cwd=ROOT,
+                            timeout=3600)
     out, cur = {}, None
     for line in r.stdout.splitlines():
         if line.startswith("=== "):
@@ -34,12 +36,18 @@ def check(paths):
     return out
 
 
+def edits_for(rec, path):
+    """The edits of a record's correction that change the fixture at `path`: a `/` path, as the syntax results and
+    every record write it on every host (D-2200), so an edit that names it otherwise changes nothing here."""
+    return [e for e in rec["correction"]["edits"] if e["file"] == path]
+
+
 def main(argv):
     import diagnostics
     from diagnostics_check import apply_edits
     syntax = json.load(open(os.path.join(ROOT, "conformance", "results.json"), encoding="utf-8"))["results"]
     paths = [r["path"] for r in syntax if r["verdict"] != "illustrative" and "statements" not in (r.get("detail") or "") and r["status"] in ("PASS", "INFO")]
-    paths += sorted(os.path.join("conformance", "corrections", f) for f in os.listdir(os.path.join(ROOT, "conformance", "corrections")) if f.endswith(".ft"))
+    paths += sorted(f"conformance/corrections/{f}" for f in os.listdir(os.path.join(ROOT, "conformance", "corrections")) if f.endswith(".ft"))
     before = check(paths)
     tmp = tempfile.mkdtemp(prefix="fortis-corrections-")
     trials = []
@@ -48,9 +56,9 @@ def main(argv):
             if "correction" not in rec:
                 continue
             src = open(os.path.join(ROOT, path), encoding="utf-8").read()
-            fixed = apply_edits(src, [e for e in rec["correction"]["edits"] if e["file"] == path])
+            fixed = apply_edits(src, edits_for(rec, path))
             dst = os.path.join(tmp, f"{len(trials)}.ft")
-            open(dst, "w", encoding="utf-8").write(fixed)
+            open(dst, "w", encoding="utf-8", newline="").write(fixed)
             trials.append((path, rec, recs, dst))
     after = check([t[3] for t in trials])
     results, by_class = [], {}
@@ -84,11 +92,11 @@ def main(argv):
         except planmod.PlanInvalid as e:
             return [d.to_json() for d in e.diags]
 
-    plans = os.path.join("conformance", "telemetry", "plans")
+    plans = "conformance/telemetry/plans"
     for f in sorted(os.listdir(os.path.join(ROOT, plans))):
         if not f.endswith(".yaml"):
             continue
-        path = os.path.join(plans, f)
+        path = f"{plans}/{f}"          # the report's fixture, `/` on every host (D-2200)
         text = open(os.path.join(ROOT, path), encoding="utf-8").read()
         recs = plan_records(text)
         for rec in recs:
@@ -117,9 +125,11 @@ def main(argv):
     print(f"\n{len(results)} corrections applied, {len(results) - len(broken)} work; {len(with_correction) - len(missing)}/{len(with_correction)} correction-bearing classes pinned")
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build", "rust-frontend"), exist_ok=True)
-        json.dump({"results": results, "classes": by_class, "missing": missing}, open(os.path.join(ROOT, "build", "rust-frontend", "corrections.json"), "w"), indent=1)
+        json.dump({"results": results, "classes": by_class, "missing": missing}, open(os.path.join(ROOT, "build", "rust-frontend", "corrections.json"), "w", encoding="utf-8", newline=""), indent=1)
     return 1 if (missing or broken) else 0
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

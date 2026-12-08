@@ -1,0 +1,8 @@
+import fortis.host { Console }
+import showcase.checkout.orders { Line, place }
+
+try func main(console: Console) {
+  let cart = List.of(Line(pence: 250, quantity: 2), Line(pence: 120, quantity: 3))
+  let due = place(cart, 10) or fail
+  console.print("paid ${due}")
+}

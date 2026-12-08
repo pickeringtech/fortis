@@ -1,0 +1,24 @@
+prices.linePrice   prices.ft:8   exported, breaking
+  authority  + Console
+  effects    + io
+  failures   + Free
+  claims     - pure
+
+1 changed, 1 breaking: authority 1, effects 1, failures 1, claims 1
+
+prices.ft
+@@ -1,4 +1,12 @@
+-// The price of a line, in pence.
+-export pure try func linePrice(pence: Int, quantity: Int) Int {
++import fortis.host { Console }
++
++error Free {
++  code: "prices.free"
++}
++
++// The price of a line, in pence, logged.
++export try func linePrice(console: Console, pence: Int, quantity: Int) Int {
++  console.print("pricing")
++  if pence == 0 { fail Free() }
+   return pence * quantity or fail
+ }

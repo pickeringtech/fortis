@@ -1,0 +1,247 @@
+[
+  {
+    "name": "map_set_linear_value",
+    "input": {
+      "source": "func f(xs: editable Map[Int, Outcome[Int]]) { xs.set(1, Outcome.success(1)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "map_set_linear_key",
+    "input": {
+      "source": "func f[K](xs: editable Map[K, Int], key: owned K) where K: linear, K implements Hashable { xs.set(move key, 1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "map_remove_linear_key",
+    "input": {
+      "source": "func f[K](xs: editable Map[K, Int], key: K) where K: linear, K implements Hashable { discard xs.remove(key) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "ordered_set_linear_value",
+    "input": {
+      "source": "func f(xs: editable OrderedMap[Int, Outcome[Int]]) { xs.set(1, Outcome.success(1)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "ordered_set_linear_key",
+    "input": {
+      "source": "func f[K](xs: editable OrderedMap[K, Int], key: owned K) where K: linear, K implements Comparable { xs.set(move key, 1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "ordered_remove_linear_key",
+    "input": {
+      "source": "func f[K](xs: editable OrderedMap[K, Int], key: K) where K: linear, K implements Comparable { discard xs.remove(key) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "set_add_linear",
+    "input": {
+      "source": "func f[T](xs: editable Set[T], item: owned T) where T: linear, T implements Hashable { discard xs.add(move item) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "set_remove_linear",
+    "input": {
+      "source": "func f[T](xs: editable Set[T], item: T) where T: linear, T implements Hashable { discard xs.remove(item) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "list_set_linear",
+    "input": {
+      "source": "try func f(xs: editable List[Outcome[Int]]) { xs.set(0, Outcome.success(1)) or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "array_set_linear",
+    "input": {
+      "source": "func f(xs: editable Array[Outcome[Int], 2]) { xs.set(0, Outcome.success(1)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "nested_linear_value",
+    "input": {
+      "source": "func f(xs: editable Map[Int, List[Outcome[Int]]]) { xs.set(1, List.default()) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "tuple_linear_value",
+    "input": {
+      "source": "func f(xs: editable OrderedMap[Int, (Int, Outcome[Int])]) { xs.set(1, (1, Outcome.success(1))) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "optional_linear_value",
+    "input": {
+      "source": "func f(xs: editable Map[Int, Outcome[Int]?]) { xs.set(1, null) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "class_linear_key",
+    "input": {
+      "source": "class Ticket implements Equatable, Hashable, Comparable {\n must: Must\n id: Int\n pure func equals(self, other: Ticket) Bool => self.id == other.id\n pure func hash(self, h: editable Hasher) { self.id.hash(editable h) }\n pure func compare(self, other: Ticket) Ordering => Equal\n}\nfunc f(xs: editable OrderedMap[Ticket, Int]) { xs.set(Ticket(must: Must.create(), id: 1), 1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "class_linear_value",
+    "input": {
+      "source": "class Ticket { must: Must\n id: Int }\nfunc f(xs: editable Map[Int, Ticket]) { xs.set(1, Ticket(must: Must.create(), id: 1)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "alias_receiver",
+    "input": {
+      "source": "type Ledger = OrderedMap[Int, Outcome[Int]]\nfunc f(xs: editable Ledger) { xs.set(1, Outcome.success(1)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "field_receiver",
+    "input": {
+      "source": "class Box[T] where T: linear { items: Map[Int, T] }\nfunc f(b: editable Box[Outcome[Int]]) { b.items.set(1, Outcome.success(1)) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "generic_forwarder",
+    "input": {
+      "source": "func put[K, V](xs: editable Map[K, V], key: owned K, value: owned V) where K: linear, V: linear, K implements Hashable { xs.set(move key, move value) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "fixed_map_unchanged",
+    "input": {
+      "source": "try func f(xs: editable FixedMap[Int, Outcome[Int], 1]) { xs.set(0, Outcome.success(1)) or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "plain_values_accepted",
+    "input": {
+      "source": "func f(xs: editable Map[Int, Int], o: editable OrderedMap[String, String], s: editable Set[String]) { xs.set(1, 2)\n discard xs.remove(1)\n o.set(\"a\", \"b\")\n discard o.remove(\"a\")\n discard s.add(\"a\")\n discard s.remove(\"a\") }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "plain_list_set_accepted",
+    "input": {
+      "source": "try func f(xs: editable List[String], a: editable Array[Int, 2]) { xs.set(0, \"a\") or fail\n a.set(0, 1) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "linear_list_push_accepted",
+    "input": {
+      "source": "func f(xs: editable List[Outcome[Int]]) { xs.push(Outcome.success(1)) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "linear_map_read_accepted",
+    "input": {
+      "source": "func f(xs: Map[Int, Outcome[Int]]) Bool => xs.containsKey(1) && xs.count() > 0"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

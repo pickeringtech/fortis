@@ -1,0 +1,17 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+import fortis.host { Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+}
+async func main(supervisor: Supervisor) {
+  scope tasks {
+    let w = Word(s: "abc")
+    let v = w.lent()
+    let job = tasks.launch(v.size())
+    tasks.detach(move job, supervisor)
+  }
+}

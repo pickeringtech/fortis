@@ -60,7 +60,7 @@ pub fn check(dep: &str, version: &str, manifest: &Path) -> Option<Record> {
         Some(v) if v == version => None,
         Some(v) => Some(Record::new(
             "E-NAM-031",
-            format!("{dep} {version} is not in the compatibility set {name}, which has {dep} {v}: standard packages are tested only together within a set"),
+            fortis_syntax::characters::visible(&format!("{dep} {version} is not in the compatibility set {name}, which has {dep} {v}: standard packages are tested only together within a set")),
             "PLAT-01-01",
             &file,
             1,
@@ -69,7 +69,7 @@ pub fn check(dep: &str, version: &str, manifest: &Path) -> Option<Record> {
         )),
         None => Some(Record::new(
             "E-NAM-031",
-            format!("{dep} is not a standard package of the compatibility set {name}"),
+            fortis_syntax::characters::visible(&format!("{dep} is not a standard package of the compatibility set {name}")),
             "PLAT-01-01",
             &file,
             1,

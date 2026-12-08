@@ -1,0 +1,45 @@
+// accept
+// covers: LANG-14-06, PLAT-02-07
+// v0.3 R13 (X-941): a test starts the application on its loopback `Network` and sends it real requests, on every
+// backend: natively the program's thread answers the server's handlers whenever it waits on a request, whichever
+// client sends it, and a server no one holds stops at the end of its statement (D-1028). Its three tests pass on
+// the interpreter (tests/python/http_kit/test_client_programs.py), the VM and natively
+// (compiler/crates/fortisc/tests/http_client_backends.rs); the execute harness checks no `application` head.
+import fortis.host { Network }
+import fortis.http.client { Client }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Shelf {
+  count: Int<0..100>
+
+  @get("/count")
+  export PublicApi func items(self) Int => self.count
+}
+
+application Shop {
+  state: Shelf
+  routes: [Shelf.items, operations]
+}
+
+try func main(network: Network) {
+  Shop.run(network, state: Shelf(count: 3)) or fail
+}
+
+test "the running server answers its own client" (network: Network) {
+  let server = Shop.start(network, state: Shelf(count: 3))
+  let counted = server.client().get("/count")
+  expect counted.status == 200
+  expect counted.body == "3"
+}
+
+test "a client the network builds reaches the started server" (network: Network) {
+  let server = Shop.start(network, state: Shelf(count: 4))
+  let counted = Client.create(network).get("http://127.0.0.1:${server.port()}/count")
+  expect counted.body == "4"
+  expect Client.create(network).get("http://example.invalid/count") fails
+}
+
+test "a server no one holds stops at the end of its statement" (network: Network) {
+  let client = Shop.start(network, state: Shelf(count: 5)).client()
+  expect client.get("/count") fails
+}

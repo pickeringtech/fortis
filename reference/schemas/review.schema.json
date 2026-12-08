@@ -1,0 +1,224 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fortis-lang.org/schemas/review.schema.json",
+  "title": "Fortis guarantee diff records",
+  "description": "The records of `fortis diff OLD NEW` (v0.9 R3; PROG-PRD-03): one `guarantee` record per change to a declaration's guarantees, in group order, then one `diff-summary` record. `file`, `line` and `column` place the declaration in the new version, or in the old one when the change removed it; `old` places it in the old version whenever it is there. `before` and `after` are the group's facts on each side, as text. `explain` (with `--explain`) gives the checker's reason for the change, at the site that brings it: for a group of facts, one entry for each fact in `after` that `before` lacks, in order, then one for each fact in `before` that `after` lacks; for a refinement, a visibility or an API change, one entry (X-1201).",
+  "type": "object",
+  "required": [
+    "kind"
+  ],
+  "properties": {
+    "kind": {
+      "enum": [
+        "guarantee",
+        "diff-summary"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "guarantee"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "kind",
+          "group",
+          "change",
+          "declaration",
+          "file",
+          "line",
+          "column",
+          "before",
+          "after",
+          "exported",
+          "compatibility"
+        ],
+        "properties": {
+          "group": {
+            "enum": [
+              "authority",
+              "effects",
+              "failures",
+              "architecture",
+              "claims",
+              "refinements",
+              "visibility",
+              "api"
+            ]
+          },
+          "change": {
+            "enum": [
+              "added",
+              "removed",
+              "widened",
+              "narrowed",
+              "changed"
+            ]
+          },
+          "declaration": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "old": {
+            "type": "object",
+            "required": [
+              "file",
+              "line",
+              "column"
+            ],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "before": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "after": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exported": {
+            "type": "boolean"
+          },
+          "compatibility": {
+            "enum": [
+              "compatible",
+              "breaking",
+              "none"
+            ]
+          },
+          "explain": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "file",
+                "line",
+                "column",
+                "reason"
+              ],
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "column": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "diff-summary"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "kind",
+          "old",
+          "new",
+          "changed",
+          "breaking",
+          "groups"
+        ],
+        "properties": {
+          "old": {
+            "type": "string"
+          },
+          "new": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "breaking": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "groups": {
+            "type": "object",
+            "properties": {
+              "authority": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "effects": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failures": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "architecture": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "claims": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "refinements": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "visibility": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "api": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

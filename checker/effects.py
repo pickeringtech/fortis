@@ -56,8 +56,28 @@ def contract_contradictions(parts, skip_own: bool) -> List[Tuple[str, str, str, 
     return out
 
 
+_STANDARD_PACKAGES: Dict[str, Tuple[tuple, List[str]]] = {}
+
+
 def standard_packages(path: str = COMPATIBILITY) -> List[str]:
-    """The packages of the published compatibility set (PLAT-01-01)."""
+    """The packages of the published compatibility set (PLAT-01-01). The checker asks for every generic type it
+    judges, so the file is read once per process and read again only when it changes (its size, modification time
+    or identity on disk; D-2235); each caller gets a list of its own."""
+    try:
+        st = os.stat(path)
+        signature = (st.st_size, st.st_mtime_ns, st.st_ino, st.st_dev)
+    except OSError:
+        signature = None
+    known = _STANDARD_PACKAGES.get(path)
+    if signature is not None and known is not None and known[0] == signature:
+        return list(known[1])
+    out = _read_standard_packages(path)
+    if signature is not None:
+        _STANDARD_PACKAGES[path] = (signature, list(out))
+    return out
+
+
+def _read_standard_packages(path: str) -> List[str]:
     out, inside = [], False
     for line in open(path, encoding="utf-8"):
         if line.startswith("packages:"):
@@ -169,6 +189,25 @@ def parametric_data():
 AUTHORITIES = {"FileSystem", "Network", "Clock", "Random", "Environment", "Process", "Supervisor", "Console", "SecretAccess", "RawSql"}
 
 
+def cancellation_type(value):
+    """Decode the nominal/generic value shapes in generated cancellation obligations."""
+    from checker.types import Named, TypeParam, OptionalT, TupleT, RecordT
+    kind, *parts = value
+    if kind == "parameter": return TypeParam(parts[0])
+    if kind == "named": return Named(parts[0], tuple(cancellation_type(a) for a in parts[1]), parts[2])
+    if kind == "optional": return OptionalT(cancellation_type(parts[0]))
+    if kind == "tuple": return TupleT(tuple(cancellation_type(a) for a in parts[0]))
+    if kind == "record": return RecordT(tuple((n, cancellation_type(a)) for n, a in parts[0]))
+    raise ValueError(f"unsupported cancellation type: {value}")
+
+
+@cache
+def cancellation_data():
+    return {(module, owner, name): (definite, set(parameters),
+            {(cancellation_type(t), d, frozenset(p)) for t, d, p in guards})
+            for module, owner, name, definite, parameters, guards in parametric_document().get('cancellation', [])}
+
+
 @dataclass
 class Summary:
     effects: Dict[str, str] = field(default_factory=dict)     # effect -> "proved" | "trusted"
@@ -184,6 +223,9 @@ class Summary:
     uncertain: Dict[str, str] = field(default_factory=dict)
 
     failures: FailureSet = field(default_factory=FailureSet)
+    cancel_params: Set[str] = field(default_factory=set)
+    cancel_guards: set = field(default_factory=set)  # (live type, definite cancellation, callback parameters)
+    cancels: bool = False  # a synchronous activation may reach checkpoint (12.4)
     returned: object = None  # future facts in returned values; omitted for ordinary types
 
     def add(self, effect: str, label: str = "proved", tok=None):
@@ -217,6 +259,9 @@ class Summary:
         return "violated" if k is None else ("unproved" if k == "possible" else "unknown")
 
     def imports(self, other: "Summary", tok=None, skip: Set[str] = frozenset()):
+        self.cancel_params |= other.cancel_params
+        self.cancel_guards |= other.cancel_guards
+        self.cancels |= other.cancels
         saved_failures = self.failures
         for e, lab in other.effects.items():
             if e not in skip:
@@ -253,7 +298,7 @@ class Summary:
     def semantic_key(self):
         """The finite lattice state; witness locations do not affect convergence (X-755)."""
         from checker.futures import facts
-        return (self.failures, facts(self.returned), tuple(sorted(self.effects.items())), frozenset(self.footprint),
+        return (frozenset(self.cancel_params), frozenset(self.cancel_guards), self.cancels, self.failures, facts(self.returned), tuple(sorted(self.effects.items())), frozenset(self.footprint),
                 frozenset(self.authorities), None if self.authority_exclusions is None else frozenset(self.authority_exclusions), frozenset(self.auth_paths), self.needs_auth, tuple(sorted(self.uncertain.items())), tuple((k, tuple(sorted(v.items()))) for k, v in sorted(self.terms.items())))
 
     def show(self) -> str:
@@ -281,7 +326,7 @@ def library_summary(module: Optional[str], owner: Optional[str], name: str, modi
                     authority_params=()) -> Summary:
     """The summary of a trusted (bodiless) library signature: `name` of `owner` (None for a free function) declared in
     `module`, with the Authority types its parameters take."""
-    s = Summary()
+    s = Summary(cancels=module == "fortis.prelude" and owner is None and name == "checkpoint")
     for parameter, operation, claims in parametric_data().get((module, owner, name), ()):
         s.term(parameter, operation, claims)
     mods = set(modifiers)
@@ -302,6 +347,9 @@ def library_summary(module: Optional[str], owner: Optional[str], name: str, modi
     if module == "fortis.host" and owner == "File":
         s.needs_auth = False  # the opened handle retains its source authority (X-812)
         s.authorities.add("FileSystem")
+    if module == "fortis.http.client" and owner == "Client" and "io" in s.effects:
+        s.needs_auth = False  # a client retains the authority of the Network it came from, as a File does (R13, X-932)
+        s.authorities.add("Network")
     if receiver == "editable self" and "pure" not in mods:
         s.footprint.add("self")
     return s

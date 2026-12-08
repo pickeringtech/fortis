@@ -1,0 +1,18 @@
+{
+  "digest_paths": [
+    "src/build/value.ft",
+    "src/target/value.ft",
+    "src/.hidden/value.ft",
+    "tests/.hidden.ft",
+    "src/fortis.lock",
+    ".settings",
+    "back\\slash.txt",
+    "café.txt"
+  ],
+  "invalid_names": [
+    "bad-ff.txt",
+    "src/bad-ff.ft",
+    "tests/bad-ff.ft"
+  ],
+  "path_argument": "conformance/packages/../packages/bad.export"
+}

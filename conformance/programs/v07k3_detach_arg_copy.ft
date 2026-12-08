@@ -1,0 +1,18 @@
+// accept
+// execute: done
+// requires: runtime
+// reports: task-completion:outcome=Completed
+// covers: LANG-12-05
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+}
+async func sz(w: owned String) Int => w.scalarCount()
+async func main(console: Console, supervisor: Supervisor) {
+  scope tasks {
+    let w = "abc" as String
+    tasks.detach(tasks.launch(sz(copy w)), supervisor)
+  }
+  console.print("done")
+}

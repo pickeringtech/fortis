@@ -1,0 +1,10 @@
+observation Seen { value: String<scalars: 0..20> }
+@observe(Seen)
+func observed() {
+  capture value = "a,b=c"
+  record Seen(value: "event,=value")
+}
+test "observation records survive the runner" {
+  observed()
+}
+func main() {}

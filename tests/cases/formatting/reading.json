@@ -268,5 +268,12 @@
     "expect": {
       "text": "enum Size derive Equatable {\n  Small\n  Large\n}\nfunc f(s: Size, b: Bool) Bool => !(s == Large) || b\n"
     }
+  },
+  {
+    "name": "operator_form_keeps_string_operand",
+    "input": "func width(s: String) Int => s.byteCount()\ntry func f(n: Int) Int {\n  let x = Int.add(n, width(\"a ( b , c [ d\")) or fail\n  return x\n}\n",
+    "expect": {
+      "text": "func width(s: String) Int => s.byteCount()\ntry func f(n: Int) Int {\n  let x = n + width(\"a ( b , c [ d\") or fail\n  return x\n}\n"
+    }
   }
 ]

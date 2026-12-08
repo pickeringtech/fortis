@@ -1,0 +1,99 @@
+[
+  {
+    "name": "hole_after_text",
+    "input": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"v ${run(noalloc pure fn(n: Int) Int => n)}\")\n}\n",
+    "expect": {
+      "code": "E-SYN-014",
+      "line": 6,
+      "column": 34,
+      "edit": [
+        26,
+        38,
+        "pure noalloc"
+      ],
+      "fixed": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"v ${run(pure noalloc fn(n: Int) Int => n)}\")\n}\n"
+    }
+  },
+  {
+    "name": "hole_after_escape_and_accent",
+    "input": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"\\\"é\\\" ${run(noalloc pure fn(n: Int) Int => n)}\")\n}\n",
+    "expect": {
+      "code": "E-SYN-014",
+      "line": 6,
+      "column": 38,
+      "edit": [
+        30,
+        42,
+        "pure noalloc"
+      ],
+      "fixed": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"\\\"é\\\" ${run(pure noalloc fn(n: Int) Int => n)}\")\n}\n"
+    }
+  },
+  {
+    "name": "repeated_word_in_hole",
+    "input": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"${run(pure pure fn(n: Int) Int => n)}\")\n}\n",
+    "expect": {
+      "code": "E-SYN-014",
+      "line": 6,
+      "column": 29,
+      "edit": [
+        24,
+        33,
+        "pure"
+      ],
+      "fixed": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"${run(pure fn(n: Int) Int => n)}\")\n}\n"
+    }
+  },
+  {
+    "name": "second_hole",
+    "input": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"${run(pure fn(n: Int) Int => n)} ${run(noalloc pure fn(n: Int) Int => n)}\")\n}\n",
+    "expect": {
+      "code": "E-SYN-014",
+      "line": 6,
+      "column": 65,
+      "edit": [
+        57,
+        69,
+        "pure noalloc"
+      ],
+      "fixed": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"${run(pure fn(n: Int) Int => n)} ${run(pure noalloc fn(n: Int) Int => n)}\")\n}\n"
+    }
+  },
+  {
+    "name": "nested_hole",
+    "input": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"${\"in ${run(noalloc pure fn(n: Int) Int => n)}\"}\")\n}\n",
+    "expect": {
+      "code": "E-SYN-014",
+      "line": 6,
+      "column": 38,
+      "edit": [
+        30,
+        42,
+        "pure noalloc"
+      ],
+      "fixed": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"${\"in ${run(pure noalloc fn(n: Int) Int => n)}\"}\")\n}\n"
+    }
+  },
+  {
+    "name": "syntax_error_in_hole",
+    "input": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"value ${run(}\")\n}\n",
+    "expect": {
+      "code": "E-SYN-000",
+      "line": 6,
+      "column": 30,
+      "edit": null,
+      "fixed": null
+    }
+  },
+  {
+    "name": "canonical_hole_accepted",
+    "input": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"${run(pure noalloc fn(n: Int) Int => n)}\")\n}\n",
+    "expect": {
+      "code": null,
+      "line": null,
+      "column": null,
+      "edit": null,
+      "fixed": null
+    }
+  }
+]

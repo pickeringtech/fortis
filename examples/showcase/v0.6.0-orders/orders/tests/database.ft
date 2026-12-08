@@ -1,0 +1,12 @@
+// accept
+import fortis.data.sqlite { Sqlite }
+import fortis.host { FileSystem }
+import orders.adapters { DatabaseOrders }
+import orders.domain { Order }
+
+test "database adapter saves and reads back repeated orders" (files: FileSystem) {
+  let database = Sqlite.open(files, "adapter.db")
+  let store = DatabaseOrders.create(move database)
+  store.save(Order(pence: 700))
+  store.save(Order(pence: 350))
+}

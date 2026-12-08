@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use fortis_diag::paths::shown;
 use fortis_syntax::Token;
 use crate::types::FailureSet;
 
@@ -140,7 +141,7 @@ pub fn load_effect_data(dir: &std::path::Path, packages: &[String]) -> Result<BT
     use fortis_diag::Json;
     let mut rows = BTreeMap::new();
     let mut files: Vec<String> = std::fs::read_dir(dir)
-        .map_err(|e| format!("effect data {}: {e}", dir.display()))?
+        .map_err(|e| format!("effect data {}: {e}", shown(&dir)))?
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().to_string())
         .filter(|f| f.ends_with(".json"))
@@ -196,14 +197,21 @@ pub fn load_effect_data(dir: &std::path::Path, packages: &[String]) -> Result<BT
     Ok(rows)
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Deferred {
+    pub pool_safe: bool,
+    /// the parameter values (`$callable:p`, `$future:p`) whose own proofs the pool proof still waits on: a
+    /// parameter's value is proved where the call binds it (12.5; D-1612)
+    pub pool_params: BTreeSet<String>,
     pub poll: Summary,
     pub destroy: Summary,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Summary {
+    pub cancels: bool,
+    pub cancel_params: BTreeSet<String>,
+    pub cancel_guards: Vec<(crate::types::Type, bool, BTreeSet<String>)>,
     /// effect -> "proved" | "trusted", in the order effects were first added
     pub effects: Vec<(String, String)>,
     pub footprint: BTreeSet<String>,
@@ -271,6 +279,9 @@ impl Summary {
         }
     }
     pub fn imports(&mut self, other: &Summary, tok: Option<&Token>, skip: &[&str]) {
+        self.cancel_params.extend(other.cancel_params.iter().cloned());
+        for guard in &other.cancel_guards { if !self.cancel_guards.contains(guard) { self.cancel_guards.push(guard.clone()); } }
+        self.cancels |= other.cancels;
         let saved_failures = self.failures.clone();
         for (e, lab) in &other.effects {
             if !skip.contains(&e.as_str()) {
@@ -321,7 +332,7 @@ impl Summary {
     }
 
     pub fn same_facts(&self, other: &Self) -> bool {
-        self.failures == other.failures && self.effects.iter().cloned().collect::<BTreeMap<_, _>>() == other.effects.iter().cloned().collect::<BTreeMap<_, _>>()
+        self.cancel_params == other.cancel_params && self.cancel_guards.len() == other.cancel_guards.len() && self.cancel_guards.iter().all(|g| other.cancel_guards.contains(g)) && self.cancels == other.cancels && self.failures == other.failures && self.effects.iter().cloned().collect::<BTreeMap<_, _>>() == other.effects.iter().cloned().collect::<BTreeMap<_, _>>()
             && self.footprint == other.footprint && self.authorities == other.authorities
             && self.authority_exclusions == other.authority_exclusions && self.auth_paths == other.auth_paths && self.needs_auth == other.needs_auth && self.uncertain == other.uncertain && self.terms == other.terms
             && crate::future_effects::same_returned(self.returned.as_ref(), other.returned.as_ref())
@@ -370,7 +381,7 @@ pub fn summaries_text(summaries: &std::collections::BTreeMap<String, Summary>) -
 /// The summary of a trusted (bodiless) library signature: `name` of `owner` (None for a free function) declared in
 /// `module`, with the Authority types its parameters take.
 pub fn library_summary(module: Option<&str>, owner: Option<&str>, name: &str, modifiers: &[String], implements_authority: bool, receiver: Option<&str>, authority_params: &BTreeSet<String>) -> Summary {
-    let mut s = Summary::default();
+    let mut s = Summary { cancels: module == Some("fortis.prelude") && owner.is_none() && name == "checkpoint", ..Summary::default() };
     if let Some(module) = module {
         if let Some(terms) = parametric_data().get(&(module.into(), owner.map(str::to_string), name.into())) {
             for (parameter, operation, claims) in terms { s.term(parameter, operation, claims); }
@@ -407,6 +418,10 @@ pub fn library_summary(module: Option<&str>, owner: Option<&str>, name: &str, mo
     if module == Some("fortis.host") && owner == Some("File") {
         s.needs_auth = false; // the opened handle retains its source authority (X-812)
         s.authorities.insert("FileSystem".into());
+    }
+    if module == Some("fortis.http.client") && owner == Some("Client") && s.has("io") {
+        s.needs_auth = false; // a client retains the authority of the Network it came from, as a File does (R13, X-932)
+        s.authorities.insert("Network".into());
     }
     if receiver == Some("editable self") && !has("pure") {
         s.footprint.insert("self".into());
@@ -477,4 +492,34 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Cancellation facts derived from the same library bodies as the parametric effects.
+pub fn cancellation_data() -> &'static BTreeMap<OpKey, Summary> {
+    use fortis_diag::Json;
+    use crate::types::{Type, NamedT};
+    fn ty(value: &Json) -> Type {
+        let a = value.as_arr().expect("cancellation type");
+        match a[0].as_str().unwrap() {
+            "parameter" => Type::TypeParam(a[1].as_str().unwrap().into()),
+            "named" => Type::Named(NamedT { name: a[1].as_str().unwrap().into(), args: a[2].as_arr().unwrap().iter().map(ty).collect(), package: a[3].as_str().unwrap().into(), origin: String::new(), failures: None, deferred: None }),
+            "optional" => Type::Optional(Box::new(ty(&a[1]))),
+            "tuple" => Type::Tuple(a[1].as_arr().unwrap().iter().map(ty).collect()),
+            "record" => Type::Record(a[1].as_arr().unwrap().iter().map(|v| { let v = v.as_arr().unwrap(); (v[0].as_str().unwrap().into(), ty(&v[1])) }).collect()),
+            _ => panic!("unsupported cancellation type"),
+        }
+    }
+    fn names(v: &Json) -> BTreeSet<String> { v.as_arr().unwrap().iter().map(|x| x.as_str().unwrap().into()).collect() }
+    static DATA: std::sync::OnceLock<BTreeMap<OpKey, Summary>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        let path = fortis_names::library::repo_root().join("reference/library/parametric-effects.json");
+        let document = Json::parse(&std::fs::read_to_string(path).expect("parametric effects")).expect("parametric JSON");
+        let mut out = BTreeMap::new();
+        for row in document.get("cancellation").and_then(Json::as_arr).into_iter().flatten() {
+            let r = row.as_arr().unwrap();
+            let guards = r[5].as_arr().unwrap().iter().map(|g| { let g = g.as_arr().unwrap(); (ty(&g[0]), g[1].as_bool().unwrap(), names(&g[2])) }).collect();
+            out.insert((r[0].as_str().unwrap().into(), r[1].as_str().map(str::to_string), r[2].as_str().unwrap().into()), Summary { cancels: r[3].as_bool().unwrap(), cancel_params: names(&r[4]), cancel_guards: guards, ..Summary::default() });
+        }
+        out
+    })
 }

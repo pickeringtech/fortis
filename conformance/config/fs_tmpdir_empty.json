@@ -1,0 +1,14 @@
+{
+  "exit": 0,
+  "stdout": [
+    "done"
+  ],
+  "stderr_contains": [],
+  "dev_root": "fresh",
+  "tmpdir": "empty",
+  "skip_root": false,
+  "still_absent": [
+    "probe.txt",
+    "tmp/missing"
+  ]
+}

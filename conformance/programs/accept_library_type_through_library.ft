@@ -1,0 +1,10 @@
+// accept
+// covers: LANG-04-03, LANG-06-01
+// D-1025: a program that imports only `fortis.runtime` reads the `Response` its server's client returns, a type of
+// `fortis.http.client` it does not import, with every use checked against that type: its status and body.
+import fortis.runtime { RunningServer }
+
+export try func ready(server: RunningServer) Bool {
+  let response = server.client().get("/ready") or fail
+  return response.status == 200 && response.body == "ready"
+}

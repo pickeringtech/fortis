@@ -1,0 +1,7 @@
+{
+ "about": "Test-only TLS material for the HTTP client and the HTTPS listener (Platform 2.3, 4.6, 8.3; v0.3 R6, release check item 3; X-940, X-942), each a PEM file beside this one. `authority` is a test certificate authority (P-256, valid until 2125) whose key is not kept; `server` is a certificate it signed for 127.0.0.1 and localhost, with its private key; `wrongName` one it signed for other.test only, so it does not verify for 127.0.0.1; `untrusted` a self-signed certificate for 127.0.0.1 and localhost that nothing trusts. The keys protect nothing: they exist only so that tests can serve HTTPS on loopback, and no program outside the tests may use them.",
+ "authority": "authority.pem",
+ "server": {"certificate": "server.pem", "key": "server.key"},
+ "wrongName": {"certificate": "wrong-name.pem", "key": "wrong-name.key"},
+ "untrusted": {"certificate": "untrusted.pem", "key": "untrusted.key"}
+}

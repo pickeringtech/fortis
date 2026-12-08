@@ -1,0 +1,63 @@
+// accept
+// covers: PLAT-02-07, PLAT-08-03
+// v0.3 Q10, release check item 3 (X-942): an application served over HTTPS. `main` loads its certificate and key
+// from files with `Tls.load` and passes them to `run(tls:)`; a test writes the test material of tests/fixtures/tls
+// into its own file system and starts the application with it. A client that trusts the test authority is served;
+// one that does not refuses the server's certificate, and plain HTTP gets no answer. The three tests pass on the
+// interpreter (tests/python/http_kit/test_client_programs.py), the VM and natively
+// (compiler/crates/fortisc/tests/http_client_backends.rs); tests/cases/http/serve.json serves `main` over HTTPS.
+// The key below is test-only material that protects nothing.
+import fortis.host { FileSystem, Network, Path }
+import fortis.http.client { Client }
+import fortis.http.server { PublicApi, get, operations }
+import fortis.runtime { Tls }
+
+const authority: String = "-----BEGIN CERTIFICATE-----\nMIIBpzCCAU2gAwIBAgIUaPSb4xB6j2DNvAcfNvLE79atDJAwCgYIKoZIzj0EAwIw\nIDEeMBwGA1UEAwwVRm9ydGlzIHRlc3QgYXV0aG9yaXR5MCAXDTI2MTEwNTE4MTYw\nMVoYDzIxMjYxMDEyMTgxNjAxWjAgMR4wHAYDVQQDDBVGb3J0aXMgdGVzdCBhdXRo\nb3JpdHkwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT2NRX7ABoVQsAFli514Jrg\nYfjJH1bs4o0OCjpqvS0C/Fod5LbYV/TmLncPg8MdLvKHa2PJQWJ8W1VZwE44HqbU\no2MwYTAdBgNVHQ4EFgQUMACRL/6ODKPvvwJ9fq+cMFGWIf0wHwYDVR0jBBgwFoAU\nMACRL/6ODKPvvwJ9fq+cMFGWIf0wDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8E\nBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhAPrspSqIaEXtOJ2U3ZlDc+Fp6xJ4+ADt\nkrQ4BqkJS6nAAiB9MSRNmjBHV3TYpYPjurNV6FtqAl9wTZqx42eth3xRUg==\n-----END CERTIFICATE-----\n"
+const certificate: String = "-----BEGIN CERTIFICATE-----\nMIIBzDCCAXGgAwIBAgIUaInQpsEOMQoTQ5IU49yNX+m3mpswCgYIKoZIzj0EAwIw\nIDEeMBwGA1UEAwwVRm9ydGlzIHRlc3QgYXV0aG9yaXR5MCAXDTI2MTEwNTE4MTYw\nMVoYDzIxMjYxMDEyMTgxNjAxWjAUMRIwEAYDVQQDDAkxMjcuMC4wLjEwWTATBgcq\nhkjOPQIBBggqhkjOPQMBBwNCAASjxz8aHrS+NCfuir0UeiEnm1d0p7Y0UuNlOYm7\nbRLjnNEcgkHy0V1lAUdeR+Y1UhKVP/WR56hZLOY+Sp0Ehdw9o4GSMIGPMBoGA1Ud\nEQQTMBGHBH8AAAGCCWxvY2FsaG9zdDAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQE\nAwIHgDATBgNVHSUEDDAKBggrBgEFBQcDATAdBgNVHQ4EFgQUAL7uljoNxh/HGES7\n4FvoAA3eYTkwHwYDVR0jBBgwFoAUMACRL/6ODKPvvwJ9fq+cMFGWIf0wCgYIKoZI\nzj0EAwIDSQAwRgIhALyt0HJDOgS529rWEJ5OyB2U16GxBJInA0tc5TVkOEnAAiEA\nl3Yu+CS8ibpkKKGZTgR19k1Ia8wNBA+qyXJhIoKTDy8=\n-----END CERTIFICATE-----\n"
+const key: String = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgxEBDJ8nHOf59c8Z7\n+QK8WxPg/uER7UBChEzBjVRSwQShRANCAASjxz8aHrS+NCfuir0UeiEnm1d0p7Y0\nUuNlOYm7bRLjnNEcgkHy0V1lAUdeR+Y1UhKVP/WR56hZLOY+Sp0Ehdw9\n-----END PRIVATE KEY-----\n"
+
+export class Shelf {
+  count: Int<0..100>
+
+  @get("/count")
+  export PublicApi func items(self) Int => self.count
+}
+
+application Shop {
+  state: Shelf
+  routes: [Shelf.items, operations]
+}
+
+try func main(network: Network, files: FileSystem) {
+  let tls = Tls.load(files, Path.parse("server.pem") or fail, Path.parse("server.key") or fail) or fail
+  Shop.run(network, tls: move tls, state: Shelf(count: 3)) or fail
+}
+
+// the test material, written into a test's file system, as what the listener presents
+try func identity(files: FileSystem) Tls {
+  let chain = Path.parse("server.pem") or fail
+  let secret = Path.parse("server.key") or fail
+  files.writeAll(chain, certificate) or fail
+  files.writeAll(secret, key) or fail
+  return Tls.load(files, chain, secret) or fail
+}
+
+test "a client that trusts the authority is served over HTTPS" (network: Network, files: FileSystem) {
+  let server = Shop.start(network, tls: identity(files), state: Shelf(count: 3))
+  let counted = server.client().trusting(authority).get("/count")
+  expect counted.status == 200
+  expect counted.body == "3"
+}
+
+test "a client that does not trust it refuses the certificate" (network: Network, files: FileSystem) {
+  let server = Shop.start(network, tls: identity(files), state: Shelf(count: 4))
+  expect server.client().get("/count") fails
+  expect Client.create(network).get("http://127.0.0.1:${server.port()}/count") fails
+}
+
+test "files that are not a certificate and its key are refused" (files: FileSystem) {
+  let chain = Path.parse("server.pem")
+  files.writeAll(chain, authority)
+  expect Tls.load(files, chain, chain) fails
+  expect Tls.load(files, Path.parse("missing.pem"), chain) fails
+}

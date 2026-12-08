@@ -1,0 +1,17 @@
+// execute: fail:config.unknown_key
+// requires: runtime
+// covers: PLAT-10-06
+// Platform 10.1 (R8; X-905): a flag that names no field of the class fails `Config.load` with `config.unknown_key`,
+// so a misspelt setting is never silently ignored.
+import fortis.config { Config }
+import fortis.host { Console, Environment, FileSystem }
+
+export class AppConfig {
+  export port: Int<1..65535> = 8080
+}
+
+try func main(console: Console, environment: Environment, files: FileSystem) {
+  let args: List[String] = List.of("--prot=9000")
+  let config: AppConfig = Config.load(environment, files, args) or fail
+  console.print("port ${config.port}")
+}

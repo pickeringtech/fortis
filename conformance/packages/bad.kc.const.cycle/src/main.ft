@@ -1,0 +1,6 @@
+import fortis.host { Console }
+import bad.kc.const.cycle.left
+
+func main(console: Console) {
+  console.print("${left.x}")
+}

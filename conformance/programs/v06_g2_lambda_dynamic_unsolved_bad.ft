@@ -1,0 +1,5 @@
+// reject: E-TYP-040, E-TYP-160
+// covers: LANG-08-02
+interface Box[T] { func code(self) Int }
+func use[T](callback: fn(dynamic Box[T]) Int) Int => 1
+func main() { let result = use(fn(item) => 1) }

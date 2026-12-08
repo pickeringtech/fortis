@@ -7,62 +7,62 @@ import fortis.host { Console }
 import fortis.text { Builder }
 
 export error A {
-    code: "rv.a"
+  code: "rv.a"
 }
 
 pure try func riskyA(x: Int) Int {
-    if x > 0 {
-        fail A()
-    }
-    return x
+  if x > 0 {
+    fail A()
+  }
+  return x
 }
 
 class Label {
-    text: String
+  text: String
 }
 
 class OP implements Displayable, Equatable {
-    o: Outcome[Int]
-    n: Int
-    export pure func display(self, into: editable Builder) {
-        into.append("op")
-    }
-    export pure func equals(self, other: OP) Bool => self.n == other.n
-    export convert to Label {
-        return Label(text: "op")
-    }
+  o: Outcome[Int]
+  n: Int
+  export pure func display(self, into: editable Builder) {
+    into.append("op")
+  }
+  export pure func equals(self, other: OP) Bool => self.n == other.n
+  export convert to Label {
+    return Label(text: "op")
+  }
 }
 
 try func viaInterpolation(x: Int) Int {
-    let s = "${OP(o: riskyA(x), n: 5)}"  // reject: E-OBL-001
-    return 3
+  let s = "${OP(o: riskyA(x), n: 5)}"  // reject: E-OBL-001
+  return 3
 }
 
 try func viaAs(x: Int) Int {
-    let l = OP(o: riskyA(x), n: 5) as Label  // reject: E-OBL-001
-    return 4
+  let l = OP(o: riskyA(x), n: 5) as Label  // reject: E-OBL-001
+  return 4
 }
 
 try func viaEquals(x: Int) Int {
-    let o2 = OP(o: riskyA(0), n: 5)
-    let same = OP(o: riskyA(x), n: 5) == o2  // reject: E-OBL-001
-    let OP(o: o, n: _) = move o2
-    let v = move o or fail
-    return v
+  let o2 = OP(o: riskyA(0), n: 5)
+  let same = OP(o: riskyA(x), n: 5) == o2  // reject: E-OBL-001
+  let OP(o: o, n: _) = move o2
+  let v = move o or fail
+  return v
 }
 
 func main(out: Console) {
-    let a = viaInterpolation(1) catch e {
-        report e
-        recover -1
-    }
-    let b = viaAs(1) catch e {
-        report e
-        recover -1
-    }
-    let c = viaEquals(1) catch e {
-        report e
-        recover -1
-    }
-    out.print("v ${a} ${b} ${c}")
+  let a = viaInterpolation(1) catch e {
+    report e
+    recover -1
+  }
+  let b = viaAs(1) catch e {
+    report e
+    recover -1
+  }
+  let c = viaEquals(1) catch e {
+    report e
+    recover -1
+  }
+  out.print("v ${a} ${b} ${c}")
 }

@@ -1,0 +1,20 @@
+{
+  "verdict": "reject",
+  "code": "E-SYN-000",
+  "covers": [
+    "LANG-03-06"
+  ],
+  "at": [
+    "v09.syntax.package-hole-outcome/src/main.ft:9"
+  ],
+  "records": [
+    {
+      "file": "main.ft",
+      "line": 9,
+      "column": 33,
+      "code": "E-SYN-000",
+      "message": "an interpolated expression may not await or handle an outcome",
+      "candidates": null
+    }
+  ]
+}

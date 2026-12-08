@@ -1,0 +1,31 @@
+// reject: E-APP-002 (at the marked lines)
+// covers: PLAT-02-07
+// A route the head lists is an endpoint (Platform 2.3, 4.1; D-1136): a function or a method of the state's type that
+// carries `@get`, `@post`, `@put`, `@patch` or `@delete`. One that carries none has no method and no path to serve.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Book {
+  n: Int
+
+  @get("/n")
+  export PublicApi func peek(self) Int => self.n
+
+  export func count(self) Int => self.n
+}
+
+func hit() Int => 1
+
+application App {
+  state: Book
+  routes: [
+    Book.peek,
+    Book.count,                // reject: E-APP-002 — a method of the state's type with no HTTP aspect
+    hit,                       // reject: E-APP-002 — a function with no HTTP aspect
+    operations,
+  ]
+}
+
+try func main(network: Network) {
+  App.run(network, state: Book(n: 0)) or fail
+}

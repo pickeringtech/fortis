@@ -80,7 +80,7 @@ class Registry:
         return r
 
     def save(self, path: str):
-        with open(path, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8", newline="") as f:
             json.dump(self.to_json(), f, sort_keys=True, indent=1)
 
     @staticmethod

@@ -1,0 +1,8 @@
+name: shop
+version: 1.0.0
+entry: main
+architecture:
+  style: hexagonal
+  domain: [shop.domain]
+  application: []
+  adapters: [shop.adapters]

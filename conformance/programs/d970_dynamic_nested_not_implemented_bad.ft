@@ -9,24 +9,24 @@
 import fortis.host { Console }
 
 interface Getter {
-    pure func get(self) Int
+  pure func get(self) Int
 }
 
 class Plain {
-    k: Int
+  k: Int
 }
 
 implement Getter for Plain {
-    export pure func get(self) Int => self.k
+  export pure func get(self) Int => self.k
 }
 
 class NotImpl {
-    k: Int
+  k: Int
 }
 
 func mkO(x: Int) dynamic Getter? {
-    let d: dynamic Getter? = NotImpl(k: x)                // reject: E-TYP-040 — inside an optional
-    return move d
+  let d: dynamic Getter? = NotImpl(k: x)                // reject: E-TYP-040 — inside an optional
+  return move d
 }
 
 func mkT(x: Int) (dynamic Getter, Int) => (NotImpl(k: x), 1)                     // reject: E-TYP-040 — a tuple element
@@ -36,11 +36,11 @@ func mkR(x: Int) { g: dynamic Getter, n: Int } => { g: NotImpl(k: x), n: 1 }    
 func conv(xs: owned List[Plain]) List[dynamic Getter] => move xs                 // reject: E-TYP-040 — a type argument
 
 func call(f: fn() dynamic Getter) Int {
-    let g = f()
-    return g.get()
+  let g = f()
+  return g.get()
 }
 
 func main(out: Console) {
-    let v = call(fn() Plain => Plain(k: 4))               // reject: E-TYP-040 — a callable's result
-    out.print("made ${v}")
+  let v = call(fn() Plain => Plain(k: 4))               // reject: E-TYP-040 — a callable's result
+  out.print("made ${v}")
 }

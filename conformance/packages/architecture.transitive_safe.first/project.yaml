@@ -1,0 +1,5 @@
+name: architecture.transitive_safe.first
+version: 1.0.0
+exports: [api]
+dependencies:
+  architecture.transitive_safe.second: "1.0.0"

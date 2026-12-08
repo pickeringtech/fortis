@@ -1,0 +1,237 @@
+[
+  {
+    "name": "implements_two",
+    "input": {
+      "line": "// implements SHOP-CHK-01, SHOP-CHK-02"
+    },
+    "expect": {
+      "link": {
+        "verb": "implements",
+        "column": 4,
+        "words": [
+          {
+            "word": "SHOP-CHK-01",
+            "column": 15
+          },
+          {
+            "word": "SHOP-CHK-02",
+            "column": 28
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "verifies_indented",
+    "input": {
+      "line": "    //   verifies A-1"
+    },
+    "expect": {
+      "link": {
+        "verb": "verifies",
+        "column": 10,
+        "words": [
+          {
+            "word": "A-1",
+            "column": 19
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "commas_without_spaces",
+    "input": {
+      "line": "//implements A-1,B-2 ,, C-3"
+    },
+    "expect": {
+      "link": {
+        "verb": "implements",
+        "column": 3,
+        "words": [
+          {
+            "word": "A-1",
+            "column": 14
+          },
+          {
+            "word": "B-2",
+            "column": 18
+          },
+          {
+            "word": "C-3",
+            "column": 25
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "every_word_is_a_target",
+    "input": {
+      "line": "// implements A-1 and B-2."
+    },
+    "expect": {
+      "link": {
+        "verb": "implements",
+        "column": 4,
+        "words": [
+          {
+            "word": "A-1",
+            "column": 15
+          },
+          {
+            "word": "and",
+            "column": 19
+          },
+          {
+            "word": "B-2.",
+            "column": 23
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "malformed_first_id_is_still_a_link",
+    "input": {
+      "line": "// implements SHOP-CHK-01."
+    },
+    "expect": {
+      "link": {
+        "verb": "implements",
+        "column": 4,
+        "words": [
+          {
+            "word": "SHOP-CHK-01.",
+            "column": 15
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "non_ascii_column",
+    "input": {
+      "line": "// implements A-1 ünd B-2"
+    },
+    "expect": {
+      "link": {
+        "verb": "implements",
+        "column": 4,
+        "words": [
+          {
+            "word": "A-1",
+            "column": 15
+          },
+          {
+            "word": "ünd",
+            "column": 19
+          },
+          {
+            "word": "B-2",
+            "column": 23
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "prose_is_not_a_link",
+    "input": {
+      "line": "// implements the Authority interface"
+    },
+    "expect": {
+      "link": null
+    }
+  },
+  {
+    "name": "interface_name_is_not_a_link",
+    "input": {
+      "line": "// implements Display for Money"
+    },
+    "expect": {
+      "link": null
+    }
+  },
+  {
+    "name": "verb_alone",
+    "input": {
+      "line": "// implements"
+    },
+    "expect": {
+      "link": null
+    }
+  },
+  {
+    "name": "verb_must_be_a_word",
+    "input": {
+      "line": "// implementsA-1"
+    },
+    "expect": {
+      "link": null
+    }
+  },
+  {
+    "name": "verb_must_lead",
+    "input": {
+      "line": "// it implements A-1"
+    },
+    "expect": {
+      "link": null
+    }
+  },
+  {
+    "name": "verb_is_lower_case",
+    "input": {
+      "line": "// Implements A-1"
+    },
+    "expect": {
+      "link": null
+    }
+  },
+  {
+    "name": "three_slashes",
+    "input": {
+      "line": "/// implements A-1"
+    },
+    "expect": {
+      "link": null
+    }
+  },
+  {
+    "name": "not_a_comment",
+    "input": {
+      "line": "implements A-1"
+    },
+    "expect": {
+      "link": null
+    }
+  },
+  {
+    "name": "code_then_comment",
+    "input": {
+      "line": "let x = 1 // implements A-1"
+    },
+    "expect": {
+      "link": null
+    }
+  },
+  {
+    "name": "tab_separated",
+    "input": {
+      "line": "//\tverifies\tA-1"
+    },
+    "expect": {
+      "link": {
+        "verb": "verifies",
+        "column": 4,
+        "words": [
+          {
+            "word": "A-1",
+            "column": 13
+          }
+        ]
+      }
+    }
+  }
+]

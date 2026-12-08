@@ -1,0 +1,34 @@
+// execute: 4|9|6|0|11|2
+// requires: runtime
+// covers: LANG-08-04, LANG-06-11
+// D-1488, D-1489, D-1490: a lambda passed for a generic callback takes its arguments in the form the generic
+// signature gives them at this instantiation, on every backend: a lent `dynamic Box[T]`, a `T?` read at `Int` (as an
+// `Int?` with or without a value), and a function over `T` that the callback itself calls.
+import fortis.host { Console }
+
+interface Box[T] {
+  func code(self) Int
+}
+
+class IntBox[T] implements Box[T] {
+  func code(self) Int => 4
+}
+
+func use[T](callback: fn(dynamic Box[T]) Int, value: T) Int => callback(IntBox[T]())
+
+func apply[T](callback: fn(T?) Int, value: T?) Int => callback(value)
+
+func twice[T](value: T, callback: fn(fn(T) Int) Int) Int => callback(fn(item) => 5)
+
+func label[T](callback: fn(T?) Int) Int => callback(null)
+
+func main(console: Console) {
+  console.print("${use(fn(item) => item.code(), 7)}")
+  let none: Int? = null
+  console.print("${apply(fn(item) => item ?? 9, none)}")
+  console.print("${apply(fn(item) => item ?? 9, 6)}")
+  console.print("${label(fn(item: String?) Int => if item == null { give 0 } else { give 1 })}")
+  console.print("${twice(6, fn(inner) => Int.wrappingAdd(inner(3), 6))}")
+  let text: String? = String.from("a")
+  console.print("${apply(fn(item) => if item == null { give 1 } else { give 2 }, text)}")
+}

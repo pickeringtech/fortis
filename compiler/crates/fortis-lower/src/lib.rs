@@ -5,8 +5,15 @@
 //! `.clone()` and reference-count operation the crate contains is attributed to a source `copy` or `retain`.
 
 pub mod codec;
+pub mod config;
 pub mod gen;
+mod callable;
+mod cancellation;
+mod completed;
+mod specialise;
+pub mod http;
 pub mod intrinsics;
+pub mod pool;
 pub mod types;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -153,6 +160,22 @@ fn reachable(prog: &Program, tests: bool) -> (BTreeSet<String>, BTreeSet<String>
             _ => {}
         }
     }
+    // an `application` head's route table reaches its endpoints, readiness checks and `auth:` rules, and the
+    // authenticator's `authenticate`, which the host calls and no call of the program names (X-923)
+    let (http_fns, rules) = http::roots(prog);
+    work.extend(http_fns);
+    for e in rules {
+        visit_expr(e, &mut |x| {
+            note_ty(&x.ty, &mut tys);
+            match &x.kind {
+                ExprKind::Call { callee: Callee::Func(g), .. } | ExprKind::FuncRef(g) => work.push(g.clone()),
+                ExprKind::Construct { ty, .. } | ExprKind::Variant { ty, .. } => {
+                    tys.insert(ty.clone());
+                }
+                _ => {}
+            }
+        });
+    }
     // a reachable type brings its methods (dispatch through an interface may reach any) and its cleanup; their
     // bodies are walked like any reachable function's, until nothing new is reached
     loop {
@@ -237,50 +260,60 @@ fn reachable(prog: &Program, tests: bool) -> (BTreeSet<String>, BTreeSet<String>
 }
 
 pub fn visit_block(b: &Block, f: &mut dyn FnMut(&Expr)) {
+    visit_block_with(b, f, &mut |_| {})
+}
+
+pub fn visit_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+    visit_expr_with(e, f, &mut |_| {})
+}
+
+/// `visit_block`, with `st` called on every statement too, before its expressions and blocks.
+pub fn visit_block_with(b: &Block, f: &mut dyn FnMut(&Expr), st: &mut dyn FnMut(&Stmt)) {
     for d in &b.defers {
-        visit_block(d, f);
+        visit_block_with(d, f, st);
     }
     for s in &b.stmts {
+        st(s);
         match &s.kind {
-            StmtKind::Let { init: e, .. } | StmtKind::LetPattern { init: e, .. } | StmtKind::Assign { value: e, .. } | StmtKind::Compound { value: e, .. } | StmtKind::Expr(e) | StmtKind::Discard(e) | StmtKind::Give(e) | StmtKind::Recover(e) | StmtKind::Fail(e) | StmtKind::Capture { value: e, .. } | StmtKind::Report { value: e, .. } => visit_expr(e, f),
-            StmtKind::Return(Some(e)) => visit_expr(e, f),
+            StmtKind::Let { init: e, .. } | StmtKind::LetPattern { init: e, .. } | StmtKind::Assign { value: e, .. } | StmtKind::Compound { value: e, .. } | StmtKind::Expr(e) | StmtKind::Discard(e) | StmtKind::Give(e) | StmtKind::Recover(e) | StmtKind::Fail(e) | StmtKind::Capture { value: e, .. } | StmtKind::Report { value: e, .. } => visit_expr_with(e, f, st),
+            StmtKind::Return(Some(e)) => visit_expr_with(e, f, st),
             StmtKind::If { cond, then, els } => {
-                visit_expr(cond, f);
-                visit_block(then, f);
+                visit_expr_with(cond, f, st);
+                visit_block_with(then, f, st);
                 if let Some(e) = els {
-                    visit_block(e, f);
+                    visit_block_with(e, f, st);
                 }
             }
             // a `scope` body: a package lowers only what is reachable, and a scope's tasks reach their functions
-            StmtKind::Loop { body, .. } | StmtKind::Block(body) | StmtKind::Scope { body, .. } => visit_block(body, f),
+            StmtKind::Loop { body, .. } | StmtKind::Block(body) | StmtKind::Scope { body, .. } => visit_block_with(body, f, st),
             StmtKind::For { source, body, .. } => {
                 match source {
                     ForSource::Range { lo, hi, .. } => {
-                        visit_expr(lo, f);
-                        visit_expr(hi, f);
+                        visit_expr_with(lo, f, st);
+                        visit_expr_with(hi, f, st);
                     }
-                    ForSource::Items(e) => visit_expr(e, f),
+                    ForSource::Items(e) => visit_expr_with(e, f, st),
                 }
-                visit_block(body, f);
+                visit_block_with(body, f, st);
             }
             StmtKind::Match { scrutinee, arms } => {
-                visit_expr(scrutinee, f);
+                visit_expr_with(scrutinee, f, st);
                 for a in arms {
                     if let Some(g) = &a.guard {
-                        visit_expr(g, f);
+                        visit_expr_with(g, f, st);
                     }
                     match &a.body {
-                        ArmBody::Expr(e) => visit_expr(e, f),
-                        ArmBody::Block(b) => visit_block(b, f),
+                        ArmBody::Expr(e) => visit_expr_with(e, f, st),
+                        ArmBody::Block(b) => visit_block_with(b, f, st),
                     }
                 }
             }
-            StmtKind::Record { fields, .. } => fields.iter().for_each(|(_, e)| visit_expr(e, f)),
+            StmtKind::Record { fields, .. } => fields.iter().for_each(|(_, e)| visit_expr_with(e, f, st)),
             StmtKind::Expect { cond, evidence, .. } => {
-                visit_expr(cond, f);
+                visit_expr_with(cond, f, st);
                 if let Some((a, _, b)) = evidence {
-                    visit_expr(a, f);
-                    visit_expr(b, f);
+                    visit_expr_with(a, f, st);
+                    visit_expr_with(b, f, st);
                 }
             }
             _ => {}
@@ -288,12 +321,13 @@ pub fn visit_block(b: &Block, f: &mut dyn FnMut(&Expr)) {
     }
 }
 
-pub fn visit_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+/// `visit_expr`, with `st` called on every statement of the blocks inside the expression.
+pub fn visit_expr_with(e: &Expr, f: &mut dyn FnMut(&Expr), st: &mut dyn FnMut(&Stmt)) {
     f(e);
     match &e.kind {
         ExprKind::Binary(_, a, b) | ExprKind::And(a, b) | ExprKind::Or(a, b) | ExprKind::Coalesce(a, b) | ExprKind::OrRecover(a, b) | ExprKind::Index(a, b) => {
-            visit_expr(a, f);
-            visit_expr(b, f);
+            visit_expr_with(a, f, st);
+            visit_expr_with(b, f, st);
         }
         ExprKind::Unary(_, a)
         | ExprKind::Field(a, _)
@@ -307,42 +341,42 @@ pub fn visit_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
         | ExprKind::Temp { value: a, .. }
         | ExprKind::Validate { value: a, .. }
         | ExprKind::Wrap { value: a, .. }
-        | ExprKind::ToDynamic { value: a, .. } => visit_expr(a, f),
+        | ExprKind::ToDynamic { value: a, .. } => visit_expr_with(a, f, st),
         ExprKind::Call { callee, args } => {
             if let Callee::Value(v) = callee {
-                visit_expr(v, f);
+                visit_expr_with(v, f, st);
             }
-            args.iter().for_each(|a| visit_expr(&a.value, f));
+            args.iter().for_each(|a| visit_expr_with(&a.value, f, st));
         }
-        ExprKind::Construct { fields, .. } | ExprKind::Variant { fields, .. } | ExprKind::MakeFailure { fields, .. } | ExprKind::Record(fields) => fields.iter().for_each(|(_, x)| visit_expr(x, f)),
-        ExprKind::Tuple(es) | ExprKind::Closure { captures: es, .. } => es.iter().for_each(|x| visit_expr(x, f)),
+        ExprKind::Construct { fields, .. } | ExprKind::Variant { fields, .. } | ExprKind::MakeFailure { fields, .. } | ExprKind::Record(fields) => fields.iter().for_each(|(_, x)| visit_expr_with(x, f, st)),
+        ExprKind::Tuple(es) | ExprKind::Closure { captures: es, .. } => es.iter().for_each(|x| visit_expr_with(x, f, st)),
         ExprKind::Interpolate(parts) => parts.iter().for_each(|p| {
             if let Part::Show(x) = p {
-                visit_expr(x, f)
+                visit_expr_with(x, f, st)
             }
         }),
         ExprKind::Catch { value, handler, .. } => {
-            visit_expr(value, f);
-            visit_block(handler, f);
+            visit_expr_with(value, f, st);
+            visit_block_with(handler, f, st);
         }
         ExprKind::If { cond, then, els } => {
-            visit_expr(cond, f);
-            visit_block(then, f);
-            visit_block(els, f);
+            visit_expr_with(cond, f, st);
+            visit_block_with(then, f, st);
+            visit_block_with(els, f, st);
         }
         ExprKind::Match { scrutinee, arms } => {
-            visit_expr(scrutinee, f);
+            visit_expr_with(scrutinee, f, st);
             for a in arms {
                 if let Some(g) = &a.guard {
-                    visit_expr(g, f);
+                    visit_expr_with(g, f, st);
                 }
                 match &a.body {
-                    ArmBody::Expr(x) => visit_expr(x, f),
-                    ArmBody::Block(b) => visit_block(b, f),
+                    ArmBody::Expr(x) => visit_expr_with(x, f, st),
+                    ArmBody::Block(b) => visit_block_with(b, f, st),
                 }
             }
         }
-        ExprKind::Block(b) => visit_block(b, f),
+        ExprKind::Block(b) => visit_block_with(b, f, st),
         _ => {}
     }
 }
@@ -352,6 +386,9 @@ const BUILTIN_TYPES: &[&str] = &[
     "Scalar", "Bytes", "BytesView", "List", "ListView", "Array", "FixedList", "Map", "OrderedMap", "FixedMap", "Set", "Outcome", "Failure", "Report", "Shared", "Weak", "Mutex", "AtomicInt", "AtomicBool",
     "Builder", "ListCursor", "Capabilities", "Console", "Clock", "Random", "Network", "Process", "Environment", "Supervisor", "SecretAccess", "RawSql", "FileSystem", "Must", "Text", "Host", "Path",
     "Failures", "Future", "Task", "Scope", "Guard", "Secret", "File",
+    // the HTTP kit's per-activation authorities, running server and client values are the runtime's (fortis-native
+    // `http`)
+    "Session", "CsrfToken", "Logger", "RequestContext", "RunningServer", "Client", "Response", "Header", "Tls",
 ];
 
 /// The Rust name of each function: free functions by name, methods as `Type::method`, library members prefixed.
@@ -426,75 +463,52 @@ fn recursive_functions(prog: &Program, fns: &BTreeSet<String>) -> BTreeSet<Strin
     rec
 }
 
-/// Whether the optimiser could turn a function's recursion into a loop (a tail call, or an accumulator such as
-/// `deep(n + 1) + 1`), so unbounded recursion would never exhaust the stack: true when some statement holds exactly
-/// one call into the function's cycle. When every recursive call shares its statement with another (`fib(n - 1) +
-/// fib(n - 2)`), one of them stays a real recursion and the platform's guard page bounds it.
-fn tail_recursive(f: &Function, recursive: &BTreeSet<String>) -> bool {
-    fn count(e: &Expr, rec: &BTreeSet<String>) -> usize {
-        let own = match &e.kind {
-            ExprKind::Call { callee: Callee::Func(n), .. } if rec.contains(n) => 1,
-            ExprKind::Call { callee: Callee::Virtual { .. }, .. } => 1,
-            _ => 0,
-        };
-        let mut n = own;
-        let mut sub = |x: &Expr| n += count(x, rec);
-        match &e.kind {
-            ExprKind::Call { callee, args } => {
-                if let Callee::Value(v) = callee {
-                    sub(v);
-                }
-                args.iter().for_each(|a| sub(&a.value));
-            }
-            ExprKind::Binary(_, a, b) | ExprKind::And(a, b) | ExprKind::Or(a, b) | ExprKind::Coalesce(a, b) | ExprKind::OrRecover(a, b) | ExprKind::Index(a, b) => {
-                sub(a);
-                sub(b);
-            }
-            ExprKind::Unary(_, a) | ExprKind::Field(a, _) | ExprKind::TupleField(a, _) | ExprKind::OptField(a, _) | ExprKind::Present(a) | ExprKind::Success(a) | ExprKind::OrFail(a) | ExprKind::Fail(a) | ExprKind::Await(a) | ExprKind::Temp { value: a, .. } | ExprKind::Codec { arg: a, .. } | ExprKind::Catch { value: a, .. } => sub(a),
-            ExprKind::Construct { fields, .. } | ExprKind::Variant { fields, .. } | ExprKind::Record(fields) => fields.iter().for_each(|(_, x)| sub(x)),
-            ExprKind::Tuple(es) => es.iter().for_each(|x| sub(x)),
-            ExprKind::Interpolate(parts) => parts.iter().for_each(|p| {
-                if let Part::Show(x) = p {
-                    sub(x)
-                }
-            }),
-            _ => {}
+/// The marker of an async function in a cycle of calls, followed by the cycle's least member: an await from one
+/// member of a cycle to another makes a future that holds itself, which Rust refuses (E0733), so such a call boxes
+/// the future it makes (LR 10.8; D-1977). A call into the cycle from outside it is not boxed.
+pub const ASYNC_CYCLE: &str = "__async_cycle:";
+
+fn mark_async_cycles(prog: &mut Program) {
+    let mut edges: HashMap<String, BTreeSet<String>> = HashMap::new();
+    for f in &prog.functions {
+        let mut out = BTreeSet::new();
+        if let Some(b) = &f.body {
+            callees(b, prog, &mut out);
         }
-        n
+        edges.insert(f.name.clone(), out);
     }
-    fn single(e: &Expr, rec: &BTreeSet<String>) -> bool {
-        // an `if`/`match` expression's branches are separate statements of their own
-        match &e.kind {
-            ExprKind::If { cond, then, els } => single(cond, rec) || block(then, rec) || block(els, rec),
-            ExprKind::Match { scrutinee, arms } => {
-                single(scrutinee, rec)
-                    || arms.iter().any(|a| match &a.body {
-                        ArmBody::Expr(e) => single(e, rec),
-                        ArmBody::Block(b) => block(b, rec),
-                    })
+    let reach = |from: &str| -> BTreeSet<String> {
+        let mut seen = BTreeSet::new();
+        let mut stack: Vec<String> = edges.get(from).map(|e| e.iter().cloned().collect()).unwrap_or_default();
+        while let Some(n) = stack.pop() {
+            if seen.insert(n.clone()) {
+                if let Some(e) = edges.get(&n) {
+                    stack.extend(e.iter().cloned());
+                }
             }
-            ExprKind::Block(b) => block(b, rec),
-            _ => count(e, rec) == 1,
+        }
+        seen
+    };
+    let asyncs: Vec<String> = prog.functions.iter().filter(|f| f.body.is_some() && cancellation::function(f)).map(|f| f.name.clone()).collect();
+    let reached: HashMap<&String, BTreeSet<String>> = asyncs.iter().map(|n| (n, reach(n))).collect();
+    let mut marks: HashMap<String, String> = HashMap::new();
+    for n in &asyncs {
+        if !reached[n].contains(n) {
+            continue;
+        }
+        let first = asyncs.iter().filter(|m| reached[n].contains(*m) && reached[*m].contains(n)).min().unwrap_or(n);
+        marks.insert(n.clone(), first.clone());
+    }
+    for f in &mut prog.functions {
+        if let Some(c) = marks.get(&f.name) {
+            f.modifiers.push(format!("{ASYNC_CYCLE}{c}"));
         }
     }
-    fn block(b: &Block, rec: &BTreeSet<String>) -> bool {
-        b.defers.iter().any(|d| block(d, rec))
-            || b.stmts.iter().any(|s| match &s.kind {
-                StmtKind::Let { init: e, .. } | StmtKind::LetPattern { init: e, .. } | StmtKind::Expr(e) | StmtKind::Discard(e) | StmtKind::Give(e) | StmtKind::Recover(e) | StmtKind::Fail(e) | StmtKind::Return(Some(e)) => single(e, rec),
-                StmtKind::Assign { value, .. } | StmtKind::Compound { value, .. } | StmtKind::Capture { value, .. } | StmtKind::Report { value, .. } => single(value, rec),
-                StmtKind::If { cond, then, els } => single(cond, rec) || block(then, rec) || els.as_ref().map_or(false, |e| block(e, rec)),
-                StmtKind::Loop { body, .. } | StmtKind::For { body, .. } | StmtKind::Block(body) | StmtKind::Scope { body, .. } => block(body, rec),
-                StmtKind::Match { scrutinee, arms } => {
-                    single(scrutinee, rec)
-                        || arms.iter().any(|a| match &a.body {
-                            ArmBody::Expr(e) => single(e, rec),
-                            ArmBody::Block(b) => block(b, rec),
-                        })
-                }
-                _ => false,
-            })
-    }
-    f.body.as_ref().map_or(false, |b| block(b, recursive))
+}
+
+/// The cycle of async calls a function is in (`mark_async_cycles`).
+pub fn async_cycle(f: &Function) -> Option<&str> {
+    f.modifiers.iter().find_map(|m| m.strip_prefix(ASYNC_CYCLE))
 }
 
 fn callees(b: &Block, prog: &Program, out: &mut BTreeSet<String>) {
@@ -606,7 +620,8 @@ fn native_body(f: &Function) -> Option<&'static str> {
         ("fortis.prelude", "method List.filter") => "return self_.iter().filter(|x| (keep)(x)).cloned().collect();",
         ("fortis.prelude", "method List.countWhere") => "return self_.iter().filter(|x| (keep)(x)).count() as i64;",
         ("fortis.prelude", "method List.reversed") | ("fortis.prelude", "method ListView.reversed") => "return self_.iter().rev().cloned().collect();",
-        ("fortis.prelude", "method List.concat") => "let mut out = Vec::with_capacity(rt::collections::joined_len(self_, other));\nout.extend_from_slice(self_);\nout.extend_from_slice(other);\nreturn out;",
+        // `other` is a view, which may be a fixed list's slots rather than a slice (X-1176)
+        ("fortis.prelude", "method List.concat") => "let mut out = Vec::with_capacity(rt::collections::joined_count(self_.len(), other.len()));\nout.extend_from_slice(self_);\nout.extend(other.iter().cloned());\nreturn out;",
         ("fortis.collections", "function sorted") => "let mut out = items.to_vec();\nout.sort();\nreturn out;",
         _ => return None,
     })
@@ -719,7 +734,10 @@ fn signature_with(prog: &Program, f: &Function, rust_name: &str, in_impl: bool, 
         args.iter().for_each(|a| type_params_in(a, &mut tparams));
     }
     // The checker permits one parameter origin, including inside aggregate results (7.6, X-754).
-    let origin = result_origin(&f.ret).filter(|o| f.params.iter().any(|p| p.name == *o)).map(str::to_owned);
+    // An aspect's synthetic handler chain may only re-fail. Its borrowed success type still needs a
+    // declared lifetime even when no handler takes the originating parameter (D-1453).
+    let origin = result_origin(&f.ret).filter(|o| f.params.iter().any(|p| p.name == *o)
+        || (f.label.ends_with("#handlers") && *o != "static")).map(str::to_owned);
     let mut gens: Vec<String> = Vec::new();
     if boxed {
         gens.push("'__f".into());
@@ -738,8 +756,16 @@ fn signature_with(prog: &Program, f: &Function, rust_name: &str, in_impl: bool, 
         // called on a `T` resolves statically (D-82); an ordered bound adds `PartialOrd`
         // a `T` the body boxes into an owned `dynamic I` (`move x` where `dynamic I` is expected) outlives the call,
         // which `Box<dyn I>` states as `'static` (D-88 (b))
+        // The fixed collection library's N is an inline capacity, not an element type.
+        if t == "N" && f.module == "fortis.prelude" && (f.label.starts_with("method FixedList.") || f.label.starts_with("method FixedMap.")) {
+            gens.push(format!("const {}: usize", ident(t)));
+            continue;
+        }
         let b = param_bounds(prog, &f.bounds, t);
-        let all: Vec<&str> = [b.as_str(), if boxed_tparams(f).contains(t) { "'static" } else { "" }].into_iter().filter(|s| !s.is_empty()).collect();
+        // a value of a generic class over `T` the body converts to `dynamic I` (`IntBox[T]()` lent as `dynamic
+        // Box[T]`) needs the class's impl of `I`, which asks `T: rt::Show + 'static` (D-1488)
+        let shown = shown_tparams(f).contains(t) && !b.split(" + ").any(|x| x == "rt::Show");
+        let all: Vec<&str> = [b.as_str(), if shown { "rt::Show" } else { "" }, if boxed_tparams(f).contains(t) || shown { "'static" } else { "" }].into_iter().filter(|s| !s.is_empty()).collect();
         gens.push(if all.is_empty() { ident(t) } else { format!("{}: {}", ident(t), all.join(" + ")) });
     }
     // a bound on a parameter of the method's class (the class's own `where`, or the method's): a `where` clause on
@@ -780,17 +806,24 @@ fn signature_with(prog: &Program, f: &Function, rust_name: &str, in_impl: bool, 
             pt = format!("&'__f {}", &pt[1..]);
         }
         if p.mode == Mode::Owned {
-            if let Type::Fn { origin: region, .. } = strip(t) {
+            if let Type::Fn { origin: region, dynamic: false, .. } = strip(t) {
                 if !region.is_empty() && (region == "static" || origin.as_ref() == Some(region)) {
                     pt.push_str(&format!(" + '{}", if region == "static" { region.clone() } else { ident(region) }));
+                } else if boxed_callables(f).contains(&p.local) {
+                    // an owned callable the body boxes into a `dynamic fn` outlives the call, as `Box<dyn Fn>` states:
+                    // a class that holds it holds no loan (7.7; D-1047)
+                    pt.push_str(" + 'static");
                 }
             }
         }
         let mutable = matches!(p.mode, Mode::Owned) && f.locals[p.local as usize].mutable;
         ps.push(format!("{}{}: {pt}", if mutable { "mut " } else { "" }, ident(&f.locals[p.local as usize].name)));
     }
+    for parameter in completed::parameters(f) {
+        ps.push(format!("{}: impl Fn({}, &str) + Copy + 'static", completed::parameter(&parameter), ident(&parameter)));
+    }
     if frame {
-        ps.push("__frame: &mut Vec<(&'static str, String)>".into());
+        ps.push("__frame: &mut rt::records::ObservationFrame".into());
     }
     // a function type in result position is `impl Fn…`: the closure is returned unboxed
     let ret = if matches!(strip(&f.ret), Type::Fn { .. }) {
@@ -810,6 +843,13 @@ fn signature_with(prog: &Program, f: &Function, rust_name: &str, in_impl: bool, 
             _ => r,
         }
     };
+    // an aspect's handler chain with no handler only fails again: its success type is never made, so where the woven
+    // function's result is opaque (a future, a closure) the chain is generic over it, and the woven function's own
+    // result fixes it (D-1552)
+    let ret = if refail_only(f) && ret.contains("impl ") {
+        gens.push("__Success".into());
+        "__Success".to_string()
+    } else { ret };
     let ret = if f.label.starts_with("test ") {
         "Result<(), TestFailure>".to_string()
     } else if f.is_try() {
@@ -824,10 +864,22 @@ fn signature_with(prog: &Program, f: &Function, rust_name: &str, in_impl: bool, 
         return format!("fn {short}{g}({}) -> ::std::pin::Pin<::std::boxed::Box<dyn ::std::future::Future<Output = rt::task::Async<{ret}>> + '__f>>{w}", ps.join(", "));
     }
     // an async function is a Rust `async fn` state machine whose `Err` is the cancellation exit (C.1)
-    if f.has("async") && !f.label.starts_with("test ") {
+    if cancellation::function(f) && !f.label.starts_with("test ") {
         return format!("async fn {short}{g}({}) -> rt::task::Async<{ret}>{w}", ps.join(", "));
     }
     format!("fn {short}{g}({}) -> {ret}{w}", ps.join(", "))
+}
+
+/// An aspect's handler chain (`<label>#handlers`) that calls no handler: its body only fails again.
+pub(crate) fn refail_only(f: &Function) -> bool {
+    if !f.label.ends_with("#handlers") {
+        return false;
+    }
+    let mut calls = false;
+    if let Some(b) = &f.body {
+        visit_block(b, &mut |e| calls |= matches!(e.kind, ExprKind::Call { .. }));
+    }
+    !calls
 }
 
 /// The type parameters whose values the body converts to an owned `dynamic I` (boxed), which Rust bounds `'static`.
@@ -838,6 +890,40 @@ fn boxed_tparams(f: &Function) -> BTreeSet<String> {
             if let ExprKind::ToDynamic { value, borrowed: false, .. } = &e.kind {
                 if let Type::TypeParam(p) = strip(&value.ty) {
                     out.insert(p.clone());
+                }
+            }
+        });
+    }
+    out
+}
+
+/// The type parameters named by the type arguments of a class value the body converts to a `dynamic I`, lent or
+/// owned: the class's impl of `I` shows its parameters, so they need `rt::Show + 'static` (D-1488).
+fn shown_tparams(f: &Function) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    if let Some(b) = &f.body {
+        visit_block(b, &mut |e| {
+            if let ExprKind::ToDynamic { value, .. } = &e.kind {
+                if let Type::Named(n) = strip(&value.ty) {
+                    n.args.iter().for_each(|a| type_params_in(a, &mut out));
+                }
+            }
+        });
+    }
+    out
+}
+
+/// The parameters holding a concrete callable that the body converts to an owned `dynamic fn` (boxed), which Rust
+/// bounds `'static` (D-1047).
+fn boxed_callables(f: &Function) -> BTreeSet<LocalId> {
+    let mut out = BTreeSet::new();
+    if let Some(b) = &f.body {
+        visit_block(b, &mut |e| {
+            if let ExprKind::ToDynamic { value, borrowed: false, .. } = &e.kind {
+                if let ExprKind::Place(p, _) = &value.kind {
+                    if p.proj.is_empty() && matches!(strip(&value.ty), Type::Fn { dynamic: false, .. }) {
+                        out.insert(p.local);
+                    }
                 }
             }
         });
@@ -899,7 +985,7 @@ fn iface_method_sig(prog: &Program, iface: &TypeDef, ms: &MethodSig, subst: &BTr
 }
 
 /// A type with the type parameters `m` names replaced (a named type without arguments of that name too).
-fn subst_tparams(t: &Type, m: &BTreeMap<String, Type>) -> Type {
+pub(crate) fn subst_tparams(t: &Type, m: &BTreeMap<String, Type>) -> Type {
     match t {
         Type::TypeParam(p) => m.get(p).cloned().unwrap_or_else(|| t.clone()),
         Type::Named(n) if n.args.is_empty() && m.contains_key(&n.name) => m[&n.name].clone(),
@@ -983,6 +1069,16 @@ fn implements_args(prog: &Program, c: &TypeDef, iface: &str, depth: usize) -> Op
     None
 }
 
+/// The trait items through which a checked `is Class` pattern reads the value behind a `dyn` of this trait (DQ1, X-894).
+fn any_items(tn: &str) -> String {
+    format!("fn {tn}__any(&self) -> &dyn ::std::any::Any;\nfn {tn}__into_any(self: ::std::boxed::Box<Self>) -> ::std::boxed::Box<dyn ::std::any::Any>;")
+}
+
+/// Their implementation for a class or enum: the value itself, as `Any`.
+fn any_defs(tn: &str) -> String {
+    format!("fn {tn}__any(&self) -> &dyn ::std::any::Any {{\n    self\n}}\nfn {tn}__into_any(self: ::std::boxed::Box<Self>) -> ::std::boxed::Box<dyn ::std::any::Any> {{\n    self\n}}")
+}
+
 /// The trait of an interface the program declares, from its declaration, and an impl of it for each reachable class
 /// or enum that implements it (directly, or through an interface that requires it) delegating to its methods. An
 /// interface without methods of its own (a bundle of requirements) is implemented by every type that meets them.
@@ -1018,6 +1114,11 @@ fn declared_trait(prog: &Program, t: &TypeDef, tys: &BTreeSet<String>) -> String
             let (dsig, _) = iface_method_sig(prog, t, ms, &own, true, &format!("{}__dyn", ident(&ms.name)));
             items.push(format!("{dsig};"));
         }
+    }
+    if !methods.is_empty() {
+        // the checked `is Class` pattern reads the value behind a `dyn` (DQ1, X-894): each trait names its own pair, so a
+        // trait object of an interface that requires another resolves one of them unambiguously
+        items.push(any_items(&tn));
     }
     out.push_str(&format!("pub trait {tn}{tg_decl}: {} {{\n{}\n}}\n", supers.join(" + "), indent(&items.join("\n"), 1)));
     if methods.is_empty() {
@@ -1140,20 +1241,27 @@ fn declared_trait(prog: &Program, t: &TypeDef, tys: &BTreeSet<String>) -> String
             .iter()
             .map(|p| {
                 let b = param_bounds(prog, &class_bounds, p);
+                // `'static` too: the value is read back through `Any` (DQ1), and a class holds no loan (7.7)
                 if b.split(" + ").any(|x| x == "rt::Show") {
-                    format!("{}: {b}", ident(p))
+                    format!("{}: {b} + 'static", ident(p))
                 } else if b.is_empty() {
-                    format!("{}: rt::Show", ident(p))
+                    format!("{}: rt::Show + 'static", ident(p))
                 } else {
-                    format!("{}: {b} + rt::Show", ident(p))
+                    format!("{}: {b} + rt::Show + 'static", ident(p))
                 }
             })
             .collect();
+        // a class that holds a closure, directly or in a class field, is generic over it (`field_slots`): the impl
+        // ranges over that hidden parameter too, `'static` for the same `Any`
+        let hidden = callable_generics(c, prog);
+        cps.extend(hidden.iter().map(|(_, b)| format!("{b} + 'static")));
         if lent_dyn {
             cps.insert(0, "'x".into());
         }
+        defs.push(any_defs(&tn));
         let cg = if cps.is_empty() { String::new() } else { format!("<{}>", cps.join(", ")) };
-        let ca = if c.type_params.is_empty() { String::new() } else { format!("<{}>", c.type_params.iter().map(|p| ident(p)).collect::<Vec<_>>().join(", ")) };
+        let cargs: Vec<String> = c.type_params.iter().map(|p| ident(p)).chain(hidden.iter().map(|(n, _)| n.clone())).collect();
+        let ca = if cargs.is_empty() { String::new() } else { format!("<{}>", cargs.join(", ")) };
         let tref = if targs.is_empty() { tn.clone() } else { format!("{tn}<{}>", targs.join(", ")) };
         out.push_str(&format!("impl{cg} {tref} for {}{ca} {{\n{}\n}}\n", ident(&c.name), indent(&defs.join("\n"), 1)));
     }
@@ -1168,6 +1276,7 @@ fn observed_table(prog: &Program) -> String {
         .functions
         .iter()
         .filter(|f| f.has("async") && f.body.is_some())
+        .filter(|f| !f.borrows_observation())
         .filter_map(|f| f.observe.as_ref().map(|s| format!("({:?}, {s:?}, {})", gen::source_name(f), schema_version(prog, s))))
         .collect();
     if rows.is_empty() {
@@ -1206,12 +1315,142 @@ fn schema_bounds(prog: &Program, schema: &str) -> Vec<(String, usize)> {
         .collect()
 }
 
+// ---- N4 (D-1608): closures held where Rust has no type for them
+/// Where a type holds a closure that Rust cannot name without boxing it: an enum's payload, or an optional or a
+/// tuple in a class field (`impl Fn…` is refused there, rustc E0562). A class's own function field is its hidden
+/// parameter instead (D-988). Boxing would allocate where the checkers charge no `alloc` (Appendix C), so such a
+/// type is not lowered: the place, described for the refusal.
+fn unrepresented_callable(t: &TypeDef, prog: &Program) -> Option<String> {
+    fn holds(ty: &Type, prog: &Program) -> bool {
+        match strip(ty) {
+            Type::Fn { dynamic: false, .. } => true,
+            Type::Optional(i) => holds(i, prog),
+            Type::Tuple(ts) => ts.iter().any(|t| holds(t, prog)),
+            _ => name_of(ty) == Some("Future") || holds_callable(ty, prog),
+        }
+    }
+    match &t.kind {
+        TypeKind::Enum { variants } => variants.iter().find_map(|v| v.fields.iter().find(|(_, ft)| holds(ft, prog))
+            .map(|(n, _)| format!("variant `{}` has a payload `{n}` that holds a closure", v.name))),
+        TypeKind::Class { fields } => fields.iter().find(|f| matches!(strip(&f.ty), Type::Optional(_) | Type::Tuple(_)) && holds(&f.ty, prog))
+            .map(|f| format!("field `{}` is {} that holds a closure", f.name, if matches!(strip(&f.ty), Type::Optional(_)) { "an optional" } else { "a tuple" })),
+        _ => None,
+    }
+}
+
+/// Refuse every reachable use of a type with an unrepresented closure, naming the function and the place; drop
+/// such a type, and its own methods, when nothing else reaches it, so a declaration alone still builds (D-1608).
+fn payload_callables(prog: &Program, fns: &mut BTreeSet<String>, tys: &mut BTreeSet<String>) -> Vec<LowerError> {
+    let offending: Vec<(&TypeDef, String)> = prog.types.iter().filter(|t| tys.contains(&t.name) && is_user_module(&t.module))
+        .filter_map(|t| unrepresented_callable(t, prog).map(|why| (t, why))).collect();
+    let mut errors = Vec::new();
+    for (t, why) in offending {
+        let own: BTreeSet<&String> = t.methods.iter().map(|(_, f)| f).chain(t.cleanup.iter()).collect();
+        let mentions = |ty: &Type| { let mut seen = BTreeSet::new(); note_names(ty, &mut seen); seen.contains(&t.name) };
+        let user = prog.functions.iter().filter(|f| fns.contains(&f.name) && !own.contains(&f.name)).find(|f| {
+            let mut found = mentions(&f.ret) || f.locals.iter().any(|l| mentions(&l.ty));
+            if let Some(b) = &f.body {
+                visit_block(b, &mut |e| {
+                    found |= mentions(&e.ty) || matches!(&e.kind, ExprKind::Construct { ty, .. } | ExprKind::Variant { ty, .. } if *ty == t.name);
+                });
+            }
+            found
+        });
+        // a type whose field holds this one is a use of it too
+        let held = prog.types.iter().filter(|o| o.name != t.name && tys.contains(&o.name)).any(|o| match &o.kind {
+            TypeKind::Class { fields } => fields.iter().any(|f| mentions(&f.ty)),
+            TypeKind::Enum { variants } => variants.iter().any(|v| v.fields.iter().any(|(_, ft)| mentions(ft))),
+            _ => false,
+        });
+        match user {
+            Some(f) => errors.push(LowerError { function: f.name.clone(), line: f.line, message: format!(
+                "`{}` uses `{}`, whose {why}: native code has no type for a closure there without boxing it (D-1608); hold the closure in a class field of its own",
+                f.label, shown_name(&t.name)) }),
+            None if !held => {
+                tys.remove(&t.name);
+                for m in own { fns.remove(m); }
+            }
+            None => {}
+        }
+    }
+    errors
+}
+
+/// D-1852: a future chosen by an `if` or a `match` expression whose branches make different futures has no one Rust
+/// type (each state machine is its own); `return` from each branch is lowered as a choice (D-1617), an expression is
+/// refused by name. Branches that make the same future (one function, one shape) build as before.
+fn chosen_futures(prog: &Program, fns: &BTreeSet<String>) -> Vec<LowerError> {
+    fn shape(e: &Expr) -> String {
+        match &e.kind {
+            ExprKind::Temp { value, .. } => shape(value),
+            ExprKind::Call { callee, args } => {
+                let head = match callee {
+                    Callee::Func(n) => format!("f:{n}"),
+                    Callee::Intrinsic(n) => format!("i:{n}"),
+                    Callee::Virtual { method } => format!("m:{method}"),
+                    Callee::Value(_) => "v".to_string(),
+                };
+                let inner: Vec<String> = args.iter().filter(|a| name_of(&a.value.ty) == Some("Future")).map(|a| shape(&a.value)).collect();
+                format!("{head}({})", inner.join(","))
+            }
+            ExprKind::Place(p, _) => format!("p:{}:{:?}", p.local, p.proj),
+            _ => format!("{:?}", std::mem::discriminant(&e.kind)),
+        }
+    }
+    fn gives(b: &Block, out: &mut Vec<String>) {
+        visit_block_with(b, &mut |_| {}, &mut |s| { if let StmtKind::Give(v) = &s.kind { out.push(shape(v)); } });
+    }
+    let mut errors = Vec::new();
+    for f in prog.functions.iter().filter(|f| fns.contains(&f.name)) {
+        let Some(body) = &f.body else { continue };
+        visit_block(body, &mut |e| {
+            if name_of(strip(&e.ty)) != Some("Future") { return; }
+            let mut arms = Vec::new();
+            match &e.kind {
+                ExprKind::If { then, els, .. } => { gives(then, &mut arms); gives(els, &mut arms); }
+                ExprKind::Match { arms: ms, .. } => for a in ms {
+                    match &a.body { ArmBody::Expr(x) => arms.push(shape(x)), ArmBody::Block(b) => gives(b, &mut arms) }
+                },
+                _ => return,
+            }
+            arms.sort();
+            arms.dedup();
+            if arms.len() > 1 {
+                errors.push(LowerError { function: f.name.clone(), line: e.line, message: format!(
+                    "`{}` chooses a future with an `if` or `match` expression whose branches make different futures: native code has no one type for them (D-1852); `return` the future from each branch instead",
+                    f.label) });
+            }
+        });
+    }
+    errors
+}
+
+/// Every nominal type a type names.
+fn note_names(t: &Type, out: &mut BTreeSet<String>) {
+    match t {
+        Type::Named(n) => { out.insert(n.name.clone()); n.args.iter().for_each(|a| note_names(a, out)); }
+        Type::Refined { base, .. } => { out.insert(base.name.clone()); }
+        Type::Optional(i) | Type::Loan { inner: i, .. } => note_names(i, out),
+        Type::Tuple(ts) => ts.iter().for_each(|a| note_names(a, out)),
+        Type::Record(fs) => fs.iter().for_each(|(_, a)| note_names(a, out)),
+        Type::Fn { params, ret, .. } => { params.iter().for_each(|a| note_names(a, out)); note_names(ret, out); }
+        Type::Dynamic(n) => { out.insert(n.name.clone()); }
+        _ => {}
+    }
+}
+// ---- end N4
+
 pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>> {
     // Canonicalise only the native representation, after shared IR validation.
     // Read optional results own their tag and lend their payload (D-831).
     let mut represented = prog.clone();
+    // a generic function is instantiated at a call where no adapter carries its function values (X-1323)
+    specialise::prepare(&mut represented);
     fortis_mir::names::map_types(&mut represented, &mut types::optional_loan_repr);
     annotated_type_params(&mut represented);
+    let cancellation_refusals = cancellation::prepare(&mut represented);
+    mark_async_cycles(&mut represented);
+    completed::prepare(&mut represented);
     let prog = &represented;
     // a test build reports a test that reaches a construct without a native lowering yet as `unbuilt`, as the
     // builder does, instead of refusing the whole program
@@ -1222,7 +1461,41 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
     } else {
         prog
     };
-    let (fns, tys) = reachable(prog, opts.tests);
+    let (mut fns, mut tys) = reachable(prog, opts.tests);
+    // D-1608: a closure in an enum payload, an optional or a tuple field is refused by name, and a declaration of
+    // that shape that no reachable code uses is not emitted
+    let unrepresented = payload_callables(prog, &mut fns, &mut tys);
+    if !unrepresented.is_empty() { return Err(unrepresented); }
+    let chosen = chosen_futures(prog, &fns);
+    if !chosen.is_empty() { return Err(chosen); }
+    let boxing_errors: Vec<_> = prog.functions.iter()
+        .filter(|f| fns.contains(&f.name) && f.has("noalloc") && f.has(cancellation::ALLOCATES))
+        .map(|f| LowerError { function: f.name.clone(), line: f.line,
+            message: format!("noalloc function `{}` reaches recursive pool cancellation that requires boxing a cancellable frame", f.name) }).collect();
+    if !boxing_errors.is_empty() { return Err(boxing_errors); }
+    // D-1611: pool work that calls a function value the lowering cannot follow, which a value reaching
+    // checkpoint() may be, is refused rather than run without observing cancellation.
+    let unfollowed: Vec<_> = cancellation_refusals.into_iter().filter(|(function, _, _)| fns.contains(function))
+        .map(|(function, line, message)| LowerError { function, line, message }).collect();
+    if !unfollowed.is_empty() { return Err(unfollowed); }
+    // X-1146: the synchronous trait ABI cannot propagate an internal cancellation exit.
+    // Refuse it here, naming the implementation, rather than emitting invalid Rust or
+    // running a checkpoint through the non-cancellable synchronous adapter.
+    let mut interface_errors = Vec::new();
+    for iface in prog.types.iter().filter(|t| tys.contains(&t.name) && matches!(t.kind, TypeKind::Interface { .. }) && !t.sigs.is_empty()) {
+        for class in prog.types.iter().filter(|t| tys.contains(&t.name) && implements_args(prog, t, &iface.name, 0).is_some()) {
+            for method in &iface.sigs {
+                if method.modifiers.iter().any(|m| m == "async") { continue; }
+                if let Some(f) = class.methods.iter().find(|(m, _)| m == &method.name).and_then(|(_, n)| prog.function(n)) {
+                    if f.has(cancellation::MARKER) {
+                        interface_errors.push(LowerError { function: f.name.clone(), line: f.line,
+                            message: format!("synchronous interface method `{}` reaches checkpoint and requires a cancellable trait calling convention", f.name) });
+                    }
+                }
+            }
+        }
+    }
+    if !interface_errors.is_empty() { return Err(interface_errors); }
     let names = rust_names(prog, &fns);
     let mut audit = Audit::default();
     let mut errors: Vec<LowerError> = Vec::new();
@@ -1275,16 +1548,22 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
         let is_cleanup = f.label.starts_with("cleanup ");
         let in_impl = rust.contains("::") && !is_cleanup;
         let frame = observed.contains(n);
+        let owns_frame = frame && !f.borrows_observation();
         let mut g = FnGen::new(prog, f, &mut audit, &names);
         let body = match native_body(f) {
             Some(b) => b.to_string(),
             None => g.fn_body(f.body.as_ref().unwrap()),
         };
-        // a function in a cycle of the call graph guards its activation: unbounded recursion is the
-        // stack_exhaustion defect, never a loop the optimiser made of it (10.8)
-        // (recursion that is not a tail call consumes stack: the platform's guard page aborts it, which is the
-        // native behaviour of stack exhaustion, at no cost per call)
-        let body = if recursive.contains(n) && !f.has("async") && tail_recursive(f, &recursive) { format!("let __depth = rt::stack::enter();\n{body}") } else { body };
+        // every activation counts towards its task's depth, and the 2,001st live one is the stack_exhaustion
+        // defect, as on the interpreter and the VM (LR 10.8; X-1299, D-1976). The guard's drop runs after the body's
+        // calls, so unbounded recursion is never a loop the optimiser made of it. An async body's count belongs to
+        // the task that polls it; a weave's parts run inside the activation they wrap
+        let body = if f.is_activation() {
+            let enter = if cancellation::function(f) { "enter_async" } else { "enter" };
+            format!("let __depth = rt::stack::{enter}();\n{body}")
+        } else {
+            body
+        };
         errors.extend(std::mem::take(&mut g.errors));
         if is_cleanup {
             // The label is source spelling; its declaring type may have a qualified IR name (D-592).
@@ -1298,16 +1577,15 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
             let gens = if gen_list.is_empty() { String::new() } else { format!("<{}>", gen_list.join(", ")) };
             let args: Vec<String> = lts.iter().map(|l| format!("'{}", ident(l))).chain(tparams.iter().map(|p| ident(p))).chain(hidden.iter().map(|(n, _)| n.clone())).collect();
             let targs = if args.is_empty() { String::new() } else { format!("<{}>", args.join(", ")) };
-            out.push_str(&format!(
-                "impl{gens} Drop for {}{targs} {{\n    fn drop(&mut self) {{\n        rt::trace::announce_generic(::std::any::type_name::<Self>(), \"drop {}\");\n        let self_ = self;\n        let __cleanup_depth = rt::records::CleanupDepth::enter();\n{}\n    }}\n}}\n\n",
-                ident(t),
-                // a generic drop site cannot name the class: the class announces itself when it is that value (D-771)
-                t,
-                // the body runs through `cleanup_body`, which in a test run ends an abandoned cleanup's nested
-                // unwinding while the case unwinds (X-874); outside an unwinding it just calls the body. The cleanup
-                // depth is a guard, restored also when the body is left by an unwinding (D-154, X-873)
-                indent(&format!("rt::testing::cleanup_body(|| {{\n{}\n}});", indent(&body, 1)), 2)
-            ));
+            let body = indent(&format!("let __cleanup_depth = rt::records::CleanupDepth::enter(); rt::testing::cleanup_body(|| {{\n{}\n}});", indent(&body, 1)), 2);
+            if completed_fields(prog, t) {
+                out.push_str(&format!(
+                    "impl{gens} {}{targs} {{ fn __completed_cleanup(&mut self) {{ if self.__cleanup_done {{ return; }} self.__cleanup_done = true; rt::trace::announce_generic(::std::any::type_name::<Self>(), \"drop {t}\"); let self_ = self;\n{body}\n }} }}\nimpl{gens} Drop for {}{targs} {{ fn drop(&mut self) {{ self.__completed_cleanup(); }} }}\n",
+                    ident(t), ident(t)));
+            } else {
+                out.push_str(&format!(
+                    "impl{gens} Drop for {}{targs} {{\n    fn drop(&mut self) {{\n        rt::trace::announce_generic(::std::any::type_name::<Self>(), \"drop {t}\");\n        let self_ = self;\n{body}\n    }}\n}}\n\n", ident(t)));
+            }
             continue;
         }
         let sig = signature(prog, f, &rust, in_impl, frame);
@@ -1317,15 +1595,16 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
             Some(n) if f.name.ends_with(&n) || f.label == n => format!("let __fortis_fault: () = 1u8;\n{body}"),
             _ => body,
         };
-        let def = if frame {
+        let def = if owns_frame {
             // an observed function: the body fills a frame, emitted at every exit (13)
             let schema = f.observe.clone().unwrap();
             let inner_sig = sig.replacen("fn ", "fn __observed_", 1);
-            let call_args: Vec<String> = f.params.iter().map(|p| ident(&f.locals[p.local as usize].name)).chain(std::iter::once("&mut __frame".to_string())).collect();
-            let outer_sig = sig.replace(", __frame: &mut Vec<(&'static str, String)>", "").replace("(__frame: &mut Vec<(&'static str, String)>)", "()");
+            // a method's receiver is Rust's `self` in an impl, not the body's `self_` (D-1345)
+            let call_args: Vec<String> = f.params.iter().map(|p| if f.locals[p.local as usize].kind == LocalKind::SelfParam && in_impl { "self".to_string() } else { ident(&f.locals[p.local as usize].name) }).chain(std::iter::once("&mut __frame".to_string())).collect();
+            let outer_sig = sig.replace(", __frame: &mut rt::records::ObservationFrame", "").replace("(__frame: &mut rt::records::ObservationFrame)", "()");
             let short = rust.rsplit("::").next().unwrap_or(&rust);
             let prefix = if in_impl { "Self::" } else { "" };
-            let is_async = f.has("async");
+            let is_async = cancellation::function(f);
             let outcome = match (is_async, f.is_try()) {
                 (false, true) => "if __r.is_ok() { \"success\" } else { \"failure\" }",
                 (false, false) => "\"success\"",
@@ -1334,13 +1613,14 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
                 (true, false) => "if __r.is_ok() { \"success\" } else { \"cancelled\" }",
             };
             let wait = if is_async { ".await" } else { "" };
+            let version = schema_version(prog, &schema);
+            let source_name = format!("{}.{}", f.lexical_module(), f.label.strip_prefix("function ").or_else(|| f.label.strip_prefix("method ")).unwrap_or(&f.label).split('#').next().unwrap_or(""));
             format!(
-                "pub {inner_sig} {{\n{}\n}}\npub {outer_sig} {{\n    let mut __frame: Vec<(&'static str, String)> = Vec::new();\n    let __r = {prefix}__observed_{short}({}){wait};\n    rt::records::frame({schema:?}, {}, {:?}, &__frame, {outcome}, &[{}]);\n    __r\n}}\n",
+                "pub {inner_sig} {{\n{}\n}}\npub {outer_sig} {{\n    let mut __frame = rt::records::ObservationFrame::new({schema:?}, {version}, {:?}, {source_name:?}, &[{}]);\n    let __r = {prefix}__observed_{short}({}){wait};\n    __frame.finish({outcome});\n    __r\n}}\n",
                 indent(&body, 1),
-                call_args.join(", "),
-                schema_version(prog, &schema),
                 gen::source_name(f),
-                schema_bounds(prog, &schema).iter().map(|(n, b)| format!("({n:?}, {b})")).collect::<Vec<_>>().join(", ")
+                schema_bounds(prog, &schema).iter().map(|(n, b)| format!("({n:?}, {b})")).collect::<Vec<_>>().join(", "),
+                call_args.join(", "),
             )
         } else if alloc_probe() && probed(f, &sig, in_impl) {
             // the allocator probe (SP-04-async): the function's future is counted per phase (rt::probe)
@@ -1404,6 +1684,9 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
                     items.push(format!("{sig};"));
                 }
             }
+            if !methods.is_empty() {
+                items.push(any_items(&ident(&t.name))); // DQ1: the value behind a `dyn` of this trait, as `Any`
+            }
             // every generated type shows itself, so a `dynamic` value of the interface shows its value (`rt::Show`)
             out.push_str(&format!("pub trait {}: rt::Show {{\n{}\n}}\n", ident(&t.name), indent(&items.join("\n"), 1)));
             for c in prog.types.iter().filter(|c| c.implements.contains(&t.name) && tys.contains(&c.name)) {
@@ -1418,6 +1701,9 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
                         }
                     }
                 }
+                if !methods.is_empty() {
+                    defs.push(any_defs(&ident(&t.name)));
+                }
                 out.push_str(&format!("impl {} for {} {{\n{}\n}}\n", ident(&t.name), ident(&c.name), indent(&defs.join("\n"), 1)));
             }
             out.push('\n');
@@ -1425,6 +1711,11 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
     }
     // ---- constants
     for c in &prog.consts {
+        // a route group (`Routes.of`) is read by the head when the program is checked; the route table it gives is
+        // `Program.http`'s, and the group has no value when the program runs (X-923)
+        if types::name_of(&c.ty) == Some("Routes") && !types::user_type("Routes", prog) {
+            continue;
+        }
         let mut dummy = Function { name: format!("{}::const {}", c.module, c.name), label: format!("const {}", c.name), module: c.module.clone(), body_module: None, source: vec![], line: 0, params: vec![], ret: c.ty.clone(), modifiers: vec![], locals: vec![], body: None, effects: Effects::default(), observe: None, closure: None, bounds: vec![] };
         dummy.ret = c.ty.clone();
         let mut g = FnGen::new(prog, &dummy, &mut audit, &names);
@@ -1486,22 +1777,35 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
         let shows = fs.iter().map(|(f, _)| format!("format!(\"'{f}': {{}}\", rt::Show::repr(&self.{}))", ident(f))).collect::<Vec<_>>();
         out.push_str(&format!("#[derive(Clone, Copy, PartialEq)]\npub struct {n}{gens} {{ {} }}\nimpl{bounds} rt::Show for {n}{gens} {{\n    fn show(&self) -> ::std::string::String {{\n        format!(\"{{{{{{}}}}}}\", vec![{}].join(\", \"))\n    }}\n}}\n", fields.join(", "), shows.join(", ")));
     }
+    // ---- the route table and handlers of an `application` head (X-923)
+    match http::items(prog, &names, &mut audit) {
+        Ok(code) => out.push_str(&code),
+        Err(es) => errors.extend(es),
+    }
     // ---- entry
-    out.push_str(&entry(prog, opts, &names));
+    out.push_str(&entry(prog, opts, &names, stack_bytes(prog, &fns, &recursive)));
     if !errors.is_empty() {
         return Err(errors);
     }
+    Ok(Lowered { main_rs: out, cargo_toml: cargo_manifest(opts, &[]), audit })
+}
+
+/// The generated crate's Cargo.toml, which names the runtime at `opts.runtime` with `runtime_features`: `http` for a
+/// program that imports `fortis.http` (X-898; the caller decides, since imports are not in the IR), and the
+/// allocator probe's feature under FORTIS_ALLOC_PROBE. With neither, the runtime is named with no feature.
+pub fn cargo_manifest(opts: &Options, runtime_features: &[&str]) -> String {
+    let features: Vec<String> = alloc_probe().then_some("alloc-probe").into_iter().chain(runtime_features.iter().copied()).map(|f| format!("{f:?}")).collect();
     // a test build unwinds, so a false `expect` inside a closure reaches the test runner (14); a program aborts
     let panic = if opts.tests { "unwind" } else { "abort" };
     let mut cargo_toml = format!(
         "[package]\nname = \"{}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nfortis-native = {{ path = \"{}\"{} }}\n\n[profile.release]\noverflow-checks = true\npanic = \"{panic}\"\ncodegen-units = 1\n\n[workspace]\n",
         opts.crate_name,
         opts.runtime,
-        if alloc_probe() { ", features = [\"alloc-probe\"]" } else { "" }
+        if features.is_empty() { String::new() } else { format!(", features = [{}]", features.join(", ")) }
     );
     cargo_toml.push_str("\n[features]\nfortis_testing = []\n");
     if opts.tests { cargo_toml.push_str("default = [\"fortis_testing\"]\n"); }
-    Ok(Lowered { main_rs: out, cargo_toml, audit })
+    cargo_toml
 }
 
 /// A class, enum or interface declaration with its display form and equality.
@@ -1509,7 +1813,12 @@ pub fn lower(prog: &Program, opts: &Options) -> Result<Lowered, Vec<LowerError>>
 pub fn unused_params(t: &TypeDef) -> Vec<String> {
     let mut used: BTreeSet<String> = BTreeSet::new();
     match &t.kind {
-        TypeKind::Class { fields } => fields.iter().for_each(|f| type_params_in(&f.ty, &mut used)),
+        // a callable field is a hidden parameter of its own (`field_slots`): the type parameters only its bound names
+        // are not used by any field (D-1100)
+        TypeKind::Class { fields } => fields
+            .iter()
+            .filter(|f| !matches!(strip(&f.ty), Type::Fn { dynamic: false, .. }) && name_of(&f.ty) != Some("Future"))
+            .for_each(|f| type_params_in(&f.ty, &mut used)),
         TypeKind::Enum { variants } => variants.iter().for_each(|v| v.fields.iter().for_each(|(_, ft)| type_params_in(ft, &mut used))),
         _ => {}
     }
@@ -1655,6 +1964,42 @@ pub fn reaches_type(prog: &Program, t: &Type, target: &str, seen: &mut Vec<Strin
     }
 }
 
+/// Cleanup classes whose fields need an owned runtime consumer use takeable slots.
+/// Ordinary classes and cleanup-only resources keep their existing representation.
+pub fn completed_fields(prog: &Program, name: &str) -> bool {
+    fn needs(prog: &Program, ty: &Type, seen: &mut Vec<String>) -> bool {
+        if ty.is_loan() { return false; }
+        match fortis_types::types::strip(ty) {
+            Type::Optional(t) => needs(prog, t, seen),
+            Type::Tuple(ts) => ts.iter().any(|t| needs(prog, t, seen)),
+            Type::Record(fs) => fs.iter().any(|(_, t)| needs(prog, t, seen)),
+            // a closure owns its captures, which may hold a failure: the consumer walks it (12.5; D-1841)
+            Type::TypeParam(_) | Type::Fn { .. } => true,
+            Type::Named(n) => {
+                if matches!(n.name.as_str(), "Outcome" | "Failure" | "Future" | "Task") { return true; }
+                if n.args.iter().any(|t| needs(prog, t, seen)) { return true; }
+                if seen.contains(&n.name) { return false; }
+                let Some(d) = prog.type_def(&n.name) else { return false };
+                if d.implements.iter().any(|i| i == "Abandonable") { return true; }
+                seen.push(n.name.clone());
+                let result = match &d.kind {
+                    TypeKind::Class { fields } => fields.iter().any(|f| needs(prog, &f.ty, seen)),
+                    TypeKind::Enum { variants } => variants.iter().any(|v| v.fields.iter().any(|(_, t)| needs(prog, t, seen))),
+                    TypeKind::Newtype { repr } => needs(prog, repr, seen),
+                    _ => false,
+                };
+                seen.pop();
+                result
+            }
+            _ => false,
+        }
+    }
+    prog.type_def(name).is_some_and(|d| d.cleanup.is_some() && match &d.kind {
+        TypeKind::Class { fields } => fields.iter().any(|f| needs(prog, &f.ty, &mut vec![name.into()])),
+        _ => false,
+    })
+}
+
 /// Whether a value of type `t` owns a `cleanup` (7.9): its own class declares one, or an owned field, enum
 /// payload, newtype representation or owning container does. A generic class's fields are read with its type
 /// arguments in place (`Holder[Resource]`'s `v: T` is a `Resource`; D-949). A loan does not own the borrowed value.
@@ -1694,9 +2039,13 @@ fn owns_cleanup_in(prog: &Program, t: &Type, seen: &mut Vec<String>, opaque: boo
                 Some(n) => n.to_string(),
                 None => return false,
             };
-            // an owning container destroys its values (7.9); its name is not a user type on the cycle
-            if matches!(n.as_str(), "List" | "ListView" | "Map" | "OrderedMap" | "Set" | "Array" | "FixedList" | "FixedMap" | "Shared" | "Mutex" | "Outcome") {
-                return args_of(t).iter().any(|a| owns_cleanup(prog, a, seen));
+            // an owning container destroys the values at its owned type arguments (7.9); its name is not a user type
+            // on the cycle. The library's owning containers are one list, shared with fortis-types' `has_drop` and the
+            // interpreter (D-1905, D-2000); `Deque` and `SortedSet` are read through their fields below, and `Weak`,
+            // `MutexGuard` and `ListCursor` own nothing.
+            if let Some(owned) = fortis_types::decls::owned_arguments(&n) {
+                let args = args_of(t);
+                return owned.iter().filter_map(|i| args.get(*i)).any(|a| owns_cleanup(prog, a, seen));
             }
             // the same generic type with other arguments is another instantiation (`Holder[Holder[Resource]]`
             // reaches `Holder[Resource]`); one seen already, or a nesting too deep to be finite, owns no second copy
@@ -1869,6 +2218,34 @@ pub fn boxes_field(prog: &Program, name: &str, ft: &Type) -> bool {
     recursive_enum(prog, name) && reaches_type(prog, ft, name, &mut vec![name.to_string()])
 }
 
+/// The structural `Show` of a field or payload of type `ty`, read as `place`, when the type holds a function: a
+/// closure has no `Show` of its own, so a function shows as `<fn>`, as a native function pointer does; an optional
+/// one as `null` when absent, and a list of them element by element. A class or enum that holds a function is not
+/// Displayable (LR 3.6), so only a `Show` that must build reaches this text: an enclosing class's or enum's, or a
+/// `dynamic` box's (D-994, D-995, D-1047). None for a type that holds no function.
+fn shown_functions(ty: &Type, place: &str) -> Option<String> {
+    fn holds(t: &Type) -> bool {
+        match strip(t) {
+            Type::Fn { .. } => true,
+            Type::Optional(i) => holds(i),
+            Type::Tuple(ts) => ts.iter().any(holds),
+            Type::Record(fs) => fs.iter().any(|(_, x)| holds(x)),
+            Type::Named(n) => n.args.iter().any(holds),
+            _ => false,
+        }
+    }
+    let is_fn = |t: &Type| matches!(strip(t), Type::Fn { .. });
+    match strip(ty) {
+        t if is_fn(t) => Some("\"<fn>\"".into()),
+        Type::Optional(i) if is_fn(i) => Some(format!("(if {place}.is_some() {{ \"<fn>\" }} else {{ \"null\" }})")),
+        Type::Named(n) if n.name == "List" && n.args.len() == 1 && is_fn(&n.args[0]) => {
+            Some(format!("format!(\"[{{}}]\", {place}.iter().map(|_| \"<fn>\").collect::<Vec<_>>().join(\", \"))"))
+        }
+        t if holds(t) => Some("\"<fn>\"".into()),
+        _ => None,
+    }
+}
+
 fn type_decl(prog: &Program, t: &TypeDef) -> String {
     let lts: Vec<String> = t.lifetimes.iter().map(|l| format!("'{}", ident(l))).collect();
     let _phantom = unused_params(t);
@@ -1881,7 +2258,14 @@ fn type_decl(prog: &Program, t: &TypeDef) -> String {
     // Structural `Show` only displays: `T: rt::Show`. A recursive enum is not `Clone`, and a generic wrapper around
     // it still has to show (D-55). A hand-written `display` lives on the inherent impl, which keeps `BOUND`, so that
     // `Show` uses the same bounds or it cannot call the method.
-    let show_bounded: Vec<String> = lts.iter().cloned().chain(tps.iter().map(|p| format!("{p}: rt::Show"))).collect();
+    // A hidden callable parameter keeps its `Fn` bound, as the declaration does, and shows nothing of itself: its field
+    // shows as `<fn>` (D-994, D-995). Beside one, the declaration bounds the type parameters, and so does the impl.
+    let show_bounded: Vec<String> = if hidden.is_empty() {
+        lts.iter().cloned().chain(tps.iter().map(|p| format!("{p}: rt::Show"))).collect()
+    } else {
+        let with_show = |p: &String| if p.contains(':') { format!("{p} + rt::Show") } else { format!("{p}: rt::Show") };
+        lts.iter().cloned().chain(t.type_params.iter().map(|p| with_show(&generic_param(prog, &t.bounds, p)))).chain(hidden.iter().map(|(_, b)| b.clone())).collect()
+    };
     let show_gens = if show_bounded.is_empty() { String::new() } else { format!("<{}>", show_bounded.join(", ")) };
     // a hand-written `display` that implements Displayable (its contract's signature), not any method of that name
     let has_display = t.methods.iter().any(|(m, f)| m == "display" && prog.function(f).map_or(false, displayable_impl));
@@ -1899,15 +2283,16 @@ fn type_decl(prog: &Program, t: &TypeDef) -> String {
         let (a, b) = if triv { ("*self", "*o") } else { ("self", "o") };
         let (less, equal, greater) = (ident("Less"), ident("Equal"), ident("Greater"));
         format!(
-            "impl{gens_b} ::std::cmp::PartialOrd for {}{gens} {{\n    fn partial_cmp(&self, o: &Self) -> Option<::std::cmp::Ordering> {{\n        #[cfg(feature = \"fortis_testing\")] let _unstepped = rt::testing::Unstepped::new();\n        Some(match {}::compare({a}, {b}) {{ {ord}::{less} => ::std::cmp::Ordering::Less, {ord}::{equal} => ::std::cmp::Ordering::Equal, {ord}::{greater} => ::std::cmp::Ordering::Greater }})\n    }}\n}}\n",
+            "impl{gens_b} ::std::cmp::PartialOrd for {}{gens} {{\n    fn partial_cmp(&self, o: &Self) -> Option<::std::cmp::Ordering> {{\n        #[cfg(feature = \"fortis_testing\")] let _unstepped = rt::testing::Unstepped::of::<Self>();\n        Some(match {}::compare({a}, {b}) {{ {ord}::{less} => ::std::cmp::Ordering::Less, {ord}::{equal} => ::std::cmp::Ordering::Equal, {ord}::{greater} => ::std::cmp::Ordering::Greater }})\n    }}\n}}\n",
             ident(&t.name),
             ident(&t.name)
         )
     };
     // Core declarations such as time.Instant have built-in Hashable without a written derive (D-593).
     let derives_hash = t.derives.iter().any(|x| x == "Hashable") || (!is_user_module(&t.module) && fortis_types::decls::builtin_implements(&t.name, "Hashable"));
-    let loans = |ty: &Type| matches!(ty, Type::Loan { .. }) || matches!(strip(ty), Type::Fn { .. });
-    match &t.kind {
+    // a field that holds a closure, directly or in a class (`field_slots`), is no more `Clone` than the closure
+    let loans = |ty: &Type| matches!(ty, Type::Loan { .. }) || matches!(strip(ty), Type::Fn { .. }) || holds_callable(ty, prog);
+    let mut declaration = match &t.kind {
         TypeKind::Class { fields } => {
             let copyable = t.copyable && !fields.iter().any(|f| loans(&f.ty));
             // Recursive key wrappers need the same field-wise Clone derive as generic keys (D-594).
@@ -1938,20 +2323,38 @@ fn type_decl(prog: &Program, t: &TypeDef) -> String {
                 derives.push("Eq");
                 derives.push("Hash");
             }
-            let callable = callable_fields(t);
-            let mut fs: Vec<String> = fields.iter().map(|f| {
-                let ty = callable.iter().position(|(n, _)| n == &f.name).map(|i| format!("__Callable{i}")).unwrap_or_else(|| rust_ty(&f.ty, prog));
+            // a callable field is its hidden parameter; a field of a class that holds closures passes it the holder's
+            // own parameters for them (`field_slots`, D-988)
+            let mut next = 0;
+            let mut fs: Vec<String> = fields.iter().zip(field_slots(t, prog)).map(|(f, (_, slots))| {
+                let hidden: Vec<String> = (next..next + slots.len()).map(|i| format!("__Callable{i}")).collect();
+                next += slots.len();
+                let ty = if slots.is_empty() {
+                    rust_ty(&f.ty, prog)
+                } else if matches!(strip(&f.ty), Type::Fn { .. }) {
+                    hidden[0].clone()
+                } else {
+                    slotted_ty(&f.ty, &hidden, prog)
+                };
+                let ty = if completed_fields(prog, &t.name) { format!("rt::task::CompletedField<{ty}>") } else { ty };
                 format!("pub {}: {ty}", ident(&f.name))
             }).collect();
+            if completed_fields(prog, &t.name) { fs.push("pub __cleanup_done: bool".into()); }
             if let Some(pt) = phantom_ty(prog, t) {
                 fs.push(format!("pub __phantom: {pt}"));
             }
-            let show = if has_display {
+            let show = if t.name == "PasswordHash" && t.module == "fortis.security" {
+                format!("self.{}.clone()", ident("value"))
+            } else if has_display {
                 SHOW_BY_DISPLAY.to_string()
             } else if fields.is_empty() {
                 format!("{:?}.to_string()", format!("{}()", shown_name(&t.name)))
             } else {
-                let parts: Vec<String> = fields.iter().map(|f| format!("format!(\"{}: {{}}\", rt::Show::show(&self.{}))", f.name, ident(&f.name))).collect();
+                // a field that holds a function shows it as `<fn>` (`shown_functions`; D-994, D-995, D-1047)
+                let parts: Vec<String> = fields.iter().map(|f| {
+                    let shown = shown_functions(&f.ty, &format!("self.{}", ident(&f.name))).unwrap_or_else(|| format!("rt::Show::show(&self.{})", ident(&f.name)));
+                    format!("format!(\"{}: {{}}\", {shown})", f.name)
+                }).collect();
                 format!("format!(\"{}({{}})\", vec![{}].join(\", \"))", shown_name(&t.name), parts.join(", "))
             };
             let mut s = String::new();
@@ -1970,15 +2373,13 @@ fn type_decl(prog: &Program, t: &TypeDef) -> String {
                 let declaration_generics = if hidden.is_empty() { &gens } else { &gens_b };
                 s.push_str(&format!("pub struct {}{declaration_generics} {{\n{}\n}}\n", ident(&t.name), indent(&fs.join(",\n"), 1)));
             }
-            if !fields.iter().any(|f| matches!(strip(&f.ty), Type::Fn { .. })) || has_display {
-                s.push_str(&format!("impl{show_impl_gens} rt::Show for {}{gens} {{\n    fn show(&self) -> ::std::string::String {{\n        {show}\n    }}\n}}\n", ident(&t.name)));
-            }
+            s.push_str(&format!("impl{show_impl_gens} rt::Show for {}{gens} {{\n    fn show(&self) -> ::std::string::String {{\n        {show}\n    }}\n}}\n", ident(&t.name)));
             if has_equals {
                 if let Some((_, f)) = t.methods.iter().find(|(m, _)| m == "equals") {
                     let _ = f;
                     // a trivial class's methods take it by value
                     let (a, b) = if t.trivial && !fields.iter().any(|f| loans(&f.ty)) { ("*self", "*o") } else { ("self", "o") };
-                    s.push_str(&format!("impl{gens_b} ::std::cmp::PartialEq for {}{gens} {{\n    fn eq(&self, o: &Self) -> bool {{\n        #[cfg(feature = \"fortis_testing\")] let _unstepped = rt::testing::Unstepped::new();\n        {}::equals({a}, {b})\n    }}\n}}\n", ident(&t.name), ident(&t.name)));
+                    s.push_str(&format!("impl{gens_b} ::std::cmp::PartialEq for {}{gens} {{\n    fn eq(&self, o: &Self) -> bool {{\n        #[cfg(feature = \"fortis_testing\")] let _unstepped = rt::testing::Unstepped::of::<Self>();\n        {}::equals({a}, {b})\n    }}\n}}\n", ident(&t.name), ident(&t.name)));
                 }
             }
             s.push_str(&ordered_by(has_equals || eq));
@@ -2018,7 +2419,11 @@ fn type_decl(prog: &Program, t: &TypeDef) -> String {
                         format!("{vp}::{} => {:?}.to_string(),", ident(&v.name), v.name)
                     } else {
                         let binds: Vec<String> = v.fields.iter().map(|(n, _)| ident(n)).collect();
-                        let parts: Vec<String> = v.fields.iter().map(|(n, ft)| { let arg = if boxes_field(prog, &t.name, ft) { format!("&**{}", ident(n)) } else { ident(n) }; format!("format!(\"{n}: {{}}\", rt::Show::show({arg}))") }).collect();
+                        let parts: Vec<String> = v.fields.iter().map(|(n, ft)| {
+                            let arg = if boxes_field(prog, &t.name, ft) { format!("&**{}", ident(n)) } else { ident(n) };
+                            let shown = shown_functions(ft, &arg).unwrap_or_else(|| format!("rt::Show::show({arg})"));
+                            format!("format!(\"{n}: {{}}\", {shown})")
+                        }).collect();
                         format!("{vp}::{} {{ {} }} => format!(\"{}({{}})\", vec![{}].join(\", \")),", ident(&v.name), binds.join(", "), v.name, parts.join(", "))
                     }
                 })
@@ -2050,7 +2455,7 @@ fn type_decl(prog: &Program, t: &TypeDef) -> String {
             let equality = if has_equals {
                 let triv = trivial(&fortis_types::types::named(&t.name), prog);
                 let (a, b) = if triv { ("*self", "*o") } else { ("self", "o") };
-                format!("impl{gens_b} ::std::cmp::PartialEq for {}{gens} {{\n    fn eq(&self, o: &Self) -> bool {{\n        #[cfg(feature = \"fortis_testing\")] let _unstepped = rt::testing::Unstepped::new();\n        {}::equals({a}, {b})\n    }}\n}}\n", ident(&t.name), ident(&t.name))
+                format!("impl{gens_b} ::std::cmp::PartialEq for {}{gens} {{\n    fn eq(&self, o: &Self) -> bool {{\n        #[cfg(feature = \"fortis_testing\")] let _unstepped = rt::testing::Unstepped::of::<Self>();\n        {}::equals({a}, {b})\n    }}\n}}\n", ident(&t.name), ident(&t.name))
             } else {
                 String::new()
             };
@@ -2074,7 +2479,14 @@ fn type_decl(prog: &Program, t: &TypeDef) -> String {
             )
         }
         _ => String::new(),
+    };
+    // Connection is a nominal marker. A user-declared implementation has no SQLite handle;
+    // retain the checked program and fail its operations explicitly at the runtime boundary.
+    if matches!(t.kind, TypeKind::Class { .. } | TypeKind::Enum { .. })
+        && t.implements.iter().flat_map(|i| iface_closure(prog, i)).any(|i| is_core_iface(prog, &i, "Connection")) {
+        declaration.push_str(&format!("impl{gens_b} rt::data::Connection for {}{gens} {{}}\n", ident(&t.name)));
     }
+    declaration
 }
 
 /// `main`: the program's entry, or its test runner.
@@ -2091,7 +2503,30 @@ fn probed(f: &Function, sig: &str, in_impl: bool) -> bool {
     f.closure.is_none() && f.has("noalloc") && f.has("async") && !in_impl && f.observe.is_none() && !params.contains('&') && !params.contains("impl ")
 }
 
-fn entry(prog: &Program, opts: &Options, names: &HashMap<String, String>) -> String {
+/// The stack the program's thread gets (LR 10.8; X-1299, D-1976), sized at build time: `CALL_DEPTH` activations of
+/// the largest frame a function that can recur builds (one in a cycle of the call graph, a closure, an async
+/// function or a weave's part), and every other function's frame once, since it appears at most once in a chain of
+/// calls; with room for the runtime's own code. A frame is judged from its body's size: a release build's frame was
+/// measured at about 15 bytes a node (8.6 KiB for a body of a hundred strings), so `NODE_BYTES` has room to spare,
+/// and twice that covers what the optimiser inlines into it. No activation gets less than `ACTIVATION_ROOM`.
+pub fn stack_bytes(prog: &Program, fns: &BTreeSet<String>, recursive: &BTreeSet<String>) -> usize {
+    const RESERVE: usize = 16 << 20;
+    const ACTIVATION_ROOM: usize = 256 << 10;
+    const NODE_BYTES: usize = 64;
+    let mut once = 0usize;
+    let mut room = ACTIVATION_ROOM;
+    for f in prog.functions.iter().filter(|f| f.body.is_some() && (fns.contains(&f.name) || f.closure.is_some())) {
+        let frame = NODE_BYTES.saturating_mul(f.size());
+        if recursive.contains(&f.name) || f.closure.is_some() || f.has("async") || !f.is_activation() {
+            room = room.max(frame.saturating_mul(2));
+        } else {
+            once = once.saturating_add(frame);
+        }
+    }
+    fortis_mir::depth::CALL_DEPTH.saturating_mul(room).saturating_add(once).saturating_add(RESERVE)
+}
+
+fn entry(prog: &Program, opts: &Options, names: &HashMap<String, String>, stack: usize) -> String {
     if opts.tests {
         let mut cases = Vec::new();
         for (ti, t) in prog.tests.iter().enumerate() {
@@ -2144,7 +2579,7 @@ fn entry(prog: &Program, opts: &Options, names: &HashMap<String, String>) -> Str
         }
         let head = format!("{}{}", decl_files_prelude(opts), observed_table(prog));
         return format!(
-            "fn main() {{\n{}    let mut __cases: Vec<rt::testing::Test> = Vec::new();\n{}\n    std::process::exit(rt::testing::run({:?}, __cases));\n}}\n",
+            "fn main() {{\n    rt::stack::run({stack}, || {{\n{}    let mut __cases: Vec<rt::testing::Test> = Vec::new();\n{}\n    std::process::exit(rt::testing::run({:?}, __cases));\n    }});\n}}\n",
             head,
             indent(&cases.join("\n"), 1),
             opts.file
@@ -2161,7 +2596,7 @@ fn entry(prog: &Program, opts: &Options, names: &HashMap<String, String>) -> Str
     let passed: Vec<String> = kinds.iter().map(|k| if k == "List" { "&__args".to_string() } else { format!("__caps.{}", capability_field(k)) }).collect();
     let call = format!("{{ {caps}fortis_main({}) }}", passed.join(", "));
     // an async main is the main task's future, run by the controlled scheduler (main is never cancelled)
-    let call = if main.has("async") { format!("rt::task::block_on({call}).unwrap_or_else(|_| rt::dynamic(\"the main task was cancelled\"))") } else { call };
+    let call = if cancellation::function(main) { format!("rt::task::block_on({call}).unwrap_or_else(|_| rt::dynamic(\"the main task was cancelled\"))") } else { call };
     let body = if main.is_try() { format!("{call}") } else { format!("{{ {call}; Ok(()) }}") };
     // the allocator probe also drops one never-polled future of each probed function whose parameters have
     // defaults (the drop-before-completion phase, as for a task cancelled before it starts)
@@ -2182,7 +2617,7 @@ fn entry(prog: &Program, opts: &Options, names: &HashMap<String, String>) -> Str
     }
     let observed = format!("{}{}", decl_files_prelude(opts), observed_table(prog));
     format!(
-        "fn main() {{\n{observed}{early}    let __args: ::std::vec::Vec<::std::string::String> = std::env::args().skip(1).collect();\n    let code = rt::run_main({:?}, || {body});\n    std::process::exit(code);\n}}\n",
+        "fn main() {{\n    rt::stack::run({stack}, || {{\n{observed}{early}    let __args: ::std::vec::Vec<::std::string::String> = std::env::args().skip(1).collect();\n    let code = rt::run_main({:?}, || {body});\n    std::process::exit(code);\n    }});\n}}\n",
         opts.file
     )
 }
@@ -2219,7 +2654,9 @@ fn property_value(t: &Type, d: &fortis_diag::Json, value: &str, prog: &Program) 
             "Map" | "OrderedMap" => {
                 let k = property_value(&n.args[0], d.get("key").unwrap(), "&__pair.as_arr().unwrap()[0]", prog);
                 let v = property_value(&n.args[1], d.get("value").unwrap(), "&__pair.as_arr().unwrap()[1]", prog);
-                return format!("{{ let mut m = rt::OrderedMap::new(); for __pair in ({value}).as_arr().unwrap() {{ m.set({k}, {v}); }} m }}");
+                // an `OrderedMap` is built by `set` in generation order, so it is in key order (X-1174)
+                let map = if n.name == "OrderedMap" { "rt::SortedMap" } else { "rt::OrderedMap" };
+                return format!("{{ let mut m = {map}::new(); for __pair in ({value}).as_arr().unwrap() {{ m.set({k}, {v}); }} m }}");
             }
             _ => {}
         }
@@ -2358,7 +2795,7 @@ fn has_eq(prog: &Program, ty: &Type, seen: &mut Vec<String>) -> bool {
         Type::Tuple(ts) => ts.iter().all(|x| has_eq(prog, x, seen)),
         t => {
             let n = name_of(t).unwrap_or("");
-            if matches!(n, "Shared" | "Weak" | "Mutex" | "Failure" | "Builder" | "Capabilities" | "Console" | "Task") {
+            if matches!(n, "Shared" | "Weak" | "Mutex" | "Failure" | "Builder" | "Capabilities" | "Console" | "Task" | "Future" | "AtomicInt" | "AtomicBool") {
                 return false;
             }
             if seen.iter().any(|x| x == n) {
@@ -2482,3 +2919,5 @@ fn capability_field(ty: &str) -> &'static str {
 
 #[cfg(test)]
 mod closure_tests;
+
+mod web;

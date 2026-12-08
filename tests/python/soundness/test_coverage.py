@@ -10,9 +10,9 @@ class Coverage(unittest.TestCase):
         from pathlib import Path
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
-            (out / 'rust.json').write_text('old data')
+            (out / 'rust.json').write_text('old data', encoding='utf-8', newline='')
             (out / 'rust-html').mkdir()
-            (out / 'rust-html/index.html').write_text('old commit')
+            (out / 'rust-html/index.html').write_text('old commit', encoding='utf-8', newline='')
             (out / 'rust-target').mkdir()
             cov.clear_reports(out)
             self.assertFalse((out / 'rust.json').exists())

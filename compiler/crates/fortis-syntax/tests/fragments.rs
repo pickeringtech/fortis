@@ -21,6 +21,8 @@ fn check(input: &Json, expect: &Json) {
     }
 }
 fortis_testkit::case_tests!("parser/fragments.json", check;
+    interface_default_field_write_not_syntax,
+    destructure_field_assignment_not_syntax,
     lr_decl_constant,
     lr_decl_newtype,
     lr_decl_class,
@@ -185,5 +187,25 @@ fortis_testkit::case_tests!("parser/fragments.json", check;
     lr_form_enum_text,
     lr_form_function_dynamic,
     lr_form_loan_type,
-    lr_form_optional_method_chain
+    lr_form_optional_method_chain,
+    lr16_application_entries,
+    lr16_application_list_lines,
+    lr16_application_one_line,
+    lr16_application_missing_colon,
+    lr16_application_keyword_key,
+    lr16_application_two_on_a_line,
+    lr16_application_statement,
+    lr16_application_prefix,
+    lr16_application_parameters,
+    lr16_other_head_stays_opaque,
+    lr13_observation_without_required,
+    lr13_observation_required_needs_class,
+    lr58_state_named_argument,
+    lr98_is_class_pattern,
+    lr98_is_class_binding,
+    lr16_prefix_as_binding,
+    lr16_prefix_as_receiver,
+    lr16_prefix_as_parameter,
+    lr16_prefixed_component,
+    lr16_prefixed_view_template
 );

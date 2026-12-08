@@ -1,0 +1,11 @@
+// Live SQLite program for runtime selection and deterministic native builds.
+import fortis.http.server
+import fortis.host { FileSystem }
+import fortis.data.sqlite { Sqlite }
+
+try func main(files: FileSystem) {
+  let database = Sqlite.open(files, "build.db") or fail
+  let db = database.connect() or fail
+  let tx = db.transaction() or fail
+  move tx.commit() or fail
+}

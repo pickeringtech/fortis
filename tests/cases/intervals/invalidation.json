@@ -1,0 +1,305 @@
+[
+  {
+    "name": "element_write_keeps_length_fact",
+    "input": {
+      "below": [
+        [
+          "i",
+          "xs"
+        ],
+        [
+          "#1",
+          "xs"
+        ]
+      ],
+      "ints": [
+        [
+          "i",
+          [
+            0,
+            5
+          ]
+        ]
+      ],
+      "invalidate": "xs.[0]"
+    },
+    "expect": {
+      "below": [
+        [
+          "#1",
+          "xs"
+        ],
+        [
+          "i",
+          "xs"
+        ]
+      ],
+      "ints": [
+        "i"
+      ]
+    }
+  },
+  {
+    "name": "nested_element_write_keeps_outer",
+    "input": {
+      "below": [
+        [
+          "#0",
+          "xss"
+        ],
+        [
+          "#1",
+          "xss.[0]"
+        ]
+      ],
+      "ints": [],
+      "invalidate": "xss.[0].[1]"
+    },
+    "expect": {
+      "below": [
+        [
+          "#0",
+          "xss"
+        ],
+        [
+          "#1",
+          "xss.[0]"
+        ]
+      ],
+      "ints": []
+    }
+  },
+  {
+    "name": "element_replaced_discards_its_own",
+    "input": {
+      "below": [
+        [
+          "#0",
+          "xss"
+        ],
+        [
+          "#1",
+          "xss.[0]"
+        ]
+      ],
+      "ints": [],
+      "invalidate": "xss.[0]"
+    },
+    "expect": {
+      "below": [
+        [
+          "#0",
+          "xss"
+        ]
+      ],
+      "ints": []
+    }
+  },
+  {
+    "name": "collection_write_discards",
+    "input": {
+      "below": [
+        [
+          "i",
+          "xs"
+        ]
+      ],
+      "ints": [
+        [
+          "i",
+          [
+            0,
+            5
+          ]
+        ]
+      ],
+      "invalidate": "xs"
+    },
+    "expect": {
+      "below": [],
+      "ints": [
+        "i"
+      ]
+    }
+  },
+  {
+    "name": "holder_write_discards",
+    "input": {
+      "below": [
+        [
+          "i",
+          "h.items"
+        ]
+      ],
+      "ints": [],
+      "invalidate": "h"
+    },
+    "expect": {
+      "below": [],
+      "ints": []
+    }
+  },
+  {
+    "name": "field_of_holder_keeps_other",
+    "input": {
+      "below": [
+        [
+          "i",
+          "h.items"
+        ]
+      ],
+      "ints": [],
+      "invalidate": "h.other"
+    },
+    "expect": {
+      "below": [
+        [
+          "i",
+          "h.items"
+        ]
+      ],
+      "ints": []
+    }
+  },
+  {
+    "name": "index_write_discards",
+    "input": {
+      "below": [
+        [
+          "i",
+          "xs"
+        ]
+      ],
+      "ints": [
+        [
+          "i",
+          [
+            0,
+            5
+          ]
+        ],
+        [
+          "i.#below",
+          [
+            4,
+            4
+          ]
+        ]
+      ],
+      "invalidate": "i"
+    },
+    "expect": {
+      "below": [],
+      "ints": []
+    }
+  },
+  {
+    "name": "array_bound_survives_array_write",
+    "input": {
+      "below": [],
+      "ints": [
+        [
+          "i.#below",
+          [
+            4,
+            4
+          ]
+        ]
+      ],
+      "invalidate": "a"
+    },
+    "expect": {
+      "below": [],
+      "ints": [
+        "i.#below"
+      ]
+    }
+  },
+  {
+    "name": "write_of_one_collection_keeps_the_other",
+    "input": {
+      "below": [
+        [
+          "i",
+          "small"
+        ],
+        [
+          "i",
+          "big"
+        ]
+      ],
+      "ints": [
+        [
+          "i",
+          [
+            0,
+            5
+          ]
+        ]
+      ],
+      "invalidate": "big"
+    },
+    "expect": {
+      "below": [
+        [
+          "i",
+          "small"
+        ]
+      ],
+      "ints": [
+        "i"
+      ]
+    }
+  },
+  {
+    "name": "index_write_discards_every_collection",
+    "input": {
+      "below": [
+        [
+          "i",
+          "small"
+        ],
+        [
+          "i",
+          "big"
+        ]
+      ],
+      "ints": [],
+      "invalidate": "i"
+    },
+    "expect": {
+      "below": [],
+      "ints": []
+    }
+  },
+  {
+    "name": "element_write_keeps_both_collections",
+    "input": {
+      "below": [
+        [
+          "i",
+          "small"
+        ],
+        [
+          "i",
+          "big"
+        ]
+      ],
+      "ints": [],
+      "invalidate": "small.[0]"
+    },
+    "expect": {
+      "below": [
+        [
+          "i",
+          "big"
+        ],
+        [
+          "i",
+          "small"
+        ]
+      ],
+      "ints": []
+    }
+  }
+]

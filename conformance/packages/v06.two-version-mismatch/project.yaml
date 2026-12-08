@@ -1,0 +1,8 @@
+schema: fortis.project/v1
+name: v06.two_version_mismatch
+version: 0.1.0
+exports: []
+dependencies:
+  fortis: "1.0"
+  acme.billing: "1.4.0"
+  acme.util: "2.0.0"

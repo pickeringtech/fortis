@@ -38,6 +38,10 @@ class Failure:
     message: str = ""
     identity: str = ""
     annotations: List[str] = field(default_factory=list)     # notes added by `annotate` (10.6)
+    # where the failure first appeared in the program (10.3; D-57.3): the module of `origin`'s function and the line of
+    # the expression; empty and 0 until a program expression produces it (`Interpreter.eval`)
+    module: str = ""
+    line: int = 0
 
 
 @dataclass
@@ -90,6 +94,8 @@ class Instance:
     destroyed: bool = field(default=False, compare=False, repr=False)
 
     def display(self) -> str:
+        if self.cls.name == "PasswordHash":
+            return self.fields["value"]
         if self.cls.name == "Scalar":
             return self.fields["text"]
         if "display" in self.cls.methods:
@@ -121,6 +127,19 @@ class LentRecord(dict):
 
     def __deepcopy__(self, memo):
         return LentRecord({k: x if k in self.lent else copy.deepcopy(x, memo) for k, x in self.items()}, self.lent)
+
+
+class VariantMapVal(LentRecord):
+    """A `VariantMap[E, V]` (6.9): a variant-keyed record literal, keyed by the variants' names. Both checkers proved it
+    has an entry for every variant of `E` (X-1173, D-1643), so `get` always finds one."""
+    def __deepcopy__(self, memo):
+        return VariantMapVal({k: x if k in self.lent else copy.deepcopy(x, memo) for k, x in self.items()}, self.lent)
+
+
+def variant_keyed(keys) -> bool:
+    """Whether a record literal's keys are variant names, so it is a `VariantMap` (a checked program writes one only
+    where a VariantMap is expected, 6.9; X-1173)."""
+    return any(k[:1].isupper() for k in keys)
 
 
 def lent_parts(v):
@@ -173,6 +192,7 @@ class Closure:
     # the function a log record in its body names: `lambda@LINE:COL` of its `fn`, as the IR names it (13; D-323)
     label: str = "lambda"
     is_try: bool = False            # a `try fn` lambda: a failure in its body is the call's outcome (10.2, 8.2)
+    stepped: bool = False           # an async lambda's body, whose call took its step when the future was made (D-989)
 
 
 @dataclass
@@ -325,3 +345,14 @@ def check_int(n: int, what: str):
     if n < INT_MIN or n > INT_MAX:
         raise FortisError(f"integer overflow in {what} (the operation is proof-required; use Int.{what})")
     return n
+
+
+@dataclass
+class MapVal:
+    """`Map[K, V]`: a hash container; iteration order is first-insertion order (deterministic per build, 6.7)."""
+    entries: Dict[Any, Tuple[Any, Any]] = field(default_factory=dict)
+    custom_seq: int = 0     # the next key of an entry whose type writes its own equality: never reused after a removal
+
+    def display(self) -> str:
+        """`{key: value, …}` in first-insertion order (6.7, X-850; D-945)."""
+        return "{" + ", ".join(f"{display(k)}: {display(x)}" for k, x in self.entries.values()) + "}"

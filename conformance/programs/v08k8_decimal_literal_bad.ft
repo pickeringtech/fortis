@@ -1,0 +1,16 @@
+// reject: E-REF-001 (at the marked lines)
+// covers: LANG-06-02
+// D-1669 (X-1184): a Decimal literal's digits are its coefficient, at most 2^96 - 1, and its fractional digits its
+// scale, at most 28 (LR 6.5), as every backend reads it; a literal outside is E-REF-001, as an Int literal outside Int
+// is, with a correction that rounds the fraction where that fits.
+func coefficient() Decimal => 79228162514264337593543950336d  // reject: E-REF-001
+
+func scale() Decimal => 0.12345678901234567890123456789d  // reject: E-REF-001
+
+func trailing() Decimal => 1.00000000000000000000000000000d  // reject: E-REF-001
+
+func hole() String => "${0.00000000000000000000000000005d}"  // reject: E-REF-001
+
+func largest() Decimal => 79228162514264337593543950335d
+
+func finest() Decimal => 0.0000000000000000000000000001d

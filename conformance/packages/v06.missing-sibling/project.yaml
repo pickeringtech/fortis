@@ -1,0 +1,5 @@
+schema: fortis.project/v1
+name: v06.missing_sibling
+version: 1.0
+dependencies:
+  v06.missing: "1.0"

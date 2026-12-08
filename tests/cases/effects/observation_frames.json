@@ -1,0 +1,182 @@
+[
+  {
+    "name": "returned_match",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\n@observe(Seen)\nfunc pick(v: Bool) Int {\n  return match v {\n    true => {\n      capture value = 1\n      give 3\n    }\n    false => {\n      capture value = 2\n      give 4\n    }\n  }\n}\nfunc main(console: Console) {\n  console.print(\"${pick(true)}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "returned_if",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\n@observe(Seen)\nfunc pick(v: Bool) Int {\n  return if v {\n    capture value = 1\n    give 3\n  } else {\n    capture value = 2\n    give 4\n  }\n}\nfunc main(console: Console) {\n  console.print(\"${pick(true)}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "bound_match",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\n@observe(Seen)\nfunc pick(v: Bool) Int {\n  let r = match v {\n    true => {\n      capture value = 1\n      give 3\n    }\n    false => {\n      capture value = 2\n      give 4\n    }\n  }\n  return r\n}\nfunc main(console: Console) {\n  console.print(\"${pick(true)}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "returned_match_missing_arm",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\n@observe(Seen)\nfunc pick(v: Bool) Int {\n  return match v {\n    true => {\n      capture value = 1\n      give 3\n    }\n    false => {\n      give 4\n    }\n  }\n}\nfunc main(console: Console) {\n  console.print(\"${pick(true)}\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-001"
+      ]
+    }
+  },
+  {
+    "name": "returned_match_early_give",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\n@observe(Seen)\nfunc pick(v: Bool, d: Bool) Int {\n  return match v {\n    true => {\n      if d {\n        give 1\n      }\n      capture value = 1\n      give 3\n    }\n    false => {\n      capture value = 2\n      give 4\n    }\n  }\n}\nfunc main(console: Console) {\n  console.print(\"${pick(true, true)}\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-001"
+      ]
+    }
+  },
+  {
+    "name": "returned_if_missing_branch",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\n@observe(Seen)\nfunc pick(v: Bool) Int {\n  return if v {\n    capture value = 1\n    give 3\n  } else {\n    give 4\n  }\n}\nfunc main(console: Console) {\n  console.print(\"${pick(true)}\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-001"
+      ]
+    }
+  },
+  {
+    "name": "bound_match_early_give",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\n@observe(Seen)\nfunc pick(v: Bool, d: Bool) Int {\n  let r = match v {\n    true => {\n      if d {\n        give 1\n      }\n      capture value = 1\n      give 3\n    }\n    false => {\n      capture value = 2\n      give 4\n    }\n  }\n  return r\n}\nfunc main(console: Console) {\n  console.print(\"${pick(true, true)}\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-001"
+      ]
+    }
+  },
+  {
+    "name": "bound_if_one_branch",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\n@observe(Seen)\nfunc pick(v: Bool, d: Bool) Int {\n  let r = if v {\n    if d {\n      give 1\n    }\n    capture value = 1\n    give 3\n  } else {\n    give 4\n  }\n  return r\n}\nfunc main(console: Console) {\n  console.print(\"${pick(true, true)}\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-001"
+      ]
+    }
+  },
+  {
+    "name": "handler_return_after_body_capture",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen { value: Int required: success }\nerror Broken {\n  code: \"test.broken\"\n}\naspect rescue() {\n  on failure(f: Failure) Int {\n    report move f\n    return 7\n  }\n}\n@observe(Seen)\n@rescue\ntry func visit(n: Int) Int {\n  capture value = 42\n  if n > 0 {\n    fail Broken()\n  }\n  return 3\n}\nrecovers func main(console: Console) {\n  let value = visit(1) or recover -1\n  console.print(\"${value}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "handler_return_capture_after_fail",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen { value: Int required: success }\nerror Broken {\n  code: \"test.broken\"\n}\naspect rescue() {\n  on failure(f: Failure) Int {\n    report move f\n    return 7\n  }\n}\n@observe(Seen)\n@rescue\ntry func visit(n: Int) Int {\n  if n > 0 {\n    fail Broken()\n  }\n  capture value = 42\n  return 3\n}\nrecovers func main(console: Console) {\n  let value = visit(1) or recover -1\n  console.print(\"${value}\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-001"
+      ]
+    }
+  },
+  {
+    "name": "handler_return_before_hook_fails",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen { value: Int required: success }\nerror Broken {\n  code: \"test.broken\"\n}\naspect rescue() {\n  on failure(f: Failure) Int {\n    report move f\n    return 7\n  }\n}\naspect stop() {\n  before {\n    fail Broken()\n  }\n}\n@observe(Seen)\n@rescue\n@stop\ntry func visit(n: Int) Int {\n  capture value = 42\n  if n > 0 {\n    fail Broken()\n  }\n  return 3\n}\nrecovers func main(console: Console) {\n  let value = visit(1) or recover -1\n  console.print(\"${value}\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-001"
+      ]
+    }
+  },
+  {
+    "name": "handler_return_after_hook_fails",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen { value: Int required: success }\nerror Broken {\n  code: \"test.broken\"\n}\naspect rescue() {\n  on failure(f: Failure) Int {\n    report move f\n    return 7\n  }\n}\naspect stopAfter() {\n  after(result: Int) {\n    fail Broken()\n  }\n}\n@observe(Seen)\n@rescue\n@stopAfter\ntry func visit(n: Int) Int {\n  capture value = 42\n  if n > 0 {\n    fail Broken()\n  }\n  return 3\n}\nrecovers func main(console: Console) {\n  let value = visit(1) or recover -1\n  console.print(\"${value}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "handler_fails_again",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen { limit: Int required: failure }\nerror Broken {\n  code: \"test.broken\"\n}\naspect again() {\n  on failure(f: Failure) Int {\n    fail move f\n  }\n}\n@observe(Seen)\n@again\ntry func visit(n: Int) Int {\n  if n > 0 {\n    capture limit = 1\n    fail Broken()\n  }\n  return 3\n}\nrecovers func main(console: Console) {\n  let value = visit(1) or recover -1\n  console.print(\"${value}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "defer_capture_at_return",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\n@observe(Seen)\nfunc work() Int {\n  defer { capture value = 7 }\n  return 1\n}\nfunc main(console: Console) {\n  console.print(\"${work()}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "defer_capture_at_fail",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\nerror Broken {\n  code: \"test.broken\"\n}\n@observe(Seen)\ntry func work(c: Bool) Int {\n  defer { capture value = 7 }\n  if c {\n    fail Broken()\n  }\n  return 1\n}\nrecovers func main(console: Console) {\n  let v = work(true) or recover 0\n  console.print(\"${v}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "defer_capture_in_inner_block",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n  other: Int      required: all\n}\n@observe(Seen)\nfunc work(c: Bool) Int {\n  if c {\n    defer { capture value = 7 }\n    capture other = 1\n  } else {\n    capture value = 2\n    capture other = 2\n  }\n  return 1\n}\nfunc main(console: Console) {\n  console.print(\"${work(true)}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "defer_capture_on_some_paths",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\n@observe(Seen)\nfunc work(c: Bool) Int {\n  defer {\n    if c {\n      capture value = 7\n    }\n  }\n  return 1\n}\nfunc main(console: Console) {\n  console.print(\"${work(true)}\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-001"
+      ]
+    }
+  },
+  {
+    "name": "defer_capture_twice",
+    "input": {
+      "source": "import fortis.host { Console }\nobservation Seen {\n  value: Int      required: all\n}\n@observe(Seen)\nfunc work() Int {\n  defer { capture value = 7 }\n  capture value = 1\n  return 1\n}\nfunc main(console: Console) {\n  console.print(\"${work()}\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-010"
+      ]
+    }
+  }
+]

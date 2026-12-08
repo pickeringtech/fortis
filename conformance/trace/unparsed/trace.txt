@@ -1,0 +1,8 @@
+conformance/trace/unparsed/src/bad.ft:2:21: error E-SYN-000 [LANG-03-02] (Syntax, violated): unexpected UPPER 'String'
+    expected_tokens: ["')'", "'...'", "'editable'", "'owned'", "'self'", "lowerIdent"]
+    found_token: "String"
+conformance/trace/unparsed/src/order.ft:4:16: error E-SYN-014 [LANG-08-01] (Syntax, violated): modifier 'pure' is out of the canonical order 'pure noalloc'
+    expected_tokens: ["pure noalloc"]
+    found_token: "pure"
+    correction: write the modifiers in canonical order
+      conformance/trace/unparsed/src/order.ft:4:8-4:20 -> "pure noalloc"

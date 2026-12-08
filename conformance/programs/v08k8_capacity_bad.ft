@@ -1,0 +1,17 @@
+// reject: E-TYP-090 (at the marked lines)
+// covers: LANG-06-06
+// D-1662, D-1663 (X-1183): a capacity is an integer literal from 0 to 65535 (LR 6.2): never larger, never a type,
+// never a type parameter (v1 has no type or function generic over a capacity).
+class Box[N] {  // reject: E-TYP-090
+  items: FixedList[Int, N]
+}
+
+func huge(xs: FixedList[Int, 99999999999999999999999]) Int => xs.count()  // reject: E-TYP-090
+
+func over(xs: FixedMap[Int, Int, 65536]) Int => xs.count()  // reject: E-TYP-090
+
+func typed(xs: FixedList[Int, String]) Int => xs.count()  // reject: E-TYP-090
+
+func generic[N](xs: Array[Int, N]) Int => xs.count()  // reject: E-TYP-090
+
+func largest(xs: FixedMap[Int, Int, 65535]) Int => xs.count()

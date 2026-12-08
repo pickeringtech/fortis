@@ -7,8 +7,62 @@ use fortis_types::types::{strip, Type};
 
 use crate::types::*;
 
-fn bytes(t: &Type) -> bool {
-    matches!(name_of(t), Some("Bytes") | Some("BytesView"))
+/// The codec shape of a position whose Fortis type holds a `Bytes` outside a user type (6.10; D-2001), or None when the
+/// value's own `rt::codec::Codec` writes it as the other backends do. A native `Bytes` is a `Vec<u8>`, as a
+/// `List[Byte]` is, so a `List[Bytes]`, `Bytes?`, `Map[K, Bytes]`, `(Bytes, Int)` or newtype of `Bytes` names
+/// `rt::codec::AsBytes` at each `Bytes`, and every `Bytes` goes through `BytesCodec`. A user class or enum writes its
+/// own fields (`impl_for`), so it is `Plain` here.
+pub fn shape(t: &Type, prog: &Program) -> Option<String> {
+    fn go(t: &Type, prog: &Program, depth: usize) -> (String, bool) {
+        let plain = ("rt::codec::Plain".to_string(), false);
+        if depth > 32 {
+            return plain;
+        }
+        match strip(t) {
+            Type::Optional(i) => {
+                let (s, b) = go(i, prog, depth + 1);
+                (format!("rt::codec::OptionOf<{s}>"), b)
+            }
+            Type::Tuple(ts) => {
+                let parts: Vec<(String, bool)> = ts.iter().map(|x| go(x, prog, depth + 1)).collect();
+                (format!("rt::codec::TupleOf<({},)>", parts.iter().map(|p| p.0.clone()).collect::<Vec<_>>().join(", ")), parts.iter().any(|p| p.1))
+            }
+            Type::Named(_) | Type::Refined { .. } => {
+                let args = args_of(t);
+                match name_of(t).unwrap_or("") {
+                    "Bytes" | "BytesView" => ("rt::codec::AsBytes".to_string(), true),
+                    // a `ListView` is written as the list it views, a `Vec` (`log_fields`)
+                    "List" | "ListView" | "Array" | "FixedList" => match args.first() {
+                        Some(a) => {
+                            let (s, b) = go(a, prog, depth + 1);
+                            (format!("rt::codec::ListOf<{s}>"), b)
+                        }
+                        None => plain,
+                    },
+                    "Set" => match args.first() {
+                        Some(a) => {
+                            let (s, b) = go(a, prog, depth + 1);
+                            (format!("rt::codec::SetOf<{s}>"), b)
+                        }
+                        None => plain,
+                    },
+                    "Map" | "OrderedMap" | "FixedMap" if args.len() >= 2 => {
+                        let (k, kb) = go(&args[0], prog, depth + 1);
+                        let (v, vb) = go(&args[1], prog, depth + 1);
+                        (format!("rt::codec::MapOf<{k}, {v}>"), kb || vb)
+                    }
+                    // a newtype is its representation natively (types.rs)
+                    n => match prog.type_def(n).map(|d| &d.kind) {
+                        Some(TypeKind::Newtype { repr }) => go(repr, prog, depth + 1),
+                        _ => plain,
+                    },
+                }
+            }
+            _ => plain,
+        }
+    }
+    let (s, holds) = go(t, prog, 0);
+    holds.then_some(s)
 }
 
 const BUILTIN_CODEC: &[&str] = &[
@@ -28,8 +82,8 @@ pub fn codec_able(t: &Type, prog: &Program, seen: &mut Vec<String>) -> bool {
             }
             let args = args_of(t);
             match n {
-                "List" | "ListView" | "Array" | "Set" => return args.first().map_or(false, |a| codec_able(a, prog, seen)),
-                "Map" => return args.len() == 2 && args.iter().all(|a| codec_able(a, prog, seen)),
+                "List" | "ListView" | "Array" | "FixedList" | "Set" => return args.first().map_or(false, |a| codec_able(a, prog, seen)),
+                "Map" | "OrderedMap" | "FixedMap" => return args.len() >= 2 && args[..2].iter().all(|a| codec_able(a, prog, seen)),
                 _ => {}
             }
             if seen.iter().any(|s| s == n) {
@@ -64,12 +118,22 @@ pub fn codec_types(prog: &Program) -> std::collections::BTreeSet<String> {
             roots.push(target.clone());
             roots.push(arg.ty.clone());
         }
+        // a log statement's named fields are written as their canonical text (13, Q8; X-889)
+        if let ExprKind::Call { callee: Callee::Intrinsic(n), args } = &e.kind {
+            if n == "Session.start" { roots.extend(args.iter().skip(1).map(|a| a.value.ty.clone())); }
+            if matches!(n.as_str(), "Sessions.cookie") { roots.push(e.ty.clone()); }
+            if matches!(n.as_str(), "log.info" | "log.warn" | "log.error") {
+                roots.extend(args.iter().skip(1).map(|a| a.value.ty.clone()));
+            }
+        }
     }
     for f in &prog.functions {
         if let Some(b) = &f.body {
             fortis_mir_walk(b, &mut |e| walk_e(e, &mut roots));
         }
     }
+    // the parameters an `application` head's routes decode and the results they encode (Platform 4.5; X-923)
+    roots.extend(crate::http::codec_roots(prog));
     let mut out = std::collections::BTreeSet::new();
     let mut work = roots;
     while let Some(t) = work.pop() {
@@ -210,18 +274,28 @@ pub fn refine(t: &Type, prog: &Program) -> String {
             let rest = if rest == "rt::codec::Refine::NONE" { rest } else { format!("rt::codec::Refine {{ {rest} }}") };
             match (base.name.as_str(), kind.as_str()) {
                 ("String" | "StringView", _) => format!("rt::codec::Refine {{ scalars: Some(({}, {})), ..{rest} }}", bound(*lo), bound(*hi)),
-                ("List" | "ListView" | "Set" | "Map" | "Array", _) => format!("rt::codec::Refine {{ length: Some(({}, {})), ..{rest} }}", bound(*lo), bound(*hi)),
+                ("List" | "ListView" | "Set" | "Map" | "OrderedMap" | "Array", _) => format!("rt::codec::Refine {{ length: Some(({}, {})), ..{rest} }}", bound(*lo), bound(*hi)),
                 _ => format!("rt::codec::Refine {{ lo: {}, hi: {}, ..{rest} }}", bound(*lo), bound(*hi)),
             }
         }
         Type::Named(n) => {
             let args = &n.args;
             match n.name.as_str() {
-                "List" | "ListView" | "Array" | "Set" => match args.first().map(|a| refine(a, prog)) {
+                // an `Array[T, N]` decodes from exactly `N` elements: its count travels with it, since the native value
+                // is a `Vec` (D-2002)
+                "Array" => {
+                    let count = args.get(1).and_then(fortis_types::literals::capacity_value).map_or(String::new(), |n| format!("count: Some({n}), "));
+                    match args.first().map(|a| refine(a, prog)) {
+                        Some(e) if e != none => format!("rt::codec::Refine {{ {count}elem: Some(&{e}), ..rt::codec::Refine::NONE }}"),
+                        _ if !count.is_empty() => format!("rt::codec::Refine {{ {count}..rt::codec::Refine::NONE }}"),
+                        _ => none,
+                    }
+                }
+                "List" | "ListView" | "FixedList" | "Set" => match args.first().map(|a| refine(a, prog)) {
                     Some(e) if e != none => format!("rt::codec::Refine {{ elem: Some(&{e}), ..rt::codec::Refine::NONE }}"),
                     _ => none,
                 },
-                "Map" => {
+                "Map" | "OrderedMap" | "FixedMap" => {
                     let k = args.first().map(|a| refine(a, prog)).unwrap_or_else(|| none.clone());
                     let v = args.get(1).map(|a| refine(a, prog)).unwrap_or_else(|| none.clone());
                     if k == none && v == none {
@@ -247,30 +321,39 @@ pub fn impl_for(prog: &Program, t: &TypeDef, default: &mut dyn FnMut(&Expr) -> S
         return None;
     }
     let name = ident(&t.name);
+    if t.name == "PasswordHash" && t.module == "fortis.security" {
+        let field = ident("value");
+        return Some(format!("impl rt::codec::Codec for {name} {{
+            fn enc_text(&self, out: &mut String) {{ rt::codec::Codec::enc_text(&self.{field}, out); }}
+            fn enc_bin(&self, out: &mut Vec<u8>) {{ rt::codec::Codec::enc_bin(&self.{field}, out); }}
+            fn dec_text(j: &rt::codec::J, r: &rt::codec::Refine) -> rt::codec::D<Self> {{ <String as rt::codec::Codec>::dec_text(j,r).map(|value| Self {{ {field}: value }}) }}
+            fn dec_bin(b: &mut rt::codec::Bin, r: &rt::codec::Refine) -> rt::codec::D<Self> {{ <String as rt::codec::Codec>::dec_bin(b,r).map(|value| Self {{ {field}: value }}) }}
+        }}\n"));
+    }
+    // every field holding a `Bytes`, at any depth, goes through its shape (D-2001)
     let enc_field = |f: &str, ty: &Type, text: bool| -> String {
-        match (bytes(ty), text) {
-            (true, true) => format!("rt::codec::BytesCodec::enc_text(&{f}, out);"),
-            (true, false) => format!("rt::codec::BytesCodec::enc_bin(&{f}, out);"),
-            (false, true) => format!("rt::codec::Codec::enc_text(&{f}, out);"),
-            (false, false) => format!("rt::codec::Codec::enc_bin(&{f}, out);"),
+        match (shape(ty, prog), text) {
+            (Some(s), true) => format!("rt::codec::enc_text_as::<{s}, _>(&{f}, out);"),
+            (Some(s), false) => format!("rt::codec::enc_bin_as::<{s}, _>(&{f}, out);"),
+            (None, true) => format!("rt::codec::Codec::enc_text(&{f}, out);"),
+            (None, false) => format!("rt::codec::Codec::enc_bin(&{f}, out);"),
         }
     };
     let dec_text_field = |slot: &str, fname: &str, ty: &Type, dflt: Option<String>| -> String {
-        if bytes(ty) {
-            return format!("match {slot} {{ Some(j) => rt::codec::dec_bytes_text(j)?, None => return rt::codec::bad(\"missing field {fname:?}\") }}");
-        }
         let rt_ty = rust_ty(ty, prog);
         let d = match dflt {
             Some(code) => format!("Some((|| -> {rt_ty} {{ {code} }}) as fn() -> {rt_ty})"),
             None => "None".into(),
         };
-        format!("rt::codec::field::<{rt_ty}>({slot}, {fname:?}, &{}, {d})?", refine(ty, prog))
+        match shape(ty, prog) {
+            Some(s) => format!("rt::codec::field_as::<{s}, {rt_ty}>({slot}, {fname:?}, &{}, {d})?", refine(ty, prog)),
+            None => format!("rt::codec::field::<{rt_ty}>({slot}, {fname:?}, &{}, {d})?", refine(ty, prog)),
+        }
     };
     let dec_bin_field = |ty: &Type| -> String {
-        if bytes(ty) {
-            "rt::codec::dec_bytes_bin(b)?".to_string()
-        } else {
-            format!("<{} as rt::codec::Codec>::dec_bin(b, &{})?", rust_ty(ty, prog), refine(ty, prog))
+        match shape(ty, prog) {
+            Some(s) => format!("rt::codec::dec_bin_as::<{s}, {}>(b, &{})?", rust_ty(ty, prog), refine(ty, prog)),
+            None => format!("<{} as rt::codec::Codec>::dec_bin(b, &{})?", rust_ty(ty, prog), refine(ty, prog)),
         }
     };
     let body = match &t.kind {
@@ -313,8 +396,10 @@ pub fn impl_for(prog: &Program, t: &TypeDef, default: &mut dyn FnMut(&Expr) -> S
                 if v.fields.is_empty() {
                     et.push(format!("{pat} => rt::codec::json_string({:?}, out),", v.name));
                     dt.push(format!("({:?}, None) => Ok({pat}),", v.name));
+                    // `{"Idle":{}}` is the variant in the canonical text, with no fields, as on the other backends (D-2004)
+                    dt.push(format!("({:?}, Some(body)) if rt::codec::canonical_text() => {{ rt::codec::payload_fields(body, &[])?; Ok({pat}) }}", v.name));
                 } else {
-                    let mut parts = vec![format!("out.push('{{'); rt::codec::text_field_name({:?}, out); out.push('{{');", v.name)];
+                    let mut parts = vec![format!("rt::codec::variant_open({:?}, out);", v.name)];
                     for (i, (n, ft)) in v.fields.iter().enumerate() {
                         if i > 0 {
                             parts.push("out.push(',');".into());
@@ -324,11 +409,11 @@ pub fn impl_for(prog: &Program, t: &TypeDef, default: &mut dyn FnMut(&Expr) -> S
                         let acc = if crate::boxes_field(prog, &t.name, ft) { format!("(**{})", ident(n)) } else { format!("(*{})", ident(n)) };
                         parts.push(enc_field(&acc, ft, true));
                     }
-                    parts.push("out.push_str(\"}}\");".into());
+                    parts.push("rt::codec::variant_close(out);".into());
                     et.push(format!("{pat} => {{ {} }}", parts.join(" ")));
                     let names: Vec<String> = v.fields.iter().map(|(n, _)| format!("{n:?}")).collect();
                     let vals: Vec<String> = v.fields.iter().enumerate().map(|(i, (n, ft))| { let dv = dec_text_field(&format!("__f[{i}]"), n, ft, None); if crate::boxes_field(prog, &t.name, ft) { format!("{}: Box::new({})", ident(n), dv) } else { format!("{}: {}", ident(n), dv) } }).collect();
-                    dt.push(format!("({:?}, Some(body)) => {{ let __f = rt::codec::fields(body, &[{}])?; Ok({name}::{vn} {{ {} }}) }}", v.name, names.join(", "), vals.join(", ")));
+                    dt.push(format!("({:?}, Some(body)) => {{ let __f = rt::codec::payload_fields(body, &[{}])?; Ok({name}::{vn} {{ {} }}) }}", v.name, names.join(", "), vals.join(", ")));
                 }
                 let mut bparts = vec![format!("out.push(rt::codec::T_VARIANT); rt::codec::varint(out, {vi}); rt::codec::varint(out, {});", v.fields.len())];
                 for (n, ft) in &v.fields {
@@ -342,7 +427,7 @@ pub fn impl_for(prog: &Program, t: &TypeDef, default: &mut dyn FnMut(&Expr) -> S
             }
             let unreachable_arm = if variants.iter().any(|v| v.name.starts_with("__")) { "" } else { "" };
             format!(
-                "    fn enc_text(&self, out: &mut String) {{\n        match self {{ {}{unreachable_arm} #[allow(unreachable_patterns)] _ => {{}} }}\n    }}\n    fn enc_bin(&self, out: &mut Vec<u8>) {{\n        match self {{ {} #[allow(unreachable_patterns)] _ => {{}} }}\n    }}\n    fn dec_text(j: &rt::codec::J, _r: &rt::codec::Refine) -> rt::codec::D<Self> {{\n        match rt::codec::variant(j)? {{ {} (v, _) => rt::codec::bad(format!(\"no variant {{v:?}}\")) }}\n    }}\n    fn dec_bin(b: &mut rt::codec::Bin, _r: &rt::codec::Refine) -> rt::codec::D<Self> {{\n        b.expect(rt::codec::T_VARIANT, \"a variant\")?;\n        match b.len()? {{ {} _ => rt::codec::bad(\"variant index out of range\") }}\n    }}\n",
+                "    fn enc_text(&self, out: &mut String) {{\n        match self {{ {}{unreachable_arm} #[allow(unreachable_patterns)] _ => {{}} }}\n    }}\n    fn enc_bin(&self, out: &mut Vec<u8>) {{\n        match self {{ {} #[allow(unreachable_patterns)] _ => {{}} }}\n    }}\n    fn dec_text(j: &rt::codec::J, _r: &rt::codec::Refine) -> rt::codec::D<Self> {{\n        match rt::codec::variant(j)? {{ {} (v, body) => rt::codec::no_variant(v, body) }}\n    }}\n    fn dec_bin(b: &mut rt::codec::Bin, _r: &rt::codec::Refine) -> rt::codec::D<Self> {{\n        b.expect(rt::codec::T_VARIANT, \"a variant\")?;\n        match b.len()? {{ {} _ => rt::codec::bad(\"variant index out of range\") }}\n    }}\n",
                 et.join(" "),
                 eb.join(" "),
                 dt.join(" "),

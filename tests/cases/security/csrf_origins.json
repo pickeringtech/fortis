@@ -1,0 +1,564 @@
+[
+  {
+    "name": "origin_null",
+    "input": {
+      "origins": [
+        "null"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_ipv4",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": true
+  },
+  {
+    "name": "origin_localhost",
+    "input": {
+      "origins": [
+        "http://localhost:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_upper",
+    "input": {
+      "origins": [
+        "HTTP://127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": true
+  },
+  {
+    "name": "origin_slash",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082/"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_noport",
+    "input": {
+      "origins": [
+        "http://127.0.0.1"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_https",
+    "input": {
+      "origins": [
+        "https://127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_userinfo",
+    "input": {
+      "origins": [
+        "http://evil@127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_trailing_dot",
+    "input": {
+      "origins": [
+        "http://127.0.0.1.:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_evil",
+    "input": {
+      "origins": [
+        "http://evil.example"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_empty",
+    "input": {
+      "origins": [
+        ""
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_port_zero",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:018082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_ipv6",
+    "input": {
+      "origins": [
+        "http://[::ffff:127.0.0.1]:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_space",
+    "input": {
+      "origins": [
+        " http://127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_path",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082/x"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_query",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082?x"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_fragment",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082#x"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_tab",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082\t"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_evil_suffix",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082.evil.example"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_evil_prefix",
+    "input": {
+      "origins": [
+        "http://evil.example#@127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_ok",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": true
+  },
+  {
+    "name": "origin_port_plus",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:+18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_decimal_ip",
+    "input": {
+      "origins": [
+        "http://2130706433:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_hex_ip",
+    "input": {
+      "origins": [
+        "http://0x7f000001:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_short_ip",
+    "input": {
+      "origins": [
+        "http://127.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_ipv6_mapped",
+    "input": {
+      "origins": [
+        "http://[::ffff:7f00:1]:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_semicolon",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082;x"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_percent",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082%"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_unicode_host",
+    "input": {
+      "origins": [
+        "http://127.0.0.1․:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_double_colon",
+    "input": {
+      "origins": [
+        "http://127.0.0.1::18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_two_origins_comma",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082, http://evil.example"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_backslash",
+    "input": {
+      "origins": [
+        "http://evil.example\\@127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_at_only",
+    "input": {
+      "origins": [
+        "http://@127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_upper_host",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": true
+  },
+  {
+    "name": "origin_null_space",
+    "input": {
+      "origins": [
+        "null "
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_ws",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082 "
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_scheme_ws",
+    "input": {
+      "origins": [
+        "http ://127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_http_colon_only",
+    "input": {
+      "origins": [
+        "http:127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_duplicate",
+    "input": {
+      "origins": [
+        "http://127.0.0.1:18082",
+        "http://127.0.0.1:18082"
+      ],
+      "host": "127.0.0.1:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_default_port",
+    "input": {
+      "origins": [
+        "http://example.test:80"
+      ],
+      "host": "EXAMPLE.test",
+      "secure": false
+    },
+    "expect": true
+  },
+  {
+    "name": "origin_tls",
+    "input": {
+      "origins": [
+        "https://example.test"
+      ],
+      "host": "example.test:443",
+      "secure": true
+    },
+    "expect": true
+  },
+  {
+    "name": "origin_ipv6_equal",
+    "input": {
+      "origins": [
+        "http://[0:0:0:0:0:0:0:1]:18082"
+      ],
+      "host": "[::1]:18082",
+      "secure": false
+    },
+    "expect": true
+  },
+  {
+    "name": "origin_ipv6_mapped_equal",
+    "input": {
+      "origins": [
+        "http://[::ffff:127.0.0.1]:18082"
+      ],
+      "host": "[::ffff:7f00:1]:18082",
+      "secure": false
+    },
+    "expect": true
+  },
+  {
+    "name": "origin_ipv6_scope",
+    "input": {
+      "origins": [
+        "http://[::1%eth0]:18082"
+      ],
+      "host": "[::1%eth0]:18082",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_short_zero_port",
+    "input": {
+      "origins": [
+        "http://example.test:00080"
+      ],
+      "host": "example.test",
+      "secure": false
+    },
+    "expect": true
+  },
+  {
+    "name": "origin_zero_port",
+    "input": {
+      "origins": [
+        "http://example.test:0"
+      ],
+      "host": "example.test",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_overflow_port",
+    "input": {
+      "origins": [
+        "http://example.test:65536"
+      ],
+      "host": "example.test",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_empty_port",
+    "input": {
+      "origins": [
+        "http://example.test:"
+      ],
+      "host": "example.test",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_unicode_port",
+    "input": {
+      "origins": [
+        "http://example.test:８０"
+      ],
+      "host": "example.test",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_empty_label",
+    "input": {
+      "origins": [
+        "http://example..test"
+      ],
+      "host": "example..test",
+      "secure": false
+    },
+    "expect": false
+  },
+  {
+    "name": "origin_hyphen_edge",
+    "input": {
+      "origins": [
+        "http://-example.test"
+      ],
+      "host": "-example.test",
+      "secure": false
+    },
+    "expect": false
+  }
+]

@@ -1,0 +1,22 @@
+// accept
+// covers: LANG-12-05
+// A detached task's future holds owned values only (12.5; D-1123): the child owns its `Shared` handle, taken by
+// `retain()`, so nothing it holds is destroyed when `run` returns.
+import fortis.host { Supervisor }
+
+async func child(m: owned Shared[Mutex[Int]]) Int {
+  checkpoint()
+  return 1
+}
+
+async func run(supervisor: Supervisor) {
+  let s = Shared.create(Mutex.create(1))
+  scope tasks {
+    let t = tasks.launch(child(s.retain()))
+    tasks.detach(move t, supervisor)
+  }
+}
+
+async func main(supervisor: Supervisor) {
+  await run(supervisor)
+}

@@ -12,72 +12,72 @@ import fortis.host { Console }
 import fortis.text
 
 class Point derive Displayable {
-    x: Int
-    y: Int
+  x: Int
+  y: Int
 }
 
 type Code = String
 
 func show[T](a: T) String where T implements Displayable {
-    let mut b = text.Builder.create()
-    b.append("<")
-    a.display(into: editable b)
-    b.append(">")
-    return b.finish()
+  let mut b = text.Builder.create()
+  b.append("<")
+  a.display(into: editable b)
+  b.append(">")
+  return b.finish()
 }
 
 func direct() String {
-    let mut b = text.Builder.create()
-    let n: Int32 = 7
-    n.display(into: editable b)
-    b.append(" ")
-    true.display(into: editable b)
-    b.append(" ")
-    "s".display(into: editable b)
-    b.append(" ")
-    let f = 1.5
-    f.display(into: editable b)
-    b.append(" ")
-    let p = Point(x: 1, y: 2)
-    p.display(into: editable b)
-    b.append(" ")
-    let xs = List.of(3, 4)
-    xs.display(into: editable b)
-    b.append(" ")
-    let code = "ab" as Code
-    code.display(into: editable b)
-    return b.finish()
+  let mut b = text.Builder.create()
+  let n: Int32 = 7
+  n.display(into: editable b)
+  b.append(" ")
+  true.display(into: editable b)
+  b.append(" ")
+  "s".display(into: editable b)
+  b.append(" ")
+  let f = 1.5
+  f.display(into: editable b)
+  b.append(" ")
+  let p = Point(x: 1, y: 2)
+  p.display(into: editable b)
+  b.append(" ")
+  let xs = List.of(3, 4)
+  xs.display(into: editable b)
+  b.append(" ")
+  let code = "ab" as Code
+  code.display(into: editable b)
+  return b.finish()
 }
 
 func containers(out: Console) {
-    let mut m: Map[String, Int] = Map.default()
-    m.set("b", 2)
-    m.set("a", 1)
-    let mut st: Set[Int] = Set.default()
-    discard st.add(3)
-    discard st.add(1)
-    discard st.add(3)
-    let arr = Array[Int, 2].filled(7)
-    let mut pm: Map[Int, Point] = Map.default()
-    pm.set(1, Point(x: 0, y: 1))
-    let empty: Set[String] = Set.default()
-    out.print("${show(m)} ${show(st)} ${show(arr)} ${show(pm)} ${show(empty)}")
-    out.print("${m} ${st} ${arr} ${pm} ${empty}")
-    let mut b = text.Builder.create()
-    m.display(into: editable b)
-    b.append(" ")
-    st.display(into: editable b)
-    b.append(" ")
-    arr.display(into: editable b)
-    out.print(b.finish())
+  let mut m: Map[String, Int] = Map.default()
+  m.set("b", 2)
+  m.set("a", 1)
+  let mut st: Set[Int] = Set.default()
+  discard st.add(3)
+  discard st.add(1)
+  discard st.add(3)
+  let arr = Array[Int, 2].filled(7)
+  let mut pm: Map[Int, Point] = Map.default()
+  pm.set(1, Point(x: 0, y: 1))
+  let empty: Set[String] = Set.default()
+  out.print("${show(m)} ${show(st)} ${show(arr)} ${show(pm)} ${show(empty)}")
+  out.print("${m} ${st} ${arr} ${pm} ${empty}")
+  let mut b = text.Builder.create()
+  m.display(into: editable b)
+  b.append(" ")
+  st.display(into: editable b)
+  b.append(" ")
+  arr.display(into: editable b)
+  out.print(b.finish())
 }
 
 func main(out: Console) {
-    let some: Int? = 4
-    let none: Int? = null
-    out.print("${show(5)} ${show(false)} ${show("text")} ${show(2.25)} ${show(1.25d)}")
-    out.print("${show(Point(x: 3, y: 4))} ${show(Duration.seconds(3))} ${show(List.of(1, 2))} ${show("cd" as Code)}")
-    out.print("${show(some)} ${show(none)}")
-    out.print(direct())
-    containers(out)
+  let some: Int? = 4
+  let none: Int? = null
+  out.print("${show(5)} ${show(false)} ${show("text")} ${show(2.25)} ${show(1.25d)}")
+  out.print("${show(Point(x: 3, y: 4))} ${show(Duration.seconds(3))} ${show(List.of(1, 2))} ${show("cd" as Code)}")
+  out.print("${show(some)} ${show(none)}")
+  out.print(direct())
+  containers(out)
 }

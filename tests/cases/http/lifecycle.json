@@ -1,0 +1,65 @@
+[
+ {
+  "name": "admits_while_serving_and_finishes_by_ticket",
+  "input": {"capacity": 4, "events": [["begin"], ["admit", "r1", "/orders/{id}"], ["admit", "r2", "/orders"], ["finish", 1], ["in_flight"], ["exit"]]},
+  "expect": {"results": [null, 1, 2, null, 1, 1], "phase": "serving", "unfinished": [["r2", "/orders"]]}
+ },
+ {
+  "name": "past_capacity_a_request_is_overloaded",
+  "input": {"capacity": 2, "events": [["begin"], ["admit", "a", "/a"], ["admit", "b", "/b"], ["admit", "c", "/c"], ["finish", 1], ["admit", "d", "/d"]]},
+  "expect": {"results": [null, 1, 2, "http.overloaded", null, 3], "phase": "serving", "unfinished": [["b", "/b"], ["d", "/d"]]}
+ },
+ {
+  "name": "a_stop_ends_intake_once_and_waits_for_the_requests_in_flight",
+  "input": {"capacity": 4, "events": [["begin"], ["admit", "r1", "/slow"], ["stop"], ["stop"], ["admit", "r2", "/fast"], ["exit"], ["finish", 1], ["exit"]]},
+  "expect": {"results": [null, 1, true, false, "http.stopping", 1, null, 0], "phase": "stopping", "unfinished": []}
+ },
+ {
+  "name": "at_the_deadline_the_requests_still_running_are_named_in_arrival_order",
+  "input": {"capacity": 4, "events": [["begin"], ["admit", "r1", "/a"], ["admit", "r2", "/b"], ["admit", "r3", "/c"], ["finish", 2], ["stop"], ["exit"]]},
+  "expect": {"results": [null, 1, 2, 3, null, true, 1], "phase": "stopping", "unfinished": [["r1", "/a"], ["r3", "/c"]]}
+ },
+ {
+  "name": "a_request_before_the_port_is_bound_is_refused",
+  "input": {"capacity": 4, "events": [["admit", "r1", "/a"], ["in_flight"]]},
+  "expect": {"results": ["http.stopping", 0], "phase": "starting", "unfinished": []}
+ },
+ {
+  "name": "a_host_stopped_before_it_began_stays_stopping",
+  "input": {"capacity": 4, "events": [["stop"], ["begin"], ["admit", "r1", "/a"], ["exit"]]},
+  "expect": {"results": [true, null, "http.stopping", 0], "phase": "stopping", "unfinished": []}
+ },
+ {
+  "name": "a_repeated_request_id_is_two_requests",
+  "input": {"capacity": 4, "events": [["begin"], ["admit", "same", "/a"], ["admit", "same", "/b"], ["finish", 2]]},
+  "expect": {"results": [null, 1, 2, null], "phase": "serving", "unfinished": [["same", "/a"]]}
+ },
+ {
+  "name": "the_pool_has_at_least_four_workers_and_sixteen_places_each_in_its_queue",
+  "input": {"capacity": 0, "events": [["workers", 1], ["workers", 4], ["workers", 12], ["capacity", 4], ["capacity", 12]]},
+  "expect": {"results": [4, 4, 12, 68, 204], "phase": "starting", "unfinished": []}
+ },
+ {
+  "name": "a_host_holds_twice_its_capacity_in_connections_and_never_fewer_than_256",
+  "input": {"capacity": 0, "events": [["max_connections", 1], ["max_connections", 68], ["max_connections", 128], ["max_connections", 129], ["max_connections", 544]]},
+  "expect": {"results": [256, 256, 256, 258, 1088], "phase": "starting", "unfinished": []}
+ },
+ {
+  "name": "a_request_not_admitted_gets_a_503_problem",
+  "input": {"capacity": 0, "events": [["unavailable", "http.overloaded", "r-9"], ["unavailable", "http.stopping", "abc"]]},
+  "expect": {"results": [
+   {"status": 503, "headers": [["Content-Type", "application/problem+json"], ["X-Request-Id", "r-9"]], "body": "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,\"code\":\"http.overloaded\",\"requestId\":\"r-9\"}"},
+   {"status": 503, "headers": [["Content-Type", "application/problem+json"], ["X-Request-Id", "abc"]], "body": "{\"type\":\"about:blank\",\"title\":\"Service Unavailable\",\"status\":503,\"code\":\"http.stopping\",\"requestId\":\"abc\"}"}
+  ], "phase": "starting", "unfinished": []}
+ },
+ {
+  "name": "a_request_still_running_at_the_deadline_is_one_error_record",
+  "input": {"capacity": 0, "events": [["still_running", "r-3", "/orders/{id}"]]},
+  "expect": {"results": [{"function": "host", "kind": "log", "level": "error", "message": "request still running at the shutdown deadline", "request": "r-3", "route": "/orders/{id}", "rule": "LANG-13-04"}], "phase": "starting", "unfinished": []}
+ },
+ {
+  "name": "the_label_is_the_matching_template_or_unmatched",
+  "input": {"capacity": 0, "events": [["label", "GET", "/orders/3?x=1"], ["label", "POST", "/orders/3"], ["label", "GET", "/nothing"], ["label", "GET", "/a/../b"]]},
+  "expect": {"results": ["/orders/{id}", "unmatched", "unmatched", "unmatched"], "phase": "starting", "unfinished": []}
+ }
+]

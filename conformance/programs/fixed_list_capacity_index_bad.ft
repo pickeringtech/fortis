@@ -1,0 +1,3 @@
+// reject: E-REF-002
+// covers: LANG-06-07
+func read(xs: FixedList[Int, 2]) Int => xs[0]

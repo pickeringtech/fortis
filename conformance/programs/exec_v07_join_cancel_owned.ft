@@ -1,0 +1,35 @@
+// execute: recovered -1
+// requires: runtime
+// reports: log:message=destroyed
+import fortis.host { Console, Clock }
+error Missed {
+  code: "review.missed"
+}
+error Stop {
+  code: "review.stop"
+}
+class Res { cleanup(editable self) { log.info("destroyed") } }
+async func slow(clock: Clock) Int { await clock.sleep(20ms)
+  return 1 }
+async func fast(clock: Clock) Res { await clock.sleep(1ms)
+  return Res() }
+async try func both(clock: Clock) Int {
+  let pair = await join(slow(clock), fast(clock))
+  let (a, b) = move pair
+  discard b
+  return a
+}
+async try func stop(clock: Clock) Int { await clock.sleep(5ms)
+  fail Stop() }
+async try func run(clock: Clock) Int {
+  scope tasks {
+    let t = tasks.launch(both(clock))
+    let q = tasks.launch(stop(clock))
+    let x = await q or fail
+    return await t or fail
+  }
+}
+async recovers func main(console: Console, clock: Clock) {
+  let n = await run(clock) or recover -1
+  console.print("recovered ${n}")
+}

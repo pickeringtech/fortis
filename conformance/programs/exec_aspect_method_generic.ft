@@ -1,0 +1,18 @@
+// execute: before|12|12
+// requires: runtime
+// covers: LANG-11-09
+import fortis.host { Console }
+aspect logged[R]() {
+  needs console: Console
+  before { console.print("before") }
+  after(result: R) { console.print("${result}") }
+}
+class Box[T] {
+  value: T
+  @logged
+  func read(self, console: Console) Int => 12
+}
+func main(console: Console) {
+  let box = Box(value: 1)
+  console.print("${box.read(console)}")
+}

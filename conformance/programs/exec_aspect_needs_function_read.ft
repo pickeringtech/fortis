@@ -1,0 +1,18 @@
+// execute: hook 7|7
+// covers: LANG-11-09
+import fortis.host { Console }
+class Box[T] { value: T }
+aspect peek() {
+  needs console: Console
+  needs box: Box[Int]
+  before { console.print("hook ${box.value}") }
+}
+@peek
+func work(label: Box[String], count: Box[Int], console: Console) Int => count.value
+func main(console: Console) {
+
+  let label = Box(value: "secret-label" as String)
+  let count = Box(value: 7)
+  console.print("${work(label, count, console)}")
+}
+// requires: runtime

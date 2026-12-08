@@ -3,8 +3,6 @@
 <!-- covers: LR 1 -->
 *Human mode. Source of truth: the LR; each note cites the section that states the rule.*
 
-> Preview: async with join (LR 12.3, LR 12.5) arrives in v0.7. Newtypes (LR 6.9) are in v0.1.
-
 TypeScript adds static types to a dynamic language and leaves the runtime alone. Fortis is statically checked
 and compiled all the way down: the checker's view is the program's behaviour, there is no `any`, and a type can
 never be wrong at run time (LR 1, LR 6.1). Much of the syntax will look familiar (braces, `let`, `${…}`
@@ -170,8 +168,8 @@ not change it (LR 7.6).
 
 TypeScript's `number` is a 64-bit float. Fortis has 64-bit integers (`Int`), sized integers, `Float` (IEEE
 binary64), exact `Decimal` for money, and `BigInt` (LR 6.2). Integer arithmetic must be proved not to overflow,
-or use the checked operations, which fail instead (LR 6.4). `Decimal` has no operators in Language 1.0; its
-arithmetic is the checked `Decimal.add`, `Decimal.mul` and so on (LR 6.5).
+or use the checked operations, which fail instead (LR 6.4). `Decimal`'s operators are always checked, so they are
+written under `or fail`, `or recover` or `catch`, and both operands are `Decimal` (LR 6.4, LR 6.5).
 
 ```fortis
 // accept
@@ -179,7 +177,7 @@ import fortis.host { Console }
 
 recovers func main(console: Console) {
   console.print("${0.1 + 0.2}")
-  let price = Decimal.add(0.1d, 0.2d) or recover 0d
+  let price = 0.1d + 0.2d or recover 0d
   console.print("${price}")
   console.print("${7 / 2}")
 }

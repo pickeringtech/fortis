@@ -1,2 +1,21 @@
-// illustrative — src/routes.ft
-export const routes = Routes.of(customers.getCustomer, customers.createCustomer, invoices.getInvoice)
+// illustrative
+import fortis.http.server { PublicApi, RequestContext, Routes, get, operations, post }
+import fortis.security { Authorisation, Identity }
+
+export class OrderBook {
+  limit: Int
+  @get("/orders/{id}", auth: OrderAccess.Read, failures: { NoSuchOrder: 404 })
+  export PublicApi try func getOrder(self, who: Caller, id: Int<1..>) Int {
+    if id > self.limit {
+      fail NoSuchOrder(id: id)
+    }
+    return id
+  }
+  @post("/orders", status: 201, auth: OrderAccess.Write)
+  export PublicApi func placeOrder(self, who: Caller, request: RequestContext, quantity: Int<1..>) Int {
+    request.log.info("order placed")
+    return quantity
+  }
+}
+
+const orderRoutes: Routes = Routes.of(OrderBook.getOrder, OrderBook.placeOrder, operations)

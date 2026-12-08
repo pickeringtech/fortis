@@ -1,0 +1,27 @@
+// execute: ok 1
+// reports-last: buffer-overflow:bound=1000,dropped=203
+// requires: runtime
+// covers: LANG-12-05, LANG-13-03
+// D-2090 (PROG-NFR-13; 12.5): the reporter's bound is the run's, not each thread's. Natively, the main task's 601
+// events and the 601 that blocking work writes on the pool's threads are counted together, on the scheduler's
+// thread, in the logical order: 999 are written and one overflow record counts the 203 others, on every backend.
+import fortis.host { Console }
+observation Sample {
+  value: Int                         required: all
+}
+func many(base: Int) Int {
+  for i in base..Int.wrappingAdd(base, 600) {
+    record Sample(value: i)
+  }
+  return 1
+}
+async func main(console: Console) {
+  for i in 0..600 {
+    record Sample(value: i)
+  }
+  scope tasks {
+    let a = tasks.launchBlocking(fn once() Int => many(1000))
+    let x = await a
+    console.print("ok ${x}")
+  }
+}

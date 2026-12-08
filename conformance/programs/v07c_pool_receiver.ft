@@ -1,0 +1,15 @@
+// reject: E-ASY-003
+// covers: LANG-12-05, LANG-12-03, LANG-06-09
+async func size(s: String) Int => s.scalarCount()
+class Word { s: String
+  async func size(self) Int => self.s.scalarCount() }
+async func probe(flag: Bool) Int {
+  let s = String.from("abc")
+  scope tasks {
+    let w = Word(s: copy s)
+    let t = tasks.launchParallel(w.size())
+    return await t
+  }
+}
+
+func main() {}

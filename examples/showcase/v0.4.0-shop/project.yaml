@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: showcase.shop
+version: 0.4.0
+entry: main
+exports: [main]
+dependencies:
+  fortis: "1.0"

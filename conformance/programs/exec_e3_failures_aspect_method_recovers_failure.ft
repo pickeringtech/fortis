@@ -1,0 +1,19 @@
+// execute: 1
+// requires: runtime
+// covers: LANG-10-01, LANG-11-09
+import fortis.host { Console }
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+aspect rescue[R]() { on failure(f: Failure) R { report f
+  return 1 } }
+class Worker {
+  @rescue()
+  try func work(self) Int fails B { fail A() }
+}
+recovers func main(console: Console) {
+  let worker = Worker()
+  let n = worker.work() or recover 0
+  console.print("${n}")
+}

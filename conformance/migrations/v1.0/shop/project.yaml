@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: shop
+version: 1.0.0
+entry: app
+exports: [prices]
+dependencies:
+  fortis: "1.0"

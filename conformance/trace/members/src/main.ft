@@ -1,0 +1,6 @@
+import fortis.host { Console }
+import box.things { Box }
+
+func main(console: Console) {
+  console.print("${Box(size: 2).count()}")
+}

@@ -97,8 +97,9 @@ fn check_use(j: &Json, want: &Json) {
     let sess = crate::decls::Session::new(&libs);
     let mut t = typer(&sess);
     let env = env_new(None);
+    // The shared paths include x.a: give the field an actual resolved receiver.
     for n in ["x", "y"] {
-        env_set(&env, n, string(), true, "mut");
+        env_set(&env, n, Type::Record(vec![("a".into(), string())]), true, "mut");
     }
     match s(j, "state") {
         "moved" => t.own.move_("x"),
@@ -502,7 +503,7 @@ fn expression(j: &Json, toks: &mut Vec<Token>) -> fortis_syntax::tree::Child {
     Child::Node(Node {
         rule,
         children,
-        inferred_head: Default::default(),
+        html_expansion: Default::default(), inferred_head: Default::default(),
     })
 }
 fn remember_types<'a>(t: &mut Typer<'a>, n: N<'a>, j: &Json) {

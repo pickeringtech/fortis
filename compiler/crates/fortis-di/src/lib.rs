@@ -9,6 +9,8 @@
 //!
 //! `source(path)` is what every reader of a module calls: a module that uses neither head reads as written.
 
+pub mod application;
+pub mod models;
 pub mod emit;
 pub mod plan;
 pub mod scan;
@@ -18,7 +20,21 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use fortis_diag::paths::{canonical, shown};
 use fortis_diag::{Json, Record};
+
+/// Find the installed library by FORTIS_ROOT, executable ancestry, then working-directory ancestry.
+pub fn toolchain_root() -> PathBuf {
+    if let Ok(r) = std::env::var("FORTIS_ROOT") {
+        return PathBuf::from(r);
+    }
+    // the toolchain root holds the standard library: found from this executable's location (it lives in
+    // compiler/target/release/ or debug/), then from the working directory; never a path fixed at compile time, so the
+    // compiler built in two directories is the same executable (PROG-NFR-22)
+    let holds_library = |d: &Path| d.join("library").join("fortis").join("prelude.ft").is_file();
+    let from = |start: Option<PathBuf>| start.and_then(|s| s.ancestors().find(|d| holds_library(d)).map(|d| d.to_path_buf()));
+    from(std::env::current_exe().ok().and_then(|e| canonical(&e).ok())).or_else(|| from(std::env::current_dir().ok())).unwrap_or_else(|| PathBuf::from("."))
+}
 
 /// A finding of the kit's validator, located in the module being elaborated.
 #[derive(Clone, Debug)]
@@ -221,7 +237,7 @@ fn registry() -> &'static Mutex<HashMap<String, Entry>> {
 }
 
 fn key(path: &Path) -> String {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).display().to_string()
+    shown(canonical(path).unwrap_or_else(|_| path.to_path_buf()))
 }
 
 /// A module's text as the core reads it: elaborated when it uses the kit's syntax, as written otherwise.
@@ -230,17 +246,89 @@ pub fn source(path: &Path) -> std::io::Result<String> {
     Ok(source_text(path, text))
 }
 
-/// As `source`, for text already read.
+/// As `source`, for text already read. The Runtime host kit's `application` head is elaborated first (Platform 2.3;
+/// `application`), then the Dependency injection kit's heads, whose origins are composed with the first's.
+/// Application and dependency-injection elaboration only, for checker frontends that own model expansion.
+pub fn source_before_models(path: &Path, text: String) -> String {
+    forget(path);
+    application_source_text(path, text)
+}
+
 pub fn source_text(path: &Path, text: String) -> String {
+    // Models are last so private intrinsic provenance names the final ordinary source's token positions.
+    registry().lock().unwrap().remove(&key(path));
+    models::forget(path);
+    let text = application_source_text(path, text);
+    if !records(path).is_empty() { models::forget(path); return text; }
+    let model = models::elaborate_at(&text,Some(path));
+    if model.text==text && model.problems.is_empty() { return text; }
+    let file = shown(&path);
+    if !model.problems.is_empty() {
+        let mut reg = registry().lock().unwrap();
+        let prior = reg.remove(&key(path));
+        let mut records: Vec<_> = model.problems.iter().map(|p|p.record(&file)).collect();
+        if let Some(p) = &prior { for r in &mut records { r.line=p.origins.get(r.line.saturating_sub(1)).copied().unwrap_or(r.line); } }
+        reg.insert(key(path), Entry { origins: vec![], source_lines: prior.map_or(model.source_lines,|p|p.source_lines), records, plans: vec![] });
+        models::forget(path);
+        return text;
+    }
+    models::register(path, &model);
+    let mut reg=registry().lock().unwrap();
+    let prior=reg.remove(&key(path));
+    let mut origins=model.origins.clone().unwrap_or_default();
+    let mut source_lines=model.source_lines;
+    let mut plans=vec![];
+    if let Some(p)=prior {
+        for o in &mut origins { *o=p.origins.get(o.saturating_sub(1)).copied().unwrap_or(*o); }
+        source_lines=p.source_lines; plans=p.plans;
+    }
+    reg.insert(key(path),Entry {origins,source_lines,records:vec![],plans});
+    model.text
+}
+
+fn application_source_text(path: &Path, text: String) -> String {
+    let app = application::elaborate_at(&text, path);
+    if app.origins.is_none() && app.problems.is_empty() {
+        return di_source_text(path, text);
+    }
+    let file = shown(&path);
+    // an entry left by an earlier read of this module is replaced, never composed again
+    registry().lock().unwrap().remove(&key(path));
+    if !app.problems.is_empty() {
+        // a malformed head is reported by the kit's findings alone, as a failed DI elaboration is (D-90)
+        let records = app.problems.iter().map(|p| p.record(&file)).collect();
+        registry().lock().unwrap().insert(key(path), Entry { origins: vec![], source_lines: app.source_lines, records, plans: vec![] });
+        return text;
+    }
+    let origins = app.origins.unwrap_or_default();
+    let elaborated = di_source_text(path, app.text);
+    let mut reg = registry().lock().unwrap();
+    match reg.get_mut(&key(path)) {
+        Some(e) => {
+            // the DI kit read the elaborated text: its origins and records name that text's lines
+            e.origins = e.origins.iter().map(|o| origins.get(o.saturating_sub(1)).copied().unwrap_or(*o)).collect();
+            e.source_lines = app.source_lines;
+            for r in e.records.iter_mut() {
+                r.line = origins.get(r.line.saturating_sub(1)).copied().unwrap_or(r.line);
+            }
+        }
+        None => {
+            reg.insert(key(path), Entry { origins, source_lines: app.source_lines, records: vec![], plans: vec![] });
+        }
+    }
+    elaborated
+}
+
+fn di_source_text(path: &Path, text: String) -> String {
     if !scan::uses_di(&text) {
         return text;
     }
-    let file = path.display().to_string();
+    let file = shown(&path);
     let (modules, id) = match package_of(path) {
         Some((root, id)) => {
             let mut files = Vec::new();
             ft_files(&root.join("src"), &mut files);
-            let ms: Vec<scan::Module> = files.iter().filter_map(|f| std::fs::read_to_string(f).ok().map(|t| scan::module(&f.display().to_string(), &t))).collect();
+            let ms: Vec<scan::Module> = files.iter().filter_map(|f| std::fs::read_to_string(f).ok().map(|t| scan::module(&shown(&f), &t))).collect();
             (ms, id)
         }
         None => (vec![], String::new()),
@@ -254,6 +342,7 @@ pub fn source_text(path: &Path, text: String) -> String {
 /// Drop what `source` recorded for a module: a long-running host (a development session) that compiles many
 /// sources calls it once it has read a source's records, origins and plans, so the registry stays bounded.
 pub fn forget(path: &Path) {
+    models::forget(path);
     registry().lock().unwrap().remove(&key(path));
 }
 
@@ -267,6 +356,11 @@ pub fn origins(path: &Path) -> Vec<usize> {
     registry().lock().unwrap().get(&key(path)).map(|e| e.origins.clone()).unwrap_or_default()
 }
 
+/// The source boundary used by generated-line diagnostics.
+pub fn source_lines(path: &Path) -> usize {
+    registry().lock().unwrap().get(&key(path)).map(|e|e.source_lines).unwrap_or(0)
+}
+
 /// The plans (static provenance) of a module read through `source`.
 pub fn plans(path: &Path) -> Vec<Json> {
     registry().lock().unwrap().get(&key(path)).map(|e| e.plans.clone()).unwrap_or_default()
@@ -277,7 +371,7 @@ pub fn plans(path: &Path) -> Vec<Json> {
 /// does not parse is by its syntax error; every other record found in generated code moves to the declaration it
 /// was generated from.
 pub fn report(recs: &mut Vec<Record>, files: &[PathBuf]) {
-    report_with(recs, files, &|p: &Path| p.display().to_string());
+    report_with(recs, files, &|p: &Path| shown(&p));
 }
 
 /// As `report`, with the kit's records naming their files as `name` does, the way the caller's core records name
@@ -296,7 +390,12 @@ pub fn report_with(recs: &mut Vec<Record>, files: &[PathBuf], name: &dyn Fn(&Pat
     let failed: std::collections::BTreeSet<String> = di.iter().map(|r| r.file.clone()).collect();
     recs.retain(|r| !failed.contains(&r.file));
     for r in recs.iter_mut() {
-        remap(r);
+        // `name` is a display spelling, not a path relative to the current directory.
+        if let Some(file) = files.iter().find(|f| name(f) == r.file) {
+            let named = std::mem::replace(&mut r.file, shown(file));
+            remap(r);
+            r.file = named;
+        } else { remap(r); }
     }
     recs.extend(di);
 }
@@ -311,9 +410,26 @@ pub fn remap(r: &mut Record) {
             r.fields.insert("generated_line".into(), Json::Int(r.line as i64));
             r.line = o;
             r.column = 1;
+            // an edit of generated code is no edit the reader can make
+            r.correction = None;
         }
     } else if let Some(&o) = e.origins.get(r.line - 1) {
         r.line = o;
+        // the correction's edits name elaborated lines too: they move with the record (D-1037)
+        if let Some(Json::Obj(c)) = &mut r.correction {
+            if let Some(Json::Arr(edits)) = c.get_mut("edits") {
+                for edit in edits.iter_mut() {
+                    let Json::Obj(fields) = edit else { continue };
+                    for k in ["line", "end_line"] {
+                        if let Some(Json::Int(n)) = fields.get_mut(k) {
+                            if let Some(&o) = usize::try_from(*n).ok().filter(|n| *n >= 1).and_then(|n| e.origins.get(n - 1)) {
+                                *n = o as i64;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

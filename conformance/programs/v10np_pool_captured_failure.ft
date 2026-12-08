@@ -1,0 +1,40 @@
+// execute: recovered -1
+// requires: runtime
+// records: ordered
+// reports: task-lifecycle:state=not_started|runtime-failure:code=probe.bad,reported_by=abandoned
+// covers: LANG-12-03, LANG-12-04, LANG-12-05
+// D-2094 (12.3, 12.5; D-1603, X-1321): `b` captures a failure and never starts, because `a` fails first and its
+// parent leaves the scope; its scope consumes the capture and reports the failure as abandoned. Natively such work
+// runs on the scheduler's thread, so no speculative start on the pool takes the capture and loses the report.
+import fortis.host { Console, FileSystem, Path }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int { fail Bad() }
+try func slowFail(fs: FileSystem) Int {
+  let p = Path.parse("pool.txt") or fail
+  let mut i = 0
+  while i < 40 {
+    fs.writeAll(p, "step ${i}") or fail
+    discard fs.readText(p) or fail
+    i = i + 1
+  }
+  return "x" as Int or fail
+}
+async try func run(fs: owned FileSystem) Int {
+  scope tasks {
+    let a = tasks.launchBlocking(fn once[move fs]() Outcome[Int] => slowFail(fs))
+    let r = failer()
+    let b = tasks.launchBlocking(fn once[move r]() Outcome[Int] {
+      log.info("ran early")
+      return move r
+    })
+    let x = await a or fail
+    let y = await b or fail
+    return Int.saturatingAdd(x, y)
+  }
+}
+async recovers func main(fs: FileSystem, console: Console) {
+  let n = await run(move fs) or recover -1
+  console.print("recovered ${n}")
+}

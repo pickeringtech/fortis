@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: box
+version: 1.0.0
+entry: main
+specs: [specs]
+features:
+  boxes: { spec: specs/box.md, modules: [things] }

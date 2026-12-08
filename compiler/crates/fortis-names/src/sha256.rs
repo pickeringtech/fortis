@@ -25,20 +25,33 @@ impl Sha256 {
         Sha256 { h: [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19], buf: Vec::with_capacity(64), len: 0 }
     }
 
-    pub fn update(&mut self, data: &[u8]) {
+    /// Hash `data`: whole blocks straight from it, only a partial block kept (D-2243: the compiler's digest hashed
+    /// its 35 MB executable through two copies of it).
+    pub fn update(&mut self, mut data: &[u8]) {
         self.len += data.len() as u64;
-        self.buf.extend_from_slice(data);
-        let full = self.buf.len() / 64 * 64;
-        let blocks: Vec<u8> = self.buf.drain(..full).collect();
-        for b in blocks.chunks_exact(64) {
+        if !self.buf.is_empty() {
+            let take = (64 - self.buf.len()).min(data.len());
+            self.buf.extend_from_slice(&data[..take]);
+            data = &data[take..];
+            if self.buf.len() < 64 {
+                return;
+            }
+            let mut block = [0u8; 64];
+            block.copy_from_slice(&self.buf);
+            self.buf.clear();
+            self.block(&block);
+        }
+        let mut blocks = data.chunks_exact(64);
+        for b in &mut blocks {
             self.block(b);
         }
+        self.buf.extend_from_slice(blocks.remainder());
     }
 
     fn block(&mut self, b: &[u8]) {
         let mut w = [0u32; 64];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]);
+        for (i, word) in b.chunks_exact(4).take(16).enumerate() {
+            w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -96,5 +109,38 @@ mod tests {
             s.update(&[b'a'; 1000]);
         }
         assert_eq!(s.finish(), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    }
+
+    /// D-2243: the digest of a message is the same however `update` is given it, and the lengths at block edges
+    /// (55, 56, 63, 64, 65, 128 bytes) give Python's hashlib digests.
+    #[test]
+    fn any_split_gives_the_one_digest() {
+        let m: Vec<u8> = (0..1000u32).map(|i| ((i * 31 + 7) % 251) as u8).collect();
+        let whole = "008549d94fa71e7a0a483d84380d05a923a4b18e79ba1f8a8ddac923956d32ef";
+        assert_eq!(sha256(&m), whole);
+        for (n, want) in [
+            (55, "e40272620990d5f772101e014a0fe168d9ab13215739a04bdcb4b9cadc303c75"),
+            (56, "5b3154594d65c2a11e797576e2b4ece47f48373d8acfc0ae2cc3b87ca7adaedc"),
+            (63, "2caeed71c024d190f2f9633bdac2b8f283b1cb86dfe7709023ab70f11f747a1b"),
+            (64, "3483dc12a3fea6618642162f88124ea56e797597a97483d5ba597a42d98aaf6b"),
+            (65, "3a513663aae909c328f43e2d74265dc5ec35495c99dfde7b8f9dd37f297dfa40"),
+            (128, "43a42610c7b657d1ce21bf0255e86be7ea01aa9dddf0701f596e99a4c6f61001"),
+        ] {
+            assert_eq!(sha256(&m[..n]), want, "{n} bytes");
+        }
+        for i in 0..=m.len() {
+            for j in [i, (i + 1).min(m.len()), (i + 63).min(m.len()), (i + 64).min(m.len()), (i + 200).min(m.len())] {
+                let mut s = Sha256::new();
+                s.update(&m[..i]);
+                s.update(&m[i..j]);
+                s.update(&m[j..]);
+                assert_eq!(s.finish(), whole, "split at {i} and {j}");
+            }
+        }
+        let mut s = Sha256::new();
+        for b in &m {
+            s.update(std::slice::from_ref(b));
+        }
+        assert_eq!(s.finish(), whole, "a byte at a time");
     }
 }

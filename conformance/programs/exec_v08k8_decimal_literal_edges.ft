@@ -1,0 +1,13 @@
+// accept
+// requires: runtime
+// execute: 79228162514264337593543950335|0.0000000000000000000000000001|-79228162514264337593543950335|7922816251426433759354395033.5
+// covers: LANG-06-02
+// D-1669 (X-1184): the largest coefficient and the largest scale a Decimal literal may have, on every backend.
+import fortis.host { Console }
+
+func main(console: Console) {
+  console.print("${79228162514264337593543950335d}")
+  console.print("${0.0000000000000000000000000001d}")
+  console.print("${-79228162514264337593543950335d}")
+  console.print("${7922816251426433759354395033.5d}")
+}

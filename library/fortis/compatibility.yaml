@@ -17,3 +17,8 @@ packages:
   fortis.http: "1.0"
   fortis.web: "1.0"
   fortis.desktop: "1.0"
+# Telemetry wire contracts (Platform 6.6; v0.5 R2).
+telemetry:
+  otlp: "1.3.2"
+  semantic-conventions: "1.37.0"
+  trace-context: "1.0"

@@ -1,0 +1,107 @@
+// accept
+import fortis.host { Network, Environment, FileSystem, Clock, Secret, Path }
+import fortis.data.sqlite { Sqlite }
+import fortis.http.server { PublicApi, RequestContext, LocalPath, get, post, operations }
+import fortis.http.client { Response, Header }
+import fortis.security { Identity, Authorisation, Authenticator }
+import fortis.security.sessions { Sessions }
+import fortis.config { Config }
+
+class Caller derive Codec implements Identity {
+  export name: String
+  export allowed: Bool
+}
+enum Access implements Authorisation[Caller] {
+  Member
+  export pure func grantedTo(self, who: Caller) Bool => who.allowed
+}
+@get("/protected", auth: Access.Member)
+PublicApi func protected(who: Caller) String => copy who.name
+@post("/login")
+PublicApi try func login(request: RequestContext) String {
+  request.session.start(Caller(name: "Ada", allowed: true)) or fail
+  return request.csrf.markup()
+}
+@post("/logout")
+PublicApi try func logout(request: RequestContext) String {
+  request.session.end() or fail
+  return "ended"
+}
+class TestKeys {
+  export sessionKey: Secret[String]
+}
+// A user-defined Page is still a JSON value, not the SSR kit's Page.
+class Page derive Codec {
+  export message: String
+}
+@get("/ordinary", auth: Access.Member)
+PublicApi func ordinary(who: Caller) Page => Page(message: copy who.name)
+class State {}
+application SessionsApp {
+  state: State
+  caller: Caller
+  routes: [ordinary, protected, login, logout, operations]
+}
+try func authenticator(environment: Environment, files: FileSystem) Authenticator[Caller] {
+  let database = Sqlite.open(files, "sessions.db") or fail
+  let mut conn = database.connect() or fail
+  Sessions.createTable(editable conn) or fail
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n") or fail
+  let keys: TestKeys = Config.load(environment, files, List.of()) or fail
+  return Sessions.cookie(database, keys.sessionKey, 2s, LocalPath.parse("/login") or fail)
+}
+pure func cookie(response: Response, name: StringView) String {
+  for header in response.headers {
+    if header.value.startsWith(name) {
+      for part in header.value.split(";") {
+        return copy part
+      }
+    }
+  }
+  return ""
+}
+test "sessions rotate, protect and end through the test client" (network: Network, environment: Environment, files: FileSystem, clock: Clock) {
+  let server = SessionsApp.start(network, clock, authenticate: authenticator(environment, files), state: State())
+  let client = server.client()
+  expect client.get("/ordinary").status == 401
+  expect client.get("/ordinary").header("content-type") == "application/problem+json"
+  let refused = client.send("POST", "/login", List.of(Header.of("Accept", "text/html")), "")
+  expect refused.status == 403
+  expect refused.header("content-type") == "text/html; charset=utf-8"
+  let csrfCookie = cookie(refused, "__Host-fortis-csrf=")
+  let csrf = csrfCookie.replace("__Host-fortis-csrf=", "")
+  let headers = List.of(Header.of("Cookie", csrfCookie), Header.of("X-CSRF-Token", csrf))
+  let signed = client.send("POST", "/login", headers, "")
+  expect signed.status == 200
+  let session = cookie(signed, "__Host-fortis-session=")
+  expect session != ""
+  let member = client.send("GET", "/protected", List.of(Header.of("Cookie", session)), "")
+  expect member.status == 200
+  expect member.body == "\"Ada\""
+  let noToken = client.send("POST", "/login", List.of(Header.of("Cookie", session)), "")
+  expect noToken.status == 403
+  let boundCookie = cookie(noToken, "__Host-fortis-csrf=")
+  let bound = boundCookie.replace("__Host-fortis-csrf=", "")
+  let boundHeaders = List.of(Header.of("Cookie", "${session}; ${boundCookie}"), Header.of("X-CSRF-Token", bound))
+  let cross = client.send("POST", "/login", List.of(Header.of("Cookie", "${session}; ${boundCookie}"), Header.of("X-CSRF-Token", bound), Header.of("Sec-Fetch-Site", "cross-site")), "")
+  expect cross.status == 403
+  let rotated = client.send("POST", "/login", boundHeaders, "")
+  expect rotated.status == 200
+  let next = cookie(rotated, "__Host-fortis-session=")
+  expect next != session
+  expect client.send("GET", "/protected", List.of(Header.of("Cookie", session)), "").status == 401
+  expect client.send("GET", "/protected", List.of(Header.of("Cookie", next)), "").status == 200
+  let noTokenAgain = client.send("POST", "/logout", List.of(Header.of("Cookie", next)), "")
+  let endCookie = cookie(noTokenAgain, "__Host-fortis-csrf=")
+  let endToken = endCookie.replace("__Host-fortis-csrf=", "")
+  let ended = client.send("POST", "/logout", List.of(Header.of("Cookie", "${next}; ${endCookie}"), Header.of("X-CSRF-Token", endToken)), "")
+  expect ended.status == 200
+  expect cookie(ended, "__Host-fortis-session=") == "__Host-fortis-session="
+  expect client.send("GET", "/protected", List.of(Header.of("Cookie", next)), "").status == 401
+  let signedAgain = client.send("POST", "/login", headers, "")
+  let live = cookie(signedAgain, "__Host-fortis-session=")
+  expect live != ""
+  let later = clock.frozen(Timestamp.add(Timestamp.epoch(), 3s))
+  let expiring = SessionsApp.start(network, later, authenticate: authenticator(environment, files), state: State())
+  expect expiring.client().send("GET", "/protected", List.of(Header.of("Cookie", live)), "").status == 401
+}

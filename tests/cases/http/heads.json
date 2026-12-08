@@ -1,0 +1,1051 @@
+[
+ {
+  "name": "a_get_is_read_whole",
+  "input": {
+   "bytes": "GET /items/1 HTTP/1.1\r\nHost: t\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/items/1",
+   "http10": false,
+   "headers": [
+    [
+     "Host",
+     "t"
+    ]
+   ],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 34
+  }
+ },
+ {
+  "name": "a_post_takes_its_content_length",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nHost: t\r\nContent-Length: 5\r\n\r\nhello"
+  },
+  "expect": {
+   "read": "head",
+   "method": "POST",
+   "target": "/items",
+   "http10": false,
+   "headers": [
+    [
+     "Host",
+     "t"
+    ],
+    [
+     "Content-Length",
+     "5"
+    ]
+   ],
+   "length": 5,
+   "close": false,
+   "expectContinue": false,
+   "taken": 52
+  }
+ },
+ {
+  "name": "a_head_not_yet_whole_wants_more",
+  "input": {
+   "bytes": "GET /items/1 HTTP/1.1\r\nHost: t\r\n"
+  },
+  "expect": {
+   "read": "more"
+  }
+ },
+ {
+  "name": "a_request_line_not_yet_whole_wants_more",
+  "input": {
+   "bytes": "GET /items"
+  },
+  "expect": {
+   "read": "more"
+  }
+ },
+ {
+  "name": "a_lone_carriage_return_wants_more",
+  "input": {
+   "bytes": "\r"
+  },
+  "expect": {
+   "read": "more"
+  }
+ },
+ {
+  "name": "empty_lines_before_the_request_line_are_ignored",
+  "input": {
+   "bytes": "\r\n\r\nGET / HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/",
+   "http10": false,
+   "headers": [],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 22
+  }
+ },
+ {
+  "name": "http10_closes_after_the_response",
+  "input": {
+   "bytes": "GET / HTTP/1.0\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/",
+   "http10": true,
+   "headers": [],
+   "length": 0,
+   "close": true,
+   "expectContinue": false,
+   "taken": 18
+  }
+ },
+ {
+  "name": "http10_with_keep_alive_stays_open",
+  "input": {
+   "bytes": "GET / HTTP/1.0\r\nConnection: keep-alive\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/",
+   "http10": true,
+   "headers": [
+    [
+     "Connection",
+     "keep-alive"
+    ]
+   ],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 42
+  }
+ },
+ {
+  "name": "connection_close_is_a_token_in_any_case",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nConnection: Keep-Alive, Close\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/",
+   "http10": false,
+   "headers": [
+    [
+     "Connection",
+     "Keep-Alive, Close"
+    ]
+   ],
+   "length": 0,
+   "close": true,
+   "expectContinue": false,
+   "taken": 49
+  }
+ },
+ {
+  "name": "expect_continue_is_noted",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nExpect: 100-Continue\r\nContent-Length: 2\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "POST",
+   "target": "/items",
+   "http10": false,
+   "headers": [
+    [
+     "Expect",
+     "100-Continue"
+    ],
+    [
+     "Content-Length",
+     "2"
+    ]
+   ],
+   "length": 2,
+   "close": false,
+   "expectContinue": true,
+   "taken": 65
+  }
+ },
+ {
+  "name": "pipelined_requests_are_read_one_head_at_a_time",
+  "input": {
+   "bytes": "GET /a HTTP/1.1\r\n\r\nGET /b HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/a",
+   "http10": false,
+   "headers": [],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 19
+  }
+ },
+ {
+  "name": "the_absolute_form_names_its_path_and_query",
+  "input": {
+   "bytes": "GET http://Example.com:8080/items/1?x=1 HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/items/1?x=1",
+   "http10": false,
+   "headers": [],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 52
+  }
+ },
+ {
+  "name": "the_absolute_form_without_a_path_is_the_root",
+  "input": {
+   "bytes": "GET HTTPS://example.com HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/",
+   "http10": false,
+   "headers": [],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 36
+  }
+ },
+ {
+  "name": "an_absolute_form_host_with_an_underscore_is_refused",
+  "input": {
+   "bytes": "GET http://a_b/ HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null,
+   "wire": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/problem+json\r\nX-Request-Id: rid-1\r\nConnection: close\r\nContent-Length: 103\r\n\r\n{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_request\",\"requestId\":\"rid-1\"}"
+  }
+ },
+ {
+  "name": "an_absolute_form_port_of_six_digits_is_refused",
+  "input": {
+   "bytes": "GET http://a:123456/ HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "the_asterisk_form_is_refused",
+  "input": {
+   "bytes": "OPTIONS * HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "the_authority_form_is_refused",
+  "input": {
+   "bytes": "CONNECT example.com:443 HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "a_fragment_in_the_target_is_refused",
+  "input": {
+   "bytes": "GET /a#b HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "a_path_may_hold_braces_quotes_and_bars",
+  "input": {
+   "bytes": "GET /a{b}\"c|d HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/a{b}\"c|d",
+   "http10": false,
+   "headers": [],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 26
+  }
+ },
+ {
+  "name": "a_path_may_not_hold_angle_brackets",
+  "input": {
+   "bytes": "GET /a<b> HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "a_query_may_hold_braces_and_backquotes",
+  "input": {
+   "bytes": "GET /a?f={b}&g=`|^&h=? HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/a?f={b}&g=`|^&h=?",
+   "http10": false,
+   "headers": [],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 35
+  }
+ },
+ {
+  "name": "a_query_may_not_hold_a_quote",
+  "input": {
+   "bytes": "GET /a?q=\"x\" HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "a_target_with_raw_utf8_is_refused",
+  "input": {
+   "bytes": "GET /caf\u00c3\u00a9 HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "a_version_in_lower_case_is_refused",
+  "input": {
+   "bytes": "GET / http/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "http2_in_a_request_line_is_refused",
+  "input": {
+   "bytes": "GET / HTTP/2.0\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "two_spaces_in_the_request_line_are_refused",
+  "input": {
+   "bytes": "GET  / HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "a_method_that_is_not_a_token_is_refused",
+  "input": {
+   "bytes": "G(T / HTTP/1.1\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "binary_garbage_is_a_bad_request",
+  "input": {
+   "bytes": "\u0000\u0001\u0002 hello\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null,
+   "wire": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/problem+json\r\nX-Request-Id: rid-1\r\nConnection: close\r\nContent-Length: 103\r\n\r\n{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_request\",\"requestId\":\"rid-1\"}"
+  }
+ },
+ {
+  "name": "a_bare_line_feed_ends_no_request_line",
+  "input": {
+   "bytes": "GET / HTTP/1.1\n\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "a_bare_line_feed_ends_no_field",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nHost: t\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "a_bare_carriage_return_in_a_field_is_refused",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nHost: a\rb\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "a_folded_field_is_refused",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nX-A: 1\r\n  2\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "a_space_before_the_colon_is_refused",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nHost : t\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "a_field_without_a_colon_is_refused",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nHost\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "a_field_without_a_name_is_refused",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\n: x\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "a_value_loses_its_surrounding_spaces_and_tabs",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nX-A: \t a b \t\r\nX-Empty:\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/",
+   "http10": false,
+   "headers": [
+    [
+     "X-A",
+     "a b"
+    ],
+    [
+     "X-Empty",
+     ""
+    ]
+   ],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 42
+  }
+ },
+ {
+  "name": "a_value_with_a_control_character_is_refused",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nX-A: a\u0001b\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "a_value_with_a_byte_beyond_ascii_is_refused",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nX-A: caf\u00e9\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "transfer_encoding_needs_a_length_instead",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 411,
+   "code": "http.length_required",
+   "method": "POST",
+   "target": "/items",
+   "headers": [
+    [
+     "Transfer-Encoding",
+     "chunked"
+    ]
+   ],
+   "wire": "HTTP/1.1 411 Length Required\r\nContent-Type: application/problem+json\r\nX-Request-Id: rid-1\r\nConnection: close\r\nContent-Length: 111\r\n\r\n{\"type\":\"about:blank\",\"title\":\"Length Required\",\"status\":411,\"code\":\"http.length_required\",\"requestId\":\"rid-1\"}"
+  }
+ },
+ {
+  "name": "transfer_encoding_with_a_length_is_still_refused",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 411,
+   "code": "http.length_required",
+   "method": "POST",
+   "target": "/items",
+   "headers": [
+    [
+     "Content-Length",
+     "3"
+    ],
+    [
+     "Transfer-Encoding",
+     "chunked"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "two_content_lengths_are_refused",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nContent-Length: 3\r\nContent-Length: 3\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "POST",
+   "target": "/items",
+   "headers": [
+    [
+     "Content-Length",
+     "3"
+    ],
+    [
+     "Content-Length",
+     "3"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_content_length_list_is_refused",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nContent-Length: 3, 3\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "POST",
+   "target": "/items",
+   "headers": [
+    [
+     "Content-Length",
+     "3, 3"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_signed_content_length_is_refused",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nContent-Length: +3\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "POST",
+   "target": "/items",
+   "headers": [
+    [
+     "Content-Length",
+     "+3"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "an_empty_content_length_is_refused",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nContent-Length: \r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "POST",
+   "target": "/items",
+   "headers": [
+    [
+     "Content-Length",
+     ""
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_content_length_of_zeros_is_zero",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nContent-Length: 000\r\n\r\n"
+  },
+  "expect": {
+   "read": "head",
+   "method": "POST",
+   "target": "/items",
+   "http10": false,
+   "headers": [
+    [
+     "Content-Length",
+     "000"
+    ]
+   ],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 45
+  }
+ },
+ {
+  "name": "leading_zeros_do_not_count_against_the_body",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nContent-Length: 0010\r\n\r\n",
+   "limits": {
+    "body": 10
+   }
+  },
+  "expect": {
+   "read": "head",
+   "method": "POST",
+   "target": "/items",
+   "http10": false,
+   "headers": [
+    [
+     "Content-Length",
+     "0010"
+    ]
+   ],
+   "length": 10,
+   "close": false,
+   "expectContinue": false,
+   "taken": 46
+  }
+ },
+ {
+  "name": "a_body_past_the_limit_is_too_large",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nContent-Length: 11\r\n\r\n",
+   "limits": {
+    "body": 10
+   }
+  },
+  "expect": {
+   "read": "refused",
+   "status": 413,
+   "code": "http.too_large",
+   "method": "POST",
+   "target": "/items",
+   "headers": [
+    [
+     "Content-Length",
+     "11"
+    ]
+   ],
+   "wire": "HTTP/1.1 413 Content Too Large\r\nContent-Type: application/problem+json\r\nX-Request-Id: rid-1\r\nConnection: close\r\nContent-Length: 107\r\n\r\n{\"type\":\"about:blank\",\"title\":\"Content Too Large\",\"status\":413,\"code\":\"http.too_large\",\"requestId\":\"rid-1\"}"
+  }
+ },
+ {
+  "name": "a_content_length_of_many_digits_is_too_large",
+  "input": {
+   "bytes": "POST /items HTTP/1.1\r\nX-Request-Id: r-9\r\nContent-Length: 99999999999999999999999\r\n\r\n"
+  },
+  "expect": {
+   "read": "refused",
+   "status": 413,
+   "code": "http.too_large",
+   "method": "POST",
+   "target": "/items",
+   "headers": [
+    [
+     "X-Request-Id",
+     "r-9"
+    ],
+    [
+     "Content-Length",
+     "99999999999999999999999"
+    ]
+   ]
+  }
+ },
+ {
+  "name": "a_request_line_at_the_limit_is_read",
+  "input": {
+   "bytes": "GET /abcdefghij HTTP/1.1\r\n\r\n",
+   "limits": {
+    "line": 24
+   }
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/abcdefghij",
+   "http10": false,
+   "headers": [],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 28
+  }
+ },
+ {
+  "name": "a_request_line_past_the_limit_is_414",
+  "input": {
+   "bytes": "GET /abcdefghijk HTTP/1.1\r\n\r\n",
+   "limits": {
+    "line": 24
+   }
+  },
+  "expect": {
+   "read": "refused",
+   "status": 414,
+   "code": "http.uri_too_long",
+   "method": "-",
+   "target": null,
+   "headers": null,
+   "wire": "HTTP/1.1 414 URI Too Long\r\nContent-Type: application/problem+json\r\nX-Request-Id: rid-1\r\nConnection: close\r\nContent-Length: 105\r\n\r\n{\"type\":\"about:blank\",\"title\":\"URI Too Long\",\"status\":414,\"code\":\"http.uri_too_long\",\"requestId\":\"rid-1\"}"
+  }
+ },
+ {
+  "name": "a_request_line_past_the_limit_is_414_before_it_ends",
+  "input": {
+   "bytes": "GET /abcdefghijklmnopqrstuvwxyz",
+   "limits": {
+    "line": 24
+   }
+  },
+  "expect": {
+   "read": "refused",
+   "status": 414,
+   "code": "http.uri_too_long",
+   "method": "-",
+   "target": null,
+   "headers": null
+  }
+ },
+ {
+  "name": "a_field_line_past_the_limit_is_431",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nX-A: 01234567890123456789\r\n\r\n",
+   "limits": {
+    "line": 24
+   }
+  },
+  "expect": {
+   "read": "refused",
+   "status": 431,
+   "code": "http.headers_too_large",
+   "method": "GET",
+   "target": "/",
+   "headers": null,
+   "wire": "HTTP/1.1 431 Request Header Fields Too Large\r\nContent-Type: application/problem+json\r\nX-Request-Id: rid-1\r\nConnection: close\r\nContent-Length: 129\r\n\r\n{\"type\":\"about:blank\",\"title\":\"Request Header Fields Too Large\",\"status\":431,\"code\":\"http.headers_too_large\",\"requestId\":\"rid-1\"}"
+  }
+ },
+ {
+  "name": "a_field_line_past_the_limit_is_431_before_it_ends",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nX-A: 0123456789012345678901234",
+   "limits": {
+    "line": 24
+   }
+  },
+  "expect": {
+   "read": "refused",
+   "status": 431,
+   "code": "http.headers_too_large",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "fields_at_the_limit_are_read",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\n\r\n",
+   "limits": {
+    "fields": 2
+   }
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/",
+   "http10": false,
+   "headers": [
+    [
+     "A",
+     "1"
+    ],
+    [
+     "B",
+     "2"
+    ]
+   ],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 30
+  }
+ },
+ {
+  "name": "a_field_past_the_limit_is_431",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nA: 1\r\nB: 2\r\nC: 3\r\n\r\n",
+   "limits": {
+    "fields": 2
+   }
+  },
+  "expect": {
+   "read": "refused",
+   "status": 431,
+   "code": "http.headers_too_large",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "the_count_is_judged_before_the_syntax",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nA: 1\r\nB c\r\n\r\n",
+   "limits": {
+    "fields": 1
+   }
+  },
+  "expect": {
+   "read": "refused",
+   "status": 431,
+   "code": "http.headers_too_large",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "a_head_at_the_limit_is_read",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nA: 1234567890\r\nB: 12345\r\n\r\n",
+   "limits": {
+    "head": 43
+   }
+  },
+  "expect": {
+   "read": "head",
+   "method": "GET",
+   "target": "/",
+   "http10": false,
+   "headers": [
+    [
+     "A",
+     "1234567890"
+    ],
+    [
+     "B",
+     "12345"
+    ]
+   ],
+   "length": 0,
+   "close": false,
+   "expectContinue": false,
+   "taken": 43
+  }
+ },
+ {
+  "name": "a_head_past_the_limit_is_431",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nA: 1234567890\r\nB: 123456\r\n\r\n",
+   "limits": {
+    "head": 43
+   }
+  },
+  "expect": {
+   "read": "refused",
+   "status": 431,
+   "code": "http.headers_too_large",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "a_head_past_the_limit_is_431_before_it_ends",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nA: 1234567890\r\nB: 1234567890123",
+   "limits": {
+    "head": 43
+   }
+  },
+  "expect": {
+   "read": "refused",
+   "status": 431,
+   "code": "http.headers_too_large",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ },
+ {
+  "name": "an_earlier_bad_line_is_judged_before_a_later_limit",
+  "input": {
+   "bytes": "GET / HTTP/1.1\r\nBad\r\nA: 1234567890123456789012345678901234567890",
+   "limits": {
+    "head": 43
+   }
+  },
+  "expect": {
+   "read": "refused",
+   "status": 400,
+   "code": "http.bad_request",
+   "method": "GET",
+   "target": "/",
+   "headers": null
+  }
+ }
+]

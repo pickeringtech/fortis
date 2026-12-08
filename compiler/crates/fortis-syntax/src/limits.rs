@@ -35,10 +35,16 @@ pub fn source(src: &str) -> Result<(), Exceeded> {
 
 /// The token and nesting quotas, after lexing and before parsing.
 pub fn tokens(toks: &[Token]) -> Result<(), Exceeded> {
-    if toks.len() > MAX_TOKENS {
-        return Err(Exceeded { budget: format!("{MAX_TOKENS} tokens per source file"), operation: format!("a source file of {} tokens", toks.len()), line: 1, col: 1 });
+    let mut total = 0;
+    token_group(toks, 0, &mut total)
+}
+
+fn token_group(toks: &[Token], base: usize, total: &mut usize) -> Result<(), Exceeded> {
+    *total += toks.len();
+    if *total > MAX_TOKENS {
+        return Err(Exceeded { budget: format!("{MAX_TOKENS} tokens per source file"), operation: format!("a source file of {} tokens", *total), line: 1, col: 1 });
     }
-    let (mut depth, mut run) = (0usize, 0usize);
+    let (mut depth, mut run) = (base, 0usize);
     let mut prev: Option<&Token> = None;
     for t in toks {
         if t.kind == Kind::Punct {
@@ -48,12 +54,20 @@ pub fn tokens(toks: &[Token]) -> Result<(), Exceeded> {
                 _ => {}
             }
         }
-        // a prefix operator follows an operator, an opening bracket or nothing
         let prefix = matches!(t.text.as_str(), "!" | "-" | "~") && prev.map_or(true, |p| p.kind == Kind::Punct && !matches!(p.text.as_str(), ")" | "]" | "}"));
         run = if prefix { run + 1 } else { 0 };
-        if depth > MAX_NESTING || run > MAX_NESTING {
-            let what = if run > MAX_NESTING { "a run of prefix operators" } else { "nesting" };
-            return Err(Exceeded { budget: format!("nesting depth {MAX_NESTING}"), operation: format!("{what} {} deep", depth.max(run)), line: t.line, col: t.col });
+        if depth > MAX_NESTING || run + base > MAX_NESTING {
+            let what = if run + base > MAX_NESTING { "a run of prefix operators" } else { "nesting" };
+            return Err(Exceeded { budget: format!("nesting depth {MAX_NESTING}"), operation: format!("{what} {} deep", depth.max(run + base)), line: t.line, col: t.col });
+        }
+        // A block's expressions share its enclosing file budget, including strings nested in a hole.
+        if matches!(t.kind, Kind::Block | Kind::Template) || base > 0 && t.kind == Kind::Str {
+            for (source,line,col) in &t.interps {
+                if let Ok(mut inner) = crate::lex(source) {
+                    for token in &mut inner { token.line += line-1; token.col += col-1; }
+                    token_group(&inner,depth+1,total)?;
+                }
+            }
         }
         prev = Some(t);
     }

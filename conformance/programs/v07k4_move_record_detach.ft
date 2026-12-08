@@ -1,0 +1,21 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+// D-1594: a loan inside a bound anonymous record moved into a generic async call.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+async func sz[T](w: T) Int => 0
+async func main(console: Console, supervisor: Supervisor) {
+  scope tasks {
+    let w = Word(s: "abc")
+    let r = { word: w.lent(), n: 0 }
+    tasks.detach(tasks.launch(sz(move r)), supervisor)
+  }
+  console.print("done")
+}

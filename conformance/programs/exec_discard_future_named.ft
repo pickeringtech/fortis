@@ -1,0 +1,17 @@
+// execute: done
+// reports: task-lifecycle:function=work,state=not_started|task-lifecycle:function=lambda,state=not_started
+// requires: runtime
+// covers: LANG-12-03
+// 12.3: a future discarded before it is polled never starts, and writes a not_started lifecycle record that names
+// the async function, or `lambda` for an async closure, on every backend (D-989: native code wrote none, and the
+// VM named a closure's future by its position).
+import fortis.host { Console }
+
+async func work(n: Int) Int => n
+
+func main(console: Console) {
+  discard work(1)
+  let f = async fn(n: Int) Int => n
+  discard f(2)
+  console.print("done")
+}

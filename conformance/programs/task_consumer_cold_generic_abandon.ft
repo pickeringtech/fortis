@@ -1,0 +1,27 @@
+// execute-trace: launch fast#1|suspend main|start fast#1|complete fast#1|time 5ms|resume main|join fast#1|loans-end
+// execute: end
+// reports: runtime-failure:code=probe.bad,reported_by=abandoned
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-10-02
+// D-1568, D-1569: generic in a cold environment, consumed by abandon.
+import fortis.host { Console, Clock, Supervisor }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int { fail Bad() }
+class Wrapped[T] where T: linear { export result: T }
+async func hold(r: owned Wrapped[Outcome[Int]]) Wrapped[Outcome[Int]] {
+  log.info("polled unexpectedly")
+  return move r
+}
+async func fast() Future[Wrapped[Outcome[Int]]] {
+  return hold(Wrapped[Outcome[Int]](result: failer()))
+}
+async func main(console: Console, clock: Clock, sup: Supervisor) {
+  scope tasks {
+    let t = tasks.launch(fast())
+    await clock.sleep(5ms)
+    move t.abandon()
+  }
+  console.print("end")
+}

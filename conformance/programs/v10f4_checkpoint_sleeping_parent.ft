@@ -1,0 +1,24 @@
+// execute: recovered -1
+// execute-trace: launch work#1 on blocking|suspend main|start work#1|checkpoint work#1|time 5ms|resume main|loans-end|cancel work#1|suspend main|resume work#1|cancelled work#1|complete work#1|resume main|join work#1
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-12-05
+// D-1619: pool work that loops on `checkpoint()` never holds a sleeping parent back. When only parked work can run,
+// virtual time advances to the sleeper, which fails and leaves the scope, cancelling the loop at its checkpoint.
+import fortis.host { Console, Clock }
+error Broken {
+  code: "stream.stop"
+}
+func forever() Int {
+  loop { checkpoint() }
+}
+async try func run(clock: Clock) Int {
+  scope tasks {
+    let a = tasks.launchBlocking(fn once() Int => forever())
+    await clock.sleep(5ms)
+    fail Broken()
+  }
+}
+async recovers func main(console: Console, clock: Clock) {
+  let n = await run(clock) or recover -1
+  console.print("recovered ${n}")
+}

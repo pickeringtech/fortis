@@ -61,7 +61,9 @@ impl<'a> Typer<'a> {
         let parsed = ungroup(hk[0].node().unwrap());
         if !self.text_integer_parses.contains(&parsed.id()) { return; }
         let original = parsed.kids()[0].node().unwrap();
-        self.reading_edit(node, format!("({} as {})", source_text(original), source_text(kids[2].node().unwrap())), "R19");
+        // spliced from the source, so a string literal keeps its text (D-2013)
+        let (Some(value), Some(target)) = (super::expr::spliced(C::N(original)), super::expr::spliced(kids[2])) else { return };
+        self.reading_edit(node, format!("({value} as {target})"), "R19");
     }
 
     pub(super) fn optional_reading(&mut self, node: N<'a>, source: &Type, moving: bool) {
@@ -94,7 +96,9 @@ impl<'a> Typer<'a> {
         // `move call() or fail` does not check (a move reads a place), so only a place scrutinee is rewritten (D-895)
         if !is_place(&value.tokens()) { return; }
         let marker = if moving { "move " } else { "" };
-        self.reading_edit(node, format!("(({marker}{}) or fail ({}))", source_text(value), source_text(error)), "R18");
+        // spliced from the source, so a string literal keeps its text (D-2013)
+        let (Some(value), Some(error)) = (super::expr::spliced(C::N(value)), super::expr::spliced(C::N(error))) else { return };
+        self.reading_edit(node, format!("(({marker}{value}) or fail ({error}))"), "R18");
     }
 }
 

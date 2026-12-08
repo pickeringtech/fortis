@@ -80,7 +80,7 @@ cited (LR B).
 | Length-refined collections | immutable; mutate an unrefined collection and `validate` | LR 6.3 |
 | Executor | cooperative single thread per scope tree; parallel/blocking pools need `Shareable` | LR 12.5 |
 | Blocking in async code | forbidden; `launchBlocking` takes a synchronous `fn once` | LR 11.1, LR 12.5 |
-| Atomics | `AtomicInt`, `AtomicBool`; `seqcst`, `acquire`/`release` | LR 12.7 |
+| Atomics | `AtomicInt`, `AtomicBool`; `seqcst`, `acquire`/`release` (v0.3: `load`, `store`, `fetchAdd`, `seqcst` only; D-1138) | LR 12.7 |
 | `defer` | block form only; `defer await` is `E-DEF-001` | LR 12.1 |
 
 ## Correction patterns

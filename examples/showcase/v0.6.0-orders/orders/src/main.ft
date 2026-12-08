@@ -1,0 +1,12 @@
+// accept
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+import orders.adapters { DatabaseOrders }
+import orders.application { place }
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "orders.db") or fail
+  let store = DatabaseOrders.create(move database)
+  let order = place(store, 350, 2) or fail
+  console.print("placed order: ${order.pence} pence")
+}

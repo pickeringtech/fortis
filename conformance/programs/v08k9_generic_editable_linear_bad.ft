@@ -1,0 +1,53 @@
+// reject: E-OBL-003 (at the marked lines)
+// covers: LANG-10-02
+// D-1890 (X-1189): a generic function whose `editable` parameter holds its type parameter by value may drop an
+// element, so it needs `T: linear` to be called, or used as a value, at a linear type (LR 10.7).
+error Lost {
+  code: "demo.lost"
+}
+
+func wipe[T](xs: editable List[T]) {
+  xs.clear()
+}
+
+func dropLast[T](xs: editable List[T]) {
+  discard xs.pop()
+}
+
+try func smash[T](xs: editable List[List[T]]) {
+  if 0 < xs.count() {
+    xs.set(0, List.default()) or fail
+  }
+}
+
+func transfer[V](src: editable List[V], dst: editable OrderedMap[Int, V]) {
+  match src.pop() {
+    present(v) => dst.set(1, move v)
+    null => {}
+  }
+}
+
+func cleared(xs: editable List[Outcome[Int]]) {
+  wipe(editable xs)  // reject: E-OBL-003
+}
+
+func popped(xs: editable List[Outcome[Int]]) {
+  dropLast(editable xs)  // reject: E-OBL-003
+}
+
+try func nested(xss: editable List[List[Outcome[Int]]]) {
+  smash(editable xss) or fail  // reject: E-OBL-003
+}
+
+func moved(src: editable List[Outcome[Int]], dst: editable OrderedMap[Int, Outcome[Int]]) {
+  transfer(editable src, editable dst)  // reject: E-OBL-003
+}
+
+func asValue(xs: editable List[Outcome[Int]]) {
+  let f: fn(editable List[Outcome[Int]]) Void = wipe  // reject: E-OBL-003
+  f(editable xs)
+}
+
+func plain(xs: editable List[Int]) {
+  wipe(editable xs)
+}

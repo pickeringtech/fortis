@@ -64,6 +64,7 @@ fn check(input: &Json, expect: &Json) {
             let taken = m::steps_taken(&s(input, "stderr"));
             assert_eq!((taken, m::mutant_steps(taken)), (n(expect, "taken"), n(expect, "allowance")));
         }
+        "deadline" => assert_eq!(m::mutant_millis(n(input, "base_millis") as u64), n(expect, "millis") as u64),
         "refused" => assert_eq!(m::REFUSED.contains(&s(input, "option").as_str()), expect.get("refused").unwrap().as_bool().unwrap()),
         other => panic!("unknown case kind {other}"),
     }
@@ -77,6 +78,7 @@ fortis_testkit::case_tests!("testing/mutants.json", check;
     min_leading_point, classify_timeout, classify_survived, classify_stillborn, classify_killed,
     classify_warning_survives, limit_spreads_evenly, limit_above_count, report_text, summary_counts,
     steps_from_the_unmutated_run, steps_last_report_wins, steps_through_native_records, steps_absent,
+    deadline_is_a_backstop, deadline_of_an_instant_run,
     refused_update_snapshots, refused_coverage, refused_no_check, accepted_seed);
 
 #[test]

@@ -1,0 +1,81 @@
+// execute: set 2 true false|map 1|dup codec.invalid|dupcount 0|dupm codec.invalid|dupmcount 0|bin 2 ["YQ==","Yg=="]|built 2|nested 2|json {"tags":["eA","eQ"],"counts":[["YQ",1]],"keyed":[{"data":"eA","n":1},{"data":"eA","n":2}]}|back 2 1|wiredup codec.invalid|wired 0|keyed 2 [{"data":"eA==","n":1},{"data":"eA==","n":2}]|keydup codec.invalid|kd 0
+// requires: runtime
+// covers: LANG-06-10, LANG-06-07
+// 6.10 (D-2056): `Bytes` is Hashable by its content, as both checkers say, on every backend: a `Set[Bytes]` element,
+// a `Map[Bytes, V]` key and a `Bytes` field of a hashable class key decode from the canonical text, binary and the JSON
+// wire format, and a duplicate is `codec.invalid`. The interpreter stopped with a dynamic check that `catch` could not
+// handle, and the VM failed `codec.invalid` on a valid input, because neither had a key for `Bytes`.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised, JsonSerialised }
+
+class Key derive Equatable, Hashable, Codec {
+  export data: Bytes
+  export n: Int
+}
+
+class Row derive Codec with JsonSerialised, JsonDeserialised {
+  export tags: Set[Bytes]
+  export counts: Map[Bytes, Int]
+  export keyed: Set[Key]
+}
+
+recovers func main(console: Console) {
+  let s = Set[Bytes].fromText("[\"YQ==\",\"Yg==\"]") catch f {
+    report f
+    recover Set.default()
+  }
+  console.print("set ${s.count()} ${s.contains("a" as Bytes)} ${s.contains("c" as Bytes)}")
+  let m = Map[Bytes, Int].fromText("[[\"YQ==\",1]]") catch f {
+    report f
+    recover Map.default()
+  }
+  console.print("map ${m.get("a" as Bytes) ?? -1}")
+  let dup = Set[Bytes].fromText("[\"YQ==\",\"YQ==\"]") catch f {
+    console.print("dup ${f.code}")
+    recover Set.default()
+  }
+  console.print("dupcount ${dup.count()}")
+  let dupm = Map[Bytes, Int].fromText("[[\"YQ==\",1],[\"YQ==\",2]]") catch f {
+    console.print("dupm ${f.code}")
+    recover Map.default()
+  }
+  console.print("dupmcount ${dupm.count()}")
+  let bin = Set[Bytes].fromBytes(s.toBytes()) catch f {
+    report f
+    recover Set.default()
+  }
+  console.print("bin ${bin.count()} ${s.toText()}")
+  let mut built: Set[Bytes] = Set.default()
+  discard built.add("x" as Bytes)
+  discard built.add("x" as Bytes)
+  discard built.add("y" as Bytes)
+  console.print("built ${built.count()}")
+  let mut nested: Set[Key] = Set.default()
+  discard nested.add(Key(data: "x" as Bytes, n: 1))
+  discard nested.add(Key(data: "x" as Bytes, n: 1))
+  discard nested.add(Key(data: "x" as Bytes, n: 2))
+  console.print("nested ${nested.count()}")
+  let row = Row(tags: copy built, counts: copy m, keyed: copy nested)
+  let j = row.toJson()
+  console.print("json ${j}")
+  let back = Row.fromJson(j) catch f {
+    report f
+    recover Row(tags: Set.default(), counts: Map.default(), keyed: Set.default())
+  }
+  console.print("back ${back.tags.count()} ${back.counts.count()}")
+  let wired = Row.fromJson("{\"tags\":[\"eA\",\"eA\"],\"counts\":[],\"keyed\":[]}") catch f {
+    console.print("wiredup ${f.code}")
+    recover Row(tags: Set.default(), counts: Map.default(), keyed: Set.default())
+  }
+  console.print("wired ${wired.tags.count()}")
+  let kt = Set[Key].fromText(nested.toText()) catch f {
+    report f
+    recover Set.default()
+  }
+  console.print("keyed ${kt.count()} ${nested.toText()}")
+  let kd = Set[Key].fromText("[{\"data\":\"eA==\",\"n\":1},{\"data\":\"eA==\",\"n\":1}]") catch f {
+    console.print("keydup ${f.code}")
+    recover Set.default()
+  }
+  console.print("kd ${kd.count()}")
+}

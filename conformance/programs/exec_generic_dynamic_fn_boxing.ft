@@ -1,0 +1,36 @@
+// execute: 4 9 true
+// requires: runtime
+// covers: LANG-08-04, LANG-11-05
+// D-1065, D-1102: a generic function that boxes its owned function parameter into a `dynamic fn` field, an
+// optional `try fn` one or not, or passes it to a generic `dynamic fn` parameter, is charged `alloc` by both checkers
+// (D-1102) and builds and runs on every backend (D-1065: native code was refused by rustc, E0310 and E0277).
+import fortis.host { Console }
+
+class Maybe[C] {
+  make: (dynamic try fn(Int) C)?
+}
+
+class Plain[C] {
+  make: dynamic fn(Int) C
+}
+
+func maybe[C](make: owned try fn(Int) C) Maybe[C] => Maybe(make: move make)
+
+func plain[C](make: owned fn(Int) C) Plain[C] => Plain(make: move make)
+
+func hold[D](f: owned dynamic fn(Int) D, n: Int) D => f(n)
+
+func hand[C](make: owned fn(Int) C, n: Int) C => hold(move make, n)
+
+func twice(n: Int) Int => Int.wrappingMul(n, 2)
+
+func thrice(n: Int) Int => Int.wrappingMul(n, 3)
+
+try func square(n: Int) Int => Int.wrappingMul(n, n)
+
+func main(out: Console) {
+  let p = plain(move twice)
+  let f = alias p.make
+  let m = maybe(move square)
+  out.print("${f(2)} ${hand(move thrice, 3)} ${m.make != null}")
+}

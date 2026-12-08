@@ -1,0 +1,7 @@
+// accept
+// a feature named twice is refused before anything is checked (LR 4.1, X-1207)
+import fortis.host { Console }
+
+func main(console: Console) {
+  console.print("refused")
+}

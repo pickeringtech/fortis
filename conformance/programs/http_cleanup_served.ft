@@ -1,0 +1,46 @@
+// accept
+// covers: PLAT-02-07
+// Platform 2.3 (X-932; D-1125): a server owns the state it serves and destroys it once it has stopped, so the state's
+// `cleanup` runs on every backend: after `run` returns on SIGTERM (tests/cases/http/serve.json's `cleanup` row looks
+// for its record), and when a server `start` started is destroyed (the test below reads the cell the cleanup wrote;
+// tests/python/http_kit/test_client_programs.py and compiler/crates/fortisc/tests/http_client_backends.rs run it on
+// the interpreter, the VM and natively). The VM dropped the state without its cleanup on both paths.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Note {
+  n: Int
+  seen: Shared[Mutex[Int]]
+
+  @get("/n")
+  export PublicApi func value(self) Int => self.n
+
+  cleanup(editable self) {
+    log.info("state cleaned up")
+    let g = self.seen.lockBlocking() catch e {
+      report e
+      return
+    }
+    g.set(1)
+  }
+}
+
+application Notes {
+  state: Note
+  routes: [Note.value, operations]
+}
+
+func fresh() Note => Note(n: 7, seen: Shared.create(Mutex.create(0)))
+
+try func main(network: Network) {
+  Notes.run(network, state: fresh()) or fail
+}
+
+test "a started server's state is cleaned up when the server is destroyed" (network: Network) {
+  let seen = Shared.create(Mutex.create(0))
+  let r = Notes.start(network, state: Note(n: 7, seen: seen.retain())).client().get("/n")
+  expect r.status == 200
+  expect r.body == "7"
+  let g = seen.lockBlocking() or fail
+  expect g.get() == 1
+}

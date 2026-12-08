@@ -15,7 +15,7 @@
 //! The result is checked before it is returned: relexed, it must give the same tokens, and parsed, the same tree.
 //! A layout the rules would get wrong is an error, never a changed program. `format(format(x)) == format(x)`.
 //!
-//! `format_reprinting` first rewrites the old forms v0.0.2 replaced (`old_forms`, X-345), then prints back the inferred facts of a module the checker accepts (Programme 9.3, X-130):
+//! `format_reprinting` first rewrites the old forms v0.0.2 replaced (`old_forms`, X-345), then prints back the inferred facts of a module the checker accepts (Programme 9.3, X-130; a module of a package in its package, D-59.5):
 //! the single-word modifiers of each named contract (a lambda's inferred `pure` and `noalloc` are not printed, LR 8.2,
 //! X-345). Capture lists and kinds inferred for directly loaned callbacks are also absent from the written
 //! token stream (LR 8.2, X-580); explicit capture lists and kinds are kept. The module with the facts written must check exactly as before. `fortis fmt` uses it.
@@ -26,6 +26,7 @@ mod grouping;
 pub mod migrate;
 pub mod claims;
 
+use fortis_diag::paths::{canonical, shown};
 use fortis_syntax::lexer::{lex, Kind, Token};
 use fortis_types::facts::{self, Insertion};
 pub use fortis_types::check::Unit;
@@ -35,6 +36,9 @@ use fortis_syntax::tree::{Child, Node};
 pub enum FormatError {
     /// the input does not lex or parse: it is not formatted
     Syntax(String),
+    /// the reading `check` gives a file refuses the source (`judged`; X-1226, X-1297): it is not formatted, and these
+    /// are `check`'s records for it
+    Refused(Vec<fortis_diag::Record>),
     /// the formatted text would not be the same program (a formatter defect; nothing is written)
     Changed(String),
 }
@@ -43,9 +47,91 @@ impl std::fmt::Display for FormatError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             FormatError::Syntax(m) => write!(f, "not formatted: {m}"),
+            FormatError::Refused(records) => match records.first() {
+                Some(r) => write!(f, "not formatted: {} at {}:{}: {}", r.code, r.line, r.column, r.message),
+                None => write!(f, "not formatted: the module is refused"),
+            },
             FormatError::Changed(m) => write!(f, "formatter defect, nothing written: {m}"),
         }
     }
+}
+
+/// A user's file as every command reads it (X-1226, X-1297): read as a module and judged by fortis-syntax's
+/// `judge_module`, the judgement `check` gives a file (its grammar, then the operator families, the modifiers' order
+/// and each interpolation hole). A source it refuses is not formatted: `Refused`, with `check`'s records. `fortis
+/// fmt` in each of its modes, `fmt --claims` and the language server's formatting read a file through this (`read`);
+/// `format` below is the layout engine alone, which also lays out a fragment of statements for the conformance
+/// tooling.
+pub fn judged(src: &str, file: &str) -> Result<fortis_syntax::Parsed, FormatError> {
+    let o = fortis_syntax::check::judge_module(file, src);
+    match o.parsed {
+        Some(parsed) if o.ok => Ok(parsed),
+        _ if o.records.is_empty() => Err(FormatError::Syntax(format!("{} at {}:{}", o.code.unwrap_or_default(), o.line, o.col))),
+        _ => Err(FormatError::Refused(o.records)),
+    }
+}
+
+/// `judged` for a file read as `unit` says. A module of a package is read in its package, as `check FILE` reads it: a
+/// refused manifest, or another module the package's reading refuses (`PackageSet::opening_records`), refuses it too,
+/// with those records (X-1297). The file's own text is `src`, the text being formatted, judged by `judged`. The
+/// lockfile's pins verify the build, not the text, and do not stop a layout (fortisc's `package_reading` alike).
+pub fn read(src: &str, unit: Unit) -> Result<fortis_syntax::Parsed, FormatError> {
+    let parsed = judged(src, &unit_file(unit))?;
+    let Unit::Package { dir, file } = unit else { return Ok(parsed) };
+    let search = &fortis_names::project::search_dir(&dir);
+    let records = match fortis_names::resolve::PackageSet::load(dir, search) {
+        Ok(mut ps) => ps.opening_records(),
+        Err(_) => fortis_types::check::check_package_dir(dir, search),
+    };
+    let root = fortis_names::library::repo_root();
+    let me = canonical(&file).ok();
+    let others: Vec<fortis_diag::Record> = records.into_iter().filter(|r| r.severity == "error").filter(|r| {
+        // a pin verifies the build, not the text; a lockfile whose text cannot be read stops the layout (D-2039)
+        if fortis_names::lock::is_pin(r) {
+            return false;
+        }
+        let named = std::path::Path::new(&r.file);
+        let named = if named.is_absolute() { named.to_path_buf() } else { root.join(named) };
+        me.is_none() || canonical(&named).ok() != me
+    }).collect();
+    if others.is_empty() { Ok(parsed) } else { Err(FormatError::Refused(others)) }
+}
+
+/// The file a unit names.
+fn unit_file(unit: Unit) -> String {
+    match unit {
+        Unit::Alone(file) => file.to_string(),
+        Unit::Package { file, .. } => shown(&file),
+    }
+}
+
+/// `fortis fmt --layout`: a user's file laid out (`format`), after the reading `check` gives it (`read`).
+pub fn format_file(src: &str, unit: Unit) -> Result<String, FormatError> {
+    read(src, unit)?;
+    format(src)
+}
+
+/// A block's margin is layout; its decoded text and hole expressions are its value.
+fn token_value(t: &Token) -> String {
+    if t.kind == Kind::Block {
+        if let Ok(b) = fortis_syntax::blocks::scan_block(&t.text, 0, 1, 1) {
+            return format!("{:?}:{:?}:{:?}", b.tag, b.segments, b.holes.iter().map(|h| &h.0).collect::<Vec<_>>());
+        }
+    }
+    t.text.clone()
+}
+
+fn block_layout(t: &Token, level: usize) -> String {
+    if t.kind != Kind::Block { return t.text.clone(); }
+    let Ok(b) = fortis_syntax::blocks::scan_block(&t.text, 0, 1, 1) else { return t.text.clone(); };
+    if !b.multiline { return t.text.clone(); }
+    let first = t.text.split('\n').next().unwrap();
+    let first = first.strip_suffix('\r').unwrap_or(first);
+    let fence = t.text.rsplit('\n').next().unwrap().trim_start_matches([' ', '\t']);
+    let margin = "  ".repeat(level);
+    if b.text.is_empty() { return format!("{first}\n{margin}{fence}"); }
+    let body = b.text.split('\n').map(|line| format!("{margin}{line}")).collect::<Vec<_>>().join("\n");
+    format!("{first}\n{body}\n{margin}{fence}")
 }
 
 fn significant(t: &Token) -> bool {
@@ -175,7 +261,7 @@ pub fn format_migrating(src: &str, file: &str) -> Result<(String, Vec<Insertion>
 
 /// `format_migrating` for a module checked as `unit` says. A module of a package whose imports do not resolve on
 /// their own is rewritten, and each rewrite verified, in its package (the module's file replaced in memory, nothing
-/// else read differently); its inferred facts are not printed back, as for any module that does not check alone.
+/// else read differently); its inferred facts are printed back when its package checks (D-59.5).
 pub fn format_migrating_in(src: &str, unit: Unit) -> Result<(String, Vec<Insertion>, usize), FormatError> {
     format_migrating_options_in(src, unit, true)
 }
@@ -184,11 +270,15 @@ pub fn format_migrating_in(src: &str, unit: Unit) -> Result<(String, Vec<Inserti
 pub fn format_migrating_options_in(src: &str, unit: Unit, retire_conversions: bool) -> Result<(String, Vec<Insertion>, usize), FormatError> {
     let file = match unit {
         Unit::Alone(file) => file.to_string(),
-        Unit::Package { file, .. } => file.display().to_string(),
+        Unit::Package { file, .. } => shown(&file),
     };
     let file = file.as_str();
-    // the old forms first (`old_forms`), then the reading forms (`fortis_types::migrate`)
-    let src = old_forms::rewrite_in(&src.replace("\r\n", "\n"), unit)?.0;
+    // modifiers in their canonical order first (LR 8.1, D-59.4), the one canonicalisation error the formatter fixes;
+    // then the reading `check` gives a file, which must accept what is left (`judged`; X-1226, X-1297); then the old
+    // forms (`old_forms`), then the reading forms (`fortis_types::migrate`)
+    let src = canonical_modifiers(src);
+    read(&src, unit)?;
+    let src = old_forms::rewrite_in(&src, unit)?.0;
     let mut ins = Vec::new();
     let (mut text, mut rewritten, notes) = if retire_conversions { conversions::rewrite_in(&src, unit) } else { (src.clone(), 0, vec![]) };
     for note in notes { eprintln!("{file}:{note}"); }
@@ -219,23 +309,20 @@ pub fn format_migrating_options_in(src: &str, unit: Unit, retire_conversions: bo
     }
     let src = text.clone();
     if let Ok(parsed) = fortis_syntax::parse_module(&src) {
-        // the facts are printed back only for a module that checks on its own
-        let (records, found) = facts::inferred(&parsed, file);
+        // the facts are printed back for a module the checker accepts: on its own, or a module of a package in its
+        // package (D-59.5)
+        let (records, found) = facts::inferred_in(&parsed, &src, unit);
         if records.is_empty() && !found.is_empty() {
             text = facts::apply(&src, &found);
             // the facts are the checker's own: written, they must leave the module accepted with the same facts
             let again = fortis_syntax::parse_module(&text).map_err(|e| FormatError::Changed(format!("the reprinted facts do not parse: {e:?}")))?;
-            let (records, left) = facts::inferred(&again, file);
+            let (records, left) = facts::inferred_in(&again, &text, unit);
             if !records.is_empty() || !left.is_empty() {
                 return Err(FormatError::Changed(format!("the reprinted facts change the check: {} records, {} facts still unwritten", records.len(), left.len())));
             }
             ins = found;
-        } else if rewritten > 0 && !records.is_empty() {
-            // a package module is judged in its package, where each round's rewrite was found and checked
-            let records = match unit {
-                Unit::Alone(_) => records,
-                Unit::Package { .. } => fortis_types::check::check_unit_with(&parsed, &src, unit, |_| ()).0,
-            };
+        } else if rewritten > 0 {
+            // a package module is judged in its package (`inferred_in`), where each round's rewrite was found and checked
             if let Some(r) = records.first() {
                 return Err(FormatError::Changed(format!("the rewritten module is rejected: {}", r.code)));
             }
@@ -244,9 +331,63 @@ pub fn format_migrating_options_in(src: &str, unit: Unit, retire_conversions: bo
     format(&text).map(|t| (t, ins, rewritten))
 }
 
+/// The source with every head's and lambda's single-word modifiers in their canonical order and each written once
+/// (LR 8.1, D-59.4): the edit E-SYN-014's correction carries, applied until none is left. The words are a set, so the
+/// order changes nothing the program means; a source that does not parse is returned unchanged.
+pub fn canonical_modifiers(src: &str) -> String {
+    let mut text = src.to_string();
+    // each round fixes one list; a module has fewer lists than tokens
+    for _ in 0..=text.len() {
+        let Ok(parsed) = fortis_syntax::parse_module(&text) else { return text };
+        let (line, start, end, canonical) = match fortis_syntax::check::modifier_order(&parsed.root, &parsed.toks) {
+            Some((_, first, last, canonical, _)) => {
+                let (f, l) = (&parsed.toks[first], &parsed.toks[last]);
+                if f.line != l.line {
+                    return text;
+                }
+                (f.line, f.col - 1, l.col - 1 + l.text.chars().count(), canonical)
+            }
+            // a lambda's modifiers in a string's interpolation hole are no part of the module's tree: the judgement's
+            // E-SYN-014 correction names them in the source's columns (D-1758)
+            None => match hole_edit(&text) {
+                Some(edit) => edit,
+                None => return text,
+            },
+        };
+        let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
+        let Some(row) = lines.get_mut(line - 1) else { return text };
+        let chars: Vec<char> = row.chars().collect();
+        if start > end || end > chars.len() {
+            return text;
+        }
+        *row = chars[..start].iter().chain(canonical.chars().collect::<Vec<_>>().iter()).chain(chars[end..].iter()).collect();
+        let next = lines.join("\n");
+        if next == text {
+            return text;
+        }
+        text = next;
+    }
+    text
+}
+
+/// The one-line edit of the judgement's `E-SYN-014` correction, when the source's first syntax record is one: the
+/// line, the start and end columns (zero-based, end exclusive) and the words in canonical order.
+fn hole_edit(text: &str) -> Option<(usize, usize, usize, String)> {
+    let o = fortis_syntax::check::judge_module("", text);
+    let r = o.records.first().filter(|r| r.code == "E-SYN-014")?;
+    let edit = r.correction.as_ref()?.get("edits")?.as_arr()?.first()?;
+    let int = |k: &str| match edit.get(k) { Some(fortis_diag::Json::Int(n)) if *n >= 1 => Some(*n as usize), _ => None };
+    let (line, column, end_line, end_column) = (int("line")?, int("column")?, int("end_line")?, int("end_column")?);
+    if line != end_line {
+        return None;
+    }
+    Some((line, column - 1, end_column - 1, edit.get("replacement")?.as_str()?.to_string()))
+}
+
 pub fn format(src: &str) -> Result<String, FormatError> {
-    let src = src.replace("\r\n", "\n");
-    let toks = lex(&src).map_err(|e| FormatError::Syntax(e.to_string()))?;
+    // Lex the original bytes: CRLF is layout only outside literal token text (LR 3.5).
+    // Rows are joined with LF below; block_layout applies the separate LR 3.8 rule.
+    let toks = lex(src).map_err(|e| FormatError::Syntax(e.to_string()))?;
     let lines: Vec<&str> = src.split('\n').collect();
     // rows of tokens by starting line; the lexer's `NL` tokens mark where statements end (3.2)
     let mut rows: Vec<Row> = Vec::new();
@@ -329,7 +470,7 @@ pub fn format(src: &str) -> Result<String, FormatError> {
                     text.push_str(g);
                 }
             }
-            text.push_str(&row.toks[i].text);
+            text.push_str(&block_layout(row.toks[i], level));
         }
         let last = *row.toks.last().unwrap();
         let rest = lines.get(row.last - 1).map(|l| l.chars().skip(end_col(last) - 1).collect::<String>()).unwrap_or_default();
@@ -378,7 +519,7 @@ pub fn format(src: &str) -> Result<String, FormatError> {
     }
     let mut result = out.join("\n");
     result.push('\n');
-    verify(&src, &result)?;
+    verify(src, &result)?;
     Ok(result)
 }
 
@@ -386,8 +527,8 @@ pub fn format(src: &str) -> Result<String, FormatError> {
 fn verify(before: &str, after: &str) -> Result<(), FormatError> {
     let a = lex(before).map_err(|e| FormatError::Syntax(e.to_string()))?;
     let b = lex(after).map_err(|e| FormatError::Changed(format!("the result does not lex: {e}")))?;
-    let ka: Vec<(Kind, &str)> = a.iter().filter(|t| significant(t)).map(|t| (t.kind, t.text.as_str())).collect();
-    let kb: Vec<(Kind, &str)> = b.iter().filter(|t| significant(t)).map(|t| (t.kind, t.text.as_str())).collect();
+    let ka: Vec<(Kind, String)> = a.iter().filter(|t| significant(t)).map(|t| (t.kind, token_value(t))).collect();
+    let kb: Vec<(Kind, String)> = b.iter().filter(|t| significant(t)).map(|t| (t.kind, token_value(t))).collect();
     if ka != kb {
         let at = ka.iter().zip(&kb).position(|(x, y)| x != y).unwrap_or(ka.len().min(kb.len()));
         return Err(FormatError::Changed(format!("token {at} differs: {:?} became {:?}", ka.get(at), kb.get(at))));
@@ -427,7 +568,7 @@ fn walk(n: &Node, toks: &[Token], s: &mut String) {
                 s.push_str(t.kind.as_str());
                 if !matches!(t.kind, Kind::Nl | Kind::Newline) {
                     s.push('=');
-                    s.push_str(&t.text);
+                    s.push_str(&token_value(t));
                 }
             }
         }
@@ -438,6 +579,49 @@ fn walk(n: &Node, toks: &[Token], s: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fenced_blocks_preserve_value_and_are_idempotent() {
+        for case in fortis_testkit::read_cases("syntax/blocks.json") {
+            if case.expect.get("code").is_some() { continue; }
+            let region = case.expect.get("region") == Some(&fortis_diag::Json::Bool(true));
+            let source = if region { case.input.as_str().unwrap().to_string() } else { format!("func page() {{\n    let value = {}\n}}\n", case.input.as_str().unwrap()) };
+            let formatted = format(&source).unwrap();
+            assert_eq!(format(&formatted).unwrap(), formatted, "{}", case.name);
+            let kind = if region { Kind::Template } else { Kind::Block };
+            let before = lex(&source).unwrap().into_iter().find(|t| t.kind == kind).unwrap();
+            let after = lex(&formatted).unwrap().into_iter().find(|t| t.kind == kind).unwrap();
+            // Template tokens retain their text; fenced blocks compare their LR 3.8 decoded value.
+            assert_eq!(token_value(&before), token_value(&after), "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn bare_cr_preserved_in_literal_and_comment() {
+        std::thread::Builder::new().stack_size(64 * 1024 * 1024).spawn(|| {
+        for row in fortis_testkit::read_cases("syntax/bare_cr.json") {
+            let source = row.input.as_str().unwrap();
+            let formatted = format(source).unwrap();
+            let migrating = format_migrating_options_in(source, Unit::Alone("cr.ft"), false).unwrap().0;
+            if !matches!(row.name.as_str(), "bare_cr_whitespace" | "block_crlf") { assert!(formatted.contains('\r'), "{}", row.name); }
+            let literals = |src: &str| lex(src).unwrap().into_iter().filter(|t| matches!(t.kind, Kind::Str | Kind::Raw | Kind::Bytes)).map(|t| (t.kind, t.text)).collect::<Vec<_>>();
+            assert_eq!(literals(source), literals(&formatted), "{}", row.name);
+            assert_eq!(literals(source), literals(&migrating), "{}", row.name);
+            if row.name == "block_crlf" {
+                let block = lex(&formatted).unwrap().into_iter().find(|t| t.kind == Kind::Block).unwrap();
+                assert_eq!(fortis_syntax::blocks::scan_block(&block.text, 0, 1, 1).unwrap().text, "  <p>a\nb</p>");
+            }
+            assert_eq!(format(&formatted).unwrap(), formatted, "{}", row.name);
+        }
+        }).unwrap().join().unwrap();
+    }
+
+    #[test]
+    fn verification_refuses_changed_literal_text() {
+        for source in ["func f() String => \"a\rb\"\n", "func f() String => \"\"\"a\r\nb\"\"\"\n"] {
+            assert!(matches!(verify(source, &source.replace('\r', "")), Err(FormatError::Changed(_))));
+        }
+    }
 
     fn fmt(s: &str) -> String {
         format(s).unwrap()

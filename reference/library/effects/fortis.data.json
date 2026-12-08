@@ -1,0 +1,17 @@
+{
+ "schema": "fortis.effects/v1",
+ "package": "fortis.data",
+ "about": "Data kit intrinsic effects, shared by both checkers. Signatures carry fail; these operations wait on SQLite.",
+ "operations": [
+  {"module": "fortis.data.sqlite", "owner": "Sqlite", "name": "open", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
+  {"module": "fortis.data", "owner": "Database", "name": "connect", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
+  {"module": "fortis.data", "owner": "Database", "name": "reachable", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
+  {"module": "fortis.data", "owner": "Db", "name": "transaction", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
+  {"module": "fortis.data", "owner": "Tx", "name": "commit", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
+  {"module": "fortis.data", "owner": "Tx", "name": "rollback", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
+  {"module": "fortis.data", "owner": "Tx", "name": "abandon", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
+  {"module": "fortis.data", "owner": null, "name": "execute", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
+  {"module": "fortis.data", "owner": null, "name": "query", "effects": ["io", "block", "alloc"], "why": "SQLite connections, statement preparation/execution, results or failure/cleanup reporting can allocate (Platform 5.1, 5.4; D-1212)."},
+  {"module": "fortis.data", "owner": "Database", "name": "migrate", "effects": ["io", "block", "alloc"], "why": "Reads migration files and waits on SQLite; fails Busy (data.busy), Unavailable (data.unavailable) or MigrationMismatch (data.migration_mismatch)."}
+ ]
+}

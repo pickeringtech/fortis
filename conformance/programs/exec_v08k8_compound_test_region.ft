@@ -1,0 +1,36 @@
+// accept
+// requires: runtime
+// execute: 2 passed, 2 failed
+// tests: run
+// covers: LANG-14-03
+// D-1665 (X-1184): `x op= e` is `x = x op e`, so in a test body its Decimal or Int arithmetic is a checked region with
+// an implied `or fail`, as the expanded form's is (LR 6.4, 14): the overflowing tests fail with numeric.overflow.
+func big() Int => 9223372036854775807
+
+test "decimal compound" {
+  let mut y = 1.5d
+  y *= 2d
+  y += 0.25d
+  y -= 1d
+  y /= 2d
+  expect y == 1.125d
+}
+
+test "int compound" {
+  let mut n = big()
+  n -= 7
+  n %= 10
+  expect n == 0
+}
+
+test "decimal compound overflow" {
+  let mut x = 79228162514264337593543950335d
+  x += 1d
+  expect x == 0d
+}
+
+test "int compound overflow" {
+  let mut n = big()
+  n += 1
+  expect n == 0
+}

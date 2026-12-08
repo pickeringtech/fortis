@@ -1,0 +1,162 @@
+[
+  {
+    "name": "int_0",
+    "input": {
+      "kind": "int",
+      "value": 0,
+      "lo": 1,
+      "hi": 4
+    },
+    "expect": "integer outside 1..4"
+  },
+  {
+    "name": "int_1",
+    "input": {
+      "kind": "int",
+      "value": 5,
+      "lo": 1,
+      "hi": 4
+    },
+    "expect": "integer outside 1..4"
+  },
+  {
+    "name": "int_2",
+    "input": {
+      "kind": "int",
+      "value": 314159,
+      "lo": 1,
+      "hi": 4
+    },
+    "expect": "integer outside 1..4"
+  },
+  {
+    "name": "int_lower",
+    "input": {
+      "kind": "int",
+      "value": 0,
+      "lo": 1,
+      "hi": null
+    },
+    "expect": "integer outside 1.."
+  },
+  {
+    "name": "int_upper",
+    "input": {
+      "kind": "int",
+      "value": 5,
+      "lo": null,
+      "hi": 4
+    },
+    "expect": "integer outside ..4"
+  },
+  {
+    "name": "string_0",
+    "input": {
+      "kind": "string",
+      "value": "",
+      "lo": 1,
+      "hi": 4
+    },
+    "expect": "string of 0 scalars outside 1..4"
+  },
+  {
+    "name": "string_1",
+    "input": {
+      "kind": "string",
+      "value": "abcde",
+      "lo": 1,
+      "hi": 4
+    },
+    "expect": "string of 5 scalars outside 1..4"
+  },
+  {
+    "name": "string_2",
+    "input": {
+      "kind": "string",
+      "value": "secret-row-value",
+      "lo": 1,
+      "hi": 4
+    },
+    "expect": "string of 16 scalars outside 1..4"
+  },
+  {
+    "name": "string_3",
+    "input": {
+      "kind": "string",
+      "value": "🙂éab",
+      "lo": 1,
+      "hi": 4
+    },
+    "expect": "string of 5 scalars outside 1..4"
+  },
+  {
+    "name": "string_lower",
+    "input": {
+      "kind": "string",
+      "value": "",
+      "lo": 1,
+      "hi": null
+    },
+    "expect": "string of 0 scalars outside 1.."
+  },
+  {
+    "name": "string_upper",
+    "input": {
+      "kind": "string",
+      "value": "abcde",
+      "lo": null,
+      "hi": 4
+    },
+    "expect": "string of 5 scalars outside ..4"
+  },
+  {
+    "name": "length_0",
+    "input": {
+      "kind": "length",
+      "value": 0,
+      "lo": 1,
+      "hi": 4
+    },
+    "expect": "0 elements outside 1..4"
+  },
+  {
+    "name": "length_1",
+    "input": {
+      "kind": "length",
+      "value": 5,
+      "lo": 1,
+      "hi": 4
+    },
+    "expect": "5 elements outside 1..4"
+  },
+  {
+    "name": "length_2",
+    "input": {
+      "kind": "length",
+      "value": 16,
+      "lo": 1,
+      "hi": 4
+    },
+    "expect": "16 elements outside 1..4"
+  },
+  {
+    "name": "length_lower",
+    "input": {
+      "kind": "length",
+      "value": 0,
+      "lo": 1,
+      "hi": null
+    },
+    "expect": "0 elements outside 1.."
+  },
+  {
+    "name": "length_upper",
+    "input": {
+      "kind": "length",
+      "value": 5,
+      "lo": null,
+      "hi": 4
+    },
+    "expect": "5 elements outside ..4"
+  }
+]

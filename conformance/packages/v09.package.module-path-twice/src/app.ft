@@ -1,0 +1,6 @@
+import fortis.host { Console }
+import shop.a.b { r }
+
+func main(console: Console) {
+  console.print("${r()}")
+}

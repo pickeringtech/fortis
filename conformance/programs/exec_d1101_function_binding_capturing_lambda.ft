@@ -1,0 +1,51 @@
+// execute: 5 4|7 4|12|13|10
+// requires: runtime
+// covers: LANG-08-04
+// D-1101: a `let mut` binding that holds a named function and is later given a lambda that captures holds an inline
+// choice of the functions it is given, with no box, so the `noalloc` function that makes it keeps its claim on
+// every backend: it is called where it lives (before it is given the lambda too), returned, and lent to another
+// function.
+import fortis.host { Console }
+
+func inc(x: Int) Int => Int.wrappingAdd(x, 1)
+
+func apply(f: fn(Int) Int, x: Int) Int => f(x)
+
+noalloc func offset(by: Int, flag: Bool) fn(Int) Int {
+  let mut f = inc
+  if flag {
+    f = fn[copy by](x: Int) Int => Int.wrappingAdd(x, by)
+  }
+  return f
+}
+
+func here(by: Int, flag: Bool) Int {
+  let mut f = inc
+  if flag {
+    f = fn[copy by](x: Int) Int => Int.wrappingMul(x, by)
+  }
+  return f(3)
+}
+
+func lent(by: Int) Int {
+  let mut f = inc
+  f = fn[copy by](x: Int) Int => Int.wrappingAdd(x, by)
+  return apply(f, 10)
+}
+
+func early(by: Int) Int {
+  let mut f = inc
+  let first = f(3)
+  f = fn[copy by](x: Int) Int => Int.wrappingMul(x, by)
+  return Int.wrappingAdd(first, f(3))
+}
+
+func main(console: Console) {
+  let g = offset(2, true)
+  let h = offset(2, false)
+  console.print("${g(3)} ${h(3)}")
+  console.print("${Int.wrappingAdd(here(2, true), 1)} ${here(2, false)}")
+  console.print("${lent(2)}")
+  console.print("${Int.wrappingAdd(lent(2), 1)}")
+  console.print("${early(2)}")
+}

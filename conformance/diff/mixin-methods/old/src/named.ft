@@ -1,0 +1,8 @@
+// X-1292: a mixin whose methods classes in other modules apply, before.
+export mixin Named {
+  export pure func name(self) Int => 1
+
+  export func tag(self) Int => 2
+
+  export func size(self) Int => 3
+}

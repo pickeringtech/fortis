@@ -1,0 +1,15 @@
+// execute: {"x":1}
+// requires: runtime
+// D-1045: the model row path also encodes read parameters.
+import fortis.host { Console }
+
+class Point derive Encodable {
+  export x: Int
+}
+
+func show(p: Point) String => p.toText()
+
+func main(console: Console) {
+  let p = Point(x: 1)
+  console.print(show(p))
+}

@@ -1,0 +1,33 @@
+// A line of a cart: a unit price in pence, and a quantity.
+// implements CHK-01
+export class Line {
+  export pence: Int<0..100000>
+  export quantity: Int<1..100>
+}
+
+// A line's price, in pence.
+// implements CHK-01
+export pure func linePrice(line: Line) Int => line.pence * line.quantity
+
+// The total of a cart's lines, in pence.
+// implements CHK-01
+export pure try func total(lines: List[Line]) Int {
+  let mut sum = 0
+  for line in lines {
+    sum = sum + linePrice(line) or fail
+  }
+  return sum
+}
+
+// The amount due on a total after a discount of `percent` percent, rounded down to a whole penny.
+// implements CHK-02
+export pure try func discounted(total: Int, percent: Int<0..50>) Int {
+  return total * (100 - percent) / 100 or fail
+}
+
+// Places an order, and returns the amount due.
+// implements CHK-01, CHK-02
+export pure try func place(lines: List[Line], percent: Int<0..50>) Int {
+  let sum = total(lines) or fail
+  return discounted(sum, percent) or fail
+}

@@ -1,0 +1,13 @@
+// accept
+// covers: LANG-12-03, LANG-06-09
+async func work() Int => 1
+func tick() Int { checkpoint()
+  return 1 }
+func own[T](x: owned T) T where T: linear => move x
+func both[T](a: owned T, n: Int) T where T: linear => move a
+func make[T](x: owned T, cb: owned fn() Int) fn once() T where T: linear {
+  return fn once[move x, move cb]() => both(own(move x), cb())
+}
+func probe() Future[Int] { let f = make(work(), fn() => 1)
+  return move f() }
+func main() {}

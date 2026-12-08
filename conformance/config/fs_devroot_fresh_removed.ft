@@ -1,0 +1,11 @@
+// accept
+// D-1298: with no FORTIS_DEV_ROOT, every backend makes a fresh development root under TMPDIR and removes it, with what
+// the program wrote there, when the run ends; config_check finds the case's TMPDIR empty afterwards on all three.
+import fortis.host { Console, FileSystem, Path }
+
+try func main(console: Console, files: FileSystem) {
+  files.writeAll(Path.parse("top.txt") or fail, "written") or fail
+  let deeper = files.subtree(Path.parse("a/b") or fail)
+  deeper.writeAll(Path.parse("inner.txt") or fail, "written") or fail
+  console.print(deeper.readText(Path.parse("inner.txt") or fail) or fail)
+}

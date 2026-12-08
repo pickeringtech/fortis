@@ -1,0 +1,41 @@
+// execute: X-Test=hello|eval v|eval n|n=v|aXcaXc|9|2.2|eval b|eval a|a-b|at 4|at 1|bcd
+// requires: runtime
+// covers: LANG-05-09, LANG-05-07
+// 5.8, 5.7 (D-1122): a named argument binds the parameter of its name, in whatever order the call names them, and the
+// arguments are evaluated in source order, on every backend. An intrinsic took its arguments by position, so
+// `Header.of(value: "hello", name: "X-Test")` made the header `hello: X-Test` on the interpreter, the VM and natively;
+// and natively a function's arguments were evaluated in its parameters' order.
+import fortis.host { Console }
+import fortis.http.client { Header }
+
+func note(console: Console, text: String) String {
+  console.print("eval ${text}")
+  return copy text
+}
+
+func at(console: Console, n: Int) Int {
+  console.print("at ${n}")
+  return n
+}
+
+func pair(first: String, second: String) String => "${first}-${second}"
+
+recovers func sliced(console: Console, text: StringView) String {
+  let part = text.slice(end: at(console, 4), start: at(console, 1)) catch e {
+    return e.code as String
+  }
+  return "${part}"
+}
+
+recovers func main(console: Console) {
+  let h = Header.of(value: "hello", name: "X-Test")
+  console.print("${h.name}=${h.value}")
+  let g = Header.of(value: note(console, "v"), name: note(console, "n"))
+  console.print("${g.name}=${g.value}")
+  console.print("abcabc".replace(new: "X", old: "b"))
+  console.print("${Int.wrappingSub(b: 1, a: 10)}")
+  let rounded = Decimal.round(mode: HalfEven, scale: 1, value: 2.25d) or recover 0d
+  console.print("${rounded}")
+  console.print(pair(second: note(console, "b"), first: note(console, "a")))
+  console.print(sliced(console, "abcdef"))
+}

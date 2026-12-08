@@ -1,0 +1,168 @@
+[
+  {
+    "name": "owned_after",
+    "input": {
+      "source": "aspect hook() { after(result: Int) { discard self.value } }\nclass Counter { value: Int\n @hook\n func read(owned self) Int => self.value\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "owned_consumed_in_before",
+    "input": {
+      "source": "aspect hook() { before { discard move self } }\nclass Counter { value: Int\n @hook\n func read(owned self) Int => self.value\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "self_requires_receiver",
+    "input": {
+      "source": "aspect hook() { before { discard self.value } }\n@hook\nfunc work() {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "order",
+    "input": {
+      "source": "// execute: outer 7|inner 7|body|inner 7|outer 7|8\n// covers: LANG-11-09\n// v0.5 R9: hooks see the receiver and target parameters.\nimport fortis.host { Console }\naspect logged(label: StringView) {\n  needs console: Console\n  before { console.print(\"${label} ${self.value}\") }\n  after(result: Int) { console.print(\"${label} ${self.value}\") }\n}\nclass Counter {\n  value: Int\n  @logged(\"outer\")\n  @logged(\"inner\")\n  func work(self, console: Console, n: Int) Int {\n    console.print(\"body\")\n    return n\n  }\n}\nfunc main(console: Console) {\n  let counter = Counter(value: 7)\n  console.print(\"${counter.work(console, 8)}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "edit",
+    "input": {
+      "source": "// execute: 2|3|3\n// covers: LANG-11-09\nimport fortis.host { Console }\naspect bump() {\n  before { self.value = 2 }\n  after(result: Int) { self.value = 3 }\n}\nclass Counter {\n  value: Int\n  @bump\n  func work(editable self) Int => self.value\n}\nfunc main(console: Console) {\n  let mut counter = Counter(value: 1)\n  console.print(\"${counter.work()}\")\n  console.print(\"${counter.value}\")\n  console.print(\"${counter.value}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "owned",
+    "input": {
+      "source": "// execute: before 4|4\n// covers: LANG-11-09\nimport fortis.host { Console }\naspect peek() {\n  needs console: Console\n  before { console.print(\"before ${self.value}\") }\n}\nclass Counter {\n  value: Int\n  @peek\n  func take(owned self, console: Console) Int => self.value\n}\nfunc main(console: Console) {\n  let counter = Counter(value: 4)\n  console.print(\"${move counter.take(console)}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "handler",
+    "input": {
+      "source": "// execute: outer|inner|mapped 9|9\n// covers: LANG-11-09\nimport fortis.host { Console }\nerror Denied { code: \"method.denied\"\n}\naspect guarded(label: StringView) {\n  needs console: Console\n  before { console.print(label) }\n  on failure(f: Failure) Int {\n    console.print(\"mapped ${self.value}\")\n    report f\n    return self.value\n  }\n}\nclass Counter {\n  value: Int\n  @guarded(\"outer\")\n  @guarded(\"inner\")\n  try func work(self, console: Console) Int { fail Denied() }\n}\nrecovers func main(console: Console) {\n  let counter = Counter(value: 9)\n  let result = counter.work(console) or recover -1\n  console.print(\"${result}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic",
+    "input": {
+      "source": "// execute: before|12|12\n// covers: LANG-11-09\nimport fortis.host { Console }\naspect logged[R]() {\n  needs console: Console\n  before { console.print(\"before\") }\n  after(result: R) { console.print(\"${result}\") }\n}\nclass Box[T] {\n  value: T\n  @logged\n  func read(self, console: Console) Int => 12\n}\nfunc main(console: Console) {\n  let box = Box(value: 1)\n  console.print(\"${box.read(console)}\")\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "needs_missing",
+    "input": {
+      "source": "// reject: E-TYP-150 (at the marked line)\n// covers: LANG-11-09\n// 11.8: the target has exactly one parameter of the type a `needs` names; here it has none.\nimport fortis.host { Clock }\nexport aspect timed() {\n  needs clock: Clock\n  metadata\n}\nclass Target {\n@timed   // reject: E-TYP-150 \u2014 timed needs clock: Clock\nexport func work(n: Int) Int => n\n\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "needs_two",
+    "input": {
+      "source": "// reject: E-TYP-150 (at the marked line)\n// covers: LANG-11-09\n// 11.8: the target has exactly one parameter of the type a `needs` names; here it has two.\nimport fortis.host { Clock }\nexport aspect timed() {\n  needs clock: Clock\n  metadata\n}\nclass Target {\n@timed   // reject: E-TYP-150 \u2014 two Clock parameters: clock and other\nexport func work(clock: Clock, other: Clock) Int => 1\n\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "needs_contract",
+    "input": {
+      "source": "// reject: E-TYP-150 (at the marked line)\n// covers: LANG-11-09\nimport fortis.http.server { PublicApi, get }\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n}\nclass Target {\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404 })   // reject: E-TYP-150 \u2014 http needs PublicApi on its target\nexport async try func getItem(id: Int) Lookup {\n  return Missing\n}\n\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "bad_arg",
+    "input": {
+      "source": "// reject: E-TYP-150 (at the marked line)\n// covers: LANG-11-09\nimport fortis.http.server { PublicApi, get }\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n}\nclass Target {\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404 }, colour: 1)   // reject: E-TYP-150 \u2014 http has no parameter `colour`\nexport PublicApi async try func getItem(id: Int) Lookup {\n  return Missing\n}\n\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "hook_pure_nondet",
+    "input": {
+      "source": "// reject: E-EFF-001 (at the marked line)\n// covers: LANG-11-09\n// The hooks' effects join the function's summary: a nondeterministic before hook breaks the target's `pure` claim.\nimport fortis.host { Clock }\nexport aspect stamped() {\n  needs clock: Clock\n  before {\n    discard clock.now()                    // reject: E-EFF-001 \u2014 nondet under pure\n  }\n}\nclass Target {\n@stamped()\npure func work(clock: Clock, n: Int) Int => n\n\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "after_linear_fail",
+    "input": {
+      "source": "// reject: E-OBL-008 (at the marked line)\n// covers: LANG-11-09\n// An `after` hook may fail only when the result is not linear: a failing after would leave it with no consumer (11.8).\nexport class Tx {\n  witness: Must\n  export func commit(owned self) {\n    let Tx(witness: w) = move self\n    Must.discharge(move w)\n  }\n}\nexport error Late {\n  code: \"demo.late\"\n}\nexport aspect checked() {\n  after(result: Tx) {\n    fail Late()                            // reject: E-OBL-008 \u2014 the result type Tx is linear\n  }\n}\nclass Target {\n@checked()\ntry func begin() Tx => Tx(witness: Must.create())\n\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-008"
+      ]
+    }
+  },
+  {
+    "name": "handler_drops",
+    "input": {
+      "source": "// reject: E-OBL-001 (at the marked line)\n// covers: LANG-11-09\n// The failure handler owns the failure's obligation: it must consume it (fail move f, report) before returning (11.8).\nexport aspect swallow() {\n  on failure(f: Failure) Int {           // reject: E-OBL-001 \u2014 f is owed here and dropped at the return\n    return 0\n  }\n}\ntry func half(n: Int) Int => n\nclass Target {\n@swallow()\ntry func work(n: Int) Int => half(n) or fail\n\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "owned_interpolation_move",
+    "input": {
+      "source": "aspect hook() { before { discard \"${move self.take()}\" } }\nclass Counter {\n @hook\n func work(owned self) {}\n func take(owned self) Int => 1\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  }
+]

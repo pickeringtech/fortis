@@ -1,0 +1,28 @@
+// execute: end
+// execute-trace: launch hold#1|cancel hold#1|suspend main|cancelled hold#1|complete hold#1|resume main|join hold#1|loans-end
+// reports: task-lifecycle:function=hold|runtime-failure:code=probe.bad,reported_by=abandoned|log:message=k
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-07-07
+// D-1603: a launched call abandoned before it starts: its owned arguments go through the owned-result consumer, in
+// reverse parameter order, so the failure it owns is reported as abandoned and the resource's cleanup runs.
+import fortis.host { Console }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int { fail Bad() }
+class Res {
+  export label: String
+  cleanup(editable self) { log.info(self.label) }
+}
+async func hold(k: owned Res, r: owned Outcome[Int]) Outcome[Int] {
+  log.info("polled unexpectedly")
+  discard move k
+  return move r
+}
+async func main(console: Console) {
+  scope tasks {
+    let t = tasks.launch(hold(Res(label: "k"), failer()))
+    move t.abandon()
+  }
+  console.print("end")
+}

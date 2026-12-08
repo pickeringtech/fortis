@@ -36,7 +36,7 @@ class Mutants(unittest.TestCase):
     def test_a_module_that_does_not_parse_has_no_mutants_and_the_run_reports_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, 'bad.ft')
-            with open(path, 'w') as f:
+            with open(path, 'w', encoding='utf-8', newline='') as f:
                 f.write('func f( {\n')
             calls = []
 
@@ -51,7 +51,7 @@ class Mutants(unittest.TestCase):
         import io
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, 'one.ft')
-            with open(path, 'w') as f:
+            with open(path, 'w', encoding='utf-8', newline='') as f:
                 f.write('pure func one() Int => 1\n\ntest "one" { expect one() == 1 }\n')
             limits = []
 
@@ -64,8 +64,8 @@ class Mutants(unittest.TestCase):
             recs = [json.loads(line) for line in out.getvalue().splitlines()]
             self.assertEqual([r['status'] for r in recs[:-1]], ['timeout'])
             self.assertEqual((recs[-1]['timeout'], recs[-1]['score']), (1, '100.0'))
-            # three times the unmutated run, plus two seconds
-            self.assertEqual(limits, [None, 3.5])
+            # a backstop: twenty times the unmutated run, plus two minutes (D-1069)
+            self.assertEqual(limits, [None, 130.0])
 
     def test_a_mutants_allowance_has_its_own_variable_and_the_unmutated_run_counts(self):
         # X-874: the allowance never travels in FORTIS_TEST_STEPS, so the regions' ceilings stay the case limit
@@ -93,8 +93,8 @@ class Mutants(unittest.TestCase):
             pkg = os.path.join(tmp, 'demo')
             for rel in ('src/a.ft', 'src/sub/b.ft', 'tests/t.ft'):
                 os.makedirs(os.path.dirname(os.path.join(pkg, rel)), exist_ok=True)
-                open(os.path.join(pkg, rel), 'w').close()
-            open(os.path.join(pkg, 'project.yaml'), 'w').close()
+                open(os.path.join(pkg, rel), 'w', encoding='utf-8', newline='').close()
+            open(os.path.join(pkg, 'project.yaml'), 'w', encoding='utf-8', newline='').close()
             _, inside, files = M.layout(pkg)
             self.assertEqual((inside, [f[0] for f in files]), ('demo', ['src/a.ft', 'src/sub/b.ft']))
             self.assertEqual(M.layout(os.path.join(pkg, 'tests', 't.ft'))[1:], ('demo/tests/t.ft', []))
@@ -135,6 +135,8 @@ def check(self, inp, want):
     elif kind == 'steps':
         taken = M.steps_taken(inp['stderr'])
         self.assertEqual((taken, M.mutant_steps(taken)), (want['taken'], want['allowance']))
+    elif kind == 'deadline':
+        self.assertEqual(M.mutant_millis(inp['base_millis']), want['millis'])
     elif kind == 'refused':
         self.assertEqual(inp['option'] in M.REFUSED or inp['option'] == '--no-check', want['refused'])
     else:

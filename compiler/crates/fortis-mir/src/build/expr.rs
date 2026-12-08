@@ -12,6 +12,30 @@ use super::fb::{Fb, LambdaCtx};
 use super::{err, line_of, tok_line, BResult, BuildError, Builder};
 use crate::model::*;
 
+/// The capacity a type writes (6.7): `N` of `Array[T, N]` or `FixedList[T, N]`, and the third argument of
+/// `FixedMap[K, V, N]`. `Array[T].filled(v)` writes none and takes its size from the expected type.
+fn written_capacity(t: &Type) -> Option<i128> {
+    match strip(t) {
+        Type::Named(tn) => tn.args.get(if tn.name == "FixedMap" { 2 } else { 1 }).map(|a| fortis_types::literals::parse_int(a.show().trim_start_matches('#'))),
+        _ => None,
+    }
+}
+
+/// Whether the method call `e`, built on the receiver place `local`, takes that receiver (`owned self`): the
+/// receiver is then moved into the method, which destroys it (7.9). A read or editable receiver stays in place.
+fn receiver_moved(e: &Expr, local: LocalId) -> bool {
+    match &e.kind {
+        ExprKind::Call { args, .. } => args.iter().any(|a| matches!(&a.value.kind, ExprKind::Place(p, Use::Move) if p.local == local)),
+        ExprKind::Block(b) => b.stmts.iter().any(|s| match &s.kind {
+            StmtKind::Give(x) | StmtKind::Expr(x) | StmtKind::Discard(x) => receiver_moved(x, local),
+            StmtKind::Let { init, .. } => receiver_moved(init, local),
+            _ => false,
+        }),
+        ExprKind::OrFail(x) | ExprKind::Present(x) | ExprKind::Temp { value: x, .. } => receiver_moved(x, local),
+        _ => false,
+    }
+}
+
 fn bx(e: Expr) -> Box<Expr> {
     Box::new(e)
 }
@@ -200,8 +224,50 @@ fn context_transfers(b: &mut Block, ty: &Type, recover: bool) {
 }
 
 impl<'t, 'a> Builder<'t, 'a> {
+    /// Construct opaque markup in the kit's lexical scope, without granting that scope to any
+    /// user expression. Names contain `#`, which source identifiers cannot spell. These are
+    /// ordinary private functions, so C1.class needs no exception or forgeable expression flag.
+    fn html_construct(&self, content: Expr, ty: Type, line: u32) -> Expr {
+        let name = format!("fortis.web.ssr::#html:{}:{}", self.ir_module, ty.show());
+        self.html_constructors.borrow_mut().insert(name.clone(), ty.clone());
+        Expr::new(ExprKind::Call {
+            callee: Callee::Func(name),
+            args: vec![Arg { param: "content".into(), mode: Mode::Owned, value: content }],
+        }, ty, line)
+    }
+
+    pub(super) fn finish_html_constructors(&mut self) {
+        for (name, ty) in self.html_constructors.take() {
+            let label = name.strip_prefix("fortis.web.ssr::").unwrap();
+            let mut fb = Fb::new(label, "fortis.web.ssr", ty.clone(), false);
+            let local = fb.add_local("content", string(), false, LocalKind::Param);
+            fb.params.push(Param { local, name: "content".into(), mode: Mode::Owned, default: None });
+            let content = Expr::new(ExprKind::Place(Place::local(local), Use::Move), string(), 0);
+            let value = Expr::new(ExprKind::Construct { ty: "Html".into(), fields: vec![("content".into(), content)] }, ty, 0);
+            let body = Block { stmts: vec![Stmt::new(0, StmtKind::Return(Some(value)))], ..Block::default() };
+            let effects = Effects { effects: vec![("alloc".into(), "proved".into())], ..Effects::default() };
+            self.prog.functions.push(fb.finish(0, Some(body), vec!["pure".into()], effects, None, None));
+        }
+    }
+
     /// A value where `want` is expected: `T` into `T?` is wrapped explicitly.
     pub fn coerce(&self, mut e: Expr, want: &Type) -> Expr {
+        // Only a checked literal conversion may construct the kit's opaque LocalPath (Platform 4.1).
+        let mut target = strip(want);
+        while let Type::Optional(inner) = target { target = strip(inner); }
+        if matches!(&e.kind, ExprKind::Const(Const::Str(_))) {
+            if let Some(d) = self.ty.decl_of(target).filter(|d| d.module == "fortis.http.server" && d.name == "LocalPath") {
+                let line = e.line;
+                e.ty = string();
+                e = Expr::new(ExprKind::Construct { ty: self.tname(&d.name, &d.type_identity()), fields: vec![("value".into(), e)] }, target.clone(), line);
+            }
+        }
+        if fortis_types::html::widens(&e.ty, want) {
+            let line = e.line;
+            let field = Expr::new(ExprKind::Field(Box::new(e), "content".into()), string(), line);
+            let content = Expr::new(ExprKind::Interpolate(vec![Part::Show(field)]), string(), line);
+            return self.html_construct(content, want.clone(), line);
+        }
         context_literals(&mut e, want);
         if matches!(strip(want), Type::Fn { dynamic: true, .. })
             && matches!(strip(&e.ty), Type::Fn { dynamic: false, .. }) {
@@ -430,7 +496,12 @@ impl<'t, 'a> Builder<'t, 'a> {
         let owning_closure = matches!(&e.kind, ExprKind::Closure { captures, .. } if captures.iter().any(|c| {
             matches!(c.kind, ExprKind::Place(_, Use::Move | Use::Copy)) && (self.ty.dc.has_drop(&c.ty) || may_own_opaque(&c.ty))
         })) && !matches!(&e.ty, Type::Fn { modifiers, .. } if modifiers.iter().any(|m| m == "async"));
-        if !(create || owning_closure) || !(self.ty.dc.has_drop(&e.ty) || recovery_drop || opaque) {
+        // a running server stops when it is destroyed (Platform 2.3), which its type does not say: one no binding
+        // holds is the statement's own, so the backend stops it at the statement's end (R13; D-1028)
+        // (`start` is a `try` call, so the value is usually an `or fail`'s)
+        let running = matches!(e.kind, ExprKind::Call { .. } | ExprKind::OrFail(..))
+            && matches!(strip(&e.ty), Type::Named(n) if n.package.is_empty() && n.name == "RunningServer");
+        if !(create || owning_closure || running) || !(self.ty.dc.has_drop(&e.ty) || recovery_drop || opaque || running) {
             return e;
         }
         if matches!(e.kind, ExprKind::Place(..)) && matches!(strip(&e.ty), Type::Named(n) if n.package.is_empty() && matches!(n.name.as_str(), "Future" | "Task")) {
@@ -559,6 +630,9 @@ impl<'t, 'a> Builder<'t, 'a> {
     }
 
     fn expr_produce(&mut self, n: N<'a>) -> BResult<Expr> {
+        if let Some(p) = n.node.html_expansion.get() {
+            return self.expr_produce(N::new(&p.root, &p.toks));
+        }
         let line = line_of(n);
         let kids = n.kids();
         let ty = self.node_ty(n);
@@ -569,7 +643,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         if arith_root && !self.ty.implied_regions.is_empty() {
             let ops = fortis_types::typer::expr::region_operators(C::N(n));
             if ops.iter().next().map_or(false, |first| self.ty.implied_regions.contains(first)) {
-                let r = self.region(C::N(n), line)?;
+                let r = self.region_sited(C::N(n), line, true)?;
                 return Ok(Expr::new(ExprKind::OrFail(bx(r)), ty, line));
             }
         }
@@ -595,7 +669,10 @@ impl<'t, 'a> Builder<'t, 'a> {
                 };
                 let a = side(self, kids[0])?;
                 let b = side(self, kids[2])?;
-                let b = self.coerce_arg(b, &ty, Mode::Read);
+                // a consuming position owns the result, so a fallback that becomes `dynamic I` is boxed like the
+                // present value, not lent as a trait-object loan (DQ2, X-894)
+                let owned_dynamic = consuming && matches!(strip(&ty), Type::Dynamic(_)) && matches!(strip(&a.ty), Type::Optional(i) if matches!(&**i, Type::Dynamic(_)));
+                let b = if owned_dynamic { self.coerce(b, &ty) } else { self.coerce_arg(b, &ty, Mode::Read) };
                 Ok(Expr::new(ExprKind::Coalesce(bx(a), bx(b)), ty, line))
             }
             "orExpr" | "andExpr" => {
@@ -784,7 +861,7 @@ impl<'t, 'a> Builder<'t, 'a> {
             let ident = kids.iter().filter_map(|k| k.tok()).find(|t| t.kind == Kind::Lower).unwrap().text.clone();
             self.fb().push_scope();
             let bind = self.fb().declare(&ident, named("Failure"), false, LocalKind::Binding);
-            let handler = self.block(n.find("block").unwrap());
+            let handler = self.block(n.child_node("block").unwrap());   // not a lambda's block in the left operand (D-941)
             self.fb().pop_scope();
             let handler = handler?;
             return Ok(Expr::new(ExprKind::Catch { value: bx(v), bind, handler }, ty, line));
@@ -792,13 +869,45 @@ impl<'t, 'a> Builder<'t, 'a> {
         err(line, "outcome expression")
     }
 
-    /// A checked region (6.4, X-345) as an `Outcome[Int]` value. Its operands and operators are taken in evaluation
+    /// A checked region (6.4, X-345) as an outcome of its result type. Its operands and operators are taken in evaluation
     /// order, each value into a temporary; a checked operator calls the checked intrinsic (`Int.add`, …, `-x` as
     /// `Int.sub(0, x)`) and matches the outcome: a failure is the region's value, a success continues with the rest.
     pub(super) fn region(&mut self, c: C<'a>, line: u32) -> BResult<Expr> {
+        self.region_sited(c, line, false)
+    }
+
+    /// A checked region; `implied` when it is a test body's region with an implied `or fail` (14): an operator that
+    /// fails then fails the test at once, recording its own line and column in the evidence, as the implied `or fail`
+    /// of a call records the call's (LANG-14-03; D-1673).
+    pub(super) fn region_sited(&mut self, c: C<'a>, line: u32, implied: bool) -> BResult<Expr> {
         let mut steps: Vec<RegionStep> = Vec::new();
         let last = self.region_steps(c, &mut steps)?;
-        let out_ty = named_args("Outcome", vec![int()]);
+        Ok(self.region_of_steps(steps, last, line, implied))
+    }
+
+    /// The checked region of a test body's compound assignment `x op= e` (14, 6.4; D-1665): `x` is read, then `e` is
+    /// evaluated, then the checked operation runs, as in the expanded `x = x op e`; the result is the region with its
+    /// implied `or fail`, the value to store into `x`.
+    pub(super) fn compound_region(&mut self, place: Place, pty: &Type, value: Expr, op: &Token, line: u32) -> Expr {
+        let ty = if core_name(pty) == Some("Decimal") { named("Decimal") } else { int() };
+        let temp = |b: &mut Self, ty: &Type| b.fb().add_local("arith", ty.clone(), false, LocalKind::Let);
+        let old = Expr::new(ExprKind::Place(place, Use::Read), pty.clone(), line);
+        let old = self.coerce(old, &ty);
+        let value = self.coerce(value, &ty);
+        let (lo, lv, lr) = (temp(self, &ty), temp(self, &ty), temp(self, &ty));
+        let f = self.fb().add_local("failure", named("Failure"), false, LocalKind::Binding);
+        let read = |l: LocalId| Expr::new(ExprKind::Place(Place::local(l), Use::Read), ty.clone(), line);
+        let name = if core_name(&ty) == Some("Decimal") { checked_intrinsic(&op.text[..1]).replace("Int.", "Decimal.") } else { checked_intrinsic(&op.text[..1]).into() };
+        let steps = vec![RegionStep::Value(lo, old), RegionStep::Value(lv, value), RegionStep::Checked(lr, f, name, read(lo), read(lv), tok_line(op), (op.line as u32, op.col as u32))];
+        let region = self.region_of_steps(steps, read(lr), line, true);
+        Expr::new(ExprKind::OrFail(bx(region)), ty, line)
+    }
+
+    /// A region's steps folded into one outcome expression: each value into its temporary, each checked operation
+    /// matched, its failure the region's value; `implied` as for `region_sited`.
+    fn region_of_steps(&mut self, steps: Vec<RegionStep>, last: Expr, line: u32, implied: bool) -> Expr {
+        let value_ty = last.ty.clone();
+        let out_ty = named_args("Outcome", vec![last.ty.clone()]);
         let mut cur = Expr::new(ExprKind::Success(bx(last)), out_ty.clone(), line);
         for step in steps.into_iter().rev() {
             match step {
@@ -807,15 +916,21 @@ impl<'t, 'a> Builder<'t, 'a> {
                     let stmts = vec![Stmt { source: vec![], line: ln, temps: vec![], kind: StmtKind::Let { local: l, init: e } }, Stmt { source: vec![], line: ln, temps: vec![], kind: StmtKind::Give(cur) }];
                     cur = Expr::new(ExprKind::Block(Block { stmts, locals: vec![l], line: ln, defers: vec![] }), out_ty.clone(), ln);
                 }
-                RegionStep::Checked(l, f, name, a, b, ln) => {
+                RegionStep::Checked(l, f, name, a, b, ln, site) => {
                     let (pa, pb) = if name == "Int.shiftLeft" || name == "Int.shiftRight" { ("a", "bits") } else { ("a", "b") };
+                    let call_ty = named_args("Outcome", vec![if core_name(&a.ty) == Some("Decimal") { named("Decimal") } else { int() }]);
                     let args = vec![Arg { param: pa.into(), mode: Mode::Read, value: a }, Arg { param: pb.into(), mode: Mode::Read, value: b }];
-                    let call = Expr::new(ExprKind::Call { callee: Callee::Intrinsic(name), args }, out_ty.clone(), ln);
-                    let failed = Expr::new(
+                    let call = Expr::new(ExprKind::Call { callee: Callee::Intrinsic(name), args }, call_ty, ln);
+                    let mut failed = Expr::new(
                         ExprKind::Call { callee: Callee::Intrinsic("Outcome.failure".into()), args: vec![Arg { param: "f".into(), mode: Mode::Owned, value: Expr::new(ExprKind::Place(Place::local(f), Use::Move), named("Failure"), ln) }] },
                         out_ty.clone(),
                         ln,
                     );
+                    if implied {
+                        // the failure leaves here, at this operator's site; the success wrapper only types the arm
+                        let leave = Expr { test_fail_site: Some(site), ..Expr::new(ExprKind::OrFail(bx(failed)), value_ty.clone(), ln) };
+                        failed = Expr::new(ExprKind::Success(bx(leave)), out_ty.clone(), ln);
+                    }
                     let arms = vec![
                         Arm { coverage_site: None, pattern: Pattern::Success(Box::new(Pattern::Bind(l))), guard: None, locals: vec![l], body: ArmBody::Expr(cur) },
                         Arm { coverage_site: None, pattern: Pattern::Failure(Box::new(Pattern::Bind(f))), guard: None, locals: vec![f], body: ArmBody::Expr(failed) },
@@ -824,7 +939,7 @@ impl<'t, 'a> Builder<'t, 'a> {
                 }
             }
         }
-        Ok(cur)
+        cur
     }
 
     /// The steps of a checked region, in evaluation order; returns the expression reading the region's value.
@@ -835,7 +950,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         };
         let kids = n.kids();
         let line = line_of(n);
-        let temp = |b: &mut Self| b.fb().add_local("arith", int(), false, LocalKind::Let);
+        let temp = |b: &mut Self, ty: &Type| b.fb().add_local("arith", ty.clone(), false, LocalKind::Let);
         match n.name() {
             "additiveExpr" | "multiplicativeExpr" | "shiftExpr" if kids.len() > 1 => {
                 let mut v = self.region_steps(kids[0], steps)?;
@@ -843,15 +958,16 @@ impl<'t, 'a> Builder<'t, 'a> {
                 while i < kids.len() {
                     let op = kids[i].tok().unwrap().clone();
                     let r = self.region_steps(kids[i + 1], steps)?;
-                    let l = temp(self);
+                    let ty = if core_name(&v.ty) == Some("Decimal") { named("Decimal") } else { int() };
+                    let l = temp(self, &ty);
                     if self.ty.checked_ops.contains(&(op.line, op.col)) {
                         let f = self.fb().add_local("failure", named("Failure"), false, LocalKind::Binding);
-                        steps.push(RegionStep::Checked(l, f, checked_intrinsic(&op.text).into(), v, r, tok_line(&op)));
+                        steps.push(RegionStep::Checked(l, f, if core_name(&ty) == Some("Decimal") { checked_intrinsic(&op.text).replace("Int.", "Decimal.") } else { checked_intrinsic(&op.text).into() }, v, r, tok_line(&op), (op.line as u32, op.col as u32)));
                     } else {
                         let bop = BinOp::from_symbol(&op.text).ok_or_else(|| BuildError { line, message: format!("operator {}", op.text) })?;
-                        steps.push(RegionStep::Value(l, Expr::new(ExprKind::Binary(bop, bx(v), bx(r)), int(), tok_line(&op))));
+                        steps.push(RegionStep::Value(l, Expr::new(ExprKind::Binary(bop, bx(v), bx(r)), ty.clone(), tok_line(&op))));
                     }
-                    v = Expr::new(ExprKind::Place(Place::local(l), Use::Read), int(), tok_line(&op));
+                    v = Expr::new(ExprKind::Place(Place::local(l), Use::Read), ty.clone(), tok_line(&op));
                     i += 2;
                 }
                 Ok(v)
@@ -859,15 +975,16 @@ impl<'t, 'a> Builder<'t, 'a> {
             "unaryExpr" if kids.len() == 2 && kids[0].tok().map_or(false, |t| t.text == "-") => {
                 let op = kids[0].tok().unwrap().clone();
                 let x = self.region_steps(kids[1], steps)?;
-                let l = temp(self);
+                let ty = if core_name(&x.ty) == Some("Decimal") { named("Decimal") } else { int() };
+                let l = temp(self, &ty);
                 if self.ty.checked_ops.contains(&(op.line, op.col)) {
                     let f = self.fb().add_local("failure", named("Failure"), false, LocalKind::Binding);
                     let zero = Expr::new(ExprKind::Const(Const::Int(0)), int(), tok_line(&op));
-                    steps.push(RegionStep::Checked(l, f, "Int.sub".into(), zero, x, tok_line(&op)));
+                    steps.push(RegionStep::Checked(l, f, "Int.sub".into(), zero, x, tok_line(&op), (op.line as u32, op.col as u32)));
                 } else {
-                    steps.push(RegionStep::Value(l, Expr::new(ExprKind::Unary(UnOp::Neg, bx(x)), int(), tok_line(&op))));
+                    steps.push(RegionStep::Value(l, Expr::new(ExprKind::Unary(UnOp::Neg, bx(x)), ty.clone(), tok_line(&op))));
                 }
-                Ok(Expr::new(ExprKind::Place(Place::local(l), Use::Read), int(), tok_line(&op)))
+                Ok(Expr::new(ExprKind::Place(Place::local(l), Use::Read), ty.clone(), tok_line(&op)))
             }
             "primaryExpr" if kids.len() == 3 && kids[0].tok().map_or(false, |t| t.text == "(") => self.region_steps(kids[1], steps),
             _ if kids.len() == 1 && kids[0].node().map_or(false, |k| matches!(n.name(), "expr" | "outcomeExpr" | "coalesceExpr" | "orExpr" | "andExpr" | "bitOrExpr" | "bitXorExpr" | "bitAndExpr" | "equalityExpr" | "relationalExpr" | "shiftExpr" | "additiveExpr" | "multiplicativeExpr" | "asExpr" | "unaryExpr" | "postfixExpr") && k.name() != "") => {
@@ -879,10 +996,11 @@ impl<'t, 'a> Builder<'t, 'a> {
                 if matches!(e.kind, ExprKind::Const(_)) {
                     return Ok(e);
                 }
-                let e = self.coerce(e, &int());
-                let l = temp(self);
+                let ty = if core_name(strip(&e.ty)) == Some("Decimal") { named("Decimal") } else { int() };
+                let e = self.coerce(e, &ty);
+                let l = temp(self, &ty);
                 steps.push(RegionStep::Value(l, e));
-                Ok(Expr::new(ExprKind::Place(Place::local(l), Use::Read), int(), line))
+                Ok(Expr::new(ExprKind::Place(Place::local(l), Use::Read), ty, line))
             }
         }
     }
@@ -952,6 +1070,19 @@ impl<'t, 'a> Builder<'t, 'a> {
             if let Some(p) = d.payload.get(member) {
                 return p.clone();
             }
+            // a newtype of a class has its representation's fields (D-1141)
+            if d.kind == "type" {
+                if let Some(repr) = d.alias.clone() {
+                    let mut m = BTreeMap::new();
+                    if let Type::Named(nt) = &s {
+                        for (p, a) in d.type_params.iter().zip(nt.args.iter()) {
+                            m.insert(p.clone(), a.clone());
+                        }
+                    }
+                    let repr = self.ty.subst(&repr, &m);
+                    return self.member_ty(&repr, member);
+                }
+            }
         }
         unknown("member")
     }
@@ -980,12 +1111,14 @@ impl<'t, 'a> Builder<'t, 'a> {
                 i += 2;
             } else if t.text == "[" {
                 let k: u32 = ts[i + 1].text.replace('_', "").parse().unwrap_or(0);
+                // K4 (D-1593): a tuple's element marked as a place (`copy t[0]`) is its `.0`, not an index
+                let tuple = matches!(value_ty(&ty), Type::Tuple(_));
                 ty = match value_ty(&ty) {
                     Type::Named(n) if !n.args.is_empty() => n.args[0].clone(),
                     Type::Tuple(ts2) => ts2.get(k as usize).cloned().unwrap_or_else(|| unknown("")),
                     _ => unknown("index"),
                 };
-                proj.push(Proj::Index(k));
+                proj.push(if tuple { Proj::Tuple(k) } else { Proj::Index(k) });
                 i += 3;
             } else {
                 i += 1;
@@ -1001,8 +1134,57 @@ impl<'t, 'a> Builder<'t, 'a> {
             let hint = self.node_ty(pl);
             return self.name_value(ts[0], line, Some(&hint));
         }
+        if self.resolve(&ts[0].text, line).is_none() && ts[0].text != "self" {
+            return self.const_place(pl, line);
+        }
         let (p, ty) = self.place_of(pl)?;
         Ok(Expr::new(ExprKind::Place(p, u), ty, line))
+    }
+
+    /// A place rooted in a module constant (`copy h.items`, `copy boxes.h`): each read of a constant is its own value
+    /// (`Global`), and the place's fields and elements are read from it (7.2, 9.3; X-1333).
+    fn const_place(&mut self, pl: N<'a>, line: u32) -> BResult<Expr> {
+        let ts = pl.tokens();
+        let (d, mut i) = if self.ty.aliases.contains_key(&ts[0].text) && ts.len() > 2 {
+            (self.ty.dc.table.get(&format!("{}.{}", ts[0].text, ts[2].text)).cloned(), 3)
+        } else {
+            (self.ty.dc.table.get(&ts[0].text).cloned(), 1)
+        };
+        let d = match d {
+            Some(d) if d.kind == "const" => d,
+            _ => return err(line, format!("`{}` is not a local", ts[0].text)),
+        };
+        let ty = self.const_use_ty(&d, None);
+        let mut cur = Expr::new(ExprKind::Global(self.qualified(&self.ir_mod(&d), d.name.rsplit('.').next().unwrap_or(&d.name))), ty, line);
+        while i < ts.len() {
+            let t = ts[i];
+            if t.text == "." && i + 1 < ts.len() {
+                let m = ts[i + 1];
+                let mty = self.member_ty(&cur.ty, &m.text);
+                cur = if m.kind == Kind::Int {
+                    Expr::new(ExprKind::TupleField(bx(cur), m.text.parse().unwrap_or(0)), mty, line)
+                } else {
+                    Expr::new(ExprKind::Field(bx(cur), m.text.clone()), mty, line)
+                };
+                i += 2;
+            } else if t.text == "[" && i + 1 < ts.len() {
+                let k: u32 = ts[i + 1].text.replace('_', "").parse().unwrap_or(0);
+                cur = match value_ty(&cur.ty) {
+                    Type::Tuple(items) => {
+                        let ety = items.get(k as usize).cloned().unwrap_or_else(|| unknown(""));
+                        Expr::new(ExprKind::TupleField(bx(cur), k), ety, line)
+                    }
+                    other => {
+                        let ety = match &other { Type::Named(n) if !n.args.is_empty() => n.args[0].clone(), _ => unknown("index") };
+                        Expr::new(ExprKind::Index(bx(cur), bx(Expr::new(ExprKind::Const(Const::Int(k as i128)), int(), line))), ety, line)
+                    }
+                };
+                i += 3;
+            } else {
+                i += 1;
+            }
+        }
+        Ok(cur)
     }
 
     /// The type of a constant at a use: the initialiser's type when the constant is unannotated (D-54.4), else the
@@ -1154,7 +1336,7 @@ impl<'t, 'a> Builder<'t, 'a> {
 
     /// `Type`, `Type.member`, `Type(args)`, `Type.member(args)`, `alias.Type...`, `Int<0..9>.validate(x)`.
     fn type_ref(&mut self, tr: N<'a>, member: Option<Token>, al: Option<N<'a>>, called: bool, ty: Type, line: u32) -> BResult<Expr> {
-        let t = self.ty.dc.type_of_ref(tr);
+        let t = self.ty.dc.receiver_type(tr);
         let mut d = self.ty.decl_of(&t);
         let rts = tr.direct_tokens();
         if rts.first().map(|tk| tk.kind) == Some(Kind::Lower) && rts.len() > 2 {
@@ -1186,7 +1368,8 @@ impl<'t, 'a> Builder<'t, 'a> {
             None => return err(line, format!("type `{tname}` has no declaration")),
         };
         if let Some(m) = &member {
-            if (m.text == "fromText" || m.text == "fromBytes") && called {
+            let json_decoder = m.text == "fromJson" && self.ty.applies_json(&d, "JsonDeserialised");
+            if (m.text == "fromText" || m.text == "fromBytes" || json_decoder) && called {
                 // `T.fromText(s)`: decoded by the referenced type, with its arguments and refinement (6.10)
                 let arg = al.and_then(|a| arg_nodes(a).into_iter().next()).and_then(|a| a.child_node("expr").or_else(|| a.child_node("constExpr")));
                 let v = match arg {
@@ -1239,7 +1422,20 @@ impl<'t, 'a> Builder<'t, 'a> {
                     return err(line, format!("type `{}` used as a value", d.name));
                 }
                 return match d.kind.as_str() {
-                    "class" => self.construct(&d, al, ty, line),
+                    "class" => {
+                        let value = self.construct(&d, al, ty, line)?;
+                        if d.name == "Html" && d.module == "fortis.web.ssr" && d.type_identity().is_empty()
+                            && tr.tokens().iter().all(|t| t.html_generated) {
+                            if let ExprKind::Construct { fields, .. } = value.kind {
+                                if fields.len() == 1 && fields[0].0 == "content" {
+                                    return Ok(self.html_construct(fields.into_iter().next().unwrap().1, value.ty, line));
+                                }
+                                return err(line, "generated Html constructor has unexpected fields");
+                            }
+                            return err(line, "generated Html constructor is not a direct construction");
+                        }
+                        Ok(value)
+                    },
                     "type" => {
                         let a = al.and_then(|a| arg_nodes(a).into_iter().next()).and_then(|a| a.child_node("expr").or_else(|| a.child_node("constExpr")));
                         let v = match a {
@@ -1249,6 +1445,12 @@ impl<'t, 'a> Builder<'t, 'a> {
                         Ok(Expr::new(ExprKind::Wrap { ty: self.tname(&d.name, &d.type_identity()), value: bx(v) }, ty, line))
                     }
                     "error" => {
+                        // Kit signature modules have no linked Fortis body module. Their declared errors still
+                        // need a type definition when ordinary generated code constructs one (data.BadRow).
+                        let error_name = self.tname(&d.name, &d.type_identity());
+                        if super::is_kit_module(&d.module) && !self.prog.types.iter().any(|t|t.name==error_name) {
+                            self.type_def(&d)?;
+                        }
                         let mut fields = Vec::new();
                         let payload: Vec<String> = d.payload.keys().cloned().collect();
                         let args = al.map(arg_nodes).unwrap_or_default();
@@ -1329,22 +1531,18 @@ impl<'t, 'a> Builder<'t, 'a> {
             let mut args = self.call_args(&sig, al, &subst, line)?;
             let callee = match self.member_function(&d, &m, &sig) {
                 Some(f) => Callee::Func(f),
+                None if d.module == "fortis.data" || d.module == "fortis.data.sqlite" || matches!(d.module.as_str(), "fortis.web.ssr" | "fortis.web.forms" | "fortis.security.sessions") || d.module == "fortis.http.server" && d.name == "LocalPath" => Callee::Intrinsic(format!("{}.{m}", d.name)),
                 None if super::is_kit_module(&d.module) => Callee::Intrinsic(format!("kit:{}:{}", d.module, d.name)),
                 None => Callee::Intrinsic(format!("{}.{m}", d.name)),
             };
-            if d.type_identity().is_empty() && d.name == "Array" && m == "filled" {
+            if d.type_identity().is_empty() && (d.name == "Array" && m == "filled" || matches!(d.name.as_str(), "FixedList" | "FixedMap") && m == "default") {
                 // the size of `Array[T, N].filled(v)` comes from the type (6.7)
-                let size = |t: &Type| match strip(t) {
-                    Type::Named(tn) => tn.args.get(1).map(|a| fortis_types::literals::parse_int(a.show().trim_start_matches('#'))),
-                    _ => None,
-                };
-                let n = size(&t).or_else(|| size(&ty));
+                let n = written_capacity(&t).or_else(|| written_capacity(&ty));
                 let n = n.ok_or_else(|| BuildError { line, message: "Array.filled without a size in its type".into() })?;
                 args.push(Arg { param: "#size".into(), mode: Mode::Read, value: Expr::new(ExprKind::Const(Const::Int(n)), int(), line) });
             }
-            let mut call = Expr::new(ExprKind::Call { callee, args }, ty, line);
-            if let Type::Named(n) = &t { call.owner_args = n.args.clone(); }
-            return Ok(call);
+            let owner_args = if let Type::Named(n) = &t { n.args.clone() } else { vec![] };
+            return self.ordered_call(callee, args, &sig.params, owner_args, ty, line);
         }
         if d.constants.get(&m).is_some() {
             return Ok(Expr::new(ExprKind::Global(self.qualified(&self.ir_mod(&d), &format!("{}.{m}", d.name))), ty, line));
@@ -1408,7 +1606,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         if params.len() != sig.params.len() {
             return Ok(fallback);
         }
-        if d.type_identity().is_empty() && d.name == "Array" && m == "filled" {
+        if d.type_identity().is_empty() && (d.name == "Array" && m == "filled" || matches!(d.name.as_str(), "FixedList" | "FixedMap") && m == "default") {
             if let Type::Named(tn) = strip(&ret) {
                 let subst = d.type_params.iter().cloned().zip(tn.args.iter().cloned()).collect();
                 params = params.iter().map(|t| self.ty.subst(t, &subst)).collect();
@@ -1437,16 +1635,17 @@ impl<'t, 'a> Builder<'t, 'a> {
         let function = if d.kind == "func" { self.free_function(d) } else { self.member_function(d, m, sig) };
         let callee = if let Some(f) = function {
             Callee::Func(f)
+        } else if d.module == "fortis.data" || d.module == "fortis.data.sqlite" || matches!(d.module.as_str(), "fortis.web.ssr" | "fortis.web.forms" | "fortis.security.sessions") || d.module == "fortis.http.server" && d.name == "LocalPath" {
+            Callee::Intrinsic(if d.kind == "func" { format!("fortis.data.{}", d.name) } else { intrinsic })
+        } else if d.module == "fortis.numeric.math" {
+            Callee::Intrinsic(intrinsic)
         } else if super::is_kit_module(&d.module) {
             Callee::Intrinsic(format!("kit:{}:{}", d.module, d.name))
         } else {
             Callee::Intrinsic(intrinsic)
         };
-        if d.type_identity().is_empty() && d.name == "Array" && m == "filled" {
-            let n = match strip(&ret) {
-                Type::Named(tn) => tn.args.get(1).map(|a| fortis_types::literals::parse_int(a.show().trim_start_matches('#'))),
-                _ => None,
-            }.ok_or_else(|| BuildError { line, message: "Array.filled function without a resolved size".into() })?;
+        if d.type_identity().is_empty() && (d.name == "Array" && m == "filled" || matches!(d.name.as_str(), "FixedList" | "FixedMap") && m == "default") {
+            let n = written_capacity(&ret).ok_or_else(|| BuildError { line, message: "Array.filled function without a resolved size".into() })?;
             args.push(Arg { param: "#size".into(), mode: Mode::Read, value: Expr::new(ExprKind::Const(Const::Int(n)), int(), line) });
         }
         let call_ty = if sig.has_mod("async") { named_args("Future", vec![ret.clone()]) } else { ret.clone() };
@@ -1455,7 +1654,12 @@ impl<'t, 'a> Builder<'t, 'a> {
         let call = if sig.has_mod("async") { Expr::new(ExprKind::Await(bx(call)), ret, line) } else { call };
         let body = Block { stmts: vec![Stmt::new(line, StmtKind::Return(Some(call)))], locals: vec![], line, defers: vec![] };
         let name = fb.name.clone();
-        let effects = self.effects_of(&format!("method {}.{}", d.name, m));
+        // the wrapper's summary is its callee's: a free function's under its own label, and the wrapper is `pure`
+        // only when that summary is (a generic async function bound to a value suspends and may do I/O; D-1555)
+        let effects = self.effects_of(&if d.kind == "func" { format!("function {}", d.name) } else { format!("method {}.{}", d.name, m) });
+        if ["io", "mutate", "nondet", "block", "suspend"].iter().any(|e| effects.has(e)) {
+            modifiers.retain(|x| x != "pure");
+        }
         self.prog.functions.push(fb.finish(line, Some(body), modifiers, effects, None, Some(ClosureDef { kind: "fn".into(), captures: vec![] })));
         Ok(Expr::new(ExprKind::Closure { func: name, captures: vec![] }, ty.clone(), line))
     }
@@ -1550,7 +1754,7 @@ impl<'t, 'a> Builder<'t, 'a> {
                 } else if let Some(ce) = self.class_default(d, f) {
                     // a field the spread source lacks takes its default (9.2)
                     let want = self.ty.subst(&d.fields.get(f).unwrap().0, &subst);
-                    let v = self.const_expr(ce)?;
+                    let v = self.in_home(ce, |b| b.const_expr(ce))?;
                     fields.push((f.clone(), self.coerce(v, &want)));
                 }
             }
@@ -1589,7 +1793,7 @@ impl<'t, 'a> Builder<'t, 'a> {
                 let ce = self.class_default(d, f);
                 let ft = self.ty.subst(&d.fields.get(f).unwrap().0, &subst);
                 let v = match ce {
-                    Some(ce) => self.const_expr(ce).map(|v| self.coerce(v, &ft)),
+                    Some(ce) => self.in_home(ce, |b| b.const_expr(ce)).map(|v| self.coerce(v, &ft)),
                     None if derived => self.type_default(&ft, line),
                     None => err(line, format!("{}: field `{f}` not given", d.name)),
                 };
@@ -1679,6 +1883,12 @@ impl<'t, 'a> Builder<'t, 'a> {
             }
             "Bytes" => konst(Const::Bytes(Vec::new())),
             "List" | "Map" | "Set" | "OrderedMap" => Ok(Expr::new(ExprKind::Call { callee: Callee::Intrinsic(format!("{name}.default")), args: vec![] }, ft.clone(), line)),
+            // empty, at the capacity the field's type names, as `FixedList.default()` takes it (6.7, X-1178; D-1653)
+            "FixedList" | "FixedMap" => {
+                let Some(n) = written_capacity(ft) else { return err(line, format!("a field of type {} has no capacity", ft.show())) };
+                let size = Arg { param: "#size".into(), mode: Mode::Read, value: Expr::new(ExprKind::Const(Const::Int(n)), int(), line) };
+                Ok(Expr::new(ExprKind::Call { callee: Callee::Intrinsic(format!("{name}.default")), args: vec![size] }, ft.clone(), line))
+            }
             _ => match self.ty.decl_of(ft) {
                 Some(cd) if cd.kind == "class" && cd.derives.iter().any(|(n, _)| n == "Default") => self.construct(&cd, None, ft.clone(), line),
                 _ => err(line, format!("a field of type {} has no default", ft.show())),
@@ -1765,11 +1975,87 @@ impl<'t, 'a> Builder<'t, 'a> {
             if let Some(ce) = defaults.iter().find(|(n, _)| n == pname).map(|(_, c)| *c) {
                 let want = self.ty.subst(pty, subst);
                 let mode = Self::param_mode(pmode);
-                let v = if mode == Mode::Owned { self.expr_moved(ce)? } else { self.const_expr(ce)? };
+                // the default names the declaring module's declarations, wherever the call is (D-859)
+                let v = self.in_home(ce, |b| if mode == Mode::Owned { b.expr_moved(ce) } else { b.const_expr(ce) })?;
                 out.push(Arg { param: pname.clone(), mode, value: self.coerce_arg(v, &want, mode) });
             }
         }
         Ok(out)
+    }
+
+    /// A call of `callee` with `args` as `call_args` gives them: in source order, each naming its parameter (a
+    /// receiver first, as `self` or as `params[0]`). A function binds them by name on the interpreter and the VM; an
+    /// intrinsic, and natively a function too, takes them in `params`' declaration order. So a call that names its
+    /// arguments in another order passes an intrinsic its arguments reordered; and where that order would change
+    /// the order in which arguments with an effect are evaluated, those are first bound, in source order, to locals
+    /// of a block whose value is the call (5.8; D-1122). A function's arguments keep their order, bound the same way
+    /// when they must be. An argument whose binding could be seen (an exclusive loan, a statement temporary, a read
+    /// argument of a call that makes a future, or one that is not trivial and whose destruction is observable or that
+    /// the result may borrow) is never moved into a local: such a call of a function is left as it was (a launched
+    /// call keeps source order itself, D-31), and of an intrinsic is refused.
+    pub(super) fn ordered_call(&mut self, callee: Callee, args: Vec<Arg>, params: &[(String, Type, String)], owner_args: Vec<Type>, ty: Type, line: u32) -> BResult<Expr> {
+        let intrinsic = matches!(callee, Callee::Intrinsic(_));
+        let index = |a: &Arg| -> usize {
+            if a.param == "self" {
+                0
+            } else {
+                params.iter().position(|p| p.0 == a.param).map_or(usize::MAX, |i| i + 1)
+            }
+        };
+        let call = |callee: Callee, args: Vec<Arg>| {
+            let mut c = Expr::new(ExprKind::Call { callee, args }, ty.clone(), line);
+            c.owner_args = owner_args.clone();
+            c
+        };
+        let order: Vec<usize> = args.iter().map(index).collect();
+        if order.windows(2).all(|w| w[0] <= w[1]) {
+            return Ok(call(callee, args));
+        }
+        let inert = |e: &Expr| matches!(e.kind, ExprKind::Const(_) | ExprKind::Place(_, Use::Read | Use::Alias | Use::Editable));
+        let effects: Vec<usize> = args.iter().filter(|a| !inert(&a.value)).map(index).collect();
+        let by_declaration = |args: Vec<Arg>| -> Vec<Arg> {
+            let mut keyed: Vec<(usize, Arg)> = args.into_iter().map(|a| (index(&a), a)).collect();
+            keyed.sort_by_key(|(k, _)| *k);
+            keyed.into_iter().map(|(_, a)| a).collect()
+        };
+        if effects.windows(2).all(|w| w[0] <= w[1]) {
+            return Ok(call(callee.clone(), if intrinsic { by_declaration(args) } else { args }));
+        }
+        // a future borrows its read arguments until it runs, after the block (a launch takes them itself, D-31)
+        let future = matches!(strip(&ty), Type::Named(n) if n.package.is_empty() && matches!(n.name.as_str(), "Future" | "Task"));
+        let lends = self.ty.holds_loan(&ty);
+        let unbindable = args.iter().any(|a| {
+            !inert(&a.value)
+                && (a.mode == Mode::Editable
+                    || matches!(a.value.kind, ExprKind::Temp { .. })
+                    || (a.mode == Mode::Read && future)
+                    || (a.mode == Mode::Read && !self.ty.dc.is_trivial(&a.value.ty) && (lends || self.ty.dc.has_drop(&a.value.ty))))
+        });
+        if unbindable {
+            if intrinsic {
+                return err(line, "named arguments out of their parameters' order, whose evaluation cannot keep source order here: bind them to locals first (D-1122)");
+            }
+            return Ok(call(callee, args));
+        }
+        let mut stmts = Vec::new();
+        let mut locals = Vec::new();
+        let mut bound = Vec::new();
+        for a in args {
+            if inert(&a.value) {
+                bound.push(a);
+                continue;
+            }
+            let (vt, vline) = (a.value.ty.clone(), a.value.line);
+            let n = self.fb().locals.len();
+            let local = self.fb().add_local(&format!("__arg{n}"), vt.clone(), false, LocalKind::Temp);
+            stmts.push(Stmt { source: vec![], line: vline, temps: vec![], kind: StmtKind::Let { local, init: a.value } });
+            locals.push(local);
+            let usage = if a.mode == Mode::Owned { Use::Move } else { Use::Read };
+            bound.push(Arg { param: a.param, mode: a.mode, value: Expr::new(ExprKind::Place(Place::local(local), usage), vt, vline) });
+        }
+        let bound = if intrinsic { by_declaration(bound) } else { bound };
+        stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Give(call(callee, bound)) });
+        Ok(Expr::new(ExprKind::Block(Block { stmts, locals, line, defers: vec![] }), ty.clone(), line))
     }
 
     fn sig_defaults(&self, sig: &Sig<'a>) -> Vec<(String, N<'a>)> {
@@ -1790,7 +2076,7 @@ impl<'t, 'a> Builder<'t, 'a> {
     /// implements it when that is not the declaration's own member (a mixin's). An `implement` block's methods are
     /// reached through its interface only, as both checkers require.
     fn find_method(&self, s: &Type, m: &str) -> Option<(DeclRef<'a>, Sig<'a>, Option<String>)> {
-        let d = self.ty.decl_of(s)?;
+        let d = self.ty.decl_of(s).or_else(|| self.shadowed_decl(s))?;
         if let Some(sig) = d.methods.get(m) {
             return Some((d.clone(), sig.clone(), None));
         }
@@ -1927,7 +2213,7 @@ impl<'t, 'a> Builder<'t, 'a> {
                         };
                         let mut all = vec![Arg { param: first, mode: Mode::Read, value: recv }];
                         all.extend(args);
-                        return Ok(Expr::new(ExprKind::Call { callee, args: all }, ty, line));
+                        return self.ordered_call(callee, all, &sig.params, vec![], ty, line);
                     }
                 }
             }
@@ -1988,6 +2274,10 @@ impl<'t, 'a> Builder<'t, 'a> {
                 if let Some(op @ (CodecOp::ToText | CodecOp::ToBytes)) = CodecOp::of(&m) {
                     return Ok(Expr::new(ExprKind::Codec { op, target: s.clone(), arg: bx(recv) }, ty, line));
                 }
+                // `v.toJson()`: the JSON format's method on a class that applies `JsonSerialised` (6.10; X-903)
+                if m == "toJson" && self.ty.decl_of(&s).map_or(false, |d| self.ty.applies_json(&d, "JsonSerialised")) {
+                    return Ok(Expr::new(ExprKind::Codec { op: CodecOp::ToJson, target: s.clone(), arg: bx(recv) }, ty, line));
+                }
                 return err(line, format!("no method `{m}` on {}", s.show()));
             }
         };
@@ -1998,6 +2288,18 @@ impl<'t, 'a> Builder<'t, 'a> {
             subst.entry(p).or_insert(a);
         }
         let mode = Self::recv_mode(&sig);
+        // a request's `Logger` (R11, MM-RID): `request.log.info(message, field: value, ...)` writes one record, the
+        // message then each named field under its own name, in source order, as a log statement does (Q8, X-889)
+        if d.name == "Logger" && d.module == super::http::KIT && matches!(m.as_str(), "info" | "warn" | "error") {
+            let mut all = vec![recv_arg(mode, recv, self)];
+            for (i, a) in al.map(arg_nodes).unwrap_or_default().into_iter().enumerate() {
+                if let Some(x) = a.child_node("expr") {
+                    let param = if i == 0 { "message".to_string() } else { a.direct_tokens()[0].text.clone() };
+                    all.push(Arg { param, mode: Mode::Read, value: self.expr(x)? });
+                }
+            }
+            return Ok(Expr::new(ExprKind::Call { callee: Callee::Intrinsic(format!("Logger.{m}")), args: all }, void(), line));
+        }
         let args = self.call_args(&sig, al, &subst, line)?;
         let callee = if let Some(f) = provided {
             Callee::Func(f)
@@ -2018,7 +2320,7 @@ impl<'t, 'a> Builder<'t, 'a> {
             all.push(recv_arg(mode, recv, self));
         }
         all.extend(args);
-        Ok(Expr::new(ExprKind::Call { callee, args: all }, ty, line))
+        self.ordered_call(callee, all, &sig.params, vec![], ty, line)
     }
 
     /// The interface a `where` bound of an enclosing function gives the type parameter `p`, among those declaring
@@ -2271,9 +2573,10 @@ impl<'t, 'a> Builder<'t, 'a> {
                             let args = self.call_args(&sig, pf0.find("argList"), &subst, line)?;
                             let callee = match self.free_function(&d) {
                                 Some(f) => Callee::Func(f),
+                                None if d.module == "fortis.data" && matches!(d.name.as_str(), "execute" | "query") => Callee::Intrinsic(format!("fortis.data.{}", d.name)),
                                 None => Callee::Intrinsic(d.name.clone()),
                             };
-                            Expr::new(ExprKind::Call { callee, args }, ty, line)
+                            self.ordered_call(callee, args, &sig.params, vec![], ty, line)?
                         } else {
                             // A qualified function expression binds the function, without invoking it (LR 8.1).
                             match self.free_function(&d) {
@@ -2299,9 +2602,10 @@ impl<'t, 'a> Builder<'t, 'a> {
                         let args = self.call_args(&sig, pf0.find("argList"), &subst, line)?;
                         let callee = match self.free_function(&d) {
                             Some(f) => Callee::Func(f),
+                                None if d.module == "fortis.data" && matches!(d.name.as_str(), "execute" | "query") => Callee::Intrinsic(format!("fortis.data.{}", d.name)),
                             None => Callee::Intrinsic(t0.text.clone()),
                         };
-                        cur = Expr::new(ExprKind::Call { callee, args }, ty, line);
+                        cur = self.ordered_call(callee, args, &sig.params, vec![], ty, line)?;
                         start = 1;
                     } else {
                         cur = self.expr(prim)?;
@@ -2351,11 +2655,34 @@ impl<'t, 'a> Builder<'t, 'a> {
         // Resolve the method's own result first, then inject exactly one optional layer.
         let result_ty = self.node_ty(mc.find("memberName").unwrap());
         let called = self.method_call(recv, &mn, mc.find("argList"), result_ty, line)?;
+        // a method that reads or edits its receiver leaves it where it is; one that takes it (`owned self`) moves it
+        let takes = receiver_moved(&called, local);
         let result = if matches!(strip(&called.ty), Type::Optional(_)) { called } else { Expr::new(ExprKind::Present(bx(called)), ty.clone(), line) };
         let arms = vec![
             Arm { coverage_site: None, pattern: Pattern::Present(Box::new(Pattern::Bind(local))), guard: None, locals: vec![local], body: ArmBody::Expr(result) },
             Arm { coverage_site: None, pattern: Pattern::Null, guard: None, locals: vec![], body: ArmBody::Expr(Expr::new(ExprKind::Const(Const::Null), ty.clone(), line)) },
         ];
+        // A fresh receiver (a call's result, `make()?.get(k)`) is a temporary of the statement: it is destroyed at
+        // the statement's end, not the arm's (7.9; D-2055). It is held in a statement temporary, and the match
+        // reads it through a loan, so the arm destroys nothing and a result that borrows from it (`alias V from
+        // self`) stays valid until the statement ends. A receiver the method takes is the method's to destroy.
+        // A receiver that is itself a loan (`xs.get(0)?.m()`) owns nothing, so the arm's binding destroys nothing.
+        let lent = cur.ty.is_loan() || matches!(strip(&cur.ty), Type::Optional(i) if i.is_loan());
+        let fresh = !lent && !matches!(cur.kind, ExprKind::Place(..)) && !self.fbs.is_empty() && !self.fb().stmt_temps.is_empty();
+        if fresh && !takes {
+            let cty = cur.ty.clone();
+            let (temp, held) = match cur.kind {
+                ExprKind::Temp { local: t, .. } => (t, cur),
+                _ => {
+                    let t = self.fb().stmt_temp(cty.clone());
+                    (t, Expr::new(ExprKind::Temp { local: t, value: bx(cur) }, cty.clone(), line))
+                }
+            };
+            let scrutinee = Expr::new(ExprKind::Place(Place::local(temp), Use::Read), cty, line);
+            let fill = Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Discard(held) };
+            let give = Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Give(Expr::new(ExprKind::Match { scrutinee: bx(scrutinee), arms }, ty.clone(), line)) };
+            return Ok(Expr::new(ExprKind::Block(Block { stmts: vec![fill, give], locals: vec![], line, defers: vec![] }), ty, line));
+        }
         Ok(Expr::new(ExprKind::Match { scrutinee: bx(cur), arms }, ty, line))
     }
 
@@ -2431,6 +2758,11 @@ impl<'t, 'a> Builder<'t, 'a> {
             // `copy v` of a local holding an optional loan is the owned value it lends, as the checker types it:
             // `T?`, or `T` where a null test narrowed `v` (7.5; D-341)
             if known(&ty) && matches!(strip(&e.ty), Type::Optional(i) if (u == Use::Copy && i.is_loan()) || !matches!(strip(&ty), Type::Optional(_))) {
+                return Ok(Expr { ty, ..e });
+            }
+            // K4 (D-1842): `copy v` of a local holding a loan is the owned value it lends, as the checker types it, so
+            // `let c = copy v` owns a copy (the correction for an `owned self` reached through a loan)
+            if u == Use::Copy && known(&ty) && e.ty.is_loan() && !ty.is_loan() {
                 return Ok(Expr { ty, ..e });
             }
             return Ok(e);
@@ -2532,7 +2864,8 @@ impl<'t, 'a> Builder<'t, 'a> {
         };
         // the lambda's own parts, not a nested lambda's (D-34)
         let cl = n.child_node("captureList");
-        let mut fb = Fb::new(&label, &self.ir_module, ret, modifiers.iter().any(|m| m == "try"));
+        // A hook is built in its aspect's module, which can differ from the target's.
+        let mut fb = Fb::new(&label, &self.fb().module, ret, modifiers.iter().any(|m| m == "try"));
         fb.lambda = Some(LambdaCtx { kind: kind.into(), explicit: cl.is_some() });
         // explicit captures are evaluated in the enclosing function
         let mut explicit: Vec<(String, CaptureMode, Expr)> = Vec::new();
@@ -2761,7 +3094,7 @@ impl<'t, 'a> Builder<'t, 'a> {
                 };
                 Const::Duration(n.checked_mul(mult).ok_or_else(|| BuildError { line, message: "duration literal out of range".into() })?)
             }
-            Kind::Str => return self.string_literal(tk, line),
+            Kind::Str => { let value = self.string_literal(tk, line)?; return Ok(self.coerce(value, &t(string()))); },
             Kind::Raw => Const::Str(tk.text[3..tk.text.len() - 3].to_string()),
             Kind::Bytes => Const::Bytes(unescape(&tk.text[2..tk.text.len() - 1]).into_bytes()),
             Kind::Kw => match tk.text.as_str() {
@@ -2781,7 +3114,7 @@ impl<'t, 'a> Builder<'t, 'a> {
             Const::Null => null_t(),
             _ => unknown("literal"),
         };
-        Ok(Expr::new(ExprKind::Const(c), t(dt), line))
+        Ok(self.coerce(Expr::new(ExprKind::Const(c), t(dt.clone()), line), &t(dt)))
     }
 
     fn string_literal(&mut self, tk: &'a Token, line: u32) -> BResult<Expr> {
@@ -2863,7 +3196,9 @@ fn unescape(s: &str) -> String {
 /// the temporary (the failure binding, the intrinsic, its operands, the line).
 enum RegionStep {
     Value(LocalId, Expr),
-    Checked(LocalId, LocalId, String, Expr, Expr, u32),
+    /// a checked operator: its result local, its failure local, the intrinsic, the operands, the line, and the
+    /// operator's (line, column), which a test body's implied `or fail` records when it fails (14; D-1673)
+    Checked(LocalId, LocalId, String, Expr, Expr, u32, (u32, u32)),
 }
 
 /// The checked intrinsic of an operator (6.4).
@@ -2910,3 +3245,19 @@ fn arg_nodes<'a>(al: N<'a>) -> Vec<N<'a>> {
 }
 
 fn pos_token(n: N<'_>) -> (u32, u32) { let t = n.first_token().unwrap(); (t.line as u32, t.col as u32) }
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+
+    #[test]
+    fn each_type_writes_its_capacity_in_its_own_position() {
+        let int = named("Int");
+        assert_eq!(written_capacity(&named_args("Array", vec![int.clone(), named("#2")])), Some(2));
+        // `Array[T].filled(v)` leaves the size to the expected type, never to its element type
+        assert_eq!(written_capacity(&named_args("Array", vec![named("T")])), None);
+        assert_eq!(written_capacity(&named_args("FixedList", vec![int.clone(), named("#0x3")])), Some(3));
+        assert_eq!(written_capacity(&named_args("FixedMap", vec![int.clone(), int.clone(), named("#4")])), Some(4));
+        assert_eq!(written_capacity(&named_args("FixedMap", vec![int.clone(), int])), None);
+    }
+}

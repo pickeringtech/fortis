@@ -1,0 +1,330 @@
+[
+ {
+  "name": "endpoint_function_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@get(\"/n/{id}\")\nexport PublicApi func n(id: Int<1..>) Int => id\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "endpoint_method_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Book {\n  n: Int\n  @get(\"/n\")\n  export PublicApi func count(self) Int => self.n\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "endpoint_method_checked",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Book {\n  n: Int\n  @get(\"/n/{id}\")\n  export PublicApi func count(self) Int => self.n\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-003"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_needs_public_api",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@get(\"/n\")\nexport func n() Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_auth_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Caller implements Identity {\n  export admin: Bool\n}\nexport enum Access implements Authorisation[Caller] {\n  Admin\n  export pure func grantedTo(self, who: Caller) Bool => who.admin\n}\n@get(\"/stats\", auth: Access.Admin)\nexport PublicApi func stats(who: Caller) Int => 1\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "endpoint_auth_without_who",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Caller implements Identity {\n  export admin: Bool\n}\nexport enum Access implements Authorisation[Caller] {\n  Admin\n  export pure func grantedTo(self, who: Caller) Bool => who.admin\n}\n@get(\"/stats\", auth: Access.Admin)\nexport PublicApi func stats() Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_who_without_auth",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Caller implements Identity {\n  export admin: Bool\n}\nexport enum Access implements Authorisation[Caller] {\n  Admin\n  export pure func grantedTo(self, who: Caller) Bool => who.admin\n}\n@get(\"/stats\")\nexport PublicApi func stats(who: Caller) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_auth_not_a_rule",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Caller implements Identity {\n  export admin: Bool\n}\nexport enum Access implements Authorisation[Caller] {\n  Admin\n  export pure func grantedTo(self, who: Caller) Bool => who.admin\n}\nexport enum Plain {\n  One\n}\n@get(\"/stats\", auth: Plain.One)\nexport PublicApi func stats(who: Caller) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_status_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@post(\"/n\", status: 201)\nexport PublicApi func n(q: Int) Int => q\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "endpoint_failures_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport error Gone {\n  code: \"demo.gone\"\n}\n@get(\"/n/{id}\", failures: { Gone: 410 })\nexport PublicApi try func n(id: Int) Int {\n  if id > 3 {\n    fail Gone()\n  }\n  return id\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "endpoint_failures_twice",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport error Gone {\n  code: \"demo.gone\"\n}\n@get(\"/n\", failures: { Gone: 410, Gone: 404 })\nexport PublicApi func n() Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_failures_status",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport error Gone {\n  code: \"demo.gone\"\n}\n@get(\"/n\", failures: { Gone: 302 })\nexport PublicApi func n() Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_body_not_encodable",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Opaque {\n  n: Int\n}\n@get(\"/n\")\nexport PublicApi func n() Opaque => Opaque(n: 1)\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_body_encodable",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Shown derive Encodable {\n  export n: Int\n}\n@get(\"/n\")\nexport PublicApi func n() Shown => Shown(n: 1)\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "endpoint_param_not_decodable",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@post(\"/n\")\nexport PublicApi func n(f: fn(Int) Int) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-002"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_path_float",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@get(\"/n/{x}\")\nexport PublicApi func n(x: Float) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-003"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_path_enum_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport enum Side {\n  Left\n  Right\n}\n@get(\"/n/{side}\")\nexport PublicApi func n(side: Side) Int => 1\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "endpoint_path_payload_enum",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport enum Shape {\n  Dot\n  Box(w: Int)\n}\n@get(\"/n/{shape}\")\nexport PublicApi func n(shape: Shape) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-003"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_path_newtype_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport type OrderId = Int<1..>\n@get(\"/n/{id}\")\nexport PublicApi func n(id: OrderId) Int => 1\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "endpoint_bad_template",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@get(\"n\")\nexport PublicApi func n() Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-003"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_context_in_template",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@get(\"/n/{request}\")\nexport PublicApi func n(request: RequestContext) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-004"
+   ]
+  }
+ },
+ {
+  "name": "endpoint_logger_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@post(\"/n\")\nexport PublicApi func n(request: RequestContext, q: Int) Int {\n  request.log.info(\"seen\")\n  return q\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "group_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@get(\"/a\")\nexport PublicApi func a() Int => 1\n@get(\"/b\")\nexport PublicApi func b() Int => 2\nconst routes: Routes = Routes.of(a, b)\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "group_conflict",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@get(\"/a/{n}\")\nexport PublicApi func a(n: Int) Int => 1\n@get(\"/a/{s}\")\nexport PublicApi func b(s: String) Int => 2\nconst routes: Routes = Routes.of(a, b)\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-001"
+   ]
+  }
+ },
+ {
+  "name": "group_methods_conflict",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Book {\n  n: Int\n  @get(\"/n\")\n  export PublicApi func one(self) Int => self.n\n  @get(\"/n\")\n  export PublicApi func two(self) Int => self.n\n}\nconst routes: Routes = Routes.of(Book.one, Book.two)\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-001"
+   ]
+  }
+ },
+ {
+  "name": "group_not_endpoint",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nfunc helper() Int => 1\nconst routes: Routes = Routes.of(helper)\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ]
+  }
+ },
+ {
+  "name": "group_nested_conflict",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@get(\"/a\")\nexport PublicApi func a() Int => 1\n@get(\"/a\")\nexport PublicApi func b() Int => 2\nconst inner: Routes = Routes.of(a)\nconst routes: Routes = Routes.of(inner, b)\n"
+  },
+  "expect": {
+   "codes": [
+    "E-HTTP-001"
+   ]
+  }
+ },
+ {
+  "name": "method_hook_aspect",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nimport fortis.host { Console }\nexport aspect noisy() {\n  needs console: Console\n  before {\n    console.print(\"x\")\n  }\n}\nexport class Box {\n  n: Int\n  @noisy\n  export func show(self, console: Console) Int => self.n\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "lenient_ok",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Note derive Codec {\n  export text: String\n}\n@post(\"/notes\", lenient: { note: true })\nexport PublicApi func add(note: Note) Int => 1\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "lenient_path_parameter",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\n@get(\"/n/{id}\", lenient: { id: true })\nexport PublicApi func n(id: Int) Int => id\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ]
+  }
+ },
+ {
+  "name": "lenient_unknown_parameter",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Note derive Codec {\n  export text: String\n}\n@post(\"/notes\", lenient: { other: true })\nexport PublicApi func add(note: Note) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ]
+  }
+ },
+ {
+  "name": "lenient_false",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, RequestContext, Routes, get, post }\nimport fortis.security { Authorisation, Identity }\nexport class Note derive Codec {\n  export text: String\n}\n@post(\"/notes\", lenient: { note: false })\nexport PublicApi func add(note: Note) Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ]
+  }
+ }
+]

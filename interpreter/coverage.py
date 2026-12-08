@@ -12,7 +12,7 @@ from lexer import Token
 from interpreter.values import Failure
 from interpreter.records import shown_path
 
-RULES = json.loads((Path(__file__).resolve().parents[1] / 'reference/coverage.json').read_text())
+RULES = json.loads((Path(__file__).resolve().parents[1] / 'reference/coverage.json').read_text(encoding='utf-8'))
 
 
 def below(hit, total, minimum):
@@ -83,7 +83,7 @@ def finish(report, options, as_json):
     for r in records:
         print(json.dumps(r, sort_keys=True) if as_json else render(r))
     if options.coverage_out:
-        Path(options.coverage_out).write_text(report.lcov(), encoding='utf-8')
+        Path(options.coverage_out).write_text(report.lcov(), encoding='utf-8', newline='')
     total = records[-1]['lines']
     return below(total['hit'], total['total'], options.coverage_min)
 
@@ -190,15 +190,27 @@ def attach(it):
             report.trial_keys.add(f'l:{entry[2]}:{entry[1]}')
         for event in before.get(id(node), ()): event(None)
 
-    for method in ('eval','run_statement','run_block','eval_left'):
+    # Each wrapper names its method's parameters: a call forwarded through `*args` goes through C on Python 3.12,
+    # which spends the interpreter's fixed C recursion budget at every evaluation step, so instrumented code once
+    # ran out of it some tens of activations deep, short of LR 10.8's 2,000 (X-1299)
+    def wrapped(method):
         original = getattr(it,method)
-        def wrap(node,*args,_original=original,_method=method,**kwargs):
-            reach(node)
-            value = _original(node,*args,**kwargs)
-            events = after_left if _method=='eval_left' else after_eval if _method=='eval' else {}
-            for event in events.get(id(node), ()): event(value)
-            return value
-        setattr(it,method,wrap)
+        events = after_left if method=='eval_left' else after_eval if method=='eval' else {}
+        if method=='run_block':
+            def wrap(node,env,scope=None):
+                reach(node)
+                value = original(node,env,scope)
+                for event in events.get(id(node), ()): event(value)
+                return value
+        else:
+            def wrap(node,env):
+                reach(node)
+                value = original(node,env)
+                for event in events.get(id(node), ()): event(value)
+                return value
+        return wrap
+    for method in ('eval','run_statement','run_block','eval_left'):
+        setattr(it,method,wrapped(method))
 
     def escaped(head, value):
         if isinstance(value,Failure) and id(head) in heads:
@@ -209,8 +221,8 @@ def attach(it):
                     report.trial_keys.add(f'f:{module}:{label}:{display}')
         return value
     original_call, original_future = it.call, it.run_future
-    def call(head,*args,**kwargs):
-        return escaped(head,original_call(head,*args,**kwargs))
+    def call(head,body,args,self_value,aspects=None):
+        return escaped(head,original_call(head,body,args,self_value,aspects))
     def future(fut):
         return escaped(fut.head,original_future(fut))
     it.call, it.run_future = call, future

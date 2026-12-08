@@ -1,0 +1,22 @@
+// execute: 7
+// requires: runtime
+// A failure in a later argument abandons the transaction temporary before another begin.
+import fortis.data { Db, Tx }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+error Stop { code: "test.stop"
+}
+try func stop() Int { fail Stop() }
+func consume(tx: owned Tx, n: Int) { move tx.rollback() }
+try func attempt(db: Db) Int {
+  consume(db.transaction() or fail, stop() or fail)
+  return 0
+}
+try recovers func main(files: FileSystem, console: Console) {
+  let database = Sqlite.open(files, "temp.db") or fail
+  let db = database.connect() or fail
+  let n = attempt(db) or recover 7
+  let tx = db.transaction() or fail
+  move tx.rollback()
+  console.print("${n}")
+}

@@ -1,0 +1,6 @@
+// reject: E-HTTP-003 (at the marked line)
+// covers: PLAT-04-09
+// Platform 4.1: a template parameter with no handler parameter of that name is an error at the aspect.
+import fortis.http.server { PublicApi, get }
+@get("/orders/{id}")   // reject: E-HTTP-003 — the handler has no parameter `id`
+export PublicApi func order(key: Int) Int => key

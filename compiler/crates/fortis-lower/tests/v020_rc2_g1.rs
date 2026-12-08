@@ -24,7 +24,7 @@ fn check(input: &Json, _expect: &Json) {
 fortis_testkit::case_tests!("runtime/v020_rc2_g1.json", check;
     display_core_types,
     display_through_bound,
-    derived_equality_record_field,
+    derived_equality_class_field,
     record_field_holding_a_cleanup_class,
     for_over_temporary_field,
     generic_result_fixed_by_expected_type
@@ -48,13 +48,14 @@ fn derives<'a>(code: &'a str, ty: &str) -> &'a str {
 }
 
 /// D-931: a class whose record or tuple field holds a class that cannot be compared does not derive `PartialEq`, so
-/// rustc is never asked for an equality of the lowered record (E0369); a record of comparable fields keeps it.
+/// rustc is never asked for an equality of the lowered record (E0369); a class deriving Equatable over a comparable
+/// class keeps it (a derivation over a record field is refused: 6.9, D-943).
 #[test]
 fn a_record_field_without_equality_leaves_its_class_without_one() {
     let code = lower(&row("record_field_holding_a_cleanup_class"));
     assert!(!derives(&code, &class_ty("Wrap")).contains("PartialEq"), "{}", derives(&code, &class_ty("Wrap")));
     assert!(!derives(&code, &class_ty("Twin")).contains("PartialEq"), "{}", derives(&code, &class_ty("Twin")));
-    let code = lower(&row("derived_equality_record_field"));
+    let code = lower(&row("derived_equality_class_field"));
     assert!(derives(&code, &class_ty("Point")).contains("PartialEq"), "{}", derives(&code, &class_ty("Point")));
 }
 

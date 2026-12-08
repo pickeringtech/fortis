@@ -1,0 +1,137 @@
+[
+  {
+    "name": "stored",
+    "input": {
+      "source": "func main() { let callback = fn(value) {}\n callback(1) }"
+    },
+    "expect": {
+      "accepted": false
+    }
+  },
+  {
+    "name": "annotated_binding",
+    "input": {
+      "source": "func main() { let callback: fn(Int) Void = fn(value) {} }"
+    },
+    "expect": {
+      "accepted": true
+    }
+  },
+  {
+    "name": "annotated_generic_binding",
+    "input": {
+      "source": "func keep[T](value: T) Int { let count: fn(T) Int = fn(item) => 1\n return count(value) }"
+    },
+    "expect": {
+      "accepted": true
+    }
+  },
+  {
+    "name": "field",
+    "input": {
+      "source": "class Handler { export run: fn(Int) Int }\nfunc main() { let handler = Handler(run: fn(x) => x) }"
+    },
+    "expect": {
+      "accepted": true
+    }
+  },
+  {
+    "name": "returned",
+    "input": {
+      "source": "func doubler() fn(Int) Int => fn(x) => x"
+    },
+    "expect": {
+      "accepted": true
+    }
+  },
+  {
+    "name": "direct",
+    "input": {
+      "source": "func use(callback: fn(Int) Void) { callback(1) }\nfunc main() { use(fn(value) {}) }"
+    },
+    "expect": {
+      "accepted": true
+    }
+  },
+  {
+    "name": "direct_owned",
+    "input": {
+      "source": "func use(callback: owned fn(Int) Void) { callback(1) }\nfunc main() { use(fn(value) {}) }"
+    },
+    "expect": {
+      "accepted": true
+    }
+  },
+  {
+    "name": "direct_generic",
+    "input": {
+      "source": "func use[T](value: T, callback: fn(T) Void) { callback(value) }\nfunc main() { use(1, fn(value) {}) }"
+    },
+    "expect": {
+      "accepted": true
+    }
+  },
+  {
+    "name": "unsolved_generic",
+    "input": {
+      "source": "func use[T](callback: fn(T) Void) {}\nfunc main() { use(fn(value) {}) }"
+    },
+    "expect": {
+      "accepted": false
+    }
+  },
+  {
+    "name": "explicit",
+    "input": {
+      "source": "func main() { let callback = fn(value: Int) {}\n callback(1) }"
+    },
+    "expect": {
+      "accepted": true
+    }
+  },
+  {
+    "name": "nested",
+    "input": {
+      "source": "func use(callback: fn(Int) Void) {}\nfunc main() { use(fn(value) { let inner = fn(other) {} }) }"
+    },
+    "expect": {
+      "accepted": false
+    }
+  },
+  {
+    "name": "dynamic_unsolved",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nfunc use[T](callback: fn(dynamic Box[T]) Int) Int => 1\nfunc main() { let result = use(fn(item) => 1) }"
+    },
+    "expect": {
+      "accepted": false
+    }
+  },
+  {
+    "name": "dynamic_solved",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nfunc use[T](value: T, callback: fn(dynamic Box[T]) Int) Int => 1\nfunc main() { let result = use(7, fn(item) => 1) }"
+    },
+    "expect": {
+      "accepted": true
+    }
+  },
+  {
+    "name": "dynamic_enclosing",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nfunc use[T]() { let callback: fn(dynamic Box[T]) Int = fn(item) => 1 }"
+    },
+    "expect": {
+      "accepted": true
+    }
+  },
+  {
+    "name": "dynamic_later_argument",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nfunc use[T](callback: fn(dynamic Box[T]) Int, value: T) Int => 1\nfunc main() { let result = use(fn(item) => 1, 7) }"
+    },
+    "expect": {
+      "accepted": true
+    }
+  }
+]

@@ -1,0 +1,68 @@
+// execute: launched|in task 9|drop tag 9|got 9|launched 8|drop tag 8|recovered|launched 12|in task 1 2|drop tag 2|drop tag 1|got 12|done
+// requires: runtime
+// covers: LANG-07-07, LANG-12-03
+// D-150.3 (12.3, 7.9, X-251): a directly launched call's task owns the temporaries that are its arguments. They live
+// until its body has run, so the task reads them whole, and go when it completes, newest first, before the awaiting
+// task resumes; a task cancelled before it starts (its scope fails first) drops them at the cancellation. (A pool
+// launch lends nothing, 12.5.)
+import fortis.host { Console }
+
+export error Bad {
+  code: "demo.bad"
+}
+
+export class Tag {
+  export n: Int<0..9>
+  export console: Shared[Console]
+  cleanup(editable self) {
+    self.console.print("drop tag ${self.n}")
+  }
+}
+
+async func size(tag: Tag, console: Shared[Console]) Int {
+  console.print("in task ${tag.n}")
+  return tag.n
+}
+
+async func pair(a: Tag, b: Tag, console: Shared[Console]) Int {
+  console.print("in task ${a.n} ${b.n}")
+  return a.n * 10 + b.n
+}
+
+async try func quick() Int {
+  fail Bad()
+}
+
+async try func cancelled(console: Shared[Console]) Int {
+  scope tasks {
+    let q = tasks.launch(quick())
+    let t = tasks.launch(size(Tag(n: 8, console: console.retain()), console))
+    console.print("launched 8")
+    let x = await q or fail
+    let got = await t
+    return Int.wrappingAdd(x, got)
+  }
+}
+
+async recovers func run(console: Shared[Console]) {
+  scope tasks {
+    let t = tasks.launch(size(Tag(n: 9, console: console.retain()), console))
+    console.print("launched")
+    let got = await t
+    console.print("got ${got}")
+  }
+  discard await cancelled(console) or recover 0
+  console.print("recovered")
+  scope tasks {
+    let t = tasks.launch(pair(Tag(n: 1, console: console.retain()), Tag(n: 2, console: console.retain()), console))
+    console.print("launched 12")
+    let got = await t
+    console.print("got ${got}")
+  }
+  console.print("done")
+}
+
+async recovers func main(c: Console) {
+  let console = Shared.create(move c)
+  await run(console)
+}

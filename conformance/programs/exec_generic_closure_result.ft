@@ -1,0 +1,15 @@
+// execute: 7
+// requires: runtime
+// covers: LANG-08-02
+// D-1607: a function's result is a closure made by a generic call.
+import fortis.host { Console }
+func seal[T](x: owned T) fn once() T where T: linear { return fn once[move x]() => move x }
+func mk() fn once() fn once() Int {
+  let c = fn once() Int => 7
+  return seal(move c)
+}
+func main(console: Console) {
+  let f = mk()
+  let g = move f()
+  console.print("${move g()}")
+}

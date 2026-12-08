@@ -1,0 +1,19 @@
+// reject: E-TYP-050
+// covers: PLAT-04-01, LANG-06-01
+// Platform 4.1, 6.9 (X-1173, D-1643): a route's `responses:` map is a VariantMap of its result enum, so it gives a
+// status to every variant, the `fallback:` variant included.
+import fortis.http.server { PublicApi, get, PublicProblem }
+
+export enum Lookup {
+  Found(value: Int)
+  Missing
+  Unavailable(problem: PublicProblem)
+}
+
+@get("/items/{id}", responses: { Found: 200, Missing: 404 }, fallback: Unavailable)
+export PublicApi async try func getItem(id: Int) Lookup {
+  if id > 0 {
+    return Found(value: id)
+  }
+  return Missing
+}

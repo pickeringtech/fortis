@@ -1,0 +1,15 @@
+{
+  "exit": 1,
+  "stdout": [],
+  "stderr_contains": [
+    "fs.outside_root"
+  ],
+  "dev_root": "dangling",
+  "still_absent": [
+    "absent-target",
+    "probe.txt"
+  ],
+  "payload": {
+    "path": "probe.txt"
+  }
+}

@@ -1,0 +1,55 @@
+// execute: recovered -1
+// execute-trace: launch work#1 on blocking|launch work#2 on blocking|launch bad#3|suspend main|start work#1|checkpoint work#1|start work#2|checkpoint work#2|start bad#3|complete bad#3|resume work#1|complete work#1|resume main|join work#1|join bad#3|loans-end|cancel work#2|suspend main|resume work#2|cancelled work#2|complete work#2|resume main|join work#2
+// requires: runtime
+// records: ordered
+// reports: log:message=c one
+// covers: LANG-10-06, LANG-12-03, LANG-12-04, LANG-12-05
+// D-2092 (12.4, 12.5; X-1321): `c` writes and reaches its checkpoint; `d` fails, its parent leaves the scope and
+// cancels `c` there, so `c` never writes again or reaches its defect, and the run recovers. Natively the pool
+// starts `c` early while the scheduler waits for `a`'s first file calls, and runs it past its checkpoint while the
+// scheduler waits for `a`'s second, after `d` has failed: that run is speculative, and when the logical schedule
+// cancels `c` at the checkpoint, what `c` did past it, its log and its defect, is dropped.
+import fortis.host { Console, FileSystem, Path }
+error Broken {
+  code: "stream.stop"
+}
+
+try func slow(fs: FileSystem) Int {
+  let p = Path.parse("pool.txt") or fail
+  let mut i = 0
+  while i < 40 {
+    if i == 20 {
+      checkpoint()
+    }
+    fs.writeAll(p, "step ${i}") or fail
+    discard fs.readText(p) or fail
+    i = i + 1
+  }
+  return i
+}
+
+func late() Int {
+  log.info("c one")
+  checkpoint()
+  log.info("c two")
+  injectDefect("contract_violation")
+  return 3
+}
+
+async try func bad() Int { fail Broken() }
+
+async try func run(fs: owned FileSystem) Int {
+  scope tasks {
+    let a = tasks.launchBlocking(fn once[move fs]() Outcome[Int] => slow(fs))
+    let c = tasks.launchBlocking(fn once() Int => late())
+    let d = tasks.launch(bad())
+    let x = await a or fail
+    discard await d or fail
+    return Int.saturatingAdd(x, await c)
+  }
+}
+
+async recovers func main(fs: FileSystem, console: Console) {
+  let n = await run(move fs) or recover -1
+  console.print("recovered ${n}")
+}

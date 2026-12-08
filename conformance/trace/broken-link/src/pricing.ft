@@ -1,0 +1,10 @@
+// The price of a line.
+// implements the pricing rules, in prose
+// implements PRC-01, PRC-07
+// implements PRC-01 and more
+export pure func price(pence: Int) Int => pence
+
+// verifies PRC-99
+test "a price" {
+  expect price(1) == 1
+}

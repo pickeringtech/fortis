@@ -1,0 +1,15 @@
+// reject: E-TYP-080 (at the marked line)
+// covers: LANG-09-03
+// DQ6 (X-889): a class holding a `fn mut` closure is not Shareable (12.7), so it cannot implement an interface
+// that requires Shareable.
+interface PriceRule requires Shareable {
+  pure func apply(self, pence: Int) Int
+}
+
+class Counting {
+  next: fn mut() Int
+}
+
+implement PriceRule for Counting {       // reject: E-TYP-080 — Counting is not Shareable
+  export pure func apply(self, pence: Int) Int => pence
+}

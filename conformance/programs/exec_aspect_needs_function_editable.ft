@@ -1,0 +1,18 @@
+// execute: 8
+// covers: LANG-11-09
+import fortis.host { Console }
+class Box[T] { value: T }
+aspect peek() {
+  needs console: Console
+  needs box: editable Box[Int]
+  before { box.value = Int.saturatingAdd(box.value, 1) }
+}
+@peek
+func work(label: editable Box[String], count: editable Box[Int], console: Console) Int => count.value
+func main(console: Console) {
+
+  let mut label = Box(value: "secret-label" as String)
+  let mut count = Box(value: 7)
+  console.print("${work(editable label, editable count, console)}")
+}
+// requires: runtime

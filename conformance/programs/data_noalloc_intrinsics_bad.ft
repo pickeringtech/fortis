@@ -1,0 +1,21 @@
+// reject: E-EFF-001 (at the marked lines)
+// covers: LANG-11-03, PLAT-05-01, PLAT-05-05
+// D-1212: each database operation may allocate, including probes and cleanup.
+import fortis.data { Database, Db, Tx }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { FileSystem }
+
+noalloc func probe(database: Database) Bool => database.reachable() // reject: E-EFF-001
+noalloc try func finish(tx: owned Tx) { move tx.commit() or fail } // reject: E-EFF-001
+noalloc func undo(tx: owned Tx) { move tx.rollback() } // reject: E-EFF-001
+noalloc func abandon(tx: owned Tx) { move tx.abandon() } // reject: E-EFF-001
+noalloc try func connect(database: Database) Db => database.connect() or fail // reject: E-EFF-001
+noalloc try func begin(db: Db) Tx => db.transaction() or fail // reject: E-EFF-001
+noalloc try func open(files: FileSystem, path: StringView) Database => Sqlite.open(files, path) or fail // reject: E-EFF-001
+
+model Item {
+  table: "items"
+  key id: Int
+}
+noalloc try func write(db: editable Db) { Item.createTable(editable db) or fail } // reject: E-EFF-001
+noalloc try func read(db: Db) Int => Item.where().count(db) or fail // reject: E-EFF-001

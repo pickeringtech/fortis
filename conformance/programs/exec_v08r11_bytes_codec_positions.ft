@@ -1,0 +1,110 @@
+// execute: {"items":["YWI="],"maybe":"b2s=","named":[["a","aGk="]],"ordered":[[1,""],[2,"eg=="]],"nested":[["bg=="]],"fixed":["Zg=="],"two":["eA==","eA=="],"token":"dG9r","slot":{"Full":{"data":"ZA==","more":["bQ=="]}}}|bin 72|{"items":["YWI"],"maybe":"b2s","named":[["a","aGk"]],"ordered":[[1,""],[2,"eg"]],"nested":[["bg"]],"fixed":["Zg"],"two":["eA","eA"],"token":"dG9r","slot":{"kind":"Full","data":"ZA","more":["bQ"]}}|text true|bin true|json true|["aGk=",""]|["cQ==",null]|["dA==",true]|one 5|bb 5|bl 2|[1,2]|"dGs="|tb "dGs="|slot true|wire 2 true {"items":["aGk",""],"maybe":null,"named":[],"ordered":[],"nested":[],"fixed":[],"two":["eA","eQ"],"token":"","slot":"Empty"}|nulled true|bad true
+// reports: runtime-failure:codec.invalid|runtime-failure:codec.invalid
+// failure-records: exact
+// requires: runtime
+// covers: LANG-06-10
+// 6.10 (D-2001): every `Bytes` position is base64 text in the canonical text (base64url without padding in the JSON
+// wire format) and a byte string in binary, on every backend: below a list, an optional, a map, an ordered map, a
+// fixed list, an array, a nested list, a newtype and an enum payload, and `Bytes.fromText` and `fromBytes` themselves.
+// Native code wrote `Bytes` outside a plain field as an array of integers, and read only that, because a native
+// `Bytes` is a `Vec<u8>`, as a `List[Byte]` is; a `List[Byte]` stays an array of integers.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised, JsonSerialised }
+
+type Token = Bytes
+
+enum Slot derive Equatable, Codec {
+  Empty
+  Full(data: Bytes, more: List[Bytes])
+}
+
+class Bag derive Equatable, Codec with JsonSerialised, JsonDeserialised {
+  export items: List[Bytes]
+  export maybe: Bytes?
+  export named: Map[String, Bytes]
+  export ordered: OrderedMap[Int, Bytes]
+  export nested: List[List[Bytes]]
+  export fixed: FixedList[Bytes, 2]
+  export two: Array[Bytes, 2]
+  export token: Token
+  export slot: Slot
+}
+
+try recovers func main(console: Console) {
+  let mut named: Map[String, Bytes] = Map.default()
+  named.set("a", "hi" as Bytes)
+  let mut ordered: OrderedMap[Int, Bytes] = OrderedMap.default()
+  ordered.set(2, "z" as Bytes)
+  ordered.set(1, "" as Bytes)
+  let mut fixed: FixedList[Bytes, 2] = FixedList.default()
+  fixed.push("f" as Bytes) or fail
+  let bag = Bag(items: List.of("ab" as Bytes), maybe: "ok" as Bytes, named: copy named, ordered: copy ordered, nested: List.of(List.of("n" as Bytes)), fixed: copy fixed, two: Array.filled("x" as Bytes), token: Token("tok" as Bytes), slot: Full(data: "d" as Bytes, more: List.of("m" as Bytes)))
+  console.print(bag.toText())
+  console.print("bin ${bag.toBytes().byteCount()}")
+  console.print(bag.toJson())
+  let back = Bag.fromText(bag.toText()) catch f {
+    report f
+    recover copy bag
+  }
+  console.print("text ${back == bag}")
+  let bin = Bag.fromBytes(bag.toBytes()) catch f {
+    report f
+    recover copy bag
+  }
+  console.print("bin ${bin == bag}")
+  let json = Bag.fromJson(bag.toJson()) catch f {
+    report f
+    recover copy bag
+  }
+  console.print("json ${json == bag}")
+  let xs: List[Bytes] = List.of("hi" as Bytes, "" as Bytes)
+  console.print(xs.toText())
+  let m: List[Bytes?] = List.of("q" as Bytes, null)
+  console.print(m.toText())
+  let t: (Bytes, Bool) = ("t" as Bytes, true)
+  console.print(t.toText())
+  let one = Bytes.fromText("\"aGVsbG8=\"") catch f {
+    report f
+    recover "x" as Bytes
+  }
+  console.print("one ${one.byteCount()}")
+  let bb = Bytes.fromBytes(("hello" as Bytes).toBytes()) catch f {
+    report f
+    recover "x" as Bytes
+  }
+  console.print("bb ${bb.byteCount()}")
+  let bl = List[Bytes].fromBytes(xs.toBytes()) catch f {
+    report f
+    recover List.of()
+  }
+  console.print("bl ${bl.count()}")
+  let ints: List[Byte] = List.of(1, 2)
+  console.print(ints.toText())
+  let tk = Token("tk" as Bytes)
+  console.print(tk.toText())
+  let tb = Token.fromText(tk.toText()) catch f {
+    report f
+    recover Token("x" as Bytes)
+  }
+  console.print("tb ${tb.toText()}")
+  let s = Slot.fromText("{\"Empty\":{}}") catch f {
+    report f
+    recover Empty
+  }
+  console.print("slot ${s == Empty}")
+  let wire = Bag.fromJson("{\"items\":[\"aGk\",\"\"],\"maybe\":null,\"named\":[],\"ordered\":[],\"nested\":[],\"fixed\":[],\"two\":[\"eA\",\"eQ\"],\"token\":\"\",\"slot\":\"Empty\"}") catch f {
+    report f
+    recover copy bag
+  }
+  console.print("wire ${wire.items.count()} ${wire.maybe == null} ${wire.toJson()}")
+  let nulled = Bag.fromText("{\"items\":null,\"maybe\":null,\"named\":[],\"ordered\":[],\"nested\":[],\"fixed\":[],\"two\":[\"eA==\",\"eQ==\"],\"token\":\"\",\"slot\":\"Empty\"}") catch f {
+    report f
+    recover copy bag
+  }
+  console.print("nulled ${nulled == bag}")
+  let bad = Slot.fromText("\"Full\"") catch f {
+    report f
+    recover Empty
+  }
+  console.print("bad ${bad == Empty}")
+}

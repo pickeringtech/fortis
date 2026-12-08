@@ -1,0 +1,7 @@
+orders  (hexagonal, checked)
+  domain       domain                       no authority
+    port OrderStore <- adapters.DatabaseOrders (holds Database, Db)
+  domain       pricing.prices               no authority
+  application  application                  no authority
+  adapters     adapters                     holds Database, Db
+  root         main

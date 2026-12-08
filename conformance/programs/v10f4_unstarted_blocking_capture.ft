@@ -1,0 +1,23 @@
+// execute: end
+// execute-trace: launch work#1 on blocking|cancel work#1|suspend main|cancelled work#1|complete work#1|resume main|join work#1|loans-end
+// reports: task-lifecycle:function=work|runtime-failure:code=probe.bad,reported_by=abandoned
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-12-05
+// D-1603: blocking work abandoned before it starts: the closure's owned capture goes through the owned-result consumer,
+// so the failure it holds is reported as abandoned.
+import fortis.host { Console }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int { fail Bad() }
+async func main(console: Console) {
+  scope tasks {
+    let r = failer()
+    let t = tasks.launchBlocking(fn once[move r]() Outcome[Int] {
+      log.info("ran unexpectedly")
+      return move r
+    })
+    move t.abandon()
+  }
+  console.print("end")
+}

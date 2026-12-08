@@ -1,0 +1,54 @@
+// accept
+// execute: 7 passed, 0 failed
+// tests: run
+// requires: runtime
+// covers: LANG-06-07, LANG-14-02
+test "empty indices" {
+  let mut xs: FixedList[Int, 2] = FixedList.default()
+  expect xs.at(0) fails
+  expect xs.set(-1, 7) fails
+  expect xs.count() == 0
+  expect xs.get(-1) == null
+}
+test "failed push preserves elements" {
+  let mut xs: FixedList[Int, 1] = FixedList.default()
+  xs.push(4)
+  expect xs.push(5) fails
+  expect xs.count() == 1
+  expect (xs.get(0) ?? 0) == 4
+  expect xs.set(1, 6) fails
+  expect (xs.pop() ?? 0) == 4
+  expect xs.isEmpty()
+}
+test "zero map capacity" {
+  let mut m: FixedMap[Int, Int, 0] = FixedMap.default()
+  expect m.set(1, 2) fails
+  expect m.isEmpty()
+  expect m.remove(1) == null
+}
+test "full map replacement and rejected insertion" {
+  let mut m: FixedMap[Int, Int, 1] = FixedMap.default()
+  m.set(1, 2)
+  m.set(1, 3)
+  expect m.set(2, 4) fails
+  expect m.count() == 1
+  expect (m.get(1) ?? 0) == 3
+  expect !m.containsKey(2)
+}
+test "bounded list decoder" {
+  expect FixedList[Int, 1].fromText("[1,2]") fails
+  let encoded = List.of(1, 2).toBytes()
+  expect FixedList[Int, 1].fromBytes(encoded) fails
+}
+test "bounded map decoder" {
+  expect FixedMap[Int, Int, 1].fromText("[[1,2],[2,3]]") fails
+  expect FixedMap[Int, Int, 2].fromText("[[1,2],[1,3]]") fails
+}
+test "fixed list hash key" {
+  let mut xs: FixedList[Int, 2] = FixedList.default()
+  xs.push(1)
+  let other = copy xs
+  let mut map: Map[FixedList[Int, 2], Int] = Map.default()
+  map.set(move xs, 7)
+  expect (map.get(other) ?? 0) == 7
+}

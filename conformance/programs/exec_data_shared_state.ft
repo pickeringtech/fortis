@@ -1,0 +1,16 @@
+// execute: true
+// requires: runtime
+// Database is Shareable and may be held by the application state.
+import fortis.data { Database }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+class Store {
+  database: Database
+  export func create(database: owned Database) Store => Store(database: move database)
+  export func ready(self) Bool => self.database.reachable()
+}
+try func main(console: Console, files: FileSystem) {
+  let store = Shared.create(Store.create(Sqlite.open(files, "state.db") or fail))
+  console.print("${store.ready()}")
+}

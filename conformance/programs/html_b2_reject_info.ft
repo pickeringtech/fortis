@@ -1,0 +1,2 @@
+// reject: E-SYN-012
+func broken() { discard ```html$ text``` } // reject: E-SYN-012

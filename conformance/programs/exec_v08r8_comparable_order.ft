@@ -1,0 +1,124 @@
+// execute: Int: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | 2,5,9,true | {2: 4, 5: 1, 9: 3} 4 true | 2,5,9, min 2 max 9|Int8: true/true/false/false/false false/false/true/true/false false/true/false/true/true LGE | -3,0,7,true | {-3: 1, 0: 3, 7: 4} 4 true | -3,0,7, min -3 max 7|UInt8: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | 3,200,255,true | {3: 4, 200: 1, 255: 3} 4 true | 3,200,255, min 3 max 255|UInt64: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | 1,9223372036854775808,18446744073709551615,true | {1: 4, 9223372036854775808: 3, 18446744073709551615: 1} 4 true | 1,9223372036854775808,18446744073709551615, min 1 max 18446744073709551615|Byte: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | 1,4,9,true | {1: 4, 4: 3, 9: 1} 4 true | 1,4,9, min 1 max 9|Bool: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | false,true,true | {false: 4, true: 3} 4 true | false,true,true, min false max true|String: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | A,z,é,true | {A: 3, z: 4, é: 1} 4 true | A,z,é, min A max é|Decimal: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | -0.5,1.50,true | {-0.5: 4, 1.50: 3} 4 true | -0.5,1.50,1.5, min -0.5 max 1.50|Duration: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | 5ms,3s,24h,true | {5ms: 4, 3s: 1, 24h: 3} 4 true | 5ms,3s,24h, min 5ms max 24h|Scalar: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | A,z,é,true | {A: 3, z: 4, é: 1} 4 true | A,z,é, min A max é|Scalar2: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | a,�,😀,true | {a: 3, �: 4, 😀: 1} 4 true | a,�,😀, min a max 😀|Pair: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | Pair(a: 0, b: z),Pair(a: 1, b: a),Pair(a: 1, b: b),true | {Pair(a: 0, b: z): 3, Pair(a: 1, b: a): 4, Pair(a: 1, b: b): 1} 4 true | Pair(a: 0, b: z),Pair(a: 1, b: a),Pair(a: 1, b: b), min Pair(a: 0, b: z) max Pair(a: 1, b: b)|Level: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | Low,High(n: 1),High(n: 2),true | {Low: 4, High(n: 1): 3, High(n: 2): 1} 4 true | Low,High(n: 1),High(n: 2), min Low max High(n: 2)|Rev: false/false/true/true/false true/true/false/false/false false/true/false/true/true GLE | r3,r2,r1,true | {r3: 4, r2: 3, r1: 1} 4 true | r3,r2,r1, min r3 max r1|Timestamp: false/true/false/true/true E|direct scalar: true false true true|direct bool: true false|view: true true/true/false/false/false
+// requires: runtime
+// covers: LANG-06-04, LANG-06-06
+// 6.10 (D-1670): every type the checkers call Comparable orders the same way through `<`, `<=`, `>`, `>=`,
+// `compare`, a `SortedSet`, an `OrderedMap` key and `sortedBy`/`minBy`/`maxBy`, on every backend: the integers and
+// sized integers by value, `Bool` false first, text and `Scalar` by code point, `Decimal` and `Duration` by value,
+// and a class or enum by its derived or hand-written `compare`.
+import fortis.collections { SortedSet }
+import fortis.host { Console }
+import fortis.text { Scalar }
+import fortis.time { Duration, Timestamp }
+
+class Pair derive Equatable, Comparable, Displayable {
+  export a: Int
+  export b: String
+}
+
+enum Level derive Equatable, Comparable, Displayable {
+  Low
+  High(n: Int)
+}
+
+class Rev implements Equatable, Comparable, Displayable {
+  export v: Int
+  export pure func equals(self, other: Rev) Bool => self.v == other.v
+  export pure func compare(self, other: Rev) Ordering {
+    if self.v > other.v {
+      return Less
+    }
+    if self.v < other.v {
+      return Greater
+    }
+    return Equal
+  }
+  export pure func display(self, into: editable Builder) {
+    into.append("r${self.v}")
+  }
+}
+
+pure func rel[T](a: T, b: T) String where T implements Comparable {
+  return "${a < b}/${a <= b}/${a > b}/${a >= b}/${a == b}"
+}
+
+pure func ord[T](a: T, b: T) String where T implements Comparable {
+  return match a.compare(b) {
+    Less => "L"
+    Equal => "E"
+    Greater => "G"
+  }
+}
+
+func sorted[T](a: T, b: T, c: T) String where T implements Comparable, T implements Copyable, T implements Displayable {
+  let mut s: SortedSet[T] = SortedSet.default()
+  discard s.add(copy a)
+  discard s.add(copy b)
+  discard s.add(copy c)
+  discard s.add(copy b)
+  let mut out = ""
+  for x in s {
+    out = "${out}${x},"
+  }
+  return "${out}${s.contains(b)}"
+}
+
+func omap[T](a: T, b: T, c: T) String where T implements Comparable, T implements Copyable, T implements Displayable {
+  let mut m: OrderedMap[T, Int] = OrderedMap.default()
+  m.set(copy a, 1)
+  m.set(copy b, 2)
+  m.set(copy c, 3)
+  m.set(copy b, 4)
+  return "${m} ${m.get(b) ?? 0} ${m.containsKey(c)}"
+}
+
+func byKey[T](a: T, b: T, c: T) String where T implements Comparable, T implements Copyable, T implements Displayable {
+  let xs: List[T] = List.of(copy a, copy b, copy c)
+  let s = xs.sortedBy(fn(x) => copy x)
+  let mut out = ""
+  for x in s {
+    out = "${out}${x},"
+  }
+  return "${out} min ${xs.minBy(fn(x) => copy x)} max ${xs.maxBy(fn(x) => copy x)}"
+}
+
+func all[T](console: Console, label: String, a: T, b: T, c: T) where T implements Comparable, T implements Copyable, T implements Displayable {
+  console.print("${label}: ${rel(a, b)} ${rel(b, a)} ${rel(a, a)} ${ord(a, b)}${ord(b, a)}${ord(a, a)} | ${sorted(a, b, c)} | ${omap(a, b, c)} | ${byKey(a, b, c)}")
+}
+
+func main(console: Console) {
+  all(console, "Int", 5, 2, 9)
+  let i8a: Int8 = -3
+  let i8b: Int8 = 7
+  let i8c: Int8 = 0
+  all(console, "Int8", i8a, i8b, i8c)
+  let u8a: UInt8 = 200
+  let u8b: UInt8 = 3
+  let u8c: UInt8 = 255
+  all(console, "UInt8", u8a, u8b, u8c)
+  let u64a: UInt64 = 18446744073709551615
+  let u64b: UInt64 = 1
+  let u64c: UInt64 = 9223372036854775808
+  all(console, "UInt64", u64a, u64b, u64c)
+  let by: Byte = 9
+  let by2: Byte = 1
+  let by3: Byte = 4
+  all(console, "Byte", by, by2, by3)
+  all(console, "Bool", true, false, true)
+  all(console, "String", "é" as String, "z" as String, "A" as String)
+  all(console, "Decimal", 1.50d, -0.5d, 1.5d)
+  all(console, "Duration", Duration.seconds(3), Duration.milliseconds(5), Duration.days(1))
+  all(console, "Scalar", Scalar.of("é"), Scalar.of("z"), Scalar.of("A"))
+  all(console, "Scalar2", Scalar.of("😀"), Scalar.of("�"), Scalar.of("a"))
+  all(console, "Pair", Pair(a: 1, b: "b"), Pair(a: 1, b: "a"), Pair(a: 0, b: "z"))
+  all(console, "Level", Level.High(n: 2), Level.Low, Level.High(n: 1))
+  all(console, "Rev", Rev(v: 1), Rev(v: 3), Rev(v: 2))
+  let t0 = Timestamp.epoch()
+  console.print("Timestamp: ${rel(t0, t0)} ${ord(t0, t0)}")
+  let sa = Scalar.of("a")
+  let sb = Scalar.of("b")
+  console.print("direct scalar: ${sa < sb} ${sa > sb} ${sa <= sa} ${sb >= sa}")
+  console.print("direct bool: ${false < true} ${true <= false}")
+  let v1: StringView = "abc"
+  let v2: StringView = "abd"
+  console.print("view: ${v1 < v2} ${rel(v1, v2)}")
+}

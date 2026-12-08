@@ -1,0 +1,27 @@
+// execute: here 1998|defect:stack_exhaustion
+// reports: defect:class=stack_exhaustion,task=work#1
+// requires: runtime
+// covers: LANG-10-06
+// LR 10.8 (X-1299; D-1976): each task has its own 2,000 live activations. `main` runs 1,999 below its own; the
+// launched task's `work` and 2,000 activations of `deep` below it are one too many, and the defect names the task.
+import fortis.host { Console }
+
+func deep(n: Int) Int {
+  if n == 0 {
+    return 0
+  }
+  return Int.wrappingAdd(deep(Int.wrappingSub(n, 1)), 1)
+}
+
+async func work(n: Int) Int {
+  return deep(n)
+}
+
+async func main(console: Console) {
+  console.print("here ${deep(1998)}")
+  scope tasks {
+    let t = tasks.launch(work(1999))
+    let n = await t
+    console.print("task ${n}")
+  }
+}

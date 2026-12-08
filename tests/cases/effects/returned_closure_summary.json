@@ -1,0 +1,122 @@
+[
+  {
+    "name": "factory_nested_callback",
+    "input": {
+      "source": "func make(cb: owned fn() Void) fn once() String {\n  return fn once[move cb]() String { cb()\n    return \"allocated\" }\n}\nnoalloc func bad() {\n  let f = make(fn() {})\n  let s = move f()\n  discard s.scalarCount()\n}\nfunc main() { bad() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "factory_wrapped_callback",
+    "input": {
+      "source": "func wrap(cb: owned fn() Void) fn() Void {\n  return fn[move cb]() { cb() }\n}\nfunc make(cb: owned fn() Void) fn once() String {\n  return fn once[move cb]() String { cb()\n    return \"allocated\" }\n}\nnoalloc func bad() {\n  let f = make(wrap(fn() {}))\n  let s = move f()\n  discard s.scalarCount()\n}\nfunc main() { bad() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "generic_factory",
+    "input": {
+      "source": "func make[T](cb: owned fn() T) fn once() String {\n  return fn once[move cb]() String { discard cb()\n    return \"allocated\" }\n}\nnoalloc func bad() {\n  let f = make(fn() Int => 1)\n  let s = move f()\n  discard s.scalarCount()\n}\nfunc main() { bad() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "method_factory",
+    "input": {
+      "source": "class Maker {\n  n: Int\n  func make(self, cb: owned fn() Void) fn once() String {\n    return fn once[move cb]() String { cb()\n      return \"allocated\" }\n  }\n}\nnoalloc func bad(m: Maker) {\n  let f = m.make(fn() {})\n  let s = move f()\n  discard s.scalarCount()\n}\nfunc main() { bad(Maker(n: 1)) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "factory_through_two_calls",
+    "input": {
+      "source": "func make(cb: owned fn() Void) fn once() String {\n  return fn once[move cb]() String { cb()\n    return \"allocated\" }\n}\nfunc make2(cb: owned fn() Void) fn once() String {\n  return make(move cb)\n}\nnoalloc func bad() {\n  let f = make2(fn() {})\n  let s = move f()\n  discard s.scalarCount()\n}\nfunc main() { bad() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "fn_mut_factory",
+    "input": {
+      "source": "func make(cb: owned fn() Void) fn mut() Int {\n  let mut count = 0\n  return fn mut[move cb, move count]() Int { cb()\n    let s = String.from(\"x\")\n    count = Int.saturatingAdd(count, s.scalarCount())\n    return count }\n}\nnoalloc func bad() {\n  let mut f = make(fn() {})\n  discard editable f()\n}\nfunc main() { bad() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "factories_in_branches",
+    "input": {
+      "source": "func make(cb: owned fn() Void) fn once() String {\n  return fn once[move cb]() String { cb()\n    return \"allocated\" }\n}\nnoalloc func bad(c: Bool) {\n  let f = if c { give make(fn() {}) } else { give make(fn() {}) }\n  let s = move f()\n  discard s.scalarCount()\n}\nfunc main() { bad(true) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "parenthesised_factory",
+    "input": {
+      "source": "func make(cb: owned fn() Void) fn once() String {\n  return fn once[move cb]() String { cb()\n    return \"allocated\" }\n}\nnoalloc func bad() {\n  let f = (make(fn() {}))\n  let s = move f()\n  discard s.scalarCount()\n}\nfunc main() { bad() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "generic_pick_of_literals",
+    "input": {
+      "source": "func pick[F](a: owned F, b: owned F) F {\n  return move a\n}\nnoalloc func bad() {\n  let f = pick(fn() Int {\n    let s = String.from(\"x\")\n    return s.scalarCount() }, fn() Int => 1)\n  discard move f()\n}\nfunc main() { bad() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "named_callback_control",
+    "input": {
+      "source": "func make(cb: owned fn() Void) fn once() String {\n  return fn once[move cb]() String { cb()\n    return \"allocated\" }\n}\nnoalloc func bad() {\n  let cb = fn() {}\n  let f = make(move cb)\n  let s = move f()\n  discard s.scalarCount()\n}\nfunc main() { bad() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "literal_keeps_its_summary",
+    "input": {
+      "source": "noalloc func good() Int {\n  let f = fn once() Int => 1\n  return move f()\n}\nnoalloc func good2() Int {\n  let f = (fn once() Int => 2)\n  return move f()\n}\nfunc main() { discard good()\n  discard good2() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

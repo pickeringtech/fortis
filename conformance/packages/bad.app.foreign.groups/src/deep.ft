@@ -1,0 +1,7 @@
+// A route group two modules away from the head (D-1133).
+import fortis.http.server { PublicApi, Routes, get }
+
+@get("/stock/{name}")
+export PublicApi func stock(name: String<scalars: 1..40>) Int => 0
+
+export const nested: Routes = Routes.of(stock)

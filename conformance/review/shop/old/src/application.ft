@@ -1,0 +1,7 @@
+import shop.domain { OrderStore, total }
+
+// The total of the latest order.
+export try func latestTotal(store: dynamic OrderStore) Int {
+  let order = store.latest()
+  return total(order) or fail
+}

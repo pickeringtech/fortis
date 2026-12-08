@@ -1,0 +1,71 @@
+// execute: end
+// execute-trace: launch both#1|suspend main|start both#1|launch a#2|launch b#3|launch c#4|launch d#5|launch e#6|suspend both#1|start a#2|suspend a#2|start b#3|suspend b#3|start c#4|suspend c#4|start d#5|suspend d#5|start e#6|suspend e#6|time 1ms|resume a#2|complete a#2|resume both#1|join a#2|suspend both#1|time 2ms|resume b#3|complete b#3|resume both#1|join b#3|suspend both#1|time 3ms|resume c#4|complete c#4|resume both#1|join c#4|suspend both#1|time 4ms|resume d#5|complete d#5|resume both#1|join d#5|suspend both#1|resume main|cancel both#1|suspend main|resume both#1|cancel e#6|suspend both#1|resume e#6|cancelled e#6|complete e#6|resume both#1|cancelled both#1|complete both#1|resume main|join both#1|loans-end
+// reports: log:message=A|runtime-failure:code=join.b,reported_by=abandoned|log:message=C|runtime-failure:code=join.d,reported_by=abandoned
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1613 variant: `main` wakes with a later leaf; the two failures the completed leaves hold are both reported.
+import fortis.host { Console, Clock }
+class A {
+  cleanup(editable self) { log.info("A") }
+}
+class C {
+  cleanup(editable self) { log.info("C") }
+}
+class E {
+  cleanup(editable self) { log.info("E") }
+}
+error Broken {
+  code: "join.b"
+}
+error Broken2 {
+  code: "join.d"
+}
+async func a(clock: Clock) A {
+  await clock.sleep(1ms)
+  return A()
+}
+async try func b(clock: Clock) Int {
+  await clock.sleep(2ms)
+  fail Broken()
+}
+async func c(clock: owned Clock) C {
+  await clock.sleep(3ms)
+  return C()
+}
+async try func d(clock: owned Clock) Int {
+  await clock.sleep(4ms)
+  fail Broken2()
+}
+async func e(clock: owned Clock) E {
+  await clock.sleep(40ms)
+  return E()
+}
+func innermost(clock: Clock) Future[(C, (Outcome[Int], E))] {
+  let deep = join(d(clock.frozen(clock.now())), e(clock.frozen(clock.now())))
+  return join(c(clock.frozen(clock.now())), move deep)
+}
+class Holder { export future: Future[(Outcome[Int], (C, (Outcome[Int], E)))] }
+async recovers func both(clock: Clock) Int {
+  let holder = Holder(future: join(b(clock), innermost(clock)))
+  let Holder(future: middle) = move holder
+  let all = await join(a(clock), move middle)
+  let (x, rest) = move all
+  discard x
+  let (y, rest2) = move rest
+  discard move y or recover 0
+  let (z, rest3) = move rest2
+  discard z
+  let (w, v) = move rest3
+  discard move w or recover 0
+  discard v
+  log.info("both done")
+  return 1
+}
+async recovers func main(console: Console, clock: Clock) {
+  scope tasks {
+    let t = tasks.launch(both(clock))
+    await clock.sleep(4ms)
+    move t.abandon()
+  }
+  console.print("end")
+}

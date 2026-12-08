@@ -1,0 +1,77 @@
+// execute: text codec.invalid|text codec.invalid|text 2 1.5 2|text codec.invalid|text 2 79228162514264337593543950335 0.0000000000000000000000000001|bytes codec.invalid|bytes 2 2|bytes codec.invalid|json 1.5 2|json codec.invalid|json codec.invalid|spelled 10 10|spelled codec.invalid|round {"pair":["0.5","0.5"],"rows":[[7,7]]} 0.5 1
+// reports: runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid
+// failure-records: exact
+// requires: runtime
+// covers: LANG-06-10, LANG-06-02
+// 6.2, 6.10 (D-2002): an `Array[T, N]` decodes from exactly `N` elements in every codec, on every backend; any other
+// count is `codec.invalid`, "expected N elements". The VM read the capacity's spelling `#2` as a number, failed and
+// took zero, so it decoded `[]` and refused two elements; native code did not count them at all. A capacity spelled
+// in hexadecimal or with underscores is the number it spells, and a decoded array indexes as its type says.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised, JsonSerialised }
+
+class Prices derive Codec with JsonSerialised, JsonDeserialised {
+  export pair: Array[Decimal, 2]
+  export rows: List[Array[Int, 0x2]]
+}
+
+recovers func text(input: StringView) String {
+  let xs = Array[Decimal, 2].fromText(input) catch f {
+    let c = f.code
+    report f
+    return "text ${c}"
+  }
+  return "text ${xs.count()} ${xs[0]} ${xs[1]}"
+}
+
+recovers func bytes(input: BytesView) String {
+  let xs = Array[Decimal, 2].fromBytes(input) catch f {
+    let c = f.code
+    report f
+    return "bytes ${c}"
+  }
+  return "bytes ${xs.count()} ${xs[1]}"
+}
+
+recovers func json(input: StringView) String {
+  let p = Prices.fromJson(input) catch f {
+    let c = f.code
+    report f
+    return "json ${c}"
+  }
+  return "json ${p.pair[0]} ${p.rows.count()}"
+}
+
+recovers func spelled(input: StringView) String {
+  let xs = Array[Int, 1_0].fromText(input) catch f {
+    let c = f.code
+    report f
+    return "spelled ${c}"
+  }
+  return "spelled ${xs.count()} ${xs[9]}"
+}
+
+recovers func main(console: Console) {
+  console.print(text("[]"))
+  console.print(text("[\"1.5\"]"))
+  console.print(text("[\"1.5\",\"2\"]"))
+  console.print(text("[\"1.5\",\"2\",\"3\"]"))
+  console.print(text("[\"79228162514264337593543950335\",\"0.0000000000000000000000000001\"]"))
+  let none: List[Decimal] = List.default()
+  let two: List[Decimal] = List.of(1.5d, 2d)
+  let three: List[Decimal] = List.of(1d, 2d, 3d)
+  console.print(bytes(none.toBytes()))
+  console.print(bytes(two.toBytes()))
+  console.print(bytes(three.toBytes()))
+  console.print(json("{\"pair\":[\"1.5\",\"2\"],\"rows\":[[1,2],[3,4]]}"))
+  console.print(json("{\"pair\":[\"1.5\"],\"rows\":[]}"))
+  console.print(json("{\"pair\":[\"1.5\",\"2\"],\"rows\":[[1,2],[3]]}"))
+  console.print(spelled("[1,2,3,4,5,6,7,8,9,10]"))
+  console.print(spelled("[1,2,3,4,5,6,7,8,9]"))
+  let p = Prices(pair: Array.filled(0.5d), rows: List.of(Array.filled(7)))
+  let back = Prices.fromText(p.toText()) catch f {
+    report f
+    recover Prices(pair: Array.filled(0d), rows: List.of())
+  }
+  console.print("round ${p.toText()} ${back.pair[1]} ${back.rows.count()}")
+}

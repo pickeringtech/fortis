@@ -1,0 +1,8 @@
+// A constant built from itself through another module has no value (5.1; X-1317, D-2072): each constant on the cycle
+// is refused where it is declared, whichever module declares it.
+import bad.kc.const.cycle.right
+export const x: Int = right.y
+export class Box {
+  export n: Int
+  export const k: Int = right.Shape.j
+}

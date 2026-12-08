@@ -1,0 +1,7 @@
+// D-2023: a module whose file name holds a dot (`src/a.b.ft` is `a.b`); the methods its class takes from the mixin
+// in `src/named.ft` are placed there, in this version's own directory.
+import shop.named { Named }
+
+export class Box with Named {
+  export n: Int
+}

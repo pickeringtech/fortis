@@ -1,0 +1,11 @@
+import fortis.host { Console, Secret, SecretAccess, reveal }
+export aspect logged() {
+  needs console: Console
+  needs secret: Secret[String]
+  needs cap: SecretAccess
+  before {
+    discard reveal(secret, cap: cap)
+    console.print("before ${self.value}")
+  }
+  after(result: Int) { console.print("after ${result}") }
+}

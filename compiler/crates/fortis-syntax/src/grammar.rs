@@ -31,6 +31,7 @@ fn special_kinds(name: &str) -> Option<Kind> {
         "DURATION" => Kind::Dur,
         "STRING" | "TEMPLATE" => Kind::Str,
         "RAWSTRING" => Kind::Raw,
+        "BLOCK" => Kind::Block,
         "BYTESTRING" => Kind::Bytes,
         "NL" => Kind::Nl,
         "keywordName" => Kind::Kw,
@@ -97,7 +98,7 @@ impl<'a> Recogniser<'a> {
         match &GRAMMAR[node as usize] {
             G::Lit(text) => {
                 let t = &self.toks[pos];
-                let ok = !matches!(t.kind, Kind::Str | Kind::Raw | Kind::Bytes | Kind::Eof | Kind::RefOpen | Kind::RefClose) && t.text == *text;
+                let ok = !matches!(t.kind, Kind::Block | Kind::Str | Kind::Raw | Kind::Bytes | Kind::Eof | Kind::RefOpen | Kind::RefClose) && t.text == *text;
                 self.terminal(pos, ok, &py_repr(text))
             }
             G::Special(text) => {

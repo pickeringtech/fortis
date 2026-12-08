@@ -1,0 +1,9 @@
+// accept
+// execute: 4
+import fortis.host { Console }
+interface Box[T] { func code(self) Int }
+class Both implements Box[Int] { func code(self) Int => 4 }
+func apply[T](callback: fn(T) Int, value: dynamic Box[T]?) Int => 4
+func main(console: Console) { let box: dynamic Box[Int]? = Both()
+  let n = apply(fn(item) => item, box)
+  console.print("4") }

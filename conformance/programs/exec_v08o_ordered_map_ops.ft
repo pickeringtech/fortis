@@ -1,0 +1,59 @@
+// execute: {apple: 10, fig: 2, pear: 3}|3 true false|apple 10|apple=10|fig=2|pear=3|removed 2|{apple: 10, pear: 3} false|[apple, pear] [10, 3]|[apple:10, pear:3]|{-1: minus, 3: three, 5: five}|true|{-1: minus, 3: three, 4: four, 5: five} false|{} true
+// requires: runtime
+// covers: LANG-06-06
+// 6.7 (X-1174): an OrderedMap keeps its entries in ascending key order whatever the insertion order; replacing a
+// value keeps its key's place; `for`, `each`, `keys`, `values` and display visit that order; a StringView finds a
+// String key; `copy` and equality are structural.
+import fortis.host { Console }
+
+func lookup(m: OrderedMap[String, Int], name: StringView) Int {
+  match m.get(name) {
+    present(n) => {
+      return n
+    }
+    null => {
+      return -1
+    }
+  }
+}
+
+func main(console: Console) {
+  let mut m: OrderedMap[String, Int] = OrderedMap.default()
+  m.set("pear", 3)
+  m.set("apple", 1)
+  m.set("fig", 2)
+  m.set("apple", 10)
+  console.print("${m}")
+  console.print("${m.count()} ${m.containsKey("fig")} ${m.containsKey("kiwi")}")
+  console.print("apple ${lookup(m, "apple")}")
+  for entry in m {
+    console.print("${entry.0}=${entry.1}")
+  }
+  match m.remove("fig") {
+    present(n) => {
+      console.print("removed ${n}")
+    }
+    null => {
+      console.print("none")
+    }
+  }
+  console.print("${m} ${m.isEmpty()}")
+  console.print("${m.keys()} ${m.values()}")
+  let mut seen: List[String] = List.default()
+  m.each(fn(k, v) {
+    seen.push("${k}:${v}")
+  })
+  console.print("${seen}")
+  let mut n: OrderedMap[Int, String] = OrderedMap.default()
+  n.set(5, "five")
+  n.set(-1, "minus")
+  n.set(3, "three")
+  console.print("${n}")
+  let c = copy n
+  console.print("${c == n}")
+  let mut grown = copy n
+  grown.set(4, "four")
+  console.print("${grown} ${grown == n}")
+  let empty: OrderedMap[Int, Int] = OrderedMap.default()
+  console.print("${empty} ${empty.isEmpty()}")
+}

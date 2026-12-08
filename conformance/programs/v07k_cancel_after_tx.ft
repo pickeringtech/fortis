@@ -1,0 +1,5 @@
+// accept
+import fortis.data { Tx }
+aspect wrap() { after(result: Tx) { checkpoint() } }
+@wrap
+func probe(x: owned Tx) Tx => move x

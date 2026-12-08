@@ -1,0 +1,15 @@
+// execute: 42 12.50 54.50 54
+// requires: runtime
+// covers: LANG-06-04
+// LR 15: standard modules; D-58.8 for Decimal construction.
+import fortis.host { Console }
+
+try func main(console: Console) {
+  let n: Int = 42
+  let d = n as Decimal
+  let t = "12.50" as Decimal or fail
+  let s = d + t or fail
+  let whole = Decimal.round(s, 0, HalfEven) or fail
+  let back = whole as Int or fail
+  console.print("${d} ${t} ${s} ${back}")
+}

@@ -1,0 +1,24 @@
+// D-1016: a `??` with an optional class on the left and a `dynamic I` fallback is refused by both checkers (E-TYP-040);
+// DQ2 (X-889) makes the join `dynamic I` in any order, and the other order (`dynOpt ?? Plain(...)`) runs everywhere.
+import fortis.host { Console }
+
+interface Getter {
+    pure func get(self) Int
+}
+
+class Plain {
+    k: Int
+}
+
+implement Getter for Plain {
+    export pure func get(self) Int => self.k
+}
+
+func dyn() dynamic Getter => Plain(k: 7)
+
+func maybe(n: Int) Plain? => if n > 0 { give Plain(k: n) } else { give null }
+
+func main(out: Console) {
+    let g = maybe(3) ?? dyn()
+    out.print("v ${g.get()}")
+}

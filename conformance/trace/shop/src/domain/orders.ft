@@ -1,0 +1,14 @@
+// The total of a cart's lines, in pence; an empty cart is a failure.
+// implements SHOP-CHK-01, SHOP-CHK-02
+// implements SHOP-GLO-01
+export try func price(pence: Int, quantity: Int) Int {
+  if quantity == 0 {
+    fail EmptyCart()
+  }
+  return pence * quantity or fail
+}
+
+// implements SHOP-CHK-02
+export error EmptyCart {
+  code: "shop.empty-cart"
+}

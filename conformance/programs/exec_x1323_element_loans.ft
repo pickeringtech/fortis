@@ -1,0 +1,46 @@
+// execute: first 5|ints 5|2 7 1 1|1 hello|empty -1
+// requires: runtime
+// covers: LANG-06-02, LANG-08-04, LANG-06-11
+// X-1323, D-2098: an element passed to a read parameter is lent from its place, never copied and the copy lent: to a
+// generic callback `fn(T) Int` (whose `T` has no copy natively), to a concrete parameter, to a type parameter of
+// another generic function, and to a lambda, on every backend.
+import fortis.host { Console }
+
+class Point {
+  x: Int
+  y: Int
+}
+
+func firstOf[T](xs: List[T], f: fn(T) Int) Int {
+  if 0 < xs.count() {
+    return f(xs[0])
+  }
+  return -1
+}
+
+func len(s: String) Int => s.byteCount()
+func sumOf(p: Point) Int => Int.wrappingAdd(p.x, p.y)
+func one[U](u: U) Int => 1
+
+func firstOne[T](xs: List[T]) Int {
+  if 0 < xs.count() {
+    return one(xs[0])
+  }
+  return 0
+}
+
+func main(console: Console) {
+  let xs: List[String] = List.of(String.from("hello"))
+  console.print("first ${firstOf(xs, fn(s: String) Int => s.byteCount())}")
+  let ns: List[Int] = List.of(4, 5)
+  console.print("ints ${firstOf(ns, fn(n: Int) Int => Int.wrappingAdd(n, 1))}")
+  let words: List[String] = List.of(String.from("hello"), String.from("hi"))
+  let points: List[Point] = List.of(Point(x: 1, y: 2), Point(x: 3, y: 4))
+  if 1 < words.count() && 1 < points.count() {
+    console.print("${len(words[1])} ${sumOf(points[1])} ${firstOne(words)} ${firstOne(points)}")
+    let f = fn(p: Point) Int => p.x
+    console.print("${f(points[0])} ${words[0]}")
+  }
+  let empty: List[String] = List[String].default()
+  console.print("empty ${firstOf(empty, fn(s: String) Int => s.byteCount())}")
+}

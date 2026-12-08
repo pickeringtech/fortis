@@ -11,6 +11,22 @@ pub fn interp() -> Type {
     named("$interp")
 }
 
+/// A name as a configuration key, a metric or a label spells it (Platform 6.6, 10.1): an underscore before each capital
+/// that follows a lower-case letter or a digit, then lower case (`poolSize` and `pool_size` give `pool_size`);
+/// fortis-runtime's `config::snake` and `metrics::snake`, which every backend shares.
+pub fn snake_case(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    let mut prev: Option<char> = None;
+    for c in name.chars() {
+        if c.is_ascii_uppercase() && prev.is_some_and(|p| p.is_ascii_lowercase() || p.is_ascii_digit()) {
+            out.push('_');
+        }
+        out.push(c.to_ascii_lowercase());
+        prev = Some(c);
+    }
+    out
+}
+
 pub fn is_strlit(t: &Type) -> bool {
     match t {
         Type::Named(n) => n.name == "$strlit" && n.args.is_empty() && n.package.is_empty(),
@@ -58,6 +74,65 @@ pub fn refinement_differs(a: &Type, b: &Type) -> bool {
     }
 }
 
+/// Where a written type's refinement is not within another written type's, position by position: an integer's
+/// interval and a text's, bytes' or collection's count, through optionals, tuples, records and the type arguments of
+/// one generic type (`Box[Int<0..10>]` against `Box[Int<0..5>]`; D-2081, X-1320). A function type's result is a
+/// written type, not a value the interval domain can prove later: a call through a function value has the interval of
+/// its type's result (6.3), so a callable whose result is wider is not that type (8.4; D-1870, X-1273), at any depth.
+/// The reason, or None when every position is within or undecided. checker/literals.py's `declared_outside`.
+pub fn declared_outside(have: &Type, want: &Type) -> Option<String> {
+    let (have, want) = (strip(have), strip(want));
+    if let Type::Optional(wi) = want {
+        return declared_outside(if let Type::Optional(hi) = have { hi } else { have }, wi);
+    }
+    let outside = || Some(format!("{} is not within {}", have.show(), want.show()));
+    if let (Some(hb), Some(wb)) = (int_bounds(have), int_bounds(want)) {
+        if matches!(want, Type::Refined { kind, .. } if kind != "range" && kind != "exact") {
+            return None;
+        }
+        return if wb.0 <= hb.0 && hb.1 <= wb.1 { None } else { outside() };
+    }
+    if let Type::Refined { base: wbase, lo: wl, hi: wh, kind: wk } = want {
+        if wk != "scalars" && wk != "length" {
+            return None;
+        }
+        // the count is one position and the base's type arguments are others: a count within never hides an element
+        // outside (`fn() List[Int<0..10>]` is not a `fn() List[Int<0..5>]<length: 0..10>`; X-1335)
+        let (hbase, refined): (NamedT, bool) = match have {
+            Type::Refined { base: hbase, kind: hk, .. } if hk == wk => (hbase.clone(), true),
+            Type::Named(h) => (h.clone(), false),
+            _ => return None,
+        };
+        if !(hbase.name == wbase.name && hbase.package == wbase.package && hbase.origin == wbase.origin) {
+            return None;
+        }
+        if !refined {
+            return outside();
+        }
+        let (hl, hh) = match have {
+            Type::Refined { lo, hi, .. } => (lo, hi),
+            _ => return None,
+        };
+        let within = wl.is_none_or(|w| hl.is_some_and(|h| h >= w)) && wh.is_none_or(|w| hh.is_some_and(|h| h <= w));
+        return if within { declared_outside(&Type::Named(hbase), &Type::Named(wbase.clone())) } else { outside() };
+    }
+    if let (Type::Refined { base: hbase, kind: hk, .. }, Type::Named(_)) = (have, want) {
+        if hk == "scalars" || hk == "length" {
+            return declared_outside(&Type::Named(hbase.clone()), want); // a count the wanted type does not ask for (X-1335)
+        }
+    }
+    match (have, want) {
+        (Type::Tuple(xs), Type::Tuple(ys)) if xs.len() == ys.len() => xs.iter().zip(ys).find_map(|(x, y)| declared_outside(x, y)),
+        (Type::Record(xs), Type::Record(ys)) => {
+            xs.iter().find_map(|(k, x)| ys.iter().find(|(l, _)| k == l).and_then(|(_, y)| declared_outside(x, y)))
+        }
+        (Type::Named(x), Type::Named(y)) if x.name == y.name && x.package == y.package && x.origin == y.origin && x.args.len() == y.args.len() => {
+            x.args.iter().zip(&y.args).find_map(|(x, y)| declared_outside(x, y))
+        }
+        _ => None,
+    }
+}
+
 /// Unicode scalars of a string literal's content (escapes resolved; no interpolation).
 pub fn scalar_count(text: &str) -> Int {
     let cs: Vec<char> = text.chars().collect();
@@ -87,6 +162,92 @@ pub fn parse_int(text: &str) -> Int {
         t.parse::<Int>()
     };
     r.unwrap_or(Int::MAX)
+}
+
+/// The largest capacity `N` a fixed-size type takes (LR 6.2: `Array[T, N]`, `FixedList[T, N]`, `FixedMap[K, V, N]`;
+/// X-1183, D-1662): every backend holds it as an inline count, and its storage is inline. checker/types.py's
+/// MAX_CAPACITY is the same number.
+pub const MAX_CAPACITY: Int = 65535;
+
+/// The capacity an integer type argument (`#…`) spells in any of its forms (3.5: decimal, hexadecimal, binary, octal,
+/// underscored; X-731), or None for any other type argument. checker/types.py's `capacity_value`.
+pub fn capacity_value(t: &Type) -> Option<Int> {
+    match t {
+        Type::Named(n) if n.args.is_empty() && n.package.is_empty() => n.name.strip_prefix('#').map(parse_int),
+        _ => None,
+    }
+}
+
+/// The `Decimal` literal of an integer literal's value (3.5, 6.4; X-1184, D-1664): a decimal spelling takes `d`
+/// (`1_000` gives `1_000d`), and a hexadecimal, binary or octal one is written in decimal first, since `d` after
+/// `0x10` is a hexadecimal digit (`0x10d` is the Int 269). checker/literals.py's `decimal_spelling`.
+pub fn decimal_spelling(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("0x") || lower.starts_with("0b") || lower.starts_with("0o") {
+        format!("{}d", parse_int(text))
+    } else {
+        format!("{text}d")
+    }
+}
+
+/// The largest `Decimal` coefficient, 2^96 - 1, and scale (6.5): every backend represents a `Decimal` as a sign, a
+/// coefficient and a scale within these, as fortis-runtime's decimal.rs and interpreter/numeric.py do.
+pub const MAX_DECIMAL_COEFFICIENT: &str = "79228162514264337593543950335";
+pub const MAX_DECIMAL_SCALE: usize = 28;
+
+/// Why a `Decimal` literal (a DEC token, `12.50d`) does not fit `Decimal`, and, where rounding its fraction half to
+/// even at 28 digits makes it fit, that spelling (3.5, 6.5; X-1184, D-1669): its digits are its coefficient and its
+/// fractional digits its scale, exactly as every backend reads it. checker/literals.py's `decimal_literal_problem`.
+pub fn decimal_literal_problem(text: &str) -> Option<(String, Option<String>)> {
+    let t: String = text.trim_end_matches('d').chars().filter(|c| *c != '_').collect();
+    let (ip, fp) = match t.split_once('.') {
+        Some((a, b)) => (a.to_string(), b.to_string()),
+        None => (t.clone(), String::new()),
+    };
+    let fits = |digits: &str| {
+        let d = digits.trim_start_matches('0');
+        d.len() < MAX_DECIMAL_COEFFICIENT.len() || (d.len() == MAX_DECIMAL_COEFFICIENT.len() && d <= MAX_DECIMAL_COEFFICIENT)
+    };
+    let digits = format!("{ip}{fp}");
+    if fp.len() <= MAX_DECIMAL_SCALE {
+        if fits(&digits) {
+            return None;
+        }
+        let shown = digits.trim_start_matches('0');
+        return Some((format!("its digits {shown} are above the largest coefficient, {MAX_DECIMAL_COEFFICIENT} (2^96 - 1)"), None));
+    }
+    let (keep, rest) = digits.split_at(ip.len() + MAX_DECIMAL_SCALE);
+    let mut kept: Vec<u8> = keep.bytes().collect();
+    let rest = rest.as_bytes();
+    let up = match rest[0] {
+        b'6'..=b'9' => true,
+        b'5' => rest[1..].iter().any(|c| *c != b'0') || kept.last().map_or(false, |d| (d - b'0') % 2 == 1),
+        _ => false,
+    };
+    if up {
+        let mut i = kept.len();
+        loop {
+            if i == 0 {
+                kept.insert(0, b'1');
+                break;
+            }
+            i -= 1;
+            if kept[i] == b'9' {
+                kept[i] = b'0';
+            } else {
+                kept[i] += 1;
+                break;
+            }
+        }
+    }
+    let kept = String::from_utf8(kept).unwrap_or_default();
+    let why = format!("it has {} fractional digits, and a Decimal has at most {MAX_DECIMAL_SCALE}", fp.len());
+    if !fits(&kept) {
+        return Some((why, None));
+    }
+    let (whole, fraction) = kept.split_at(kept.len() - MAX_DECIMAL_SCALE);
+    let whole = whole.trim_start_matches('0');
+    Some((why, Some(format!("{}.{fraction}d", if whole.is_empty() { "0" } else { whole }))))
 }
 
 pub fn literal_type(tok: &Token) -> Type {
@@ -292,6 +453,19 @@ fn positions_at(have: &Type, want: &Type, nested: bool) -> Vec<(Type, Type)> {
     }
 }
 
+/// Are this conversion's `dynamic` positions inside the value (DQ5): elements of a tuple or record, or the inside of a
+/// value that is itself optional? A plain value injected into `dynamic I?` is converted as a whole.
+pub fn nested_in_aggregate(have: &Type, want: &Type) -> bool {
+    if matches!(strip(have), Type::Optional(_)) && matches!(strip(want), Type::Optional(_)) {
+        return true;
+    }
+    let mut w = strip(want);
+    while let Type::Optional(i) = w {
+        w = strip(i);
+    }
+    matches!(w, Type::Tuple(_) | Type::Record(_))
+}
+
 /// `have` once each of its `dynamic_positions` has become the `dynamic` type `want` names there (9.5, X-880): the
 /// rest of the value is judged by `assignable` as written.
 pub fn converted(have: &Type, want: &Type) -> Type {
@@ -300,7 +474,7 @@ pub fn converted(have: &Type, want: &Type) -> Type {
         return have.clone();
     }
     match (h, w) {
-        (h, Type::Dynamic(_)) => if matches!(h, Type::Dynamic(_)) { have.clone() } else { w.clone() },
+        (_, Type::Dynamic(_)) => w.clone(), // a `dynamic J` too: the upcast is a conversion, judged where it is made (9.5)
         (h, Type::Optional(wi)) => match h {
             Type::Optional(hi) => Type::Optional(Box::new(converted(hi, wi))),
             _ => converted(h, wi),
@@ -430,6 +604,30 @@ pub fn origin_clash(have: &Type, want: &Type) -> String {
     }
 }
 
+/// The one rule for `dynamic I` outside a conversion (9.5; D-1004, D-1005, X-894): a `dynamic I` is assignable only to
+/// the same `dynamic I`. A value becomes `dynamic` only where `expect_type` converts it, with every check, and leaves it
+/// only through a checked `is Class` pattern (9.8, DQ1), so a `dynamic` value is never a class, refined, type-parameter,
+/// tuple, record or function value, a tuple, record, function or optional value is never `dynamic`, and a `dynamic J`
+/// is not a `dynamic I` inside a type argument or a callable's result. None when neither side is `dynamic`.
+pub fn dynamic_assignable(have: &Type, want: &Type) -> Option<Verdict> {
+    match (have, want) {
+        (Type::Dynamic(h), Type::Dynamic(w)) => Some(if h == w {
+            yes()
+        } else {
+            no(format!("{} is not {}: an interface value becomes another interface's only where it is converted, never inside a type argument or a callable's result (9.5)", have.show(), want.show()))
+        }),
+        (Type::Dynamic(_), Type::Named(w)) if w.package.is_empty() && w.name == "Self" => Some(unknown_v()),
+        (Type::Dynamic(_), _) => Some(no(format!("{} is not {}: a `dynamic` value leaves `dynamic` only through a checked `is Class` pattern (9.5, 9.8)", have.show(), want.show()))),
+        (Type::Optional(_), Type::Dynamic(_)) => Some(no(format!("{} is optional; {} is not (6.8)", have.show(), want.show()))),
+        // never "unknown" (9.5; D-970, X-882): a value becomes `dynamic` only where `expect_type` converts it, with every
+        // check, so a class value paired with a `dynamic I` anywhere else (inside a type argument or a callable's
+        // result, at any depth) is a mismatch
+        (Type::Named(_) | Type::Refined { .. } | Type::TypeParam(_), Type::Dynamic(_)) => Some(no(format!("{} is not {}: a value becomes `dynamic` only where it is made, never inside a type argument or a callable's result (9.5)", have.show(), want.show()))),
+        (_, Type::Dynamic(_)) => Some(no(format!("{} is not {}: a tuple, record or function value never becomes `dynamic` (9.5)", have.show(), want.show()))),
+        _ => None,
+    }
+}
+
 /// (true) when have is assignable to want; (false, why) when not; (None) when unknown.
 pub fn invariant_assignable(have: &Type, want: &Type) -> Verdict {
     let (have, want) = (strip(have), strip(want));
@@ -479,6 +677,7 @@ fn contains_structural(t: &Type) -> bool {
 }
 
 pub fn assignable(have: &Type, want: &Type) -> Verdict {
+    if crate::html::widens(have, want) { return yes(); }
     if matches!(have, Type::Loan { mode, .. } if mode == "editable") || matches!(want, Type::Loan { mode, .. } if mode == "editable") {
         // Length-refined collections already reject every editable loan with E-REF-003.
         if (contains_structural(have) || contains_structural(want)) && !matches!(strip(have), Type::Refined { kind, .. } if kind == "length") {
@@ -510,6 +709,9 @@ pub fn assignable(have: &Type, want: &Type) -> Verdict {
     if matches!(have, Type::TypeParam(_)) || matches!(want, Type::TypeParam(_)) {
         // Body parameters are rigid. Call inference substitutes its parameters first (X-750).
         return if have == want { yes() } else { no(format!("{} is not {} (rigid type parameter, 6.10)", have.show(), want.show())) };
+    }
+    if let Some(verdict) = dynamic_assignable(have, want) {
+        return verdict;
     }
     if is_strlit(have) {
         if let Type::Refined { base: wb, lo: wlo, hi: whi, kind: wk } = want {
@@ -706,6 +908,13 @@ pub fn assignable(have: &Type, want: &Type) -> Verdict {
             return no(format!("result {} is not {}: a callable's result does not become `dynamic`; return the `dynamic` type from the callable itself (9.5)", strip(hr).show(), strip(wr).show()));
         }
         let r = assignable(hr, wr);
+        if r.0.is_none() {
+            // the result's refinement is the callable's written promise, which every call through the type trusts (6.3):
+            // a wider one is not the type, wherever the value flows (8.4; D-1870, X-1273)
+            if let Some(outside) = declared_outside(hr, wr) {
+                return no(format!("result {outside}: a function type's result refinement is part of the type (8.4)"));
+            }
+        }
         return if r.0 != Some(false) { r } else { no(format!("result {}", r.1)) };
     }
     let pairs: Vec<(&Type, &Type)> = match (have, want) {

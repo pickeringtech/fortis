@@ -1,0 +1,25 @@
+// accept
+// requires: runtime
+// covers: LANG-12-03, LANG-12-05
+// D-1531 fixed; D-1563: native refuses the boxing required by this noalloc pool helper.
+import fortis.host { Console }
+error Broken {
+  code: "stream.stop"
+}
+noalloc func recursive(n: Int) Int {
+  if n > 0 { return recursive(n - 1) }
+  loop { checkpoint() }
+}
+async try func bad() Int { fail Broken() }
+async try func run() Int {
+  scope tasks {
+    let work = tasks.launchBlocking(fn once() Int { return recursive(3) })
+    let b = tasks.launch(bad())
+    let n = await b or fail
+    return await work
+  }
+}
+async recovers func main(console: Console) {
+  let n = await run() or recover -1
+  console.print("${n}")
+}

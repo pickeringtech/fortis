@@ -12,6 +12,8 @@ pub enum Child {
 
 #[derive(Clone, Debug)]
 pub struct Node {
+    /// Checked HTML elaboration. This tree is never populated by source parsing.
+    pub html_expansion: std::sync::OnceLock<Box<Parsed>>,
     /// Checked lambda head, elaborated before lowering; original tokens remain the source of formatting.
     pub inferred_head: std::sync::OnceLock<Box<Parsed>>,
     pub rule: u16,

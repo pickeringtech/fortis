@@ -1,0 +1,15 @@
+// accept
+// execute: drop 2|fail:collection.full
+// requires: runtime
+// covers: LANG-06-07, LANG-07-07
+import fortis.host { Console }
+class Token {
+  n: Int
+  out: Shared[Console]
+  cleanup(editable self) { self.out.print("drop ${self.n}") }
+}
+try func main(console: Console) {
+  let out = Shared.create(move console)
+  let mut xs: FixedList[Token, 0] = FixedList.default()
+  xs.push(Token(n: 2, out: out.retain())) or fail
+}

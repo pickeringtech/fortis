@@ -7,11 +7,18 @@ license.workspace = true
 
 [dependencies]
 fortis-runtime = { path = "../fortis-runtime" }
+# Already vendored and audited with the HTTP runtime; safe, allocation-free pinned join trees.
+fortis-pin-project = { path = "../fortis-pin-project" }
 
 [features]
 # the allocator probe of SP-04-async (PROG-CMP-08): a counting global allocator and phase accounting for the
 # futures of `noalloc` async functions; the only `unsafe` code of the runtime, absent from production builds
 alloc-probe = []
+# the HTTP stack of `fortis.http` (v0.3 R14): the native build turns it on only for a program that imports
+# `fortis.http` (X-930), and builds that runtime apart from the one every other program links
+http = ["fortis-runtime/http"]
+
+data = ["fortis-runtime/data"]
 
 [dev-dependencies]
 fortis-testkit = { path = "../fortis-testkit" }

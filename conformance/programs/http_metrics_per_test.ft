@@ -1,0 +1,68 @@
+// accept
+// covers: LANG-14-06, PLAT-02-07
+// v0.3 R10, R12 and LR 14's fresh state for each test activation (D-1060, X-947): each test starts the application
+// and reads `/metrics`, which counts that test's requests and records alone, whichever tests ran before it. The
+// interpreter runs these tests in tests/python/http_kit/test_loopback.py, the VM and native code in
+// compiler/crates/fortisc/tests/http_client_backends.rs.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post, operations }
+
+observation Pinged {
+  loud: Bool
+}
+
+export class Pinger {
+  limit: Int<1..10>
+
+  @post("/pings", status: 201)
+  export PublicApi func ping(self, loud: Bool) Bool {
+    record Pinged(loud: loud)
+    return loud
+  }
+}
+
+application Pings {
+  state: Pinger
+  routes: [Pinger.ping, operations]
+  metrics: [Pinged]
+}
+
+try func main(network: Network) {
+  Pings.run(network, state: Pinger(limit: 3)) or fail
+}
+
+// The count /metrics gives a series, or 0 before its first event.
+try func counted(metrics: StringView, series: StringView) Int {
+  for line in metrics.split("\n") {
+    match line.splitOnce(" ") {
+      present((name, value)) => {
+        if name == series {
+          return value as Int or fail
+        }
+      }
+      null => {
+      }
+    }
+  }
+  return 0
+}
+
+test "a test's server counts its own requests and records" (network: Network) {
+  let server = Pings.start(network, state: Pinger(limit: 3))
+  let client = server.client()
+  expect client.get("/health").status == 200
+  expect client.post("/pings", json: "{\"loud\":true}").status == 201
+  let metrics = client.get("/metrics").text()
+  expect counted(metrics, "http_requests_total{method=\"GET\",route=\"/health\",status=\"200\"}") == 1
+  expect counted(metrics, "pinged_total{loud=\"true\"}") == 1
+}
+
+test "a later test's server counts only its own" (network: Network) {
+  let server = Pings.start(network, state: Pinger(limit: 3))
+  let client = server.client()
+  expect client.get("/health").status == 200
+  expect client.post("/pings", json: "{\"loud\":true}").status == 201
+  let metrics = client.get("/metrics").text()
+  expect counted(metrics, "http_requests_total{method=\"GET\",route=\"/health\",status=\"200\"}") == 1
+  expect counted(metrics, "pinged_total{loud=\"true\"}") == 1
+}

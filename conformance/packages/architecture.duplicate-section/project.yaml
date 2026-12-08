@@ -1,0 +1,10 @@
+name: shop
+version: 1.0.0
+entry: main
+architecture:
+  style: onion
+architecture:
+  style: hexagonal
+  domain: [shop.domain]
+  application: [shop.application]
+  adapters: [shop.adapters]

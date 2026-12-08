@@ -1,0 +1,253 @@
+[
+  {
+    "name": "list_noalloc",
+    "input": {
+      "source": "noalloc try func f() FixedList[Int, 2] { let mut xs: FixedList[Int, 2] = FixedList.default()\n xs.push(1) or fail\n xs.set(0,2) or fail\n discard xs.at(0) or fail\n discard xs.get(0)\n discard xs.first()\n discard xs.isEmpty()\n discard xs.pop()\n return move xs }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "map_noalloc",
+    "input": {
+      "source": "noalloc try func f() FixedMap[Int, Int, 1] { let mut xs: FixedMap[Int, Int, 1] = FixedMap.default()\n xs.set(1,2) or fail\n discard xs.get(1)\n discard xs.containsKey(1)\n discard xs.keys()\n discard xs.values()\n discard xs.remove(1)\n return move xs }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "copy_noalloc",
+    "input": {
+      "source": "noalloc func f(xs: FixedList[Int, 2]) FixedList[Int, 2] { return copy xs }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "map_copy_noalloc",
+    "input": {
+      "source": "noalloc func f(xs: FixedMap[Int, Int, 2]) FixedMap[Int, Int, 2] { return copy xs }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "keys_copy_effect",
+    "input": {
+      "source": "noalloc func f(xs: FixedMap[String, Int, 2]) { discard xs.keys() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "values_copy_effect",
+    "input": {
+      "source": "noalloc func f(xs: FixedMap[Int, String, 2]) { discard xs.values() }"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "capacity_not_length",
+    "input": {
+      "source": "func f(xs: FixedList[Int, 2]) Int => xs[0]"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "current_count_proof",
+    "input": {
+      "source": "func f(xs: FixedList[Int, 2]) Int { let i = 0\n if i < xs.count() { return xs[i] }\n return 0 }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "key_requires_equatable",
+    "input": {
+      "source": "class Key {}\nfunc f(xs: FixedMap[Key, Int, 2]) {}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "key_no_hash",
+    "input": {
+      "source": "class Key derive Equatable { value: Int }\nfunc f(xs: FixedMap[Key, Int, 2]) {}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "text_read_key",
+    "input": {
+      "source": "func f(xs: FixedMap[String, Int, 2], key: StringView) Int? => xs.get(key)"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "zero_capacity",
+    "input": {
+      "source": "func f() FixedList[Int, 0] => FixedList.default()"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "capacity_requires_integer",
+    "input": {
+      "source": "func f(xs: FixedList[Int, String]) {}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "map_capacity_requires_integer",
+    "input": {
+      "source": "func f(xs: FixedMap[Int, Int, String]) {}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "cleanup_is_charged",
+    "input": {
+      "source": "class Token { cleanup(editable self) { discard \"x\" as String } }\nnoalloc func f(xs: owned FixedList[Token, 1]) {}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "linear_push",
+    "input": {
+      "source": "try func f(xs: editable FixedList[Outcome[Int], 0]) { xs.push(Outcome.success(1)) or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "linear_replace",
+    "input": {
+      "source": "try func f(xs: editable FixedList[Outcome[Int], 1]) { xs.set(0, Outcome.success(1)) or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "linear_map_value",
+    "input": {
+      "source": "try func f(xs: editable FixedMap[Int, Outcome[Int], 1]) { xs.set(0, Outcome.success(1)) or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "linear_map_key",
+    "input": {
+      "source": "try func f[K](xs: editable FixedMap[K, Int, 1], key: owned K) where K: linear, K implements Equatable { xs.set(move key, 1) or fail }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "linear_remove_key",
+    "input": {
+      "source": "func f[K](xs: editable FixedMap[K, Int, 1], key: K) where K: linear, K implements Equatable { discard xs.remove(key) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-003"
+      ]
+    }
+  },
+  {
+    "name": "derive_default",
+    "input": {
+      "source": "type Slots = FixedList[Int, 1]\nclass State derive Default { xs: FixedList[Int, 2]\n m: FixedMap[String, Int, 3]\n slots: Slots }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "derive_default_array_still_refused",
+    "input": {
+      "source": "class State derive Default { xs: FixedList[Int, 2]\n cells: Array[Int, 2] }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "list_iteration_noalloc",
+    "input": {
+      "source": "noalloc func f(xs: FixedList[Int, 4]) Int { let mut n = 0\n for x in xs { n = Int.wrappingAdd(n, x) }\n return n }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "view_noalloc",
+    "input": {
+      "source": "noalloc func f(xs: FixedList[Int, 4]) Int => xs.asView().count()"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "map_iteration_noalloc",
+    "input": {
+      "source": "noalloc func f(m: FixedMap[Int, Int, 4]) Int { let mut n = 0\n for entry in m { n = Int.wrappingAdd(n, entry.1) }\n return n }"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

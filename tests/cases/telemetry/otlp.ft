@@ -1,0 +1,73 @@
+// The loopback reference collector drives this program on all three backends.
+import fortis.data { Database }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem, Network }
+import fortis.http.client { Client, Header }
+import fortis.http.server { PublicApi, RequestContext, get, operations }
+
+const upstream: String = "http://127.0.0.1:OTLP_UPSTREAM_PORT"
+
+export model Item {
+  table: "items"
+  key id: Int<1..>
+  value: String
+}
+
+observation Work {
+  hidden: String<scalars: 0..100>
+  hashed: String<scalars: 0..100>
+  visible: String<scalars: 0..100>
+}
+
+@observe(Work)
+func observed() Int {
+  capture hidden = "OTLP_PRIVATE_CAPTURE"
+  capture hashed = "OTLP_PRIVATE_CAPTURE"
+  capture visible = "allowed"
+  return 7
+}
+
+export error Refused {
+  code: "probe.refused"
+}
+
+export class State {
+  database: Database
+  client: Client
+
+  @get("/work/{name}")
+  export PublicApi try func work(self, request: RequestContext, name: String) Int {
+    let db = self.database.connect() or fail
+    let found = Item.where(value: "OTLP_PRIVATE_SQL_PARAMETER").first(db) or fail
+    discard found
+    let response = self.client.send("GET", "${upstream}/OTLP_PRIVATE_PATH?secret=OTLP_PRIVATE_QUERY",
+      List.of(Header.of("X-Private", "OTLP_PRIVATE_HEADER"), Header.of("Cookie", "OTLP_PRIVATE_COOKIE")), "") or fail
+    discard response
+    request.log.info("work completed")
+    discard name
+    return observed()
+  }
+
+  @get("/failure")
+  export PublicApi try func failure(self) Int {
+    fail Refused()
+  }
+}
+
+application Probe {
+  state: State
+  routes: [State.work, State.failure, operations]
+  shutdownDeadline: 2s
+}
+
+try func main(network: Network, files: FileSystem, console: Console) {
+  let database = Sqlite.open(files, "probe.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  let item = Item.create(editable db, id: 1, value: "OTLP_PRIVATE_SQL_PARAMETER") or fail
+  discard item
+  let client = Client.create(network)
+  let server = Probe.start(network, state: State(database: move database, client: copy client)) or fail
+  let result = client.get("${upstream}/drive?port=${server.port()}") or fail
+  console.print(result.body)
+}

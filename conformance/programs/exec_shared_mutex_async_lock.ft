@@ -1,0 +1,27 @@
+// execute: bumped 2 3|held 3
+// requires: runtime
+// covers: LANG-12-07
+// D-1151: `await m.lock()` on a `Shared[Mutex[T]]` reads the mutex through its handle (7.8, 12.7), as
+// `lockBlocking` does, on every backend (natively it did not build: rustc E0599).
+import fortis.host { Console }
+
+async func bump(m: Shared[Mutex[Int]]) Int {
+  let g = await m.lock() catch e {
+    report e
+    return 0
+  }
+  g.set(Int.wrappingAdd(g.get(), 1))
+  return g.get()
+}
+
+async recovers func main(console: Console) {
+  let s = Shared.create(Mutex.create(1))
+  let a = await bump(s)
+  let b = await bump(s)
+  console.print("bumped ${a} ${b}")
+  let g = await s.lock() catch e {
+    report e
+    return
+  }
+  console.print("held ${g.get()}")
+}

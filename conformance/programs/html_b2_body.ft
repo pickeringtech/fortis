@@ -1,0 +1,8 @@
+// accept
+// Tests inspect returned markup through the host harness, keeping content private in Fortis.
+import fortis.web.ssr { Html, Body }
+
+pure func render() Html[Body] {
+  let value: String = "\" autofocus onfocus=\"alert(1)"
+  return ```html <form method="post" action="/submit"><label>Name<input name="name" value="${value}"></label><button type="submit">Save</button></form>```
+}

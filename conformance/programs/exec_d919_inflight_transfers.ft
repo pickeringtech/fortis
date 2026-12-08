@@ -9,128 +9,128 @@
 import fortis.host { Console }
 
 export error Bad {
-    code: "demo.bad"
+  code: "demo.bad"
 }
 
 class Resource {
-    label: String
-    console: Shared[Console]
-    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
 }
 
 class Pair {
-    r: Resource
-    n: Int
+  r: Resource
+  n: Int
 }
 
 interface Sink {
-    func put(self, r: owned Resource, n: Int) Int
+  func put(self, r: owned Resource, n: Int) Int
 }
 
 class Bin implements Sink {
-    k: Int
-    func put(self, r: owned Resource, n: Int) Int => n
+  k: Int
+  func put(self, r: owned Resource, n: Int) Int => n
 }
 
 try func risky() Int {
-    fail Bad()
+  fail Bad()
 }
 
 func take(r: owned Resource, n: Int) Int => n
 func makeTake() fn(owned Resource, Int) Int => fn(r: owned Resource, n: Int) Int => n
 
 try func catchReturn(c: Shared[Console]) Int {
-    let local = Resource(label: "local", console: c.retain())
-    let p = Pair(r: Resource(label: "ctor", console: c.retain()), n: risky() catch e {
-        report e
-        return 5
-    })
-    return p.n
+  let local = Resource(label: "local", console: c.retain())
+  let p = Pair(r: Resource(label: "ctor", console: c.retain()), n: risky() catch e {
+    report e
+    return 5
+  })
+  return p.n
 }
 
 try func callCatchReturn(c: Shared[Console]) Int {
-    let local = Resource(label: "local", console: c.retain())
-    return take(Resource(label: "arg", console: c.retain()), risky() catch e {
-        report e
-        return 6
-    })
+  let local = Resource(label: "local", console: c.retain())
+  return take(Resource(label: "arg", console: c.retain()), risky() catch e {
+    report e
+    return 6
+  })
 }
 
 try func catchBreak(c: Shared[Console]) Int {
-    let local = Resource(label: "local", console: c.retain())
-    for i in 0..<3 {
-        let inner = Resource(label: "inner${i}", console: c.retain())
-        let p = Pair(r: Resource(label: "op${i}", console: c.retain()), n: risky() catch e {
-            report e
-            break
-        })
-    }
-    c.print("after break")
-    return 1
+  let local = Resource(label: "local", console: c.retain())
+  for i in 0..<3 {
+    let inner = Resource(label: "inner${i}", console: c.retain())
+    let p = Pair(r: Resource(label: "op${i}", console: c.retain()), n: risky() catch e {
+      report e
+      break
+    })
+  }
+  c.print("after break")
+  return 1
 }
 
 try func catchContinue(c: Shared[Console]) Int {
-    let local = Resource(label: "local", console: c.retain())
-    for i in 0..<2 {
-        let inner = Resource(label: "inner${i}", console: c.retain())
-        let k = take(Resource(label: "op${i}", console: c.retain()), risky() catch e {
-            report e
-            continue
-        })
-    }
-    c.print("after continue")
-    return 1
+  let local = Resource(label: "local", console: c.retain())
+  for i in 0..<2 {
+    let inner = Resource(label: "inner${i}", console: c.retain())
+    let k = take(Resource(label: "op${i}", console: c.retain()), risky() catch e {
+      report e
+      continue
+    })
+  }
+  c.print("after continue")
+  return 1
 }
 
 func armReturn(c: Shared[Console], k: Int) Int {
-    let local = Resource(label: "local", console: c.retain())
-    let p = Pair(r: Resource(label: "arm", console: c.retain()), n: match k {
-        1 => {
-            return 7
-        }
-        otherwise => 2
-    })
-    return p.n
+  let local = Resource(label: "local", console: c.retain())
+  let p = Pair(r: Resource(label: "arm", console: c.retain()), n: match k {
+    1 => {
+      return 7
+    }
+    otherwise => 2
+  })
+  return p.n
 }
 
 try func viaBound[S](s: S, c: Shared[Console]) Int where S implements Sink {
-    let local = Resource(label: "local", console: c.retain())
-    return s.put(Resource(label: "bound", console: c.retain()), risky() or fail)
+  let local = Resource(label: "local", console: c.retain())
+  return s.put(Resource(label: "bound", console: c.retain()), risky() or fail)
 }
 
 try func viaDynamic(s: dynamic Sink, c: Shared[Console]) Int {
-    let local = Resource(label: "local", console: c.retain())
-    return s.put(Resource(label: "dynamic", console: c.retain()), risky() or fail)
+  let local = Resource(label: "local", console: c.retain())
+  return s.put(Resource(label: "dynamic", console: c.retain()), risky() or fail)
 }
 
 try func viaClosure(c: Shared[Console]) Int {
-    let local = Resource(label: "local", console: c.retain())
-    let f = fn(r: owned Resource, n: Int) Int => n
-    return f(Resource(label: "closure", console: c.retain()), risky() or fail)
+  let local = Resource(label: "local", console: c.retain())
+  let f = fn(r: owned Resource, n: Int) Int => n
+  return f(Resource(label: "closure", console: c.retain()), risky() or fail)
 }
 
 try func viaMadeClosure(c: Shared[Console]) Int {
-    let local = Resource(label: "local", console: c.retain())
-    return makeTake()(Resource(label: "made", console: c.retain()), risky() or fail)
+  let local = Resource(label: "local", console: c.retain())
+  return makeTake() (Resource(label: "made", console: c.retain()), risky() or fail)
 }
 
 recovers func main(out: Console) {
-    let console = Shared.create(move out)
-    let a = catchReturn(console.retain()) or recover 0
-    console.print("-- ${a}")
-    let b = callCatchReturn(console.retain()) or recover 0
-    console.print("-- ${b}")
-    let d = catchBreak(console.retain()) or recover 0
-    console.print("-- ${d}")
-    let e = catchContinue(console.retain()) or recover 0
-    console.print("-- ${e}")
-    console.print("-- ${armReturn(console.retain(), 1)}")
-    let g = viaBound(Bin(k: 1), console.retain()) or recover 0
-    console.print("-- bound ${g}")
-    let h = viaDynamic(Bin(k: 2), console.retain()) or recover 0
-    console.print("-- dynamic ${h}")
-    let i = viaClosure(console.retain()) or recover 0
-    console.print("-- closure ${i}")
-    let j = viaMadeClosure(console.retain()) or recover 0
-    console.print("-- made ${j}")
+  let console = Shared.create(move out)
+  let a = catchReturn(console.retain()) or recover 0
+  console.print("-- ${a}")
+  let b = callCatchReturn(console.retain()) or recover 0
+  console.print("-- ${b}")
+  let d = catchBreak(console.retain()) or recover 0
+  console.print("-- ${d}")
+  let e = catchContinue(console.retain()) or recover 0
+  console.print("-- ${e}")
+  console.print("-- ${armReturn(console.retain(), 1)}")
+  let g = viaBound(Bin(k: 1), console.retain()) or recover 0
+  console.print("-- bound ${g}")
+  let h = viaDynamic(Bin(k: 2), console.retain()) or recover 0
+  console.print("-- dynamic ${h}")
+  let i = viaClosure(console.retain()) or recover 0
+  console.print("-- closure ${i}")
+  let j = viaMadeClosure(console.retain()) or recover 0
+  console.print("-- made ${j}")
 }

@@ -1,0 +1,46 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-09-07
+// D-1005 (X-894): only a class, an enum, a type parameter or another `dynamic` value becomes `dynamic I`; a tuple never
+// does, and a `dynamic J` is not a `dynamic I` inside a type argument, even where J requires I.
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+func pair() dynamic Getter {
+  let g: dynamic Getter = (1, 2)                                                       // reject: E-TYP-040 — a tuple
+  return move g
+}
+
+func widen(gs: owned List[dynamic NamedGetter]) List[dynamic Getter] => move gs        // reject: E-TYP-040 — inside a type argument

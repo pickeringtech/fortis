@@ -23,6 +23,8 @@ object keys. Each test adapter converts data to the production types and compare
 |---|---|---|
 | `intervals/arithmetic.json` | `op`, `a`, `b`; closed intervals `[lo, hi]` | `+`, `-`, `*`: closed result interval; `meet`: intersection or null for disjoint intervals |
 | Same table, `subtype` | `a` is the source Int refinement, `b` the target; null denotes the unrefined Int base | The actual assignability verdict: true when proved, null when unproved; false is available for a known violation |
+| `syntax/blocks.json` | Fenced source text | Decoded text, segments and `[expression, line, column]` holes, or `code`, `line`, `col`; `phase: "parse"` checks expression restrictions as well as lexing. Also drives formatter value preservation and idempotence. |
+| `html/blocks.json` | Complete source, optionally with fragment text, hole types and values and category | Complete checker records (code, line, column, message and fields), plus accepted markup or verifier code and offset when fragment inputs are present; both checkers consume every row. |
 | `lexer/tokens.json` | Source text as a string | Ordered `[kind, spelling]` pairs, including the final logical newline (`NL`); only the EOF sentinel is omitted |
 | `text/intrinsics.json` | `op`, `text`, `args` (an array of strings) | Text for trim, replace and asciiUpper; array for split; scalar offset or null for find |
 
@@ -31,6 +33,12 @@ function. Lexer spelling includes literal delimiters and escapes as written in s
 interpreter's registered intrinsic and the corresponding `fortis-runtime::text` function. Case names are also
 listed in the Rust `case_tests!` invocation so Cargo exposes each row separately; the registration test catches
 any missing name. Python discovers each row automatically.
+
+The `html_b2_` corpus covers every fragment category, hostile text and attributes, evaluation order,
+category conversions, lists, optionals and binding hygiene. `conformance/tools/html_render_check.py`, run
+by the native gate step, compares interpreter, VM and native bytes. Test hosts inspect the returned private
+markup field; the Rust host adds its print wrapper after ordinary checking and MIR construction. No Fortis
+source gains access to that field. The Python HTML parser test checks that hostile values remain text.
 
 `identity/nominal.json` calls nominal assignability, interface-key comparison and core-type recognition.
 Its input has `op` (`assignable`, `interface` or `core`), type `a` and, for comparisons, type `b`.
@@ -51,6 +59,13 @@ shared schema. `kind` is `int`, `text`, `decimal` or `bytes`; bytes are integer 
 (the scalar itself for Scalar); failure is `{code, payload}`. One table exercises the interpreter, VM and native
 conversion functions. `runtime/text_edges.json` supplies `op`, `text` for LR 6.6, with text or an array of lines as
 result. `runtime/messages.json` supplies `template`, `payload` for LR 10.3, with the rendered message as result.
+
+`runtime/numeric_edges.json` (D-2131 to D-2135) has three kinds of row. `float32` (`operator`, `a`, `b`, each operand a
+`Float32` literal's digits) and `float32_text` (`text`) expect the `Float32`'s display, run by the interpreter's
+numeric.py and fortis-runtime's `float::f32_op` and `float::of_text32`. `decode` (`type`, `text`, optional `repeat`:
+a unit and a count appended to the text) runs `T.fromText` on the interpreter's codec, the VM end to end and
+fortis-native's codec, expecting `value` (the display, a `Timestamp`'s canonical text) or `code` and `detail`, where
+`{number}` stands for the input text.
 
 `runtime/numeric_text.json` extends the conversion schema with full-input numeric parsing edges. All fixed-width
 integer targets and Decimal use the same cases in Python, fortis-runtime, the VM and native. A range-failure
@@ -199,6 +214,11 @@ followed by its arguments). Expected `results` include each operation's value or
 `items` records the final collection in iteration order. Cursor results include two reads after exhaustion. Map
 entries are `[key, value]` pairs; a Deque input holds its reversed front and forward back lists. Python calls the
 interpreter registry, Rust the VM registry and typed native collection helpers.
+`collections/ordered_maps.json` uses the same shape for `OrderedMap` (LR 6.7, X-1174): `items` are the entries in
+ascending key order, whatever the insertion order; the interpreter, the VM registry and native `rt::SortedMap` run
+it. `types/v08o_variant_maps.json` gives in-memory sources and the exact records of both checkers for a
+`VariantMap` literal's completeness, keys and values, an HTTP `responses:` map, and the drop of a variant or
+ordered map (LR 6.9, X-1173; D-1643).
 
 `evaluation/operators.json` gives `type`, `op`, `a` and `b` with the expected scalar result (LR 5.6, 6.4 and 6.5).
 Float operands use strings for NaN, infinities and signed zero. The adapters call the interpreter's and VM's binary
@@ -264,3 +284,31 @@ resolved binding identity in both name resolvers (LR 4.3, X-809).
 
 `diagnostics/package_load.json` supplies refused manifests and their complete records to both loaders
 (D-285, LR 4.1). `parser/keyword_records.json` pins complete syntax records before lowering (D-54.6, LR 3.4).
+
+
+The v0.5 runtime review uses `http/client_privacy.json` for invalid client calls and their origin-only
+failure targets, and `telemetry/review.json` for tracestate, endpoint-path and partial-success parsing.
+Both runtime unit suites read these tables. `http/runtime_review.ft`, `http/startup_review.ft` and
+`http/client_failure_review.ft` are driven over loopback or to a local startup refusal by
+`conformance/tools/request_policy_check.py` on every backend; `conformance/tools/otlp_check.py` drives
+exporter privacy, propagation and refusal modes. `http/request_limits.json` includes mapped addresses,
+right-to-left forwarding and the warning flag for a malformed first untrusted hop.
+
+`runtime/math.json` specifies LR 6.5's seventeen total Float maths functions. `op` names the function;
+`args` and expected `value` are decimal strings (including `NaN`, `inf`, `-inf` and signed zero).
+`ulp` bounds the distance from the correctly rounded reference value; zero and non-finite cases require
+canonical bits. The finite reference digits are mathematical constants rounded beyond binary64 precision.
+The execute corpus checks the same bounds on all three backends before printing nine-place Decimal results.
+
+v0.9's day-0 shapes (stream S0): `diagnostics/review.json` supplies `guarantee` and `diff-summary` records to both
+validators of `reference/schemas/review.schema.json` (`validate_review`), expecting whether each is valid; its first
+two rows are the fixture the review view is built against (v0.9 R3, X-1195). `names/manifest_keys.json` takes a
+manifest's text and expects the `specs` and `features` values both manifest readers store, as written, or the
+refusal's text (LR 4.1, X-1195).
+
+Feature tracing (v0.9 R11, stream T): `names/manifest_tracing.json` takes a manifest's text and expects the `specs`
+and `features` both manifest readers' `trace_settings` give, or the refusal's text (LR 4.1, X-1207).
+`trace/spec_items.json` takes Markdown and expects its spec items (ID, title, level, heading line and last line);
+`trace/ids.json` a word and whether it is an item ID; `trace/links.json` a source line and the `implements` or
+`verifies` link it holds, with each word's column, or none (X-1208). fortis-trace's unit tests and
+tests/python/feature_tracing run them against fortis-trace and against conformance/tools/trace_check.py's oracle.

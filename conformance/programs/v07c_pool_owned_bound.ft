@@ -1,0 +1,18 @@
+// execute: 3
+// requires: runtime
+// covers: LANG-12-05, LANG-12-03, LANG-06-09
+import fortis.host { Console }
+async func size(s: owned String) Int => s.scalarCount()
+async func probe() Int {
+  let s = "abc" as String
+  scope tasks {
+    let f = size(move s)
+    let t = tasks.launchParallel(move f)
+    return await t
+  }
+}
+
+async func main(console: Console) {
+  let value = await probe()
+  console.print("${value}")
+}

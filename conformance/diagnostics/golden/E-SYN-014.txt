@@ -1,0 +1,5 @@
+conformance/programs/head_bad_order.ft:3:12: error E-SYN-014 [LANG-08-01] (Syntax, violated): modifier 'pure' is out of the canonical order 'pure try'
+    expected_tokens: ["pure try"]
+    found_token: "pure"
+    correction: write the modifiers in canonical order
+      conformance/programs/head_bad_order.ft:3:8-3:16 -> "pure try"

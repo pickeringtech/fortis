@@ -15,7 +15,8 @@
 - a paragraph, list item or table row that names a diagnostic code or a `LANG-` rule cites a section, in itself
   or in the heading it sits under, and every code it names occurs in one of the sections it cites (so a page
   cannot attach a code to a rule the cited section does not state), and every `LANG-` rule it names belongs to
-  a cited Language Reference section;
+  a cited Language Reference section. Generated known-limitation rows report diagnostic symptoms, so
+  their codes need not occur in the rule section; named rules and explicit citations are still checked;
 - every `##` section of a chapter cites at least one section of the specification, unless it carries
   `<!-- no-citation: reason -->`.
 
@@ -63,10 +64,11 @@ SITE = "https://fortis.picktech.co.uk"  # the documentation set, published (webs
 # names LANG-07-08 must cite LR 7.8 (or the whole of LR 7), not LR 7.3. Every rule of the Language Reference must
 # have an entry: a new rule fails the check until it is mapped.
 RULE_SECTIONS = {
-    "LANG-03-01": ["3.2"], "LANG-03-02": ["3.2"], "LANG-03-03": ["3.3"], "LANG-03-04": ["3.4", "A"],
-    "LANG-03-05": ["3.5"], "LANG-03-06": ["3.6"],
+    "LANG-03-01": ["3.2"], "LANG-03-02": ["3.2", "3.8"], "LANG-03-03": ["3.3"], "LANG-03-04": ["3.4", "A"],
+    "LANG-03-05": ["3.5"], "LANG-03-06": ["3.6", "3.8"],
     "LANG-04-01": ["4.2"], "LANG-04-02": ["4.2"], "LANG-04-03": ["4.3", "4.4"], "LANG-04-04": ["4.1"],
-    "LANG-04-05": ["4.5"], "LANG-04-06": ["4.6"],
+    "LANG-04-05": ["4.5"], "LANG-04-06": ["4.6"], "LANG-04-07": ["4.7"],
+    "LANG-04-08": ["4.5"], "LANG-04-09": ["4.4", "6.9"], "LANG-04-10": ["4.1"], "LANG-04-11": ["4.8"],
     "LANG-05-01": ["5.1"], "LANG-05-02": ["5.1", "7.9"], "LANG-05-03": ["5.2", "5.3"], "LANG-05-04": ["5.3", "6.3"],
     "LANG-05-05": ["5.4"], "LANG-05-06": ["5.6"], "LANG-05-07": ["5.7"], "LANG-05-08": ["5.5", "6.12", "12.3"],
     "LANG-05-09": ["5.8"],
@@ -81,13 +83,14 @@ RULE_SECTIONS = {
     "LANG-09-01": ["9.1", "9.2"], "LANG-09-02": ["9.2", "4.4"], "LANG-09-03": ["9.5"], "LANG-09-04": ["9.6"],
     "LANG-09-05": ["9.8", "9.7"], "LANG-09-06": ["9.8"], "LANG-09-07": ["9.5"],
     "LANG-10-01": ["10.1", "10.2"], "LANG-10-02": ["10.2", "10.7", "6.12"], "LANG-10-03": ["10.6"],
-    "LANG-10-04": ["10.3", "11.4"], "LANG-10-05": ["10.4", "10.5"], "LANG-10-06": ["10.8"],
+    "LANG-10-04": ["10.3", "11.4"], "LANG-10-05": ["10.4", "10.5"], "LANG-10-06": ["10.8"], "LANG-10-07": ["10.3", "10.6"],
     "LANG-11-01": ["11.1", "11.3"], "LANG-11-02": ["11.1", "11.3"], "LANG-11-03": ["11.4", "C.3"], "LANG-11-04": ["11.3"],
     "LANG-11-05": ["11.2", "11.3", "8.1"], "LANG-11-06": ["11.5"], "LANG-11-07": ["11.6"], "LANG-11-08": ["11.5", "11.8"],
     "LANG-11-09": ["11.8"],
     "LANG-12-01": ["12.1"], "LANG-12-02": ["12.1"], "LANG-12-03": ["12.3", "12.4"], "LANG-12-04": ["12.5"],
     "LANG-12-05": ["12.5", "12.7", "7.7"], "LANG-12-06": ["12.7", "12.3"],
     "LANG-13-01": ["13"], "LANG-13-02": ["13"], "LANG-13-03": ["13"], "LANG-13-04": ["13"],
+    "LANG-16-01": ["3.8", "16.1"],
     "LANG-14-01": ["14"], "LANG-14-02": ["14"], "LANG-14-03": ["14"], "LANG-14-04": ["14"], "LANG-14-05": ["14"], "LANG-14-06": ["14", "11.6"], "LANG-14-07": ["14"],
 }
 
@@ -172,24 +175,42 @@ def known_ids():
 
 
 def doc_pages():
+    """The documentation set's pages, relative to the checkout with `/` on every host: `mode_of`, the tables of
+    pages and the site's URLs match them as `docs/guide/…` (D-2200)."""
     pages = ["README.md"]
     for d in ("docs/guide", "docs/agent"):
         for root, _, files in sorted(os.walk(os.path.join(ROOT, d))):
             for f in sorted(files):
                 if f.endswith(".md"):
-                    pages.append(os.path.relpath(os.path.join(root, f), ROOT))
+                    pages.append(os.path.relpath(os.path.join(root, f), ROOT).replace(os.sep, "/"))
     pages.append("skills/fortis-code/SKILL.md")
     return [p for p in pages if os.path.exists(os.path.join(ROOT, p))]
 
 
 def release_scope():
     """The files the release check counts citations in: README.md, docs/guide/** and docs/agent/** (.md, .html,
-    .txt), code blocks and comments included."""
+    .txt), code blocks and comments included; relative to the checkout with `/` on every host (D-2200)."""
     files = ["README.md"]
     for d in ("docs/guide", "docs/agent"):
         for root, _, fs in sorted(os.walk(os.path.join(ROOT, d))):
-            files += [os.path.relpath(os.path.join(root, f), ROOT) for f in sorted(fs) if f.endswith((".md", ".html", ".txt"))]
+            files += [os.path.relpath(os.path.join(root, f), ROOT).replace(os.sep, "/") for f in sorted(fs) if f.endswith((".md", ".html", ".txt"))]
     return [f for f in files if os.path.exists(os.path.join(ROOT, f))]
+
+
+def link_file(page, path):
+    """(the file a link of `page` to `path` names, that file relative to the checkout with `/` as a problem names it;
+    D-2200). An empty `path` is the page itself."""
+    full = os.path.normpath(os.path.join(os.path.dirname(os.path.join(ROOT, page)), path)) if path else os.path.join(ROOT, page)
+    return full, os.path.relpath(full, ROOT).replace(os.sep, "/")
+
+
+def diagnostic_symptoms(page, body):
+    """Generated limitation rows report observed codes, not claims of language rules.
+
+    Codes and defect IDs must still exist, and explicit citations and LANG rules are still
+    validated. A diagnostic shared by many rules cannot supply a missing rule citation.
+    """
+    return page in ('docs/guide/known-limitations.md', 'docs/agent/known-limitations.md') and bool(re.match(r"^\| D-\d+(?:\.\d+)? \|", body))
 
 
 def mode_of(page):
@@ -349,14 +370,13 @@ def main(argv):
                     problems.append((page, line, f"an external link ({target}): the documentation set links only inside the repository"))
                     continue
                 path, _, anchor = target.partition("#")
-                full = os.path.normpath(os.path.join(os.path.dirname(os.path.join(ROOT, page)), path)) if path else os.path.join(ROOT, page)
-                rel = os.path.relpath(full, ROOT)
+                full, rel = link_file(page, path)
                 if not os.path.exists(full):
                     problems.append((page, line, f"link to {target}: {rel} does not exist"))
                 elif anchor and rel.endswith(".md") and anchor not in anchors(rel):
                     problems.append((page, line, f"link to {target}: {rel} has no heading with anchor #{anchor}"))
             # codes and LANG rules stated must sit with a citation of the section that states them
-            named_codes = CODE.findall(body)
+            named_codes = [] if diagnostic_symptoms(page, body) else CODE.findall(body)
             named_rules = re.findall(r"\bLANG-\d\d-\d\d\b", body)
             if named_codes or named_rules:          # every page, the README and the skill included
                 cites = citations(body) + h2_cites.get(heading, [])
@@ -471,7 +491,7 @@ def main(argv):
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
         json.dump({"rule": "PROG-AGT-07", "chunk": "DEL-49", "coverage": rows, "missing": missing, "pending": pending,
                    "problems": [{"page": p, "line": l, "detail": d} for p, l, d in problems]},
-                  open(os.path.join(ROOT, "build", "cite.json"), "w", encoding="utf-8"), indent=1)
+                  open(os.path.join(ROOT, "build", "cite.json"), "w", encoding="utf-8", newline=""), indent=1)
     # `--release` (DEL-49 criteria 1 and 3, the release check): a section reached only through a stub is not covered
     ok = not problems and not missing and not ("--release" in argv and pending)
     print("cite check: " + ("OK" if ok else "FAILED") + (f" ({len(pending)} pending on stubs)" if pending else ""))
@@ -479,4 +499,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

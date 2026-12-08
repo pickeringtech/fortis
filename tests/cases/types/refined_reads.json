@@ -813,5 +813,53 @@
       "E-OWN-002",
       "E-OWN-053"
     ]
+  },
+  {
+    "name": "qualified_prelude_integer",
+    "input": {
+      "source": "import fortis.prelude as core\nfunc limit(n: core.Int<0..>) core.Int => n\n"
+    },
+    "expect": []
+  },
+  {
+    "name": "qualified_prelude_string",
+    "input": {
+      "source": "import fortis.prelude as core\nfunc count(s: core.String<scalars: 1..8>) Int => s.scalarCount()\n"
+    },
+    "expect": []
+  },
+  {
+    "name": "qualified_prelude_list",
+    "input": {
+      "source": "import fortis.prelude as core\nfunc count(xs: core.List[Int]<length: 1..8>) Int => xs.count()\n"
+    },
+    "expect": []
+  },
+  {
+    "name": "shadowed_integer_not_refinable",
+    "input": {
+      "source": "class Int {}\nfunc take(n: Int<0..>) {}\n"
+    },
+    "expect": [
+      "E-TYP-020"
+    ]
+  },
+  {
+    "name": "shadowed_string_not_refinable",
+    "input": {
+      "source": "class String {}\nfunc take(s: String<scalars: 0..>) {}\n"
+    },
+    "expect": [
+      "E-TYP-020"
+    ]
+  },
+  {
+    "name": "nominal_core_integer_not_refinable",
+    "input": {
+      "source": "import fortis.prelude as core\ntype Count = core.Int\nfunc take(n: Count<0..>) {}\n"
+    },
+    "expect": [
+      "E-TYP-020"
+    ]
   }
 ]

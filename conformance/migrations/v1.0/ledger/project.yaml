@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: ledger
+version: 0.2.0
+exports: [entries]
+dependencies:
+  fortis: "1.0"

@@ -1,0 +1,37 @@
+[
+  {
+    "name": "bare_cr_inline_block",
+    "input": "import fortis.web.ssr { Html, Flow }\npure func probe(s: String) Html[Flow] => ```html <p>a\rb ${s}</p>```\n",
+    "expect": []
+  },
+  {
+    "name": "bare_cr_string",
+    "input": "func probe() String => \"a\rb\"\n",
+    "expect": []
+  },
+  {
+    "name": "bare_cr_comment",
+    "input": "// comment\rnot source ;\nfunc probe() Int => 1\n",
+    "expect": []
+  },
+  {
+    "name": "bare_cr_whitespace",
+    "input": "func\rprobe() Int => 1\n",
+    "expect": []
+  },
+  {
+    "name": "raw_crlf",
+    "input": "func probe() String => \"\"\"a\r\nb\"\"\"\r\n",
+    "expect": []
+  },
+  {
+    "name": "raw_lone_cr",
+    "input": "func probe() String => \"\"\"a\rb\"\"\"\n",
+    "expect": []
+  },
+  {
+    "name": "block_crlf",
+    "input": "import fortis.web.ssr { Html, Flow }\r\npure func probe() Html[Flow] => ```html\r\n  <p>a\r\nb</p>\r\n```\r\n",
+    "expect": []
+  }
+]

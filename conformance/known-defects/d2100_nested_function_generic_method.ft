@@ -1,0 +1,27 @@
+// execute: 5
+// requires: runtime
+// covers: LANG-08-04, LANG-06-11
+// D-2100 (X-1323): a function value nested in a list, passed to a generic class's method at `T = Int`, where the method
+// declares `List[dynamic fn(T) Int]` (which takes `&i64`). Native code instantiates only a generic function the program
+// writes without interface bounds, so it refuses this call with E-INT-001 naming `function main` and `method
+// Runner.run`; a generic function with an interface bound is refused the same way. The interpreter and the VM print 5.
+// Workaround: pass the function itself as a parameter, or declare the container over the concrete function type.
+import fortis.host { Console }
+
+class Runner[T] {
+  start: Int
+
+  func run(self, fs: List[dynamic fn(T) Int], x: T) Int {
+    let mut sum = self.start
+    for f in fs {
+      sum = Int.wrappingAdd(sum, f(x))
+    }
+    return sum
+  }
+}
+
+func main(console: Console) {
+  let r = Runner[Int](start: 1)
+  let fs: List[dynamic fn(Int) Int] = List.of(fn(n: Int) Int => n)
+  console.print("${r.run(fs, 4)}")
+}

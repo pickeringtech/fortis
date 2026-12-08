@@ -1,0 +1,23 @@
+// execute: done|fail:late
+// reports-last: runtime-failure:late
+// requires: runtime
+// covers: LANG-04-06
+// The report of a failure escaping `main` is never dropped past the reporter's 1,000-record bound (4.6, LR 15;
+// D-1871, X-1274): the run prints exactly one report of it, then the overflow record, and exits 1.
+import fortis.host { Console }
+
+error Late {
+  code: "late"
+}
+
+observation Sample {
+  value: Int                         required: all
+}
+
+try func main(console: Console) {
+  for i in 1..1200 {
+    record Sample(value: i)
+  }
+  console.print("done")
+  fail Late()
+}

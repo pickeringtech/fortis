@@ -1,0 +1,15 @@
+{
+  "class": "Tracing",
+  "code": "E-TRC-001",
+  "column": 1,
+  "fields": {
+    "features": "<features>",
+    "subject": "<subject>"
+  },
+  "file": "x.ft",
+  "line": 1,
+  "message": "negative record",
+  "rule": "-",
+  "severity": "error",
+  "status": "violated"
+}

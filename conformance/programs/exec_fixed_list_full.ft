@@ -1,0 +1,9 @@
+// accept
+// execute: fail:collection.full
+// requires: runtime
+// covers: LANG-06-07
+noalloc try func fill() {
+  let mut xs: FixedList[Int, 0] = FixedList.default()
+  xs.push(1) or fail
+}
+try func main() { fill() or fail }

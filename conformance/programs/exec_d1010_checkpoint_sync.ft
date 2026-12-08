@@ -1,0 +1,38 @@
+// execute: v 1|counted 4
+// requires: runtime
+// covers: LANG-12-03, LANG-12-05
+// D-1010 (12.4, X-933): `checkpoint()` in a named synchronous function. Called from `main`, a cooperative task, it
+// observes nothing; called from blocking-pool work, it is that work's cancellation point. Where a backend lets other
+// tasks run there is not part of the program's meaning (12.7), so here the work runs alone.
+import fortis.host { Console }
+
+func helper() Int {
+  checkpoint()
+  return 1
+}
+
+func step(i: Int) Int {
+  checkpoint()
+  return Int.wrappingAdd(i, 1)
+}
+
+func count() Int {
+  let mut i = 0
+  while i < 4 {
+    i = step(i)
+  }
+  return i
+}
+
+async func counted() Int {
+  scope tasks {
+    let w = tasks.launchBlocking(fn once() Int => count())
+    return await w
+  }
+}
+
+async func main(console: Console) {
+  console.print("v ${helper()}")
+  let n = await counted()
+  console.print("counted ${n}")
+}

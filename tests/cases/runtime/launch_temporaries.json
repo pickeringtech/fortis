@@ -1,0 +1,50 @@
+[
+  {
+    "name": "awaited",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Tag { n: Int<0..9>\nconsole: Shared[Console]\ncleanup(editable self) { self.console.print(\"drop tag ${self.n}\") } }\nasync func size(tag: Tag, console: Shared[Console]) Int { console.print(\"in task ${tag.n}\")\nreturn tag.n }\nasync func run(console: Shared[Console]) { scope tasks { let t = tasks.launch(size(Tag(n: 9, console: console.retain()), console))\nconsole.print(\"launched\")\nlet got = await t\nconsole.print(\"got ${got}\") } }\nasync func main(c: Console) { let console = Shared.create(move c)\nawait run(console) }\n"
+    },
+    "expect": [
+      "launched",
+      "in task 9",
+      "drop tag 9",
+      "got 9"
+    ]
+  },
+  {
+    "name": "cancelled_before_start",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Tag { n: Int<0..9>\nconsole: Shared[Console]\ncleanup(editable self) { self.console.print(\"drop tag ${self.n}\") } }\nasync func size(tag: Tag, console: Shared[Console]) Int { console.print(\"in task ${tag.n}\")\nreturn tag.n }\nasync func run(console: Shared[Console]) { scope tasks { let t = tasks.launch(size(Tag(n: 8, console: console.retain()), console))\nconsole.print(\"launched\")\nmove t.abandon()\nconsole.print(\"abandoned\") } }\nasync func main(c: Console) { let console = Shared.create(move c)\nawait run(console) }\n"
+    },
+    "expect": [
+      "launched",
+      "drop tag 8",
+      "abandoned"
+    ]
+  },
+  {
+    "name": "newest_first",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Tag { n: Int<0..9>\nconsole: Shared[Console]\ncleanup(editable self) { self.console.print(\"drop tag ${self.n}\") } }\nasync func size(tag: Tag, console: Shared[Console]) Int { console.print(\"in task ${tag.n}\")\nreturn tag.n }\nasync func pair(a: Tag, b: Tag, console: Shared[Console]) Int { console.print(\"in task ${a.n} ${b.n}\")\nreturn a.n * 10 + b.n }\nasync func run(console: Shared[Console]) { scope tasks { let t = tasks.launch(pair(Tag(n: 1, console: console.retain()), Tag(n: 2, console: console.retain()), console))\nconsole.print(\"launched\")\nlet got = await t\nconsole.print(\"got ${got}\") } }\nasync func main(c: Console) { let console = Shared.create(move c)\nawait run(console) }\n"
+    },
+    "expect": [
+      "launched",
+      "in task 1 2",
+      "drop tag 2",
+      "drop tag 1",
+      "got 12"
+    ]
+  },
+  {
+    "name": "inner_temporary_ends_with_the_statement",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Tag { n: Int<0..9>\nconsole: Shared[Console]\ncleanup(editable self) { self.console.print(\"drop tag ${self.n}\") } }\nasync func size(tag: Tag, console: Shared[Console]) Int { console.print(\"in task ${tag.n}\")\nreturn tag.n }\nclass Box { tag: Tag }\nfunc boxed(n: Int<0..9>, console: Shared[Console]) Box => Box(tag: Tag(n: n, console: console.retain()))\nasync func one(n: Int, console: Shared[Console]) Int { console.print(\"in task ${n}\")\nreturn n }\nasync func run(console: Shared[Console]) { scope tasks { let t = tasks.launch(one(boxed(5, console).tag.n, console))\nconsole.print(\"launched\")\nlet got = await t\nconsole.print(\"got ${got}\") } }\nasync func main(c: Console) { let console = Shared.create(move c)\nawait run(console) }\n"
+    },
+    "expect": [
+      "drop tag 5",
+      "launched",
+      "in task 5",
+      "got 5"
+    ]
+  }
+]

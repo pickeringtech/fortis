@@ -1,0 +1,15 @@
+// execute: done
+// reports: log:level=info,message=order placed,id=3,large=false|log:level=warn,message=stock low,item=nuts|log:level=error,message=gave up
+// requires: runtime
+// covers: LANG-13-04
+// Q8 (X-889): a log statement takes named fields after its message. Each field is written as a field of the
+// record, as its canonical text (6.10), a string as its own text; a statement without fields writes none.
+import fortis.host { Console }
+
+func main(console: Console) {
+  let id = 3
+  log.info("order placed", id: id, large: false)
+  log.warn("stock low", item: "nuts")
+  log.error("gave up")
+  console.print("done")
+}

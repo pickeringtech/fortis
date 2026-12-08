@@ -1,0 +1,42 @@
+// A call written `a.equals(b)` or `a.compare(b)` on a type parameter takes its steps, its body's included, on every
+// runner (LR 14, X-871; D-993): native code reaches the program's own method through `PartialEq` or `PartialOrd`,
+// which an implicit call leaves unstepped. A derived `equals` the written call reaches compares the fields implicitly.
+// tests/cases/testing/step_budget.json runs it on all three runners.
+class Key implements Equatable, Comparable {
+  n: Int
+  export pure func equals(self, other: Key) Bool {
+    let mut i = 0
+    while i < 3 {
+      i = i + 1
+    }
+    return self.n == other.n
+  }
+  export pure func compare(self, other: Key) Ordering {
+    let mut i = 0
+    while i < 2 {
+      i = i + 1
+    }
+    return self.n.compare(other.n)
+  }
+}
+
+class Pair derive Equatable {
+  key: Key
+  tag: Int
+}
+
+func same[T](a: T, b: T) Bool where T implements Equatable => a.equals(b)
+
+func order[T](a: T, b: T) Ordering where T implements Comparable => a.compare(b)
+
+test "a written equals on a type parameter" {
+  expect same(Key(n: 1), Key(n: 1))
+}
+
+test "a written compare on a type parameter" {
+  expect order(Key(n: 1), Key(n: 2)) == Less
+}
+
+test "a derived equals reached by a written call" {
+  expect same(Pair(key: Key(n: 1), tag: 2), Pair(key: Key(n: 1), tag: 2))
+}

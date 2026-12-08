@@ -1,0 +1,12 @@
+import shop.domain.orders { price, EmptyCart }
+
+// verifies SHOP-CHK-01
+test "a line's price" {
+  expect price(250, 2) == 500
+}
+
+// The empty cart.
+// verifies SHOP-CHK-01, SHOP-CHK-02
+test "an empty cart cannot be priced" {
+  expect price(250, 0) fails EmptyCart
+}

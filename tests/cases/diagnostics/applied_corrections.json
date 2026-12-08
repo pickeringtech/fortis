@@ -1,0 +1,1029 @@
+[
+  {
+    "name": "fixed_map_write_in_try",
+    "input": {
+      "source": "try func f(m: editable FixedMap[Int, Int, 2]) {\n  m[0] = 5\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "m.set(0, 5) or fail"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "fixed_map_write_outside_try",
+    "input": {
+      "source": "func f(m: editable FixedMap[Int, Int, 2]) {\n  m[0] = 5\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "fixed_map_write_in_test",
+    "input": {
+      "source": "test \"fill\" {\n  let mut m: FixedMap[Int, Int, 2] = FixedMap.default()\n  m[0] = 5\n  expect m.count() == 1\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "m.set(0, 5)"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "map_write",
+    "input": {
+      "source": "func f(m: editable Map[Int, Int]) {\n  m[0] = 5\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "m.set(0, 5)"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "map_read_where_optional_expected",
+    "input": {
+      "source": "func f(m: editable Map[Int, Int]) Int? {\n  return m[0]\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        ".get(0)"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "map_read_where_value_expected",
+    "input": {
+      "source": "func d(m: Map[String, Int]) Int => m[\"a\"]"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "map_read_unannotated_binding",
+    "input": {
+      "source": "func d(m: Map[String, Int]) Int {\n  let v = m[\"a\"]\n  return v ?? 0\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "decimal_operator_in_try",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal {\n  let x = a + b\n  return x\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "(a + b or fail)"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "decimal_operator_outside_try",
+    "input": {
+      "source": "func f(a: Decimal, b: Decimal) Decimal {\n  let x = a + b\n  return x\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "decimal_operator_in_hole",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) String => \"${a + b}\""
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "decimal_operand_in_region",
+    "input": {
+      "source": "try func f(a: Decimal) Decimal => a * 2 or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "2d"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "decimal_operand_outside_region",
+    "input": {
+      "source": "try func f(a: Decimal) Decimal {\n  let x = a * 2\n  return x\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "decimal_operand_in_hole",
+    "input": {
+      "source": "try func f(a: Decimal) String => \"${a * 2}\""
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "decimal_operand_in_test",
+    "input": {
+      "source": "test \"t\" {\n  let a = 1d\n  let x = a * 2\n  expect x == 2d\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "2d"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "decimal_compound_in_try",
+    "input": {
+      "source": "try func f(a: Decimal) Decimal {\n  let mut x = a\n  x += 1d\n  return x\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "x = x + 1d or fail"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "decimal_compound_outside_try",
+    "input": {
+      "source": "func f(a: Decimal) Decimal {\n  let mut x = a\n  x += 1d\n  return x\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "int_compound_outside_try",
+    "input": {
+      "source": "func f(a: Int) Int {\n  let mut x = a\n  x += 1\n  return x\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "decimal_literal_in_hole",
+    "input": {
+      "source": "func f() String => \"x ${0.00000000000000000000000000005d}\""
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "replacements": [
+        "0.0000000000000000000000000000d"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "decimal_literal_in_nested_hole",
+    "input": {
+      "source": "func f() String => \"a ${\"b ${1.00000000000000000000000000015d}\"}\""
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "replacements": [
+        "1.0000000000000000000000000002d"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "decimal_literal_in_second_hole",
+    "input": {
+      "source": "func f(n: Int) String => \"${n} and ${0.12345678901234567890123456789d}\""
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "replacements": [
+        "0.1234567890123456789012345679d"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "decimal_literal_too_large_in_hole",
+    "input": {
+      "source": "func f() String => \"x ${79228162514264337593543950336d}\""
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "or_fail_outside_try",
+    "input": {
+      "source": "func f(x: Outcome[Int]) Int {\n  return x or fail\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ],
+      "replacements": [
+        "try "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "fail_outside_try",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc f() Int {\n  fail Lost()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ],
+      "replacements": [
+        "try "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "or_fail_in_recovers",
+    "input": {
+      "source": "recovers func f(x: Outcome[Int]) Int {\n  return x or fail\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ],
+      "replacements": [
+        "try "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "or_fail_in_lambda",
+    "input": {
+      "source": "try func h() Int {\n  return 1\n}\nfunc f() Int {\n  let g = fn() Int => h() or fail\n  return g()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "editable_marker",
+    "input": {
+      "source": "func shrink(xs: editable List[Int]) {\n  discard xs.pop()\n}\nfunc g(xs: editable List[Int]) {\n  shrink(xs)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [
+        "editable "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "copy_marker",
+    "input": {
+      "source": "func keep(xs: owned List[Int]) Int => xs.count()\nfunc g(xs: List[Int]) Int {\n  return keep(xs)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [
+        "copy "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "move_marker",
+    "input": {
+      "source": "func keep(xs: owned List[Int]) Int => xs.count()\nfunc g() Int {\n  let xs: List[Int] = List.default()\n  return keep(xs)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [
+        "move "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "outcome_statement_in_try",
+    "input": {
+      "source": "try func f(xs: editable List[Int]) {\n  xs.set(0, 1)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ],
+      "replacements": [
+        " or fail"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "outcome_value_statement_in_try",
+    "input": {
+      "source": "try func h() Int {\n  return 1\n}\ntry func f() {\n  h()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ],
+      "replacements": [
+        " or fail",
+        "discard "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "outcome_statement_outside_try",
+    "input": {
+      "source": "func f(xs: editable List[Int]) {\n  xs.set(0, 1)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "unused_value_discarded",
+    "input": {
+      "source": "func f() Int => 1\nfunc g() {\n  f()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-140"
+      ],
+      "replacements": [
+        "discard "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "return_removed_from_defer",
+    "input": {
+      "source": "func f() Int {\n  defer {\n    return 1\n  }\n  return 2\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-DEF-001"
+      ],
+      "replacements": [
+        ""
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "int_operator_checked",
+    "input": {
+      "source": "try func f(a: Int, b: Int) Int {\n  return a + b\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "replacements": [
+        "Int.add(a, b) or fail"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "missing_arm_added",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\n\nfunc f(c: Colour) {\n  match c {\n    Red => {\n    }\n  }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-MAT-001"
+      ],
+      "replacements": [
+        "    Green => {\n    }\n"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "misspelled_name_renamed",
+    "input": {
+      "source": "func f(total: Int) Int => totl"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "replacements": [
+        "total"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "closure_kind_strengthened",
+    "input": {
+      "source": "func count() Int {\n  let mut n = 0\n  {\n    let mut bump = fn[editable n]() Void {\n      n = Int.wrappingAdd(n, 1)\n    }\n    editable bump()\n  }\n  return n\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-FUN-010"
+      ],
+      "replacements": [
+        "fn mut"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "fail_in_woven_hook",
+    "input": {
+      "source": "export error Denied {\n  code: \"demo.denied\"\n}\nexport aspect guard(limit: Int) {\n  before {\n    if limit > 10 {\n      fail Denied()\n    }\n  }\n}\n@guard(limit: 20)\nfunc work(n: Int) Int => n"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ],
+      "replacements": [
+        "try "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "try_withheld_when_called",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc risky() Outcome[Int] => Outcome.failure(Lost())\nfunc helper() Int {\n  return risky() or fail\n}\nfunc user() Int => helper()"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "try_withheld_for_interface_method",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\ninterface Source {\n  func read(self) Int\n}\nfunc risky() Outcome[Int] => Outcome.failure(Lost())\nclass File implements Source {\n  n: Int\n  func read(self) Int {\n    return risky() or fail\n  }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "try_withheld_for_function_value",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc risky() Outcome[Int] => Outcome.failure(Lost())\nfunc helper() Int {\n  return risky() or fail\n}\nfunc run(f: fn() Int) Int => f()\nfunc user() Int => run(helper)"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001",
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "try_withheld_when_recursive",
+    "input": {
+      "source": "func count(x: owned Outcome[Int], n: Int) Int {\n  if n > 0 {\n    return count(move x, 0)\n  }\n  return x or fail\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "try_withheld_when_exported",
+    "input": {
+      "source": "export func h(x: Outcome[Int]) Int {\n  return x or fail\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "try_offered_for_method",
+    "input": {
+      "source": "class Box {\n  n: Int\n  func get(self, x: Outcome[Int]) Int {\n    return x or fail\n  }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-ERR-001"
+      ],
+      "replacements": [
+        "try "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "move_of_reused_local_copies",
+    "input": {
+      "source": "func keep(xs: owned List[Int]) Int => xs.count()\nfunc g() Int {\n  let xs: List[Int] = List.default()\n  let n = keep(xs)\n  return xs.count()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [
+        "copy "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "move_in_loop_copies",
+    "input": {
+      "source": "func keep(xs: owned List[Int]) Int => xs.count()\nfunc g() {\n  let xs: List[Int] = List.default()\n  for i in 0..<3 {\n    discard keep(xs)\n  }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [
+        "copy "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "move_of_captured_local_copies",
+    "input": {
+      "source": "func keep(xs: owned List[Int]) Int => xs.count()\nfunc g() Int {\n  let xs: List[Int] = List.default()\n  let h = fn[alias xs]() Int => xs.count()\n  return keep(xs)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [
+        "copy "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "move_of_reused_field_copies",
+    "input": {
+      "source": "func keep(xs: owned List[Int]) Int => xs.count()\nclass Box {\n  items: List[Int]\n}\nfunc g() Int {\n  let b = Box(items: List.default())\n  let n = keep(b.items)\n  return b.items.count()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [
+        "copy "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "move_of_reused_local_in_noalloc",
+    "input": {
+      "source": "func keep(xs: owned List[Int]) Int => xs.count()\nnoalloc func g(ys: owned List[Int]) Int {\n  let xs = move ys\n  let n = keep(xs)\n  return xs.count()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "move_of_reused_uncopyable_local",
+    "input": {
+      "source": "import fortis.collections { Deque }\nfunc keep(d: owned Deque[Int]) Int => d.count()\nfunc g() Int {\n  let d: Deque[Int] = Deque.default()\n  let n = keep(d)\n  return d.count()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "move_of_last_use_moves",
+    "input": {
+      "source": "func keep(xs: owned List[Int]) Int => xs.count()\nfunc g() Int {\n  let xs: List[Int] = List.default()\n  let n = 1\n  return keep(xs)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [
+        "move "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "binding_of_reused_local_copies",
+    "input": {
+      "source": "func g() Int {\n  let xs: List[Int] = List.default()\n  let ys = xs\n  return xs.count()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [
+        "copy "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "editable_withheld_on_read_parameter",
+    "input": {
+      "source": "func shrink(xs: editable List[Int]) {\n  discard xs.pop()\n}\nfunc g(xs: List[Int]) {\n  shrink(xs)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "editable_withheld_on_let",
+    "input": {
+      "source": "func shrink(xs: editable List[Int]) {\n  discard xs.pop()\n}\nfunc g() Int {\n  let xs: List[Int] = List.default()\n  shrink(xs)\n  return xs.count()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "editable_offered_on_let_mut",
+    "input": {
+      "source": "func shrink(xs: editable List[Int]) {\n  discard xs.pop()\n}\nfunc g() Int {\n  let mut xs: List[Int] = List.default()\n  shrink(xs)\n  return xs.count()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "replacements": [
+        "editable "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "fixed_map_write_of_wrong_value",
+    "input": {
+      "source": "test \"map type\" {\n  let mut xs = FixedMap[Int, String, 1].default()\n  xs[0] = 5\n  expect true\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "fixed_map_write_of_wrong_key",
+    "input": {
+      "source": "test \"map key\" {\n  let mut xs = FixedMap[String, Int, 1].default()\n  xs[0] = 5\n  expect true\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "map_write_of_string_value",
+    "input": {
+      "source": "func g(m: editable Map[Int, String]) {\n  m[0] = \"a ( b , c\"\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "m.set(0, \"a ( b , c\")"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "checked_operation_keeps_string_operand",
+    "input": {
+      "source": "func width(s: String) Int => s.byteCount()\ntry func f(n: Int) Int => n + width(\"a ( b , c [ d\")"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "replacements": [
+        "Int.add(n, width(\"a ( b , c [ d\")) or fail"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "checked_operation_keeps_operand_spelling",
+    "input": {
+      "source": "try func f(a: Int, b: Int) Int => a  *  (b)"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "replacements": [
+        "Int.mul(a, (b)) or fail"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "decimal_operator_keeps_string_operand",
+    "input": {
+      "source": "func dec(s: String) Decimal => 1d\ntry func f(a: Decimal) Decimal => a + dec(\"x ( y , z\")"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "(a + dec(\"x ( y , z\") or fail)"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "failure_constructed_declares_error",
+    "input": {
+      "source": "try func make() Int {\n  fail Failure(code: \"probe.bad\")\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "ProbeBad()",
+        "\n\nerror ProbeBad {\n  code: \"probe.bad\"\n}"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "failure_constructed_in_outcome",
+    "input": {
+      "source": "func make() Outcome[Int] => Outcome.failure(Failure(code: \"rv.a_b\"))"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "RvAB()",
+        "\n\nerror RvAB {\n  code: \"rv.a_b\"\n}"
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "failure_constructed_name_taken",
+    "input": {
+      "source": "class ProbeBad {\n  n: Int\n}\ntry func make() Int {\n  fail Failure(code: \"probe.bad\")\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "failure_constructed_from_binding",
+    "input": {
+      "source": "try func make() Int {\n  let c = \"probe.bad\"\n  fail Failure(code: c)\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-053",
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "failure_constructed_with_bad_code",
+    "input": {
+      "source": "try func make() Int {\n  fail Failure(code: \"Bad\")\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "async_withheld_when_called",
+    "input": {
+      "source": "async func g() Int => 1\nfunc f() Int {\n  return await g()\n}\nfunc user() Int => f()"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "replacements": [
+        "async "
+      ],
+      "applied": false
+    }
+  },
+  {
+    "name": "async_offered_when_unused",
+    "input": {
+      "source": "async func g() Int => 1\nfunc f() Int {\n  return await g()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "replacements": [
+        "async "
+      ],
+      "applied": true
+    }
+  },
+  {
+    "name": "recovers_withheld_for_interface_method",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\ntry func risky() Int {\n  fail Lost()\n}\ninterface Source {\n  func read(self) Int\n}\nclass File implements Source {\n  n: Int\n  func read(self) Int {\n    return risky() catch f {\n      recover 0\n    }\n  }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "recovers_withheld_for_function_value",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\ntry func risky() Int {\n  fail Lost()\n}\nfunc read() Int {\n  return risky() catch f {\n    recover 0\n  }\n}\nfunc run(f: fn() Int) Int => f()\nrecovers func use() Int => run(read)"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "recovers_withheld_for_passed_lambda",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\ntry func risky() Int {\n  fail Lost()\n}\nfunc run(f: fn() Int) Int => f()\nrecovers func use() Int => run(fn() Int => risky() catch e { recover 0 })"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "replacements": [],
+      "applied": false
+    }
+  },
+  {
+    "name": "recovers_offered_for_bound_lambda",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\ntry func risky() Int {\n  fail Lost()\n}\nrecovers func use() Int {\n  let g = fn() Int => risky() catch e { recover 0 }\n  return g()\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "replacements": [
+        "recovers "
+      ],
+      "applied": true
+    }
+  }
+]

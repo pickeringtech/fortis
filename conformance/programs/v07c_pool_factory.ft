@@ -1,0 +1,18 @@
+// execute: 1
+// requires: runtime
+// covers: LANG-12-05, LANG-12-03, LANG-06-09
+import fortis.host { Console }
+async func work() Int => 1
+func make() Future[Int] => work()
+async func probe() Int {
+  scope tasks {
+    let f = make()
+    let t = tasks.launchParallel(move f)
+    return await t
+  }
+}
+
+async func main(console: Console) {
+  let value = await probe()
+  console.print("${value}")
+}

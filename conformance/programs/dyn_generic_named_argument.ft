@@ -1,0 +1,50 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-09-07, LANG-06-01
+// A value is judged against a generic body's own type parameters as against any type (9.5; D-1135): they are rigid,
+// and a type argument is no conversion position, so a `Hold[(Pending, A)]` is not a `Hold[(dynamic Tag, A)]` and an
+// `(Int, A)` takes no string. Before the re-check, both checkers skipped the judgement while the target held any type
+// parameter, and the program ran differently on each backend.
+error RvA {
+  code: "rv.a"
+}
+
+export interface Tag {
+  func n(self) Int
+}
+
+// linear: it holds an outcome (X-880)
+export class Pending implements Tag {
+  export o: Outcome[Int]
+
+  func n(self) Int => 0
+}
+
+export class NotTag {
+  export k: Int
+}
+
+class Hold[T] where T: linear {
+  value: T
+}
+
+class Box[A] {
+  item: Hold[(dynamic Tag, A)]
+}
+
+func pending[A](extra: owned A) Box[A] {
+  let h = Hold(value: (Pending(o: Outcome.failure(RvA())), move extra))
+  return Box(item: move h)        // reject: E-TYP-040 — a Hold[(Pending, A)] is no Hold[(dynamic Tag, A)]
+}
+
+func notTag[A](extra: owned A) Box[A] {
+  let h = Hold(value: (NotTag(k: 7), move extra))
+  return Box(item: move h)        // reject: E-TYP-040 — nor is a Hold[(NotTag, A)]
+}
+
+class Pair[A] {
+  x: (Int, A)
+}
+
+func pair[A](a: owned A) Pair[A] {
+  return Pair(x: ("s", move a))        // reject: E-TYP-040 — `A` is rigid, and "s" is no Int
+}

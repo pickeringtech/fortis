@@ -1,0 +1,53 @@
+// reject: E-REF-001, E-TYP-150 (at the marked lines)
+// covers: LANG-11-09, LANG-06-02
+// D-2082 (X-1320): a parameter a specialisation passes on to its base is an argument of the base's parameter like any
+// other, judged by its written type, interval and count included (11.8), and an application's argument for the
+// specialisation's own parameter has that parameter's type. Both checkers accepted these: `@wide(m: 50)` put 50 in
+// `lim`'s `Int<0..5>` on every backend, a `String` reached an `Int` parameter (the interpreter stopped on an internal
+// error, the VM on a dynamic check, native code on rustc), and `@same(m: "fifty")` reached `Int.wrappingAdd`. A
+// specialisation within its base runs (conformance/programs/exec_kt_aspect_forwarded.ft).
+import fortis.host { Console }
+
+aspect lim(n: Int<0..5>) {
+  needs console: Console
+  before {
+    console.print("n=${n}")
+  }
+}
+
+aspect count(n: Int) {
+  needs console: Console
+  before {
+    console.print("n+1=${Int.wrappingAdd(n, 1)}")
+  }
+}
+
+aspect wide(m: Int<0..100>) = lim(n: m)  // reject: E-REF-001
+aspect text(m: String) = lim(n: m)  // reject: E-TYP-150
+aspect maybe(m: Int?) = count(n: m)  // reject: E-TYP-150
+aspect mid(k: Int<0..50>) = lim(n: k)  // reject: E-REF-001
+aspect top(m: Int<0..5>) = mid(k: m)
+aspect same(m: Int) = count(n: m)
+
+@wide(m: 50)
+func a(console: Console) { console.print("a") }
+
+@text(m: "fifty")
+func b(console: Console) { console.print("b") }
+
+@maybe(m: 3)
+func c(console: Console) { console.print("c") }
+
+@top(m: 3)
+func d(console: Console) { console.print("d") }
+
+@same(m: "fifty")  // reject: E-TYP-150
+func e(console: Console) { console.print("e") }
+
+func main(console: Console) {
+  a(console)
+  b(console)
+  c(console)
+  d(console)
+  e(console)
+}

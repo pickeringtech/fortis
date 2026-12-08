@@ -1,0 +1,43 @@
+// execute: recovered -1
+// execute-trace: launch both#1|launch stop#2|suspend main|start both#1|launch fast#3|launch fast#4|launch slow#5|suspend both#1|start stop#2|suspend stop#2|start fast#3|suspend fast#3|start fast#4|suspend fast#4|start slow#5|suspend slow#5|time 1ms|resume fast#3|complete fast#3|resume both#1|join fast#3|suspend both#1|resume fast#4|complete fast#4|resume both#1|join fast#4|suspend both#1|time 5ms|resume stop#2|complete stop#2|resume main|join stop#2|loans-end|cancel both#1|suspend main|resume both#1|cancel slow#5|suspend both#1|resume slow#5|cancelled slow#5|complete slow#5|resume both#1|cancelled both#1|complete both#1|resume main|join both#1
+// requires: runtime
+// reports: runtime-failure:code=review.missed,reported_by=abandoned|runtime-failure:code=review.missed,reported_by=abandoned
+import fortis.host { Console, Clock }
+error Missed {
+  code: "review.missed"
+}
+error Stop {
+  code: "review.stop"
+}
+async func slow(clock: Clock) Int {
+  await clock.sleep(20ms)
+  return 1
+}
+async try func fast(clock: Clock) Int {
+  await clock.sleep(1ms)
+  fail Missed()
+}
+async recovers func both(clock: Clock) Int {
+  let pair = await join(join(fast(clock), fast(clock)), slow(clock))
+  let (inner, last) = move pair
+  let (a, b) = move inner
+  let x = move a or recover 0
+  let y = move b or recover 0
+  return Int.wrappingAdd(Int.wrappingAdd(x, y), last)
+}
+async try func stop(clock: Clock) Int {
+  await clock.sleep(5ms)
+  fail Stop()
+}
+async try recovers func run(clock: Clock) Int {
+  scope tasks {
+    let t = tasks.launch(both(clock))
+    let q = tasks.launch(stop(clock))
+    let x = await q or fail
+    return await t
+  }
+}
+async recovers func main(console: Console, clock: Clock) {
+  let n = await run(clock) or recover -1
+  console.print("recovered ${n}")
+}

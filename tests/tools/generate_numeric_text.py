@@ -4,7 +4,7 @@ import os
 ROOT = Path(__file__).resolve().parents[2]
 os.chdir(ROOT)
 import json
-rows=json.loads(Path('tests/cases/runtime/numeric_text.json').read_text())
+rows=json.loads(Path('tests/cases/runtime/numeric_text.json').read_text(encoding='utf-8'))
 def lit(s):
  return '"'+''.join({'"':'\\"','\\':'\\\\','\n':'\\n','\r':'\\r','\t':'\\t'}.get(c,c if c.isprintable() else '\\u{'+format(ord(c),'x')+'}') for c in s)+'"'
 expected=[r['expect']['code'] if isinstance(r['expect'],dict) else r['expect'] for r in rows]
@@ -16,4 +16,4 @@ for target in dict.fromkeys(r['input']['target'] for r in rows):
 }}
 \n'''
 s+='recovers func main(console: Console) {\n'+''.join(f'  console.print(read{r["input"]["target"]}({lit(r["input"]["value"])}))\n' for r in rows)+'}\n'
-Path('conformance/programs/exec_f2_numeric_text.ft').write_text(s)
+Path('conformance/programs/exec_f2_numeric_text.ft').write_text(s, encoding='utf-8', newline='')

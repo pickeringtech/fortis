@@ -1,0 +1,28 @@
+// execute: 1|2 3|5
+// requires: runtime
+// covers: LANG-08-04, LANG-06-11, LANG-11-03
+// X-1323, D-2097: a function value a generic function makes over `T = String`, called as `fn(String)`, passes the
+// text it is given as it is: the generic function is instantiated at the call, so no adapter copies the text. Called
+// through `noalloc fn(String) Int` inside a `noalloc` function, it allocates nothing on any backend; a captured value
+// and a second instantiation at `Int` keep their own copies.
+import fortis.host { Console }
+
+func make[T]() noalloc fn(T) Int {
+  return noalloc fn(item) => 1
+}
+
+func scale[T](k: Int) fn(T) Int {
+  return fn[copy k](item) => k
+}
+
+noalloc func apply(f: noalloc fn(String) Int, text: String) Int => f(text)
+
+func main(console: Console) {
+  let f: noalloc fn(String) Int = make()
+  console.print("${apply(f, "hello")}")
+  let g: fn(String) Int = scale(2)
+  let h: fn(Int) Int = scale(3)
+  console.print("${g("x")} ${h(4)}")
+  let n: noalloc fn(Int) Int = make()
+  console.print("${Int.wrappingAdd(n(9), 4)}")
+}

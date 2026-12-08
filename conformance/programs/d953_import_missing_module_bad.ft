@@ -7,6 +7,6 @@ import fortis.host { Console }
 import fortis.fs { Path }  // reject: E-NAM-001
 
 func main(out: Console) {
-    let p = Path.parse("a/b.txt")
-    out.print("path ${p}")
+  let p = Path.parse("a/b.txt")
+  out.print("path ${p}")
 }

@@ -1,0 +1,6 @@
+import fortis.host { Secret, SecretAccess }
+export func show(secret: Secret[String], cap: SecretAccess) {}
+export class Dummy {
+  export func open(self, secret: Secret[String], cap: SecretAccess) {}
+}
+export func parse(secret: Secret[String], cap: SecretAccess) {}

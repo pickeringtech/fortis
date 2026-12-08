@@ -1,0 +1,36 @@
+// execute: 1|2|tea|true|a|b
+// requires: runtime
+import fortis.data
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export type ItemId = Int<1..>
+error Missing {
+  code: "test.missing"
+}
+
+export model Item { table: "items"
+  key id: ItemId
+  name: String
+}
+export model Code { table: "codes"
+  key id: String
+  name: String
+}
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "find.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  Code.createTable(editable db) or fail
+  let a = Item.create(editable db, name: "tea") or fail
+  let b = Item.create(editable db, name: "coffee") or fail
+  console.print("${a.id}")
+  console.print("${b.id}")
+  let found = Item.find(db, a.id) or fail
+  console.print((found or fail Missing()).name)
+  let observed1 = (Item.find(db, ItemId(99)) or fail) == null
+  console.print("${observed1}")
+  let z = Code.create(editable db, id: "b", name: "second") or fail
+  let y = Code.create(editable db, id: "a", name: "first") or fail
+  for code in Code.where().all(db) or fail { console.print(code.id) }
+}

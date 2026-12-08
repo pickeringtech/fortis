@@ -1,0 +1,9 @@
+{
+  "exit": 0,
+  "stdout": [
+    "written"
+  ],
+  "stderr_contains": [],
+  "dev_root": "fresh",
+  "still_absent": []
+}

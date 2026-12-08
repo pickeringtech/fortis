@@ -114,5 +114,11 @@ fortis_testkit::case_tests!("types/refined_reads.json", check;
     bytesview_refine_missing_origin,
     stringview_refine_read,
     stringview_refine_return_origin,
-    stringview_refine_missing_origin
+    stringview_refine_missing_origin,
+    qualified_prelude_integer,
+    qualified_prelude_string,
+    qualified_prelude_list,
+    shadowed_integer_not_refinable,
+    shadowed_string_not_refinable,
+    nominal_core_integer_not_refinable
 );

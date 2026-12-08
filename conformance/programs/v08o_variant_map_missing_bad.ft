@@ -1,0 +1,12 @@
+// reject: E-TYP-050
+// covers: LANG-06-01
+// 6.9 (X-1173, D-1643): a variant map has one entry per variant of its enum; one left out is unbound, as a constructor
+// field is.
+enum Lookup {
+  Found
+  NotFound
+}
+
+func main() {
+  let statuses: VariantMap[Lookup, Int] = { Found: 200 }
+}

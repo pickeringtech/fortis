@@ -1,0 +1,24 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+// D-1595: a receiver returned through a generic helper, or a helper taking two loans, keeps the loans it reads.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+func lend[T](x: T) alias T from x => alias x
+func pick(a: Word, b: Word) alias Word from a => alias a
+async func main(console: Console, supervisor: Supervisor) {
+  let u = Word(s: "u")
+  scope tasks {
+    let w = Word(s: "abc")
+    let v = w.lent()
+    tasks.detach(tasks.launch(lend(v).size()), supervisor)
+    tasks.detach(tasks.launch(pick(v, u).size()), supervisor)
+  }
+  console.print("done")
+}

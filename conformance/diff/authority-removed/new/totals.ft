@@ -1,0 +1,3 @@
+// After: `summarise` no longer takes the Console, so it needs no authority and does no I/O.
+export func summarise(total: Int) Void {
+}

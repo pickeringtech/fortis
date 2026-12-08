@@ -1,0 +1,5 @@
+// accept
+import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }
+import fortis.web.ssr { Page, Html, Body, Flow, Phrasing, Rows }
+@get("/", status: 201)
+export PublicApi func index() Page => Page.redirect("/done")

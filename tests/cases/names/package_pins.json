@@ -1,0 +1,130 @@
+[
+  {
+    "name": "fresh",
+    "input": {
+      "mutation": "fresh"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "missing_pin",
+    "input": {
+      "mutation": "missing_pin"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-020"
+      ]
+    }
+  },
+  {
+    "name": "unused_pin",
+    "input": {
+      "mutation": "unused_pin"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-020"
+      ]
+    }
+  },
+  {
+    "name": "root_identity",
+    "input": {
+      "mutation": "root_identity"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-020"
+      ]
+    }
+  },
+  {
+    "name": "package_digest",
+    "input": {
+      "mutation": "package_digest"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-021"
+      ]
+    }
+  },
+  {
+    "name": "compiler_digest",
+    "input": {
+      "mutation": "compiler_digest"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-021"
+      ]
+    }
+  },
+  {
+    "name": "stdlib_digest",
+    "input": {
+      "mutation": "stdlib_digest"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-021"
+      ]
+    }
+  },
+  {
+    "name": "rust_digest",
+    "input": {
+      "mutation": "rust_digest"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-021"
+      ]
+    }
+  },
+  {
+    "name": "malformed",
+    "input": {
+      "mutation": "malformed"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-020"
+      ]
+    }
+  },
+  {
+    "name": "unreadable",
+    "input": {
+      "mutation": "unreadable"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-020"
+      ]
+    }
+  },
+  {
+    "name": "invalid_utf8",
+    "input": {
+      "mutation": "invalid_utf8"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-020"
+      ]
+    }
+  },
+  {
+    "name": "absent",
+    "input": {
+      "mutation": "absent"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

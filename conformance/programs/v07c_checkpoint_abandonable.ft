@@ -1,0 +1,20 @@
+// execute: finished
+// requires: runtime
+// covers: LANG-12-05, LANG-12-03, LANG-06-09
+import fortis.host { Console }
+class Tx implements Abandonable {
+  witness: Must
+  func abandon(owned self) { let Tx(witness: w) = move self
+    Must.discharge(move w) }
+  func finish(owned self) { let Tx(witness: w) = move self
+    Must.discharge(move w) }
+}
+func probe() { let tx = Tx(witness: Must.create())
+  checkpoint()
+  move tx.finish()
+}
+
+func main(console: Console) {
+  probe()
+  console.print("finished")
+}

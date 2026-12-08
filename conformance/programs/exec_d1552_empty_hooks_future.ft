@@ -1,0 +1,32 @@
+// execute: 1|2
+// requires: runtime
+// covers: LANG-12-03
+// D-1552: an empty `before` hook on a function that takes and returns a Future, and an empty `after` hook on one that
+// returns a Future, build and run on every backend: the hooks' failure path, which only fails again, takes the
+// woven function's own result.
+import fortis.host { Console }
+
+async func later() Int => 1
+
+async func second() Int => 2
+
+aspect wrap() {
+  before {}
+}
+
+aspect late() {
+  after(result: Future[Int]) {}
+}
+
+@wrap
+func probe(x: owned Future[Int]) Future[Int] => move x
+
+@late
+func made() Future[Int] => second()
+
+async func main(console: Console) {
+  let a = await probe(later())
+  console.print("${a}")
+  let b = await made()
+  console.print("${b}")
+}

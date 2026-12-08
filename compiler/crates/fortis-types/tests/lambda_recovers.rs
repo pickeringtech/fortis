@@ -14,7 +14,12 @@ fn check(input: &Json, expect: &Json) {
     if let Some(message) = expect.get("message").and_then(Json::as_str) {
         assert!(records.iter().any(|r| r.message.contains(message)), "{records:?}");
     }
-    // the record's correction writes `recovers ` into the head that lacks it: before a lambda's `fn`, or before `func`
+    // the record's correction writes `recovers ` into the head that lacks it: before a lambda's `fn`, or before `func`;
+    // none for a lambda passed where a function type that is not `recovers` is expected, which would refuse it (D-2012)
+    if expect.get("corrected").and_then(Json::as_bool) == Some(false) {
+        assert!(records.iter().all(|r| r.correction.is_none()), "{records:?}");
+        return;
+    }
     for r in records.iter().filter(|r| r.code == "E-EFF-001") {
         let correction = r.to_json().get("correction").cloned().unwrap_or_else(|| panic!("no correction: {}", r.to_json().to_line()));
         let edit = &correction.get("edits").unwrap().as_arr().unwrap()[0];
@@ -40,4 +45,5 @@ fortis_testkit::case_tests!("effects/lambda_recovers.json", check;
     written_to_recovers_parameter_caller_unwritten,
     reported_then_recovered,
     propagated_try_lambda,
+    blocking_work_unwritten,
 );

@@ -7,49 +7,49 @@ import fortis.host { Console }
 import fortis.text { Builder }
 
 export error A {
-    code: "rv.a"
+  code: "rv.a"
 }
 
 pure try func riskyA(x: Int) Int {
-    if x > 0 {
-        fail A()
-    }
-    return x
+  if x > 0 {
+    fail A()
+  }
+  return x
 }
 
 class Label {
-    text: String
+  text: String
 }
 
 class OP implements Displayable, Equatable {
-    o: Outcome[Int]
-    n: Int
-    export pure func display(self, into: editable Builder) {
-        into.append("op")
-    }
-    export pure func equals(self, other: OP) Bool => self.n == other.n
-    export convert to Label {
-        return Label(text: "op")
-    }
+  o: Outcome[Int]
+  n: Int
+  export pure func display(self, into: editable Builder) {
+    into.append("op")
+  }
+  export pure func equals(self, other: OP) Bool => self.n == other.n
+  export convert to Label {
+    return Label(text: "op")
+  }
 }
 
 async func settle(op: owned OP) Int {
-    let OP(o: o, n: k) = move op
-    return o catch e {
-        report e
-        recover k
-    }
+  let OP(o: o, n: k) = move op
+  return o catch e {
+    report e
+    recover k
+  }
 }
 
 try func via(x: Int) Int {
-    discard settle(OP(o: riskyA(x), n: 5))  // reject: E-OBL-001
-    return 3
+  discard settle(OP(o: riskyA(x), n: 5))  // reject: E-OBL-001
+  return 3
 }
 
 func main(out: Console) {
-    let v0 = via(1) catch e {
-        report e
-        recover -1
-    }
-    out.print("v ${v0}")
+  let v0 = via(1) catch e {
+    report e
+    recover -1
+  }
+  out.print("v ${v0}")
 }

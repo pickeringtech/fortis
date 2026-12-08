@@ -1,0 +1,863 @@
+[
+  {
+    "name": "defer_future",
+    "input": {
+      "source": "async func later() Int => 1\nfunc probe() Future[Int] { defer { checkpoint() }\n let x = later()\n return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `exit value` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "4:2",
+            "unconsumed_path": "exit value"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "defer_future_helper",
+    "input": {
+      "source": "async func later() Int => 1\nfunc tick() { checkpoint() }\nfunc probe() Future[Int] { defer { tick() }\n let x = later()\n return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `exit value` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 5,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:2",
+            "unconsumed_path": "exit value"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "defer_outcome",
+    "input": {
+      "source": "try func later() Int => 1\nfunc probe() Outcome[Int] { defer { checkpoint() }\n let x = later()\n return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `exit value` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "4:2",
+            "unconsumed_path": "exit value"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "defer_outcome_helper",
+    "input": {
+      "source": "try func later() Int => 1\nfunc tick() { checkpoint() }\nfunc probe() Outcome[Int] { defer { tick() }\n let x = later()\n return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `exit value` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 5,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:2",
+            "unconsumed_path": "exit value"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "defer_linear",
+    "input": {
+      "source": "class Must { value: Future[Int] }\nasync func later() Int => 1\nfunc probe() Must { defer { checkpoint() }\n let x = Must(value: later())\n return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `exit value` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 5,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:2",
+            "unconsumed_path": "exit value"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "defer_linear_helper",
+    "input": {
+      "source": "class Must { value: Future[Int] }\nasync func later() Int => 1\nfunc tick() { checkpoint() }\nfunc probe() Must { defer { tick() }\n let x = Must(value: later())\n return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `exit value` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 6,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "6:2",
+            "unconsumed_path": "exit value"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "defer_tx",
+    "input": {
+      "source": "import fortis.data { Tx }\nfunc probe(x: owned Tx) Tx { defer { checkpoint() }\n return move x }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "defer_tx_helper",
+    "input": {
+      "source": "import fortis.data { Tx }\nfunc tick() { checkpoint() }\nfunc probe(x: owned Tx) Tx { defer { tick() }\n return move x }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "before_future",
+    "input": {
+      "source": "async func later() Int => 1\naspect wrap() { before { checkpoint() } }\n@wrap\nfunc probe(x: owned Future[Int]) Future[Int] { return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `before hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 3,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "4:6",
+            "unconsumed_path": "x"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "before_future_helper",
+    "input": {
+      "source": "async func later() Int => 1\nfunc tick() { checkpoint() }\naspect wrap() { before { tick() } }\n@wrap\nfunc probe(x: owned Future[Int]) Future[Int] { return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `before hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:6",
+            "unconsumed_path": "x"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "before_outcome",
+    "input": {
+      "source": "try func later() Int => 1\naspect wrap() { before { checkpoint() } }\n@wrap\nfunc probe(x: owned Outcome[Int]) Outcome[Int] { return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `before hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 3,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "4:6",
+            "unconsumed_path": "x"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "before_outcome_helper",
+    "input": {
+      "source": "try func later() Int => 1\nfunc tick() { checkpoint() }\naspect wrap() { before { tick() } }\n@wrap\nfunc probe(x: owned Outcome[Int]) Outcome[Int] { return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `before hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:6",
+            "unconsumed_path": "x"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "before_linear",
+    "input": {
+      "source": "class Must { value: Future[Int] }\nasync func later() Int => 1\naspect wrap() { before { checkpoint() } }\n@wrap\nfunc probe(x: owned Must) Must { return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `before hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:6",
+            "unconsumed_path": "x"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "before_linear_helper",
+    "input": {
+      "source": "class Must { value: Future[Int] }\nasync func later() Int => 1\nfunc tick() { checkpoint() }\naspect wrap() { before { tick() } }\n@wrap\nfunc probe(x: owned Must) Must { return move x }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `before hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 5,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "6:6",
+            "unconsumed_path": "x"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "before_tx",
+    "input": {
+      "source": "import fortis.data { Tx }\naspect wrap() { before { checkpoint() } }\n@wrap\nfunc probe(x: owned Tx) Tx { return move x }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "before_tx_helper",
+    "input": {
+      "source": "import fortis.data { Tx }\nfunc tick() { checkpoint() }\naspect wrap() { before { tick() } }\n@wrap\nfunc probe(x: owned Tx) Tx { return move x }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "after_future",
+    "input": {
+      "source": "async func later() Int => 1\naspect wrap() { after(result: Future[Int]) { checkpoint() } }\n@wrap\nfunc probe() Future[Int] => later()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `result` is live across `after hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 3,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "4:6",
+            "unconsumed_path": "result"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "after_future_helper",
+    "input": {
+      "source": "async func later() Int => 1\nfunc tick() { checkpoint() }\naspect wrap() { after(result: Future[Int]) { tick() } }\n@wrap\nfunc probe() Future[Int] => later()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `result` is live across `after hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:6",
+            "unconsumed_path": "result"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "after_outcome",
+    "input": {
+      "source": "try func later() Int => 1\naspect wrap() { after(result: Outcome[Int]) { checkpoint() } }\n@wrap\nfunc probe() Outcome[Int] => later()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `result` is live across `after hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 3,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "4:6",
+            "unconsumed_path": "result"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "after_outcome_helper",
+    "input": {
+      "source": "try func later() Int => 1\nfunc tick() { checkpoint() }\naspect wrap() { after(result: Outcome[Int]) { tick() } }\n@wrap\nfunc probe() Outcome[Int] => later()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `result` is live across `after hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:6",
+            "unconsumed_path": "result"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "after_linear",
+    "input": {
+      "source": "class Must { value: Future[Int] }\nasync func later() Int => 1\naspect wrap() { after(result: Must) { checkpoint() } }\n@wrap\nfunc probe() Must => Must(value: later())\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `result` is live across `after hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:6",
+            "unconsumed_path": "result"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "after_linear_helper",
+    "input": {
+      "source": "class Must { value: Future[Int] }\nasync func later() Int => 1\nfunc tick() { checkpoint() }\naspect wrap() { after(result: Must) { tick() } }\n@wrap\nfunc probe() Must => Must(value: later())\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `result` is live across `after hook`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 5,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "6:6",
+            "unconsumed_path": "result"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "after_tx",
+    "input": {
+      "source": "import fortis.data { Tx }\naspect wrap() { after(result: Tx) { checkpoint() } }\n@wrap\nfunc probe(x: owned Tx) Tx => move x\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "after_tx_helper",
+    "input": {
+      "source": "import fortis.data { Tx }\nfunc tick() { checkpoint() }\naspect wrap() { after(result: Tx) { tick() } }\n@wrap\nfunc probe(x: owned Tx) Tx => move x\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "defer_consumed_before_exit",
+    "input": {
+      "source": "async func later() Int => 1\nasync func probe() Int {\n defer { checkpoint() }\n let x = later()\n return await x\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "defer_nested_live_outer",
+    "input": {
+      "source": "async func later() Int => 1\nasync func probe() Int {\n let x = later()\n if true { defer { checkpoint() } }\n return await x\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `checkpoint`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 20,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "3:6",
+            "unconsumed_path": "x"
+          }
+        },
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 35,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "3:6",
+            "unconsumed_path": "x"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "defer_later_outer_obligation",
+    "input": {
+      "source": "async func later() Int => 1\nasync func probe() Int {\n defer { checkpoint() }\n let x = later()\n return 1\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001",
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 5,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "4:6",
+            "unconsumed_path": "x"
+          }
+        },
+        {
+          "class": "Obligation",
+          "code": "E-OBL-001",
+          "message": "the linear value in `x` is dropped at this return without being consumed (or fail, or recover, catch, match, report, move)",
+          "rule": "LANG-10-01",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 6,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "4:6",
+            "unconsumed_path": "x"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "defer_give",
+    "input": {
+      "source": "async func later() Int => 1\nfunc probe(ok: Bool) Future[Int] => if ok {\n defer { checkpoint() }\n give later()\n} else { give later() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `exit value` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "4:2",
+            "unconsumed_path": "exit value"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "defer_fallthrough",
+    "input": {
+      "source": "async func later() Int => 1\nfunc probe() {\n defer { checkpoint() }\n let x = later()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001",
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 5,
+          "column": 1,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "4:6",
+            "unconsumed_path": "x"
+          }
+        },
+        {
+          "class": "Obligation",
+          "code": "E-OBL-001",
+          "message": "the linear value in `x` is dropped at the end of the block without being consumed (or fail, or recover, catch, match, report, move)",
+          "rule": "LANG-10-01",
+          "file": "effects.ft",
+          "line": 4,
+          "column": 6,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "4:6",
+            "unconsumed_path": "x"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "defer_non_cancelling",
+    "input": {
+      "source": "async func later() Int => 1\nfunc quiet() {}\nfunc probe() Future[Int] {\n defer { quiet() }\n return later()\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "defer_cold_call",
+    "input": {
+      "source": "async func later() Int { checkpoint()\n return 1 }\nfunc probe() Future[Int] {\n defer { discard later() }\n return later()\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "after_non_cancelling",
+    "input": {
+      "source": "async func later() Int => 1\naspect wrap() { after(result: Future[Int]) {} }\n@wrap\nfunc probe() Future[Int] => later()\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "before_non_cancelling",
+    "input": {
+      "source": "aspect wrap() { before {} }\n@wrap\nfunc probe(x: owned Future[Int]) Future[Int] => move x\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "defer_break",
+    "input": {
+      "source": "async func later() Int => 1\nfunc probe() {\n while true {\n defer { checkpoint() }\n let x = later()\n break\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001",
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 6,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:6",
+            "unconsumed_path": "x"
+          }
+        },
+        {
+          "class": "Obligation",
+          "code": "E-OBL-001",
+          "message": "the linear value in `x` is dropped at this break without being consumed (or fail, or recover, catch, match, report, move)",
+          "rule": "LANG-10-01",
+          "file": "effects.ft",
+          "line": 5,
+          "column": 6,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:6",
+            "unconsumed_path": "x"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "defer_continue",
+    "input": {
+      "source": "async func later() Int => 1\nfunc probe() {\n while true {\n defer { checkpoint() }\n let x = later()\n continue\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001",
+        "E-OBL-005"
+      ],
+      "records": [
+        {
+          "class": "Obligation",
+          "code": "E-OBL-005",
+          "message": "the linear value in `x` is live across `defer`, which may unwind the function, and its type is not Abandonable",
+          "rule": "LANG-06-09",
+          "file": "effects.ft",
+          "line": 6,
+          "column": 2,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:6",
+            "unconsumed_path": "x"
+          }
+        },
+        {
+          "class": "Obligation",
+          "code": "E-OBL-001",
+          "message": "the linear value in `x` is dropped at this continue without being consumed (or fail, or recover, catch, match, report, move)",
+          "rule": "LANG-10-01",
+          "file": "effects.ft",
+          "line": 5,
+          "column": 6,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "obligation_origin": "5:6",
+            "unconsumed_path": "x"
+          }
+        }
+      ]
+    }
+  }
+]

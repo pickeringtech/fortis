@@ -20,5 +20,5 @@ fn check(input: &Json, _expect: &Json) {
 }
 fortis_testkit::case_tests!("testing/capability_runtime.json", check;
     clock, deadline, random, console, console_failure, environment, table, examples,
-    filesystem, fresh_files, console_lambda, clock_derived, clock_negative, clock_overflow, elapsed_overflow
+    filesystem, fresh_files, files_line_endings, console_lambda, clock_derived, clock_negative, clock_overflow, elapsed_overflow, network
 );

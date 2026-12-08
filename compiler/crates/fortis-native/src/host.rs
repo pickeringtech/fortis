@@ -43,7 +43,7 @@ impl Console {
 // ---- Clock --------------------------------------------------------------------------------------------------------
 
 /// The wall clock, or a frozen one (`frozen(at)`): `now` is `nondet`; `sleep` suspends on the executor.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clock {
     frozen: Option<Timestamp>,
     test: Option<usize>,
@@ -122,9 +122,19 @@ impl Random {
 // ---- Network, Process, RawSql (development adapters: a closed world) ----------------------------------------------
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Network(());
+pub struct Network {
+    loopback: bool,
+}
 
 impl Network {
+    /// A test's `Network` (LR 14; R13, X-932): it serves and connects on loopback only.
+    pub fn loopback() -> Network {
+        Network { loopback: true }
+    }
+    /// Whether this network is limited to loopback, so a host started with it binds 127.0.0.1 only.
+    pub fn is_loopback(&self) -> bool {
+        self.loopback
+    }
     /// Resolves `localhost` only; anything else fails `network.unreachable`.
     #[inline]
     pub fn resolve(&self, host: &str) -> Outcome<String> {
@@ -171,12 +181,25 @@ pub struct Secret<T>(T);
 impl<T: Show> Show for Secret<T> {
     fn show(&self) -> String {
         use std::hash::{BuildHasher, Hasher};
-        thread_local! {
-            static KEY: std::collections::hash_map::RandomState = std::collections::hash_map::RandomState::new();
-        }
-        let mut h = KEY.with(|k| k.build_hasher());
+        // one key for the process, so every task and thread shows one secret alike (LR 15)
+        static KEY: std::sync::OnceLock<std::collections::hash_map::RandomState> = std::sync::OnceLock::new();
+        let mut h = KEY.get_or_init(std::collections::hash_map::RandomState::new).build_hasher();
         h.write(self.0.show().as_bytes());
         format!("Secret({:08x})", h.finish() as u32)
+    }
+}
+
+impl<T> Secret<T> {
+    /// A secret `Config.load` read from `.env` or the environment (Platform 10.1, X-905); only the lowering of that
+    /// call names it.
+    #[doc(hidden)]
+    pub fn configured(value: T) -> Self {
+        Secret(value)
+    }
+    /// The value, for the token verifiers alone (`crate::tokens`; v0.3 R19), which never show or return it.
+    #[allow(dead_code)]
+    pub(crate) fn expose(&self) -> &T {
+        &self.0
     }
 }
 
@@ -185,6 +208,10 @@ pub struct Environment(bool);
 
 impl Environment {
     pub(crate) fn empty() -> Self { Self(true) }
+    /// The variables `Config.load` reads: the process environment, or none for a test's Environment (14, X-817).
+    pub(crate) fn config_variables(&self) -> Vec<(String, String)> {
+        if self.0 { vec![] } else { fortis_runtime::config::process_environment() }
+    }
     /// A variable's value as a secret, or null for an absent or malformed name.
     #[inline]
     pub fn get(&self, name: &str) -> Option<Secret<String>> {
@@ -201,8 +228,15 @@ pub struct SecretAccess(());
 
 /// `reveal(secret, cap)`: the value, with the authority to read it.
 #[inline]
-pub fn reveal<T: Clone>(secret: &Secret<T>, _cap: SecretAccess) -> T {
+pub fn reveal<T: Clone + Show>(secret: &Secret<T>, _cap: SecretAccess, function: &str, line: u32) -> T {
+    crate::records::secret_reveal(&secret.show(), function, line);
     secret.0.clone()
+}
+
+/// A first-class reveal adapter inherits its invocation's position.
+pub fn reveal_indirect<T: Clone + Show>(secret: &Secret<T>, cap: SecretAccess) -> T {
+    let (function, line) = crate::records::call_site().unwrap_or(("", 0));
+    reveal(secret, cap, function, line)
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -247,26 +281,23 @@ enum Root {
     Nothing,
 }
 
-/// The development root: `FORTIS_DEV_ROOT`, or a fresh directory under the system's temporary directory, which
-/// the run removes when it ends (`release_dev_root`).
-static DEV_ROOT: std::sync::OnceLock<(&'static str, bool)> = std::sync::OnceLock::new();
+/// The development root: `FORTIS_DEV_ROOT`, or a fresh directory under the system's temporary directory that only
+/// its owner can enter, as the interpreter's is, which the run removes when it ends (`release_dev_root`). If that
+/// directory cannot be made, the file system has no root and every path is outside it (D-1297).
+static DEV_ROOT: std::sync::OnceLock<(Option<&'static str>, bool)> = std::sync::OnceLock::new();
 
-fn dev_root() -> &'static str {
+fn dev_root() -> Option<&'static str> {
     DEV_ROOT
         .get_or_init(|| {
-            let (root, ours) = match std::env::var("FORTIS_DEV_ROOT") {
-                Ok(r) => (r, false),
-                Err(_) => (std::env::temp_dir().join(format!("fortis-dev-{}", std::process::id())).display().to_string(), true),
-            };
-            let _ = std::fs::create_dir_all(&root);
-            (leak_str(root), ours)
+            let (root, ours) = fortis_runtime::test_capabilities::development_root();
+            (root.map(|p| leak_str(p.to_string_lossy().into_owned())), ours)
         })
         .0
 }
 
 /// At the end of a run: remove the development root if this run created it (never a `FORTIS_DEV_ROOT`).
 pub fn release_dev_root() {
-    if let Some((root, true)) = DEV_ROOT.get() {
+    if let Some((Some(root), true)) = DEV_ROOT.get() {
         let _ = std::fs::remove_dir_all(root);
     }
 }
@@ -288,16 +319,40 @@ fn os_defect<T>(_e: std::io::Error) -> T {
 
 impl FileSystem {
     pub(crate) fn testing(i: usize) -> Self { Self { root: Root::Test(i) } }
-    fn resolve(&self, path: &Path) -> Outcome<String> {
+    /// A configuration file below this root for `Config.load` (Platform 10.1, X-905): missing when it is not a
+    /// readable file inside the root, not text when its bytes are not UTF-8.
+    pub(crate) fn config_file(&self, rel: &str) -> fortis_runtime::config::FileText {
+        use fortis_runtime::config::FileText;
+        use std::io::Read;
+        let Some(root) = self.root_dir() else { return FileText::Missing };
+        let mut bytes = Vec::new();
+        match fortis_runtime::test_capabilities::open_read(std::path::Path::new(&root), rel).map(|mut file| file.read_to_end(&mut bytes)) {
+            Ok(Ok(_)) => String::from_utf8(bytes).map_or(FileText::NotText, FileText::Text),
+            Err(fortis_runtime::test_capabilities::Refusal::Unsupported) => crate::dynamic(fortis_runtime::test_capabilities::UNSUPPORTED),
+            _ => FileText::Missing,
+        }
+    }
+    /// Whether the file below this root can be read by every user: it, and every directory from the root down to it
+    /// (X-943).
+    pub(crate) fn config_world_readable(&self, rel: &str) -> bool {
+        match (self.root_dir(), self.resolve(&Path(rel.to_string()))) {
+            (Some(root), Ok(full)) => fortis_runtime::config::world_readable(std::path::Path::new(&full), std::path::Path::new(&root)),
+            _ => false,
+        }
+    }
+    /// The directory this file system is confined to, if any.
+    fn root_dir(&self) -> Option<String> {
+        match self.root {
+            Root::Dev => dev_root().map(str::to_string),
+            Root::Dir(r) => Some(r.to_string()),
+            Root::Nothing => None,
+            Root::Test(i) => crate::test_capabilities::root(i),
+        }
+    }
+    pub(crate) fn resolve(&self, path: &Path) -> Outcome<String> {
         let outside = || Err(fail("fs.outside_root").with("path", Dyn::Str(path.0.clone())));
-        let test_root;
-        let root = match self.root {
-            Root::Dev => dev_root(),
-            Root::Dir(r) => r,
-            Root::Nothing => return outside(),
-            Root::Test(i) => { test_root = crate::test_capabilities::root(i); &test_root },
-        };
-        match fortis_runtime::test_capabilities::confined(std::path::Path::new(root), &path.0) {
+        let Some(root) = self.root_dir() else { return outside() };
+        match fortis_runtime::test_capabilities::confined(std::path::Path::new(&root), &path.0) {
             Some(p) => Ok(p.to_string_lossy().into_owned()),
             None => outside(),
         }
@@ -306,66 +361,73 @@ impl FileSystem {
         fail("fs.not_found").with("path", Dyn::Str(path.0.clone()))
     }
 
+    /// The refusal of a confined open as this operation's failure (D-1305); a host that cannot open a path without
+    /// following links stops the program loudly (X-1239).
+    fn refused(path: &Path, refusal: fortis_runtime::test_capabilities::Refusal, not_a_file: &'static str) -> Failure {
+        use fortis_runtime::test_capabilities::{Refusal, UNSUPPORTED};
+        let code = match refusal {
+            Refusal::Outside => "fs.outside_root",
+            Refusal::NotFound => "fs.not_found",
+            Refusal::NotAFile => not_a_file,
+            Refusal::Unsupported => crate::dynamic(UNSUPPORTED),
+        };
+        fail(code).with("path", Dyn::Str(path.0.clone()))
+    }
+
+    /// A regular file below the root, opened for reading without following any link (D-1305).
+    fn open_read(&self, path: &Path, not_a_file: &'static str) -> Outcome<std::fs::File> {
+        let Some(root) = self.root_dir() else { return Err(fail("fs.outside_root").with("path", Dyn::Str(path.0.clone()))) };
+        fortis_runtime::test_capabilities::open_read(std::path::Path::new(&root), &path.0).map_err(|r| Self::refused(path, r, not_a_file))
+    }
+
+    /// A file below the root, opened for writing, created or truncated, without following any link (D-1305).
+    fn open_write(&self, path: &Path) -> Outcome<std::fs::File> {
+        let Some(root) = self.root_dir() else { return Err(fail("fs.outside_root").with("path", Dyn::Str(path.0.clone()))) };
+        fortis_runtime::test_capabilities::open_write(std::path::Path::new(&root), &path.0).map_err(|r| Self::refused(path, r, "fs.not_found"))
+    }
+
+    fn read_bytes(&self, path: &Path) -> Outcome<Vec<u8>> {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        self.open_read(path, "fs.not_a_file")?.read_to_end(&mut bytes).map_err(|_| Self::not_found(path))?;
+        Ok(bytes)
+    }
+
     pub fn read_text(&self, path: &Path) -> Outcome<String> {
-        let full = self.resolve(path)?;
-        let p = std::path::Path::new(&full);
-        if !p.exists() {
-            return Err(Self::not_found(path));
-        }
-        if !p.is_file() {
-            return Err(fail("fs.not_a_file").with("path", Dyn::Str(path.0.clone())));
-        }
-        let bytes = std::fs::read(p).map_err(|_| Self::not_found(path))?;
+        let bytes = self.read_bytes(path)?;
         String::from_utf8(bytes).map_err(|_| fail("fs.invalid_text").with("path", Dyn::Str(path.0.clone())))
     }
 
     pub fn write_all(&self, path: &Path, text: &str) -> Outcome<()> {
-        let full = self.resolve(path)?;
-        let p = std::path::Path::new(&full);
-        if !p.parent().map_or(true, |d| d.is_dir()) {
-            return Err(Self::not_found(path));
-        }
-        std::fs::write(p, text).map_err(|_| Self::not_found(path))
+        use std::io::Write;
+        self.open_write(path)?.write_all(text.as_bytes()).map_err(|_| Self::not_found(path))
     }
 
     pub fn read_all(&self, path: &Path) -> Outcome<Vec<u8>> {
-        let full = self.resolve(path)?;
-        let p = std::path::Path::new(&full);
-        if !p.exists() {
-            return Err(Self::not_found(path));
-        }
-        if !p.is_file() {
-            return Err(fail("fs.not_a_file").with("path", Dyn::Str(path.0.clone())));
-        }
-        std::fs::read(p).map_err(|_| Self::not_found(path))
+        self.read_bytes(path)
     }
 
     pub fn open(&self, path: &Path) -> Outcome<File> {
-        let full = self.resolve(path)?;
-        if !std::path::Path::new(&full).is_file() {
-            return Err(Self::not_found(path));
-        }
-        let handle = std::fs::File::open(&full).map_err(|_| Self::not_found(path))?;
+        let handle = self.open_read(path, "fs.not_found")?;
         Ok(File { handle: Some(handle), write: false })
     }
 
     pub fn create(&self, path: &Path) -> Outcome<File> {
-        let full = self.resolve(path)?;
-        let p = std::path::Path::new(&full);
-        if !p.parent().map_or(true, |d| d.is_dir()) {
-            return Err(Self::not_found(path));
-        }
-        let handle = std::fs::File::create(p).map_err(|_| Self::not_found(path))?;
+        let handle = self.open_write(path)?;
         Ok(File { handle: Some(handle), write: true })
     }
 
-    /// The confinement to a subdirectory (created); a path that leaves the root gives one that refuses everything.
+    /// The confinement to a subdirectory (created without following any link, D-1305); a path that leaves the root
+    /// gives one that refuses everything.
     pub fn subtree(&self, path: &Path) -> FileSystem {
-        match self.resolve(path) {
+        use fortis_runtime::test_capabilities::{make_dir, Refusal, UNSUPPORTED};
+        let Some(root) = self.root_dir() else { return FileSystem { root: Root::Nothing } };
+        match make_dir(std::path::Path::new(&root), &path.0) {
             Ok(full) => {
-                let _ = std::fs::create_dir_all(&full);
+                let full = full.to_string_lossy().into_owned();
                 FileSystem { root: if matches!(self.root, Root::Test(_)) { Root::Test(crate::test_capabilities::subtree(full)) } else { Root::Dir(leak_str(full)) } }
             }
+            Err(Refusal::Unsupported) => crate::dynamic(UNSUPPORTED),
             Err(_) => FileSystem { root: Root::Nothing },
         }
     }
@@ -438,7 +500,7 @@ pub fn capabilities() -> Capabilities {
         console: Console(false),
         clock: Clock { frozen: None, test: None },
         random: Random { seed: Some(Box::leak(Box::new(Cell::new(seed)))), test: None },
-        network: Network(()),
+        network: Network::default(),
         process: Process(()),
         environment: Environment(false),
         supervisor: Supervisor(()),
@@ -462,6 +524,20 @@ show_cap!(Console, Clock, Random, Network, Process, Environment, Supervisor, Sec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// LR 15 (D-1143): a secret shows `Secret(` and eight hexadecimal digits keyed once per process, the same on every
+    /// thread, never the value.
+    #[test]
+    fn a_secret_shows_one_process_keyed_fingerprint() {
+        let shown = Secret::configured("hunter2".to_string()).show();
+        assert_eq!(shown.len(), 16);
+        assert!(shown.starts_with("Secret(") && shown.ends_with(')'));
+        assert!(shown[7..15].bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+        assert!(!shown.contains("hunter2"));
+        let elsewhere = std::thread::spawn(|| Secret::configured("hunter2".to_string()).show()).join().unwrap();
+        assert_eq!(shown, elsewhere);
+        assert_ne!(shown, Secret::configured("hunter3".to_string()).show());
+    }
 
     #[test]
     fn supplied_test_capabilities_are_deterministic() {
@@ -512,13 +588,14 @@ mod tests {
         let s = Secret(String::from("hunter2"));
         assert!(!s.show().contains("hunter2"));
         assert_eq!(s.show(), Secret(String::from("hunter2")).show());
-        assert_eq!(reveal(&s, SecretAccess(())), "hunter2");
+        assert_eq!(reveal(&s, SecretAccess(()), "test", 1), "hunter2");
     }
 
     #[test]
     fn a_file_keeps_its_contract() {
         let dir = std::env::temp_dir().join(format!("fortis-host-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap(); // a root is canonical (X-1238)
         let fs = FileSystem { root: Root::Dir(leak_str(dir.display().to_string())) };
         let p = Path::parse("notes.txt").unwrap();
         let mut w = fs.create(&p).unwrap();
@@ -529,14 +606,63 @@ mod tests {
         w.close();
         assert_eq!(w.write_all(b"!").err().map(|f| f.code), Some("fs.closed"));
         let mut r = fs.open(&p).unwrap();
-        std::fs::remove_file(dir.join("notes.txt")).unwrap();
+        // POSIX removes an open file's name and the handle reads on; Windows shares an open file for reading and
+        // writing, never for deletion, so nothing removes or renames it while it is open (D-2106), and the handle reads
+        // on there too (D-2229)
+        let removed = std::fs::remove_file(dir.join("notes.txt"));
+        assert_eq!(removed.is_err(), cfg!(windows), "{removed:?}");
         assert_eq!(r.read_all().unwrap(), b"hello world");
         assert_eq!(r.read_all().unwrap(), b"");
         assert_eq!(r.write_all(b"x").err().map(|f| f.code), Some("fs.wrong_mode"));
+        if cfg!(windows) {
+            r.close();
+            std::fs::remove_file(dir.join("notes.txt")).unwrap();
+        }
         assert_eq!(fs.open(&p).err().map(|f| f.code), Some("fs.not_found"));
         let sub = fs.subtree(&Path::parse("../escape").unwrap());
         assert_eq!(sub.read_text(&p).err().map(|f| f.code), Some("fs.outside_root"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// D-1305: each refusal of a confined open is its operation's contract failure, and a subtree made through the
+    /// no-follow walk confines the operations below it.
+    #[test]
+    fn confined_opens_keep_each_contract_failure() {
+        let folder = fortis_runtime::test_capabilities::Folder::new().unwrap();
+        std::fs::create_dir(folder.path().join("dir")).unwrap();
+        let fs = FileSystem { root: Root::Dir(leak_str(folder.path().display().to_string())) };
+        let p = |s: &str| Path::parse(s).unwrap();
+        assert_eq!(fs.read_text(&p("dir")).err().map(|f| f.code), Some("fs.not_a_file"));
+        assert_eq!(fs.read_all(&p("dir")).err().map(|f| f.code), Some("fs.not_a_file"));
+        assert_eq!(fs.open(&p("dir")).err().map(|f| f.code), Some("fs.not_found"));
+        assert_eq!(fs.write_all(&p("dir"), "x").err().map(|f| f.code), Some("fs.not_found"));
+        assert_eq!(fs.create(&p("missing/new")).err().map(|f| f.code), Some("fs.not_found"));
+        assert_eq!(fs.read_text(&p("../escape")).err().map(|f| f.code), Some("fs.outside_root"));
+        fs.write_all(&p("dir/new"), "written").unwrap();
+        assert_eq!(fs.read_text(&p("dir/new")).unwrap(), "written");
+        let sub = fs.subtree(&p("made/deeper"));
+        assert!(folder.path().join("made/deeper").is_dir());
+        sub.write_all(&p("inner"), "x").unwrap();
+        assert!(folder.path().join("made/deeper/inner").is_file());
+        assert_eq!(sub.read_text(&p("../../dir/new")).err().map(|f| f.code), Some("fs.outside_root"));
+        assert!(matches!(fs.config_file("dir/new"), fortis_runtime::config::FileText::Text(t) if t == "written"));
+        assert!(matches!(fs.config_file("dir"), fortis_runtime::config::FileText::Missing));
+    }
+
+    #[test]
+    fn failed_test_folder_supplies_no_root() {
+        const CHILD: &str = "FORTIS_NATIVE_FOLDER_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let supplied = crate::test_capabilities::Supplied::new(&["FileSystem"], 42).unwrap();
+            assert_eq!(supplied.file_system().write_all(&Path("probe".into()), "x").unwrap_err().code, "fs.outside_root");
+            return;
+        }
+        let folder = fortis_runtime::test_capabilities::Folder::new().unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "host::tests::failed_test_folder_supplies_no_root", "--nocapture"])
+            .env(CHILD, "1").env("TMPDIR", folder.path().join("missing")).output().unwrap();
+        assert!(out.status.success(), "{} {}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(!folder.path().join("missing").exists());
     }
 
     #[test]

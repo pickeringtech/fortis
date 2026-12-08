@@ -1,0 +1,27 @@
+[
+  {
+    "name": "wire_separator_001c",
+    "input": "\u001capplication/x-www-form-urlencoded\u001c",
+    "expect": false
+  },
+  {
+    "name": "wire_separator_001d",
+    "input": "\u001dapplication/x-www-form-urlencoded\u001d",
+    "expect": false
+  },
+  {
+    "name": "wire_separator_001e",
+    "input": "\u001eapplication/x-www-form-urlencoded\u001e",
+    "expect": false
+  },
+  {
+    "name": "wire_separator_001f",
+    "input": "\u001fapplication/x-www-form-urlencoded\u001f",
+    "expect": false
+  },
+  {
+    "name": "unicode_whitespace_kept",
+    "input": " application/x-www-form-urlencoded　",
+    "expect": true
+  }
+]

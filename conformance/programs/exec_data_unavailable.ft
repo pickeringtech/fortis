@@ -1,0 +1,25 @@
+// execute: unable to open database file|file is not a database
+// requires: runtime
+// The new declared error matches engine failures; paths use the runner's private FileSystem root.
+import fortis.host { Console, FileSystem, Path }
+import fortis.data { Unavailable }
+import fortis.data.sqlite { Sqlite }
+
+recovers func show(problem: owned Failure, console: Console) {
+  match move problem {
+    is Unavailable(message: message) => console.print(message)
+    otherwise(other) => { console.print("unmatched ${other.code}")
+      report other }
+  }
+}
+try recovers func main(console: Console, files: FileSystem) {
+  let directory = Sqlite.open(files, ".") catch e {
+    show(move e, console)
+    recover null
+  }
+  files.writeAll(Path.parse("invalid.db") or fail, "not a database") or fail
+  let invalid = Sqlite.open(files, "invalid.db") catch e {
+    show(move e, console)
+    recover null
+  }
+}

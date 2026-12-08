@@ -1,0 +1,1 @@
+{"verdict": "execute", "expected": "box 1|day 0", "covers": ["LANG-10-07", "LANG-04-04"], "runfile": ["src/main.ft", "src/alpha.ft"], "origin_suffix": "src/zulu.ft"}

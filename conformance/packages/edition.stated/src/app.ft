@@ -1,0 +1,8 @@
+// A package that states edition 1 builds with a dependency that states none: each module is judged by its own
+// package's edition (Language Reference 4.8).
+import fortis.host { Console }
+import edition.unstated.greeting { greeting }
+
+func main(console: Console) {
+  console.print(greeting("edition 1"))
+}

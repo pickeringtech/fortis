@@ -1,0 +1,24 @@
+// execute: ok 7
+// reports-last: observation-event:schema=Sample,value=999
+// requires: runtime
+// covers: LANG-12-05, LANG-13-03
+// D-2090 (PROG-NFR-13; 12.5): exactly the bound's 1,000 events, all written by blocking work. The record at the
+// bound is held and written when the run ends, so none is lost and no overflow record follows; natively the pool's
+// events reach the run's one reporter, as every other record does.
+import fortis.host { Console }
+observation Sample {
+  value: Int                         required: all
+}
+func work() Int {
+  for i in 0..999 {
+    record Sample(value: i)
+  }
+  return 7
+}
+async func main(console: Console) {
+  scope tasks {
+    let w = tasks.launchBlocking(fn once() Int => work())
+    let n = await w
+    console.print("ok ${n}")
+  }
+}

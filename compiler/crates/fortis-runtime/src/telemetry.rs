@@ -97,20 +97,43 @@ pub fn parse(text: &str) -> Result<Policy, String> {
     }
     let channel = channel.ok_or("no `channel` line")?;
     let (key_id, key) = key.ok_or("no `key` line")?;
-    let producer = match producer {
-        Some(p) => p,
-        None => incarnation()?,
-    };
+    let producer = producer.unwrap_or_else(incarnation);
     let file = std::fs::OpenOptions::new().create(true).append(true).open(&channel).map_err(|e| format!("channel unwritable ({})", e.kind()))?;
     Ok(Policy { channel: Arc::new(Mutex::new(file)), key_id, key, producer, fields, seq: AtomicU64::new(0) })
 }
 
-/// A new producer incarnation: 128 bits from the operating system's random source (design 3.1.2).
-fn incarnation() -> Result<String, String> {
-    use std::io::Read;
+/// The resource and canonical records identify the same producer incarnation.
+pub fn producer_identity() -> String {
+    static PRODUCER: OnceLock<String> = OnceLock::new();
+    if let Mode::Policy(p) = mode() { return p.producer.clone(); }
+    PRODUCER.get_or_init(incarnation).clone()
+}
+
+/// A new producer incarnation (Platform 6.3; design 3.1.2): 128 bits that tell this process start from every other,
+/// two words of [`unique_word`]. Every record carries them, so they must be unique, not secret. They need no file
+/// and no crate, so every tier-1 host has them: Windows has no /dev/urandom, which this once read (D-1771, X-1230).
+fn incarnation() -> String {
     let mut b = [0u8; 16];
-    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).map_err(|_| "no random source for the producer incarnation".to_string())?;
-    Ok(hex(&b))
+    for word in b.chunks_mut(8) {
+        word.copy_from_slice(&unique_word().to_be_bytes());
+    }
+    hex(&b)
+}
+
+/// A 64-bit word that no other call repeats, in this process or another, except by chance. A fresh `RandomState`
+/// hashes a process-wide counter, the clock and the process id with SipHash, under a 128-bit key the standard library
+/// draws from the operating system's random source on every tier-1 host (getrandom on Linux, CCRandomGenerateBytes
+/// on macOS, ProcessPrng on Windows), once for each thread, stepping it for each later state. The key never leaves
+/// the process, so the word cannot be foreseen from outside it either. Secrets (session handles, password salts)
+/// take ring's `SystemRandom`, as the request IDs and the trace and span IDs (tracing.rs) already do.
+fn unique_word() -> u64 {
+    use std::hash::{BuildHasher, Hash, Hasher};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    COUNTER.fetch_add(1, Ordering::Relaxed).hash(&mut h);
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()).hash(&mut h);
+    std::process::id().hash(&mut h);
+    h.finish()
 }
 
 fn unhex(s: &str) -> Option<Vec<u8>> {
@@ -134,24 +157,34 @@ pub struct Observation<'a> {
     pub version: u32,
     pub function: Option<&'a str>,
     pub outcome: Option<&'a str>,
+    pub start: Option<u128>,
+    pub duration: Option<u128>,
     /// (field, canonical text), in any order
     pub fields: &'a [(&'a str, &'a str)],
     pub truncated: &'a [&'a str],
 }
 
 /// Write `o` to the channel as a canonical permitted record when a policy is in force (design 3.1.4).
-pub fn observe(o: &Observation) {
-    if let Mode::Policy(p) = mode() {
-        let line = p.canonical(o);
-        let channel = p.channel.clone();
-        crate::output::work(move || {
-            if let Ok(mut f) = channel.lock() { let _ = f.write_all(line.as_bytes()); }
-        });
+pub fn observe(o: &Observation) -> Vec<(String, String)> {
+    observe_with_mode(o, mode())
+}
+fn observe_with_mode(o: &Observation, mode: &Mode) -> Vec<(String, String)> {
+    match mode {
+        Mode::Policy(p) => {
+            let kept = p.permitted_fields(o).0;
+            let line = p.canonical(o);
+            let channel = p.channel.clone();
+            crate::output::work(move || {
+                if let Ok(mut f) = channel.lock() { let _ = f.write_all(line.as_bytes()); }
+            });
+            kept.into_iter().map(|(k,v)| (k.to_string(),v)).collect()
+        }
+        Mode::PermitAll | Mode::Withhold => Vec::new(),
     }
 }
 
 impl Policy {
-    pub fn canonical(&self, o: &Observation) -> String {
+    fn permitted_fields<'a>(&self, o: &Observation<'a>) -> (Vec<(&'a str, String)>, u32) {
         let mut kept: Vec<(&str, String)> = Vec::new();
         let mut withheld = 0u32;
         for (name, text) in o.fields {
@@ -164,8 +197,17 @@ impl Policy {
             }
         }
         kept.sort_by(|a, b| a.0.cmp(b.0));
+        (kept, withheld)
+    }
+
+    pub fn canonical(&self, o: &Observation) -> String {
+        let (kept, withheld) = self.permitted_fields(o);
         let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
-        let mut s = String::from("{\"fields\": {");
+        let mut s = String::from("{");
+        if o.function.is_some() {
+            let _ = write!(s, "\"duration\": {}, ", o.duration.unwrap_or(0));
+        }
+        s.push_str("\"fields\": {");
         for (i, (k, v)) in kept.iter().enumerate() {
             if i > 0 {
                 s.push_str(", ");
@@ -188,6 +230,9 @@ impl Policy {
         }
         s.push_str(", \"schema\": ");
         json_str(&mut s, o.schema);
+        if o.function.is_some() {
+            let _ = write!(s, ", \"start\": {}", o.start.unwrap_or(0));
+        }
         s.push_str(", \"truncated\": [");
         // that a value was cut to its bound says something about it: only a permitted field's cut is told
         let told: Vec<&&str> = o.truncated.iter().filter(|t| matches!(self.fields.get(&(o.schema.to_string(), o.version, t.to_string())), Some((Action::Permit, _)))).collect();
@@ -230,26 +275,45 @@ pub fn keyed_hash(key_id: &str, key: &[u8], ty: &str, text: &str) -> String {
 /// A JSON string as Python's `json.dumps` writes it (ASCII only; `\uXXXX` in lowercase, surrogate pairs above the
 /// basic plane), so the three backends' canonical records are byte-identical.
 pub fn json_str(out: &mut String, s: &str) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
+    let _ = write_json_str(out, s);
+}
+
+/// `json_str`'s rule, written to any text sink without building the string: the one way every runtime record's JSON
+/// writes a string on the VM and natively, as the interpreter's `json.dumps` does (LR 10.3; X-1295, D-1962). Every
+/// character outside printable ASCII is a `\u` escape, so a control character, U+2028 and U+2029 never end a record's
+/// line, and one record's bytes are the same on every backend.
+pub fn write_json_str<W: std::fmt::Write + ?Sized>(out: &mut W, s: &str) -> std::fmt::Result {
+    out.write_char('"')?;
+    // the printable ASCII between two escapes is written as one run
+    let mut start = 0;
+    for (i, c) in s.char_indices() {
+        let named = match c {
+            '"' => Some("\\\""),
+            '\\' => Some("\\\\"),
+            '\n' => Some("\\n"),
+            '\r' => Some("\\r"),
+            '\t' => Some("\\t"),
+            '\u{8}' => Some("\\b"),
+            '\u{c}' => Some("\\f"),
+            _ => None,
+        };
+        if named.is_none() && (0x20..=0x7e).contains(&(c as u32)) {
+            continue;
+        }
+        out.write_str(&s[start..i])?;
+        match named {
+            Some(e) => out.write_str(e)?,
+            None => {
                 let mut buf = [0u16; 2];
                 for unit in c.encode_utf16(&mut buf) {
-                    let _ = write!(out, "\\u{unit:04x}");
+                    write!(out, "\\u{unit:04x}")?;
                 }
             }
-            c => out.push(c),
         }
+        start = i + c.len_utf8();
     }
-    out.push('"');
+    out.write_str(&s[start..])?;
+    out.write_char('"')
 }
 
 // SHA-256 (FIPS 180-4) and HMAC (RFC 2104), without dependencies.
@@ -327,6 +391,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn permit_all_is_record_stream_only() {
+        let o = Observation { schema:"S", version:1, function:Some("f"), outcome:Some("success"), start:Some(1), duration:Some(2), fields:&[("private","PRIVATE")], truncated:&[] };
+        assert!(observe_with_mode(&o,&Mode::PermitAll).is_empty());
+        assert!(observe_with_mode(&o,&Mode::Withhold).is_empty());
+    }
+
+    #[test]
     fn sha256_known_answers() {
         assert_eq!(hex(&sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
         assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
@@ -361,6 +432,79 @@ mod tests {
         assert_eq!(keyed_hash("k", &[0; 32], "String", "y"), "h1:k:964e177c54a0e4a5397e6cf9a7e124ba");
     }
 
+    /// 128 bits in lowercase hexadecimal, new for every incarnation made, on any thread; and every bit varies, so
+    /// both words are filled (D-1771, X-1230). A bit set in 45% to 55% of 10,000 draws is ten standard deviations
+    /// wide, so the check does not flake.
+    #[test]
+    fn incarnations_are_128_bits_and_never_repeat() {
+        let mut seen = std::collections::HashSet::new();
+        let mut set = [0u32; 128];
+        for _ in 0..10_000 {
+            let i = incarnation();
+            assert!(i.len() == 32 && i.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)), "{i}");
+            let bits = u128::from_str_radix(&i, 16).unwrap();
+            for (n, count) in set.iter_mut().enumerate() {
+                *count += ((bits >> n) & 1) as u32;
+            }
+            assert!(seen.insert(i));
+        }
+        assert!(set.iter().all(|c| (4_500..=5_500).contains(c)), "{set:?}");
+        let threads: Vec<_> = (0..8).map(|_| std::thread::spawn(|| (0..1_000).map(|_| incarnation()).collect::<Vec<_>>())).collect();
+        for t in threads {
+            for i in t.join().unwrap() {
+                assert!(seen.insert(i));
+            }
+        }
+    }
+
+    /// A policy without a `producer` line takes a new incarnation, which its records carry; the line pins it
+    #[test]
+    fn a_policy_without_a_producer_takes_a_new_incarnation() {
+        let channel = std::env::temp_dir().join(format!("fortis-tel-incarnation-{}", std::process::id()));
+        let text = format!("fortis-telemetry-policy 1\nchannel {}\nkey k1 {}\n", channel.display(), "00".repeat(32));
+        let (a, b) = (parse(&text).unwrap(), parse(&text).unwrap());
+        assert_eq!(a.producer.len(), 32);
+        assert_ne!(a.producer, b.producer);
+        let o = Observation { schema: "S", version: 1, function: None, outcome: None, start: None, duration: None, fields: &[], truncated: &[] };
+        assert!(a.canonical(&o).contains(&format!("\"id\": {{\"producer\": \"{}\", \"seq\": 1}}", a.producer)));
+        assert_eq!(parse(&format!("{text}producer {}\n", "CD".repeat(16))).unwrap().producer, "cd".repeat(16));
+        let _ = std::fs::remove_file(channel);
+    }
+
+    /// The OTLP resource and the canonical records name one incarnation for the whole process
+    #[test]
+    fn the_producer_identity_is_one_per_process() {
+        let identity = producer_identity();
+        assert_eq!(identity.len(), 32);
+        assert_eq!(producer_identity(), identity);
+    }
+
+    /// The child of `every_process_start_has_its_own_incarnation`: it prints its identity only when asked to, on a
+    /// line of its own (the harness has already written the test's name on the current one).
+    #[test]
+    fn print_the_producer_identity_when_asked() {
+        if std::env::var_os("FORTIS_TELEMETRY_TEST_PRINT").is_some() {
+            println!("\nincarnation={}", producer_identity());
+        }
+    }
+
+    /// Every process start, a restart included, has an incarnation of its own (Platform 6.3): this test binary runs
+    /// itself three times, without a policy, and no two of the four processes share one.
+    #[test]
+    fn every_process_start_has_its_own_incarnation() {
+        let mut seen = std::collections::HashSet::from([producer_identity()]);
+        for _ in 0..3 {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args(["--exact", "telemetry::tests::print_the_producer_identity_when_asked", "--nocapture", "--test-threads=1"]);
+            child.env("FORTIS_TELEMETRY_TEST_PRINT", "1").env_remove("FORTIS_TELEMETRY");
+            let out = fortis_testkit::process::output_within(&mut child, std::time::Duration::from_secs(60));
+            let text = String::from_utf8_lossy(&out.stdout);
+            let identity = text.lines().find_map(|l| l.strip_prefix("incarnation=")).unwrap_or_else(|| panic!("the child printed no identity: {text}"));
+            assert_eq!(identity.len(), 32, "{identity}");
+            assert!(seen.insert(identity.to_string()), "{identity} repeated");
+        }
+    }
+
     #[test]
     fn canonical_record() {
         let dir = std::env::temp_dir().join(format!("fortis-tel-{}", std::process::id()));
@@ -371,12 +515,12 @@ mod tests {
             "ab".repeat(16)
         );
         let p = parse(&text).unwrap();
-        let o = Observation { schema: "S", version: 2, function: Some("f"), outcome: Some("success"), fields: &[("d", "x"), ("c", "y"), ("b", "z"), ("a", "1"), ("e", "w")], truncated: &[] };
+        let o = Observation { schema: "S", version: 2, function: Some("f"), outcome: Some("success"), start: Some(123), duration: Some(43), fields: &[("d", "x"), ("c", "y"), ("b", "z"), ("a", "1"), ("e", "w")], truncated: &[] };
         let line = p.canonical(&o);
         let h = keyed_hash("k1", &[0; 32], "String", "y");
         assert_eq!(
             line,
-            format!("{{\"fields\": {{\"a\": \"1\", \"b\": \"[redacted]\", \"c\": \"{h}\"}}, \"function\": \"f\", \"id\": {{\"producer\": \"{}\", \"seq\": 1}}, \"kind\": \"observation-frame\", \"outcome\": \"success\", \"schema\": \"S\", \"truncated\": [], \"version\": 2, \"withheld\": 1}}\n", "ab".repeat(16))
+            format!("{{\"duration\": 43, \"fields\": {{\"a\": \"1\", \"b\": \"[redacted]\", \"c\": \"{h}\"}}, \"function\": \"f\", \"id\": {{\"producer\": \"{}\", \"seq\": 1}}, \"kind\": \"observation-frame\", \"outcome\": \"success\", \"schema\": \"S\", \"start\": 123, \"truncated\": [], \"version\": 2, \"withheld\": 1}}\n", "ab".repeat(16))
         );
         let _ = std::fs::remove_file(dir);
     }

@@ -1,0 +1,17 @@
+// execute: done
+// reports-last: buffer-overflow:bound=1000,dropped=202
+// requires: runtime
+// covers: LANG-13-03, LANG-13-04
+// D-2091 (PROG-NFR-13; LR 15): only a defect's record and the report of a failure escaping `main` pass the bound.
+// A log whose fields hold `kind: "defect"` is a log: past the bound it is dropped and counted like any other record.
+import fortis.host { Console }
+observation Sample {
+  value: Int                         required: all
+}
+func main(console: Console) {
+  for i in 1..1200 {
+    record Sample(value: i)
+  }
+  log.info("late", kind: "defect")
+  console.print("done")
+}

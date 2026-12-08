@@ -79,5 +79,23 @@
     "expect": {
       "allowed": false
     }
+  },
+  {
+    "name": "dangling_inside",
+    "input": {
+      "path": "dangling_in"
+    },
+    "expect": {
+      "allowed": false
+    }
+  },
+  {
+    "name": "dangling_inside_new",
+    "input": {
+      "path": "dangling_in/new"
+    },
+    "expect": {
+      "allowed": false
+    }
   }
 ]

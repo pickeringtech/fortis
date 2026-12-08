@@ -1,0 +1,43 @@
+// execute: box 17|run 17|wrap 9|text 5
+// requires: runtime
+// covers: LANG-08-04, LANG-06-11
+// D-1100: a generic class's function field over its type parameter (`f: fn(T) T`) holds its closure in the form the
+// class declares, whatever the instantiation: made at `Int` and read through a loan of the field, called by the
+// class's own method, held by another class (`Wrap { b: Pair[Int] }`), and made at `String`, on every backend.
+import fortis.host { Console }
+
+class Box[T] {
+  f: fn(T) T
+  seed: T
+
+  func run(self) T {
+    let g = alias self.f
+    return g(self.seed)
+  }
+}
+
+class Pair[T] {
+  f: fn(T) T
+  seed: T
+}
+
+class Wrap {
+  b: Pair[Int]
+}
+
+class Measure[T] {
+  size: fn(T) Int
+}
+
+func main(out: Console) {
+  let b = Box(f: fn(x: Int) Int => Int.wrappingSub(x, 3), seed: 20)
+  let bf = alias b.f
+  out.print("box ${bf(b.seed)}")
+  out.print("run ${b.run()}")
+  let w = Wrap(b: Pair(f: fn(x: Int) Int => Int.wrappingAdd(x, 4), seed: 5))
+  let wf = alias w.b.f
+  out.print("wrap ${wf(w.b.seed)}")
+  let m = Measure(size: fn(s: String) Int => s.byteCount())
+  let size = alias m.size
+  out.print("text ${size("hello")}")
+}

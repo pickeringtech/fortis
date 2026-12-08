@@ -1,0 +1,5 @@
+[
+ {"name":"direct_conflict","input":{"root":"work","manifests":{"work":"name: app\nversion: 1\ndependencies:\n  app: \"1\"\n","app":"name: app\nversion: 1\n"}},"expect":{"codes":["E-NAM-001"]}},
+ {"name":"transitive_conflict","input":{"root":"work","manifests":{"work":"name: app\nversion: 1\ndependencies:\n  bridge: \"1\"\n","bridge":"name: bridge\nversion: 1\ndependencies:\n  app: \"1\"\n","app":"name: app\nversion: 1\n"}},"expect":{"codes":["E-NAM-001"]}},
+ {"name":"same_directory_cycle","input":{"root":"app","manifests":{"app":"name: app\nversion: 1\ndependencies:\n  bridge: \"1\"\n","bridge":"name: bridge\nversion: 1\ndependencies:\n  app: \"1\"\n"}},"expect":{"codes":[]}}
+]

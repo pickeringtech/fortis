@@ -34,7 +34,7 @@ class PackagePreparation(unittest.TestCase):
         (self.package / 'src').mkdir()
         (self.package / 'project.yaml').write_text(
             'schema: fortis.project/v1\nname: preparation\nversion: 0.1.0\n'
-            'exports: []\ndependencies:\n  fortis: "1.0"\n')
+            'exports: []\ndependencies:\n  fortis: "1.0"\n', encoding='utf-8', newline='')
         self.a = self.package / 'src/a.ft'
         self.a.write_text('''
 class State { value: Int }
@@ -46,7 +46,7 @@ test "local optional" {
   let inner = value() ?? 1
   expect inner == null
 }
-''')
+''', encoding='utf-8', newline='')
         (self.package / 'src/b.ft').write_text('''
 import preparation.a { value }
 class State { value: Int }
@@ -60,7 +60,7 @@ test "imported optional" {
   let own = local() ?? 1
   expect own == null
 }
-''')
+''', encoding='utf-8', newline='')
 
     def run_command(self, passed=2):
         out, err = io.StringIO(), io.StringIO()
@@ -111,7 +111,7 @@ test "imported optional" {
     def test_another_command_reads_changed_sources(self):
         with patch.object(linking, 'link', wraps=linking.link) as prepare:
             first = self.run_command()
-            self.a.write_text(self.a.read_text() + '\ntest "new test" { expect true }\n')
+            self.a.write_text(self.a.read_text(encoding='utf-8') + '\ntest "new test" { expect true }\n', encoding='utf-8', newline='')
             second = self.run_command(passed=3)
         self.assertEqual(prepare.call_count, 2)
         self.assertNotEqual(first, second)

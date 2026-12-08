@@ -1,0 +1,7 @@
+// `fortis.config` implementation (Platform 10.1; v0.3 R8, X-905). Signatures equal `reference/library/config.ft`.
+// Configuration is an ordinary class that the entry `main` loads with one call and passes on as a value.
+import fortis.host { Environment, FileSystem }
+export class Config {
+  // intrinsic: the configuration class T, fixed by the annotated binding the call initialises, loaded from its field initialisers, then `config/base.yaml`, `config/<stage>.yaml` (stage FORTIS_STAGE, default development), `.env` (development and test only), APP__ environment variables and the `--key=value` arguments, each later layer replacing a field; fails `config.unknown_key`, `config.missing`, `config.invalid`, `config.secret_source`, `config.credential`, `config.duplicate`, `config.syntax` or `config.env_file`, with the key, the layer and the reason and never a value. Development adapter: the files are read below the FileSystem's root; blocks the calling thread (the `block` effect, 11.1)
+  export trusted try func load[T](environment: Environment, files: FileSystem, args: ListView[String]) T
+}

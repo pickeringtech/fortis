@@ -1,0 +1,31 @@
+// What the service is configured with (v0.3 R8, R9, X-942). `main` loads `OrdersConfig` with `Config.load` from its
+// layers, each over the one before: the field initialisers, config/base.yaml, config/<stage>.yaml, `.env`
+// (development and test only), the APP__ variables and the arguments. The keys are secrets, so only `.env` and the
+// environment may set them, and a log or a response shows a secret only as its fingerprint.
+import fortis.host { FileSystem, Path, Secret }
+import fortis.runtime { Tls }
+
+export class OrdersConfig {
+  export databasePath: String<scalars: 1..200> = "orders.db"
+  export port: Int<1..65535> = 8080
+  export maxQuantity: Int<1..1000> = 100
+  export issuer: String<scalars: 1..200> = "https://id.example"
+  export jwtKey: Secret[String]
+  export apiKey: Secret[String]
+  // with a directory, the service serves HTTPS with the certificate chain and private key it holds
+  export tlsDirectory: String<scalars: 1..200>? = null
+}
+
+// The listener's identity, `server.pem` and `server.key` in the directory the configuration names, or none (HTTP).
+export try func listener(files: FileSystem, directory: String?) Tls? {
+  match directory {
+    present(named) => {
+      let chain = Path.parse("${named}/server.pem") or fail
+      let identity = Path.parse("${named}/server.key") or fail
+      return Tls.load(files, chain, identity) or fail
+    }
+    null => {
+      return null
+    }
+  }
+}

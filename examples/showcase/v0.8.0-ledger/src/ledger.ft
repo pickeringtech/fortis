@@ -1,0 +1,53 @@
+// The v0.8 ledger: postings in exact Decimal arithmetic, accounts filed under one spelling of their name,
+// balances reported in account order, and a three-year projection kept in a list that never allocates.
+import fortis.numeric.math { pow }
+import fortis.text { Text }
+
+export enum Kind {
+  Credit
+  Debit
+}
+
+export class Posting {
+  export account: String
+  export kind: Kind
+  export amount: Decimal
+}
+
+// The name an account is filed under: in NFC, so that a composed and a decomposed `é` are one account, and in
+// upper case, so that `Café` and `CAFÉ` are too.
+export pure func accountKey(name: StringView) String {
+  let composed = Text.nfc(name)
+  return Text.upper(composed)
+}
+
+// What a posting adds to its account's balance: a credit adds its amount, and a debit takes it away.
+export pure try func change(posting: Posting) Decimal {
+  let signs: VariantMap[Kind, Decimal] = { Credit: 1d, Debit: -1d }
+  let sign = signs.get(posting.kind)
+  return posting.amount * sign or fail
+}
+
+// Each account's balance, in ascending order of its key.
+export pure try func balances(postings: ListView[Posting]) OrderedMap[String, Decimal] {
+  let mut totals: OrderedMap[String, Decimal] = OrderedMap.default()
+  for posting in postings {
+    let amount = change(posting) or fail
+    let key = accountKey(posting.account)
+    let previous = totals.get(key) ?? 0d
+    totals.set(move key, previous + amount or fail)
+  }
+  return totals
+}
+
+// The balance at the end of each of the next three years at `rate` a year, compounded yearly, to the penny.
+export pure try func projection(balance: Decimal, rate: Float) FixedList[Decimal, 3] {
+  let mut years: FixedList[Decimal, 3] = FixedList.default()
+  for year in List.of(1.0, 2.0, 3.0) {
+    let growth = Decimal.fromFloat(pow(1.0 + rate, year), 6, HalfEven) or fail
+    let grown = balance * growth or fail
+    let rounded = Decimal.round(grown, 2, HalfEven) or fail
+    years.push(rounded) or fail
+  }
+  return years
+}

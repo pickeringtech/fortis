@@ -1,0 +1,5 @@
+schema: fortis.project/v1
+name: v06.standard_kit
+version: 1.0
+dependencies:
+  fortis.http: "1.0"

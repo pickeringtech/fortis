@@ -1,0 +1,1775 @@
+[
+  {
+    "name": "int_min",
+    "input": {
+      "type": "Int",
+      "value": "-9223372036854775808",
+      "storage": "INTEGER",
+      "model_type": "Int"
+    },
+    "expect": {
+      "value": "-9223372036854775808"
+    }
+  },
+  {
+    "name": "int_max",
+    "input": {
+      "type": "Int",
+      "value": "9223372036854775807",
+      "storage": "INTEGER",
+      "model_type": "Int"
+    },
+    "expect": {
+      "value": "9223372036854775807"
+    }
+  },
+  {
+    "name": "int8_min",
+    "input": {
+      "type": "Int",
+      "value": "-128",
+      "storage": "INTEGER",
+      "model_type": "Int8"
+    },
+    "expect": {
+      "value": "-128"
+    }
+  },
+  {
+    "name": "int8_max",
+    "input": {
+      "type": "Int",
+      "value": "127",
+      "storage": "INTEGER",
+      "model_type": "Int8"
+    },
+    "expect": {
+      "value": "127"
+    }
+  },
+  {
+    "name": "int16_min",
+    "input": {
+      "type": "Int",
+      "value": "-32768",
+      "storage": "INTEGER",
+      "model_type": "Int16"
+    },
+    "expect": {
+      "value": "-32768"
+    }
+  },
+  {
+    "name": "int16_max",
+    "input": {
+      "type": "Int",
+      "value": "32767",
+      "storage": "INTEGER",
+      "model_type": "Int16"
+    },
+    "expect": {
+      "value": "32767"
+    }
+  },
+  {
+    "name": "int32_min",
+    "input": {
+      "type": "Int",
+      "value": "-2147483648",
+      "storage": "INTEGER",
+      "model_type": "Int32"
+    },
+    "expect": {
+      "value": "-2147483648"
+    }
+  },
+  {
+    "name": "int32_max",
+    "input": {
+      "type": "Int",
+      "value": "2147483647",
+      "storage": "INTEGER",
+      "model_type": "Int32"
+    },
+    "expect": {
+      "value": "2147483647"
+    }
+  },
+  {
+    "name": "int64_min",
+    "input": {
+      "type": "Int",
+      "value": "-9223372036854775808",
+      "storage": "INTEGER",
+      "model_type": "Int64"
+    },
+    "expect": {
+      "value": "-9223372036854775808"
+    }
+  },
+  {
+    "name": "int64_max",
+    "input": {
+      "type": "Int",
+      "value": "9223372036854775807",
+      "storage": "INTEGER",
+      "model_type": "Int64"
+    },
+    "expect": {
+      "value": "9223372036854775807"
+    }
+  },
+  {
+    "name": "uint8_min",
+    "input": {
+      "type": "Int",
+      "value": "0",
+      "storage": "INTEGER",
+      "model_type": "UInt8"
+    },
+    "expect": {
+      "value": "0"
+    }
+  },
+  {
+    "name": "uint8_max",
+    "input": {
+      "type": "Int",
+      "value": "255",
+      "storage": "INTEGER",
+      "model_type": "UInt8"
+    },
+    "expect": {
+      "value": "255"
+    }
+  },
+  {
+    "name": "uint16_min",
+    "input": {
+      "type": "Int",
+      "value": "0",
+      "storage": "INTEGER",
+      "model_type": "UInt16"
+    },
+    "expect": {
+      "value": "0"
+    }
+  },
+  {
+    "name": "uint16_max",
+    "input": {
+      "type": "Int",
+      "value": "65535",
+      "storage": "INTEGER",
+      "model_type": "UInt16"
+    },
+    "expect": {
+      "value": "65535"
+    }
+  },
+  {
+    "name": "uint32_min",
+    "input": {
+      "type": "Int",
+      "value": "0",
+      "storage": "INTEGER",
+      "model_type": "UInt32"
+    },
+    "expect": {
+      "value": "0"
+    }
+  },
+  {
+    "name": "uint32_max",
+    "input": {
+      "type": "Int",
+      "value": "4294967295",
+      "storage": "INTEGER",
+      "model_type": "UInt32"
+    },
+    "expect": {
+      "value": "4294967295"
+    }
+  },
+  {
+    "name": "uint64_min",
+    "input": {
+      "type": "Int",
+      "value": "0",
+      "storage": "INTEGER",
+      "model_type": "UInt64"
+    },
+    "expect": {
+      "value": "0"
+    }
+  },
+  {
+    "name": "uint64_max",
+    "input": {
+      "type": "Int",
+      "value": "9223372036854775807",
+      "storage": "INTEGER",
+      "model_type": "UInt64"
+    },
+    "expect": {
+      "value": "9223372036854775807"
+    }
+  },
+  {
+    "name": "float",
+    "input": {
+      "type": "Float",
+      "value": "1.25",
+      "storage": "REAL",
+      "model_type": "Float"
+    },
+    "expect": {
+      "value": "1.25"
+    }
+  },
+  {
+    "name": "float_negative_zero",
+    "input": {
+      "type": "Float",
+      "value": "-0.0",
+      "storage": "REAL",
+      "model_type": "Float"
+    },
+    "expect": {
+      "value": "0.0"
+    }
+  },
+  {
+    "name": "float_infinity",
+    "input": {
+      "type": "Float",
+      "value": "\"Infinity\"",
+      "storage": "REAL",
+      "model_type": "Float"
+    },
+    "expect": {
+      "value": "\"Infinity\""
+    }
+  },
+  {
+    "name": "float_negative_infinity",
+    "input": {
+      "type": "Float",
+      "value": "\"-Infinity\"",
+      "storage": "REAL",
+      "model_type": "Float"
+    },
+    "expect": {
+      "value": "\"-Infinity\""
+    }
+  },
+  {
+    "name": "bool_true",
+    "input": {
+      "type": "Bool",
+      "value": "true",
+      "storage": "INTEGER CHECK(value IN (0,1))",
+      "model_type": "Bool"
+    },
+    "expect": {
+      "value": "true"
+    }
+  },
+  {
+    "name": "bool_false",
+    "input": {
+      "type": "Bool",
+      "value": "false",
+      "storage": "INTEGER CHECK(value IN (0,1))",
+      "model_type": "Bool"
+    },
+    "expect": {
+      "value": "false"
+    }
+  },
+  {
+    "name": "string",
+    "input": {
+      "type": "String",
+      "value": "\"tea ☕\"",
+      "storage": "TEXT",
+      "model_type": "String"
+    },
+    "expect": {
+      "value": "\"tea ☕\""
+    }
+  },
+  {
+    "name": "hostile_string",
+    "input": {
+      "type": "String",
+      "value": "\"\\\"; DROP TABLE items; --\\u0000\\\\\\n\"",
+      "storage": "TEXT",
+      "model_type": "String"
+    },
+    "expect": {
+      "value": "\"\\\"; DROP TABLE items; --\\u0000\\\\\\n\""
+    }
+  },
+  {
+    "name": "string_nan",
+    "input": {
+      "type": "String",
+      "value": "\"NaN\"",
+      "storage": "TEXT",
+      "model_type": "String"
+    },
+    "expect": {
+      "value": "\"NaN\""
+    }
+  },
+  {
+    "name": "nominal_integer",
+    "input": {
+      "type": "Int",
+      "value": "42",
+      "storage": "INTEGER",
+      "model_type": "Amount"
+    },
+    "expect": {
+      "value": "42"
+    }
+  },
+  {
+    "name": "refined_integer",
+    "input": {
+      "type": "Int",
+      "value": "3",
+      "storage": "INTEGER CHECK(value >= 0)",
+      "model_type": "Int<0..>"
+    },
+    "expect": {
+      "value": "3"
+    }
+  },
+  {
+    "name": "refined_string",
+    "input": {
+      "type": "String",
+      "value": "\"tea\"",
+      "storage": "TEXT CHECK(length(value) BETWEEN 1 AND 80)",
+      "model_type": "String<scalars: 1..80>"
+    },
+    "expect": {
+      "value": "\"tea\""
+    }
+  },
+  {
+    "name": "enum_variant",
+    "input": {
+      "type": "String",
+      "value": "\"Standard\"",
+      "storage": "TEXT CHECK(value IN ('Standard','Business'))",
+      "model_type": "Plan"
+    },
+    "expect": {
+      "value": "\"Standard\""
+    }
+  },
+  {
+    "name": "optional_int",
+    "input": {
+      "type": "Int?",
+      "value": "null",
+      "storage": "INTEGER",
+      "model_type": "Int?"
+    },
+    "expect": {
+      "value": "null"
+    }
+  },
+  {
+    "name": "optional_float",
+    "input": {
+      "type": "Float?",
+      "value": "null",
+      "storage": "REAL",
+      "model_type": "Float?"
+    },
+    "expect": {
+      "value": "null"
+    }
+  },
+  {
+    "name": "optional_bool",
+    "input": {
+      "type": "Bool?",
+      "value": "null",
+      "storage": "INTEGER",
+      "model_type": "Bool?"
+    },
+    "expect": {
+      "value": "null"
+    }
+  },
+  {
+    "name": "optional_string",
+    "input": {
+      "type": "String?",
+      "value": "null",
+      "storage": "TEXT",
+      "model_type": "String?"
+    },
+    "expect": {
+      "value": "null"
+    }
+  },
+  {
+    "name": "nan",
+    "input": {
+      "type": "Float",
+      "value": "\"NaN\"",
+      "storage": "REAL",
+      "model_type": "Float"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "NaN is not a SQLite value"
+    }
+  },
+  {
+    "name": "uint64_overflow",
+    "input": {
+      "type": "Int",
+      "value": "9223372036854775808",
+      "storage": "INTEGER",
+      "model_type": "UInt64"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "integer outside SQLite Int64 range"
+    }
+  },
+  {
+    "name": "integer_underflow",
+    "input": {
+      "type": "Int",
+      "value": "-9223372036854775809",
+      "storage": "INTEGER"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "integer outside SQLite Int64 range"
+    }
+  },
+  {
+    "name": "bad_bool",
+    "input": {
+      "type": "Bool",
+      "value": "2",
+      "storage": "INTEGER"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "invalid Bool value"
+    }
+  },
+  {
+    "name": "bad_string",
+    "input": {
+      "type": "String",
+      "value": "[]",
+      "storage": "INTEGER"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "invalid String value"
+    }
+  },
+  {
+    "name": "required_null",
+    "input": {
+      "type": "Int",
+      "value": "null",
+      "storage": "INTEGER"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "invalid Int value"
+    }
+  },
+  {
+    "name": "transaction_commit",
+    "input": {
+      "scenario": "transaction_commit"
+    },
+    "expect": {
+      "ok": true
+    }
+  },
+  {
+    "name": "transaction_rollback",
+    "input": {
+      "scenario": "transaction_rollback"
+    },
+    "expect": {
+      "ok": true
+    }
+  },
+  {
+    "name": "transaction_abandon",
+    "input": {
+      "scenario": "transaction_abandon"
+    },
+    "expect": {
+      "ok": true
+    }
+  },
+  {
+    "name": "live_db_busy",
+    "input": {
+      "scenario": "live_db_busy"
+    },
+    "expect": {
+      "ok": true,
+      "error": "Busy",
+      "column": "",
+      "message": "Db has a live Tx"
+    }
+  },
+  {
+    "name": "writer_busy",
+    "input": {
+      "scenario": "writer_busy"
+    },
+    "expect": {
+      "ok": true,
+      "error": "Busy",
+      "column": "",
+      "message": "database is locked"
+    }
+  },
+  {
+    "name": "schema_mismatch",
+    "input": {
+      "scenario": "schema_mismatch"
+    },
+    "expect": {
+      "ok": true,
+      "error": "BadRow",
+      "column": "value",
+      "message": "schema mismatch"
+    }
+  },
+  {
+    "name": "schema_check_mismatch",
+    "input": {
+      "scenario": "schema_check_mismatch"
+    },
+    "expect": {
+      "ok": true,
+      "error": "BadRow",
+      "column": "value",
+      "message": "constraint mismatch"
+    }
+  },
+  {
+    "name": "strict_required",
+    "input": {
+      "scenario": "strict_required"
+    },
+    "expect": {
+      "ok": true,
+      "error": "BadRow",
+      "column": "",
+      "message": "expected STRICT table"
+    }
+  },
+  {
+    "name": "conflict",
+    "input": {
+      "scenario": "conflict"
+    },
+    "expect": {
+      "ok": true,
+      "error": "Conflict",
+      "column": "",
+      "message": "PRIMARY KEY constraint failed"
+    }
+  },
+  {
+    "name": "foreign_key_conflict",
+    "input": {
+      "scenario": "foreign_key_conflict"
+    },
+    "expect": {
+      "ok": true,
+      "error": "Conflict",
+      "column": "",
+      "message": "FOREIGN KEY constraint failed"
+    }
+  },
+  {
+    "name": "bad_row_bool",
+    "input": {
+      "scenario": "bad_row_bool"
+    },
+    "expect": {
+      "ok": true,
+      "error": "BadRow",
+      "column": "active",
+      "message": "invalid SQLite storage value for Bool"
+    }
+  },
+  {
+    "name": "bad_row_blob",
+    "input": {
+      "scenario": "bad_row_blob"
+    },
+    "expect": {
+      "ok": true,
+      "error": "BadRow",
+      "column": "value",
+      "message": "invalid SQLite storage value for "
+    }
+  },
+  {
+    "name": "wal",
+    "input": {
+      "scenario": "wal"
+    },
+    "expect": {
+      "ok": true
+    }
+  },
+  {
+    "name": "reachable",
+    "input": {
+      "scenario": "reachable"
+    },
+    "expect": {
+      "ok": true
+    }
+  },
+  {
+    "name": "closed_tx",
+    "input": {
+      "scenario": "closed_tx"
+    },
+    "expect": {
+      "ok": true,
+      "error": "Unavailable",
+      "column": "",
+      "message": "Tx has been consumed"
+    }
+  },
+  {
+    "name": "commit_failure",
+    "input": {
+      "scenario": "commit_failure"
+    },
+    "expect": {
+      "ok": true,
+      "error": "Conflict",
+      "column": "",
+      "message": "FOREIGN KEY constraint failed"
+    }
+  },
+  {
+    "name": "generated_key",
+    "input": {
+      "scenario": "generated_key"
+    },
+    "expect": {
+      "ok": true
+    }
+  },
+  {
+    "name": "optional_present",
+    "input": {
+      "type": "Bool?",
+      "value": "true",
+      "storage": "INTEGER",
+      "model_type": "Bool?"
+    },
+    "expect": {
+      "value": "true"
+    }
+  },
+  {
+    "name": "classify_error",
+    "input": {
+      "scenario": "engine_error",
+      "code": "1",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "SQL logic error"
+    }
+  },
+  {
+    "name": "classify_perm",
+    "input": {
+      "scenario": "engine_error",
+      "code": "3",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "access permission denied"
+    }
+  },
+  {
+    "name": "classify_abort",
+    "input": {
+      "scenario": "engine_error",
+      "code": "4",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "query aborted"
+    }
+  },
+  {
+    "name": "classify_busy",
+    "input": {
+      "scenario": "engine_error",
+      "code": "5",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Busy",
+      "column": "",
+      "message": "database is locked"
+    }
+  },
+  {
+    "name": "classify_locked",
+    "input": {
+      "scenario": "engine_error",
+      "code": "6",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Busy",
+      "column": "",
+      "message": "database table is locked"
+    }
+  },
+  {
+    "name": "classify_nomem",
+    "input": {
+      "scenario": "engine_error",
+      "code": "7",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "out of memory"
+    }
+  },
+  {
+    "name": "classify_readonly",
+    "input": {
+      "scenario": "engine_error",
+      "code": "8",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "attempt to write a readonly database"
+    }
+  },
+  {
+    "name": "classify_ioerr",
+    "input": {
+      "scenario": "engine_error",
+      "code": "10",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "disk I/O error"
+    }
+  },
+  {
+    "name": "classify_corrupt",
+    "input": {
+      "scenario": "engine_error",
+      "code": "11",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "database disk image is malformed"
+    }
+  },
+  {
+    "name": "classify_full",
+    "input": {
+      "scenario": "engine_error",
+      "code": "13",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "database or disk is full"
+    }
+  },
+  {
+    "name": "classify_cantopen",
+    "input": {
+      "scenario": "engine_error",
+      "code": "14",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "unable to open database file"
+    }
+  },
+  {
+    "name": "classify_notadb",
+    "input": {
+      "scenario": "engine_error",
+      "code": "26",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "file is not a database"
+    }
+  },
+  {
+    "name": "classify_ioerr_read",
+    "input": {
+      "scenario": "engine_error",
+      "code": "266",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "disk I/O error"
+    }
+  },
+  {
+    "name": "classify_constraint",
+    "input": {
+      "scenario": "engine_error",
+      "code": "19",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "constraint failed"
+    }
+  },
+  {
+    "name": "classify_constraint_check",
+    "input": {
+      "scenario": "engine_error",
+      "code": "275",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "CHECK constraint failed"
+    }
+  },
+  {
+    "name": "classify_constraint_notnull",
+    "input": {
+      "scenario": "engine_error",
+      "code": "1299",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "NOT NULL constraint failed"
+    }
+  },
+  {
+    "name": "classify_constraint_primarykey",
+    "input": {
+      "scenario": "engine_error",
+      "code": "1555",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Conflict",
+      "column": "",
+      "message": "PRIMARY KEY constraint failed"
+    }
+  },
+  {
+    "name": "classify_constraint_unique",
+    "input": {
+      "scenario": "engine_error",
+      "code": "2067",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Conflict",
+      "column": "",
+      "message": "UNIQUE constraint failed"
+    }
+  },
+  {
+    "name": "classify_constraint_foreignkey",
+    "input": {
+      "scenario": "engine_error",
+      "code": "787",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Conflict",
+      "column": "",
+      "message": "FOREIGN KEY constraint failed"
+    }
+  },
+  {
+    "name": "classify_constraint_rowid",
+    "input": {
+      "scenario": "engine_error",
+      "code": "2579",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "Conflict",
+      "column": "",
+      "message": "rowid constraint failed"
+    }
+  },
+  {
+    "name": "classify_constraint_datatype",
+    "input": {
+      "scenario": "engine_error",
+      "code": "3091",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "datatype constraint failed"
+    }
+  },
+  {
+    "name": "classify_mismatch",
+    "input": {
+      "scenario": "engine_error",
+      "code": "20",
+      "message": "not a column: engine failure"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "datatype mismatch"
+    }
+  },
+  {
+    "name": "column_contains_colon",
+    "input": {
+      "scenario": "statement_failure",
+      "setup": [],
+      "operation": "query",
+      "statement": "/*fortis.data {\"columns\":[\"Bool\"]}*/ SELECT 2 AS \"active: flag\""
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "active: flag",
+      "message": "invalid SQLite storage value for Bool"
+    }
+  },
+  {
+    "name": "column_empty",
+    "input": {
+      "scenario": "statement_failure",
+      "setup": [],
+      "operation": "query",
+      "statement": "/*fortis.data {\"columns\":[\"Bool\"]}*/ SELECT 2 AS \"\""
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "invalid SQLite storage value for Bool"
+    }
+  },
+  {
+    "name": "column_notnull",
+    "input": {
+      "scenario": "statement_failure",
+      "setup": [
+        "CREATE TABLE items(value TEXT NOT NULL) STRICT"
+      ],
+      "operation": "execute",
+      "statement": "INSERT INTO items VALUES (NULL)"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "NOT NULL constraint failed"
+    }
+  },
+  {
+    "name": "column_check",
+    "input": {
+      "scenario": "statement_failure",
+      "setup": [
+        "CREATE TABLE items(value INTEGER CHECK(value > 0)) STRICT"
+      ],
+      "operation": "execute",
+      "statement": "INSERT INTO items VALUES (0)"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "CHECK constraint failed"
+    }
+  },
+  {
+    "name": "column_datatype",
+    "input": {
+      "scenario": "statement_failure",
+      "setup": [
+        "CREATE TABLE items(value INTEGER) STRICT"
+      ],
+      "operation": "execute",
+      "statement": "INSERT INTO items VALUES ('wrong')"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "",
+      "message": "datatype constraint failed"
+    }
+  },
+  {
+    "name": "engine_readonly",
+    "input": {
+      "scenario": "statement_failure",
+      "setup": [
+        "CREATE TABLE items(value TEXT) STRICT",
+        "PRAGMA query_only=ON"
+      ],
+      "operation": "execute",
+      "statement": "INSERT INTO items VALUES ('tea')"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "attempt to write a readonly database"
+    }
+  },
+  {
+    "name": "engine_invalid_sql",
+    "input": {
+      "scenario": "statement_failure",
+      "setup": [],
+      "operation": "query",
+      "statement": "SELECT missing FROM absent"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "SQL logic error"
+    }
+  },
+  {
+    "name": "column_invalid_utf8",
+    "input": {
+      "scenario": "statement_failure",
+      "setup": [],
+      "operation": "query",
+      "statement": "SELECT CAST(x'80' AS TEXT) AS value"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "value",
+      "message": "invalid SQLite storage value for "
+    }
+  },
+  {
+    "name": "optional_sized",
+    "input": {
+      "type": "Int?",
+      "value": "-128",
+      "storage": "INTEGER",
+      "model_type": "Int8?"
+    },
+    "expect": {
+      "value": "-128"
+    }
+  },
+  {
+    "name": "optional_nominal",
+    "input": {
+      "type": "Int?",
+      "value": "42",
+      "storage": "INTEGER",
+      "model_type": "Amount?"
+    },
+    "expect": {
+      "value": "42"
+    }
+  },
+  {
+    "name": "optional_refined",
+    "input": {
+      "type": "Int?",
+      "value": "3",
+      "storage": "INTEGER",
+      "model_type": "Int<0..>?"
+    },
+    "expect": {
+      "value": "3"
+    }
+  },
+  {
+    "name": "optional_enum",
+    "input": {
+      "type": "String?",
+      "value": "\"Business\"",
+      "storage": "TEXT",
+      "model_type": "Plan?"
+    },
+    "expect": {
+      "value": "\"Business\""
+    }
+  },
+  {
+    "name": "optional_enum_null",
+    "input": {
+      "type": "String?",
+      "value": "null",
+      "storage": "TEXT",
+      "model_type": "Plan?"
+    },
+    "expect": {
+      "value": "null"
+    }
+  },
+  {
+    "name": "nominal_string",
+    "input": {
+      "type": "String",
+      "value": "\"tea\"",
+      "storage": "TEXT",
+      "model_type": "Label"
+    },
+    "expect": {
+      "value": "\"tea\""
+    }
+  },
+  {
+    "name": "nominal_bool",
+    "input": {
+      "type": "Bool",
+      "value": "true",
+      "storage": "INTEGER",
+      "model_type": "Flag"
+    },
+    "expect": {
+      "value": "true"
+    }
+  },
+  {
+    "name": "nominal_float",
+    "input": {
+      "type": "Float",
+      "value": "1.25",
+      "storage": "REAL",
+      "model_type": "Measure"
+    },
+    "expect": {
+      "value": "1.25"
+    }
+  },
+  {
+    "name": "optional_string_present",
+    "input": {
+      "type": "String?",
+      "value": "\"tea\"",
+      "storage": "TEXT",
+      "model_type": "String?"
+    },
+    "expect": {
+      "value": "\"tea\""
+    }
+  },
+  {
+    "name": "open_directory",
+    "input": {
+      "scenario": "open_failure",
+      "path": "."
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "unable to open database file"
+    }
+  },
+  {
+    "name": "open_not_database",
+    "input": {
+      "scenario": "open_failure",
+      "path": "invalid.db"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "file is not a database"
+    }
+  },
+  {
+    "name": "transaction_abort_trigger_query_rollback",
+    "input": {
+      "scenario": "transaction_abort",
+      "cause": "trigger",
+      "operation": "query",
+      "cleanup": "rollback"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "constraint failed",
+      "later_message": "transaction aborted by SQLite"
+    }
+  },
+  {
+    "name": "transaction_abort_trigger_query_abandon",
+    "input": {
+      "scenario": "transaction_abort",
+      "cause": "trigger",
+      "operation": "query",
+      "cleanup": "abandon"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "constraint failed",
+      "later_message": "transaction aborted by SQLite"
+    }
+  },
+  {
+    "name": "transaction_abort_trigger_query_commit",
+    "input": {
+      "scenario": "transaction_abort",
+      "cause": "trigger",
+      "operation": "query",
+      "cleanup": "commit"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "constraint failed",
+      "later_message": "transaction aborted by SQLite"
+    }
+  },
+  {
+    "name": "transaction_abort_trigger_execute_rollback",
+    "input": {
+      "scenario": "transaction_abort",
+      "cause": "trigger",
+      "operation": "execute",
+      "cleanup": "rollback"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "constraint failed",
+      "later_message": "transaction aborted by SQLite"
+    }
+  },
+  {
+    "name": "transaction_abort_trigger_execute_abandon",
+    "input": {
+      "scenario": "transaction_abort",
+      "cause": "trigger",
+      "operation": "execute",
+      "cleanup": "abandon"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "constraint failed",
+      "later_message": "transaction aborted by SQLite"
+    }
+  },
+  {
+    "name": "transaction_abort_trigger_execute_commit",
+    "input": {
+      "scenario": "transaction_abort",
+      "cause": "trigger",
+      "operation": "execute",
+      "cleanup": "commit"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "constraint failed",
+      "later_message": "transaction aborted by SQLite"
+    }
+  },
+  {
+    "name": "transaction_abort_full_execute_rollback",
+    "input": {
+      "scenario": "transaction_abort",
+      "cause": "full",
+      "operation": "execute",
+      "cleanup": "rollback"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "database or disk is full",
+      "later_message": "transaction aborted by SQLite"
+    }
+  },
+  {
+    "name": "transaction_abort_full_execute_abandon",
+    "input": {
+      "scenario": "transaction_abort",
+      "cause": "full",
+      "operation": "execute",
+      "cleanup": "abandon"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "database or disk is full",
+      "later_message": "transaction aborted by SQLite"
+    }
+  },
+  {
+    "name": "transaction_abort_full_execute_commit",
+    "input": {
+      "scenario": "transaction_abort",
+      "cause": "full",
+      "operation": "execute",
+      "cleanup": "commit"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "database or disk is full",
+      "later_message": "transaction aborted by SQLite"
+    }
+  },
+  {
+    "name": "connection_hardening",
+    "input": {
+      "scenario": "connection_hardening"
+    },
+    "expect": {
+      "ok": true
+    }
+  },
+  {
+    "name": "classify_code_0",
+    "input": {
+      "scenario": "engine_error",
+      "code": "0",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "database unavailable"
+    }
+  },
+  {
+    "name": "classify_code_2",
+    "input": {
+      "scenario": "engine_error",
+      "code": "2",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "internal logic error"
+    }
+  },
+  {
+    "name": "classify_code_9",
+    "input": {
+      "scenario": "engine_error",
+      "code": "9",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "interrupted"
+    }
+  },
+  {
+    "name": "classify_code_12",
+    "input": {
+      "scenario": "engine_error",
+      "code": "12",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "unknown operation"
+    }
+  },
+  {
+    "name": "classify_code_15",
+    "input": {
+      "scenario": "engine_error",
+      "code": "15",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "locking protocol"
+    }
+  },
+  {
+    "name": "classify_code_16",
+    "input": {
+      "scenario": "engine_error",
+      "code": "16",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "database is empty"
+    }
+  },
+  {
+    "name": "classify_code_17",
+    "input": {
+      "scenario": "engine_error",
+      "code": "17",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "database schema has changed"
+    }
+  },
+  {
+    "name": "classify_code_18",
+    "input": {
+      "scenario": "engine_error",
+      "code": "18",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "string or blob too big"
+    }
+  },
+  {
+    "name": "classify_code_21",
+    "input": {
+      "scenario": "engine_error",
+      "code": "21",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "bad parameter or other API misuse"
+    }
+  },
+  {
+    "name": "classify_code_22",
+    "input": {
+      "scenario": "engine_error",
+      "code": "22",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "large file support is disabled"
+    }
+  },
+  {
+    "name": "classify_code_23",
+    "input": {
+      "scenario": "engine_error",
+      "code": "23",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "authorization denied"
+    }
+  },
+  {
+    "name": "classify_code_24",
+    "input": {
+      "scenario": "engine_error",
+      "code": "24",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "auxiliary database format error"
+    }
+  },
+  {
+    "name": "classify_code_25",
+    "input": {
+      "scenario": "engine_error",
+      "code": "25",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "column index out of range"
+    }
+  },
+  {
+    "name": "classify_code_27",
+    "input": {
+      "scenario": "engine_error",
+      "code": "27",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "notification message"
+    }
+  },
+  {
+    "name": "classify_code_28",
+    "input": {
+      "scenario": "engine_error",
+      "code": "28",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "warning message"
+    }
+  },
+  {
+    "name": "classify_code_255",
+    "input": {
+      "scenario": "engine_error",
+      "code": "255",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "database unavailable"
+    }
+  },
+  {
+    "name": "classify_code_511",
+    "input": {
+      "scenario": "engine_error",
+      "code": "511",
+      "message": "wrapper text must not escape: /private/path"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "database unavailable"
+    }
+  },
+  {
+    "name": "untrusted_schema",
+    "input": {
+      "scenario": "statement_failure",
+      "setup": [
+        "CREATE TABLE items(id INTEGER PRIMARY KEY) STRICT",
+        "CREATE VIEW unsafe_view AS SELECT * FROM pragma_table_info('items')"
+      ],
+      "operation": "query",
+      "statement": "SELECT * FROM unsafe_view"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "SQL logic error"
+    }
+  },
+  {
+    "name": "create_table_over_view",
+    "input": {
+      "scenario": "statement_failure",
+      "operation": "execute",
+      "setup": [
+        "CREATE VIEW items AS SELECT 1 AS id"
+      ],
+      "statement": "CREATE TABLE items(id INTEGER PRIMARY KEY) STRICT"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "items: expected a table"
+    }
+  },
+  {
+    "name": "stored_text_in_int",
+    "input": {
+      "scenario": "statement_failure",
+      "operation": "query",
+      "setup": [],
+      "statement": "/*fortis.data {\"columns\":[\"Int\"]}*/ SELECT 'oops' AS stock"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "stock",
+      "message": "invalid SQLite storage value for Int"
+    }
+  },
+  {
+    "name": "stored_blob_in_string",
+    "input": {
+      "scenario": "statement_failure",
+      "operation": "query",
+      "setup": [],
+      "statement": "/*fortis.data {\"columns\":[\"String\"]}*/ SELECT x'80' AS value"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "value",
+      "message": "invalid SQLite storage value for String"
+    }
+  },
+  {
+    "name": "stored_invalid_utf8",
+    "input": {
+      "scenario": "statement_failure",
+      "operation": "query",
+      "setup": [],
+      "statement": "/*fortis.data {\"columns\":[\"String\"]}*/ SELECT CAST(x'80' AS TEXT) AS value"
+    },
+    "expect": {
+      "error": "BadRow",
+      "column": "value",
+      "message": "invalid SQLite storage value for String"
+    }
+  },
+  {
+    "name": "replaced_missing",
+    "input": {
+      "scenario": "replacement",
+      "replacement": "missing"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "unable to open database file"
+    }
+  },
+  {
+    "name": "replaced_symlink",
+    "input": {
+      "scenario": "replacement",
+      "replacement": "symlink"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "unable to open database file"
+    }
+  },
+  {
+    "name": "replaced_directory",
+    "input": {
+      "scenario": "replacement",
+      "replacement": "directory"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "unable to open database file"
+    }
+  },
+  {
+    "name": "replaced_fifo",
+    "input": {
+      "scenario": "replacement",
+      "replacement": "fifo"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "unable to open database file"
+    }
+  },
+  {
+    "name": "replaced_parent_symlink",
+    "input": {
+      "scenario": "replacement",
+      "replacement": "parent_symlink"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "unable to open database file"
+    }
+  },
+  {
+    "name": "stored_int8_overflow",
+    "input": {
+      "type": "Int",
+      "value": "200",
+      "storage": "INTEGER"
+    },
+    "expect": {
+      "value": "200",
+      "codec_message": "200 does not fit -128..127"
+    }
+  },
+  {
+    "name": "replaced_wal_symlink",
+    "input": {
+      "scenario": "replacement",
+      "replacement": "wal_symlink"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "unable to open database file"
+    }
+  },
+  {
+    "name": "replaced_shm_symlink",
+    "input": {
+      "scenario": "replacement",
+      "replacement": "shm_symlink"
+    },
+    "expect": {
+      "error": "Unavailable",
+      "column": "",
+      "message": "unable to open database file"
+    }
+  }
+]

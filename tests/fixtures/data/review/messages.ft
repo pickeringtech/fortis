@@ -1,0 +1,59 @@
+// accept
+// Externally stored values and schema objects have identical complete payloads.
+import fortis.data { BadRow, Unavailable, Db }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int8
+  title: String
+}
+
+export model ShortItem {
+  table: "items"
+  key id: Int
+  stock: Int8
+  title: String<scalars: 1..4>
+}
+
+try recovers func read(db: Db, id: Int, console: Console) {
+  let row = Item.find(db, id) catch e {
+    recover match move e {
+      is BadRow(column: column, message: detail) => {
+        console.print("${column}:${detail}")
+        give null
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  console.print("${row == null}")
+}
+
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "messages.db") or fail
+  let db = database.connect() or fail
+  read(db, 1, console) or fail
+  read(db, 2, console) or fail
+  read(db, 3, console) or fail
+  read(db, 4, console) or fail
+  let short = ShortItem.find(db, 5) catch e {
+    recover match move e {
+      is BadRow(column: column, message: detail) => {
+        console.print("${column}:${detail}")
+        give null
+      }
+      otherwise(other) => fail move other
+    }
+  }
+  console.print("${short == null}")
+  let views = Sqlite.open(files, "view.db") or fail
+  let mut viewConnection = views.connect() or fail
+  Item.createTable(editable viewConnection) catch e {
+    recover match move e {
+      is Unavailable(message: detail) => console.print(detail)
+      otherwise(other) => fail move other
+    }
+  }
+}

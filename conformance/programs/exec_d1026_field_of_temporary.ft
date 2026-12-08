@@ -1,0 +1,47 @@
+// execute: in task 5|drop tag 5|got 5|drop tag 6|sync 6|drop tag 7|label t7|drop tag 8|sum 16
+// requires: runtime
+// covers: LANG-07-07
+// D-1026: a field of a field of a statement temporary (`boxed(5, console).tag.n`), passed to an `async` call, to a
+// plain call, as a text read and in arithmetic, on every backend. Natively the temporary's slot keeps the value until
+// its statement ends, and its field is read through it; the temporary is destroyed then, after the call.
+import fortis.host { Console }
+
+class Tag {
+  n: Int<0..9>
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) {
+    self.console.print("drop tag ${self.n}")
+  }
+}
+
+class Box {
+  tag: Tag
+}
+
+func boxed(n: Int<0..9>, console: Shared[Console]) Box => Box(tag: Tag(n, label: "t${n}", console: console.retain()))
+
+async func one(n: Int, console: Shared[Console]) Int {
+  console.print("in task ${n}")
+  return n
+}
+
+func same(n: Int) Int => n
+
+func shown(s: StringView) String => s as String
+
+async func run(console: Shared[Console]) {
+  let got = await one(boxed(5, console).tag.n, console)
+  console.print("got ${got}")
+  let s = same(boxed(6, console).tag.n)
+  console.print("sync ${s}")
+  let l = shown(boxed(7, console).tag.label)
+  console.print("label ${l}")
+  let sum = Int.wrappingAdd(boxed(8, console).tag.n, 8)
+  console.print("sum ${sum}")
+}
+
+async func main(c: Console) {
+  let console = Shared.create(move c)
+  await run(console)
+}

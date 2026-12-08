@@ -1,0 +1,38 @@
+[
+ {
+  "name": "a_handler_outlives_the_deadline",
+  "input": {
+   "source": "import fortis.host { Clock, Console, Network }\nimport fortis.http.server { PublicApi, get, operations }\n\nexport class Service {\n  clock: Shared[Clock]\n\n  @get(\"/hang\")\n  export PublicApi try func hang(self) Int {\n    let until = Timestamp.add(self.clock.now(), Duration.milliseconds(60000)) or fail\n    let mut n = 0\n    while Timestamp.before(self.clock.now(), until) {\n      n = Int.wrappingAdd(n, 1)\n    }\n    return n\n  }\n}\n\napplication App {\n  state: Service\n  routes: [Service.hang, operations]\n  shutdownDeadline: 1s\n}\n\ntry func main(network: Network, console: Console, clock: Clock) {\n  let shared = Shared.create(move clock)\n  {\n    let server = App.start(network, port: PORT, state: Service(clock: shared.retain())) or fail\n    console.print(\"UP ${server.port()}\")\n    let until = Timestamp.add(shared.now(), Duration.seconds(3)) or fail\n    let mut n = 0\n    while Timestamp.before(shared.now(), until) {\n      n = Int.wrappingAdd(n, 1)\n    }\n    console.print(\"LEAVING\")\n  }\n  console.print(\"DOWN\")\n}\n"
+  },
+  "expect": {
+   "exit": 1,
+   "printed": [
+    "LEAVING"
+   ],
+   "not_printed": [
+    "DOWN"
+   ],
+   "reported": [
+    "runtime.shutdown_deadline",
+    "request still running at the shutdown deadline"
+   ],
+   "within_seconds": 40
+  }
+ },
+ {
+  "name": "a_handler_ends_within_the_deadline",
+  "input": {
+   "source": "import fortis.host { Clock, Console, Network }\nimport fortis.http.server { PublicApi, get, operations }\n\nexport class Service {\n  clock: Shared[Clock]\n\n  @get(\"/hang\")\n  export PublicApi try func hang(self) Int {\n    let until = Timestamp.add(self.clock.now(), Duration.milliseconds(100)) or fail\n    let mut n = 0\n    while Timestamp.before(self.clock.now(), until) {\n      n = Int.wrappingAdd(n, 1)\n    }\n    return n\n  }\n}\n\napplication App {\n  state: Service\n  routes: [Service.hang, operations]\n  shutdownDeadline: 1s\n}\n\ntry func main(network: Network, console: Console, clock: Clock) {\n  let shared = Shared.create(move clock)\n  {\n    let server = App.start(network, port: PORT, state: Service(clock: shared.retain())) or fail\n    console.print(\"UP ${server.port()}\")\n    let until = Timestamp.add(shared.now(), Duration.seconds(3)) or fail\n    let mut n = 0\n    while Timestamp.before(shared.now(), until) {\n      n = Int.wrappingAdd(n, 1)\n    }\n    console.print(\"LEAVING\")\n  }\n  console.print(\"DOWN\")\n}\n"
+  },
+  "expect": {
+   "exit": 0,
+   "printed": [
+    "LEAVING",
+    "DOWN"
+   ],
+   "not_printed": [],
+   "reported": [],
+   "within_seconds": 40
+  }
+ }
+]

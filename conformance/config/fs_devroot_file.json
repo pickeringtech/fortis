@@ -1,0 +1,15 @@
+{
+  "exit": 1,
+  "stdout": [],
+  "stderr_contains": [
+    "fs.outside_root"
+  ],
+  "dev_root": "file",
+  "still_absent": [],
+  "unchanged": {
+    "configured": "keep"
+  },
+  "payload": {
+    "path": "probe.txt"
+  }
+}

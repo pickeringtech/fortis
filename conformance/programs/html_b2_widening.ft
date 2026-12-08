@@ -1,0 +1,5 @@
+// accept
+// Category widening preserves the markup field.
+import fortis.web.ssr { Html, Phrasing, Body }
+pure func part() Html[Phrasing] => ```html <span>safe</span>```
+pure func render() Html[Body] => part()

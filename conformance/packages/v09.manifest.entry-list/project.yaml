@@ -1,0 +1,4 @@
+schema: fortis.project/v1
+name: v09.manifest.entry_list
+version: 1.0.0
+entry: [main]

@@ -1,0 +1,16 @@
+// reject: E-ASY-003, E-OWN-051
+// covers: LANG-12-05
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func size(self) Int => self.s.scalarCount()
+}
+async func probe(flag: Bool) Int {
+  let w = Word(s: String.from("abc"))
+  scope tasks {
+    let f = await tasks.launchBlocking(fn once[alias w]() => w.lent().size())
+    return await f
+  }
+}
+
+func main() {}

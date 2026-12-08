@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: malformed
+version: 1.0.0
+specs: [specs, docs/missing]
+features:
+  orders: { spec: specs/orders.md, modules: [orders, billing] }
+  refunds: { spec: specs/refunds.md, modules: [orders] }

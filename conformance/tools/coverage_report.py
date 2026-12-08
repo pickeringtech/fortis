@@ -32,9 +32,11 @@ def python_lines(raw):
         path = Path(name)
         if path.is_absolute():
             try:
-                name = str(path.relative_to(ROOT))
+                name = path.relative_to(ROOT).as_posix()
             except ValueError:
                 continue
+        # a report's file names are `/` paths on every host: grouped by their first part, and ROOT / name's pages
+        name = name.replace(os.sep, '/')
         group = name.split('/')[0]
         if group not in groups:
             continue
@@ -65,8 +67,8 @@ def segment_lines(segments):
 
 
 def workspace_crates():
-    workspace = tomllib.loads((ROOT / 'compiler/Cargo.toml').read_text())
-    return {f'compiler/{member}': tomllib.loads((ROOT / 'compiler' / member / 'Cargo.toml').read_text())['package']['name']
+    workspace = tomllib.loads((ROOT / 'compiler/Cargo.toml').read_text(encoding='utf-8'))
+    return {f'compiler/{member}': tomllib.loads((ROOT / 'compiler' / member / 'Cargo.toml').read_text(encoding='utf-8'))['package']['name']
             for member in workspace['workspace']['members']}
 
 
@@ -76,7 +78,7 @@ def rust_lines(raw):
     for unit in raw['data']:
         for data in unit['files']:
             try:
-                name = str(Path(data['filename']).resolve().relative_to(ROOT))
+                name = Path(data['filename']).resolve().relative_to(ROOT).as_posix()
             except ValueError:
                 continue
             crate = next((crate for directory, crate in crates.items() if name.startswith(directory + '/')), None)
@@ -144,7 +146,7 @@ def main(argv=None):
         obs = command(argv, max(0, deadline - time.monotonic()), env)
         number = len(report['commands'])
         log = out / f'command-{number:02d}.log'
-        log.write_text(obs.stdout + '\n' + obs.stderr, errors='backslashreplace')
+        log.write_text(obs.stdout + '\n' + obs.stderr, errors='backslashreplace', encoding='utf-8', newline='')
         report['commands'].append({'argv': list(map(str, argv)), 'status': obs.status,
                                    'problem': obs.problem, 'seconds': obs.seconds, 'log': log.name})
         return obs
@@ -164,7 +166,7 @@ def main(argv=None):
         if rendered.status != 0 or rendered.problem:
             report['errors'].append('Python source report failed; see its command log.')
         if export.status == 0 and raw.is_file():
-            report['groups'].update(python_lines(json.loads(raw.read_text())))
+            report['groups'].update(python_lines(json.loads(raw.read_text(encoding='utf-8'))))
     if args.language in ('rust', 'both'):
         sysroot = run(['rustc', '--print', 'sysroot']).stdout.strip()
         tools = llvm_tools(sysroot)
@@ -215,7 +217,7 @@ def main(argv=None):
                               'sys.exit(subprocess.run(sys.argv[2:],stdout=f,timeout=120).returncode)')
                     exported = run([sys.executable, '-I', '-c', helper, raw, *export_args])
                     if exported.status == 0 and raw.is_file():
-                        report['groups'].update(rust_lines(json.loads(raw.read_text())))
+                        report['groups'].update(rust_lines(json.loads(raw.read_text(encoding='utf-8'))))
                     else:
                         report['errors'].append('LLVM export failed; see its command log.')
                     show_args = [llvm_cov, 'show', '-format=html', '-output-dir=' + str(out / 'rust-html'),
@@ -231,8 +233,8 @@ def main(argv=None):
     shutil.rmtree(out / 'rust-target', ignore_errors=True)
     shutil.rmtree(out / 'counters', ignore_errors=True)
     measured = {name for group in report['groups'].values() for name in group['files']}
-    report['unmeasured_rust_files'] = sorted(str(p.relative_to(ROOT)) for directory in workspace_crates()
-                                            for p in (ROOT / directory).rglob('*.rs') if str(p.relative_to(ROOT)) not in measured)
+    report['unmeasured_rust_files'] = sorted(p.relative_to(ROOT).as_posix() for directory in workspace_crates()
+                                            for p in (ROOT / directory).rglob('*.rs') if p.relative_to(ROOT).as_posix() not in measured)
     report['status'] = 'partial' if report['errors'] else 'complete'
     report['engines'] = {'python': 'coverage.py', 'rust': 'rustc instrument-coverage and LLVM line counters (offline equivalent)'}
     pages = out / 'source'
@@ -244,17 +246,19 @@ def main(argv=None):
             source = ROOT / path
             if source.is_file():
                 page = pages / (path.replace('/', '__') + '.html')
-                page.write_text(source_html(path, source.read_text(), data['hits']))
+                page.write_text(source_html(path, source.read_text(encoding='utf-8'), data['hits']), encoding='utf-8', newline='')
     write_json(out / 'report.json', report)
     (out / 'index.html').write_text('<!doctype html><meta charset="utf-8"><title>Fortis line coverage</title>'
                                   '<h1>Fortis line coverage</h1><p>' + html.escape(report['revision']) + '</p>'
                                   '<p>Status: ' + report['status'] + '. Coverage percentages are reports, never gates.</p>'
                                   '<p><a href="python-html/index.html">Python source</a> '
                                   '<a href="rust-html/index.html">Rust source</a> <a href="report.json">Commands and exclusions</a></p>'
-                                  '<table><tr><th>Component</th><th>Covered</th><th>Lines</th><th>Percent</th></tr>' + ''.join(rows) + '</table>')
+                                  '<table><tr><th>Component</th><th>Covered</th><th>Lines</th><th>Percent</th></tr>' + ''.join(rows) + '</table>', encoding='utf-8', newline='')
     print(json.dumps({k: v for k, v in report.items() if k not in ('groups', 'unmeasured_rust_files')}))
     return 0  # An unavailable measurement is published explicitly; it is not a gate.
 
 
 if __name__ == '__main__':
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main())

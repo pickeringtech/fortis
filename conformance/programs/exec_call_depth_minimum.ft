@@ -1,0 +1,60 @@
+// execute: try 1998|method 1998|nested 1998|closure 999
+// requires: runtime
+// covers: LANG-10-06
+// 10.8 (D-1918; X-1285): every backend runs a program while 2,000 activations are live at once, `main`'s included,
+// before recursion is the stack_exhaustion defect. Each chain below reaches exactly that depth: `main` and 1,999
+// activations of a `try` function, a method, a call nested in a loop, an `if` and a match, and a function and a
+// closure taking turns.
+import fortis.host { Console }
+
+try func depth(n: Int) Int {
+  if n == 0 {
+    return 0
+  }
+  let d = depth(n - 1 or fail) or fail
+  return d + 1 or fail
+}
+
+class Walker {
+  step: Int
+
+  func walk(self, n: Int) Int {
+    if n == 0 {
+      return 0
+    }
+    return Int.wrappingAdd(self.walk(Int.wrappingSub(n, self.step)), 1)
+  }
+}
+
+func nested(n: Int) Int {
+  if n == 0 {
+    return 0
+  }
+  let mut out = 0
+  for i in 0..<1 {
+    if i == 0 {
+      out = match Int.wrappingAdd(n, i) % 2 {
+        0 => Int.wrappingAdd(nested(Int.wrappingSub(n, 1)), 1)
+        _ => Int.wrappingAdd(nested(Int.wrappingSub(n, 1)), 1)
+      }
+    }
+  }
+  return out
+}
+
+func turns(n: Int) Int {
+  if n == 0 {
+    return 0
+  }
+  let next = fn(m: Int) Int => turns(m)
+  return Int.wrappingAdd(next(Int.wrappingSub(n, 1)), 1)
+}
+
+try func main(console: Console) {
+  let d = depth(1998) or fail
+  console.print("try ${d}")
+  let w = Walker(step: 1)
+  console.print("method ${w.walk(1998)}")
+  console.print("nested ${nested(1998)}")
+  console.print("closure ${turns(999)}")
+}

@@ -1,0 +1,3 @@
+# The vendored crates are kept byte for byte as crates.io publishes them (conformance/tools/vendor_tree.py checks each
+# file's SHA-256), so git converts no line endings in them, whatever a checkout's core.autocrlf says.
+compiler/vendor/** -text

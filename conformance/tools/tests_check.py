@@ -1,7 +1,12 @@
 """DEL-43 criterion 2 (runner part): one runner for every testing mode of Language 1.0 (PROG-TST-01), and generated,
 table and fuzz failures reproducible from a seed and minimised (PROG-TST-02); X-131.
 
-`python3 -I conformance/tools/tests_check.py [--json]`
+`python3 -I conformance/tools/tests_check.py [--json] [--jobs N]`
+
+The sections below are independent and run at once (chains.sections; `--jobs N`, or the gate's FORTIS_JOBS); every
+check is printed and reported in the order written here, and a native run holds its program's crate while it builds
+and runs (chains.native_lock): the native runs of the step one at a time, each within its own deadline. The three
+record sections run first, as before: their native runs, with ten minutes each, build the runtime's variants cold.
 
 The fixture `conformance/testing/modes.ft` holds every mode with planted failures whose minimal inputs are known:
 example tests (one passing, one failing), a table test with a failing row, a passing property, a failing property
@@ -32,6 +37,9 @@ an observation declared by `numbers`, so the plan step resolves that schema in t
 failure from a test: the interpreter, `fortisc test` and native `--tests` write the same log and failure records, in
 order, each before its test's result and naming the function that wrote or raised it (`fortisc test` once dropped
 the logs, and then the reports; D-323 named them on the interpreter).
+
+`conformance/testing/defects.ft` ends one case in stack exhaustion and another in an injected defect: each is that
+case's error, and the interpreter and the VM go on to the next case with the same records (D-1754).
 """
 import json
 import os
@@ -55,18 +63,19 @@ PKG = "conformance/testing/acme.modtest"
 OBS = "conformance/testing/acme.obsstr"
 DOT = "conformance/testing/acme.dotname"
 LOGS = "conformance/testing/logs.ft"
+DEFECTS = "conformance/testing/defects.ft"
 
 
 def test(*args, cwd=ROOT):
     """`fortisc test`, as `fortis test` writes: every record on standard error, then the summary on standard output."""
-    r = subprocess.run([FORTISC, "test", "--format", "json"] + list(args), capture_output=True, text=True, cwd=cwd, timeout=1800)
+    r = subprocess.run([FORTISC, "test", "--format", "json"] + list(args), capture_output=True, text=True, cwd=cwd, timeout=1800, encoding="utf-8")
     recs = [json.loads(l) for l in r.stderr.splitlines() + r.stdout.splitlines() if l.startswith("{")]
     return r.returncode, recs
 
 
 def fortis_test(*args):
     """`fortis test`: the summary on standard output, every record on standard error."""
-    r = subprocess.run([sys.executable, "-I", FORTIS, "test", "--format", "json"] + list(args), capture_output=True, text=True, cwd=ROOT, timeout=1800)
+    r = subprocess.run([sys.executable, "-I", FORTIS, "test", "--format", "json"] + list(args), capture_output=True, text=True, cwd=ROOT, timeout=1800, encoding="utf-8")
     out = [json.loads(l) for l in r.stdout.splitlines() if l.strip().startswith("{")]
     err = [json.loads(l) for l in r.stderr.splitlines() if l.strip().startswith("{")]
     return r.returncode, out, err
@@ -74,7 +83,11 @@ def fortis_test(*args):
 
 def native_tests(*args):
     """`fortisc native --tests`: the observed line and the records of the lowered crate's run."""
-    r = subprocess.run([FORTISC, "native", *args, "--tests"], capture_output=True, text=True, cwd=ROOT, timeout=1800)
+    import chains
+    # the step's native builds are held while it builds and runs (chains.native_lock): a check that runs cases at once
+    # may build another program of the same name, and Cargo builds one at a time
+    with chains.native_lock():
+        r = subprocess.run([FORTISC, "native", *args, "--tests"], capture_output=True, text=True, cwd=ROOT, timeout=1800, encoding="utf-8")
     obs = [l[len("observed: "):] for l in r.stdout.splitlines() if l.startswith("observed: ")]
     recs = [json.loads(l[len("record: "):]) for l in r.stdout.splitlines() if l.startswith("record: ") and l[len("record: "):].strip().startswith("{")]
     return r.returncode, obs, recs
@@ -108,8 +121,36 @@ def main(argv):
         problems += not ok
         print(f"{'PASS' if ok else 'FAIL'} {name}" + ("" if ok else f": {str(detail)[:400]}"))
 
+    import chains
+    import parallel
+    from conformance.tools.runtime_records_check import check as runtime_records_check, ROWS as RECORD_ROWS
     from conformance.tools import test_modules_check
-    test_modules_check.check(expect)
+    from conformance.tools import property_check
+    from conformance.tools.snapshots_check import check as snapshots_check
+    # The sections below are independent: each runs its own commands on its own fixtures, in its own temporary
+    # directories. They run at once (chains.sections), and every check is printed and recorded in the order written
+    # here. A native run holds the step's native builds while it builds and runs (chains.native_lock). The record
+    # sections run first, alone: as when the sections ran in order, their native runs, ten minutes each, build the
+    # runtime's variants from cold, and no later run waits for that within its own deadline (property_check's 180 s).
+    parts = [lambda e, case=case: runtime_records_check(e, case) for case, _ in RECORD_ROWS]
+    parts += [test_modules_check.check, modes, application, package_module, alias_of_string, two_dots, test_records, defect_cases]
+    parts += property_check.parts()
+    parts.append(lambda e: snapshots_check(e, test, fortis_test, native_tests))
+    jobs = parallel.jobs(argv)
+    first = len(RECORD_ROWS)
+    values = chains.sections(parts[:first], expect, jobs) + chains.sections(parts[first:], expect, jobs)
+    recs = values[first + 1]
+    if "--json" in argv:
+        os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
+        json.dump({"rules": ["PROG-TST-01", "PROG-TST-02"], "checks": rows, "records": recs}, open(os.path.join(ROOT, "build", "tests.json"), "w", encoding="utf-8", newline=""), indent=1)
+    print(f"\n{len(rows)} checks, {sum(r['ok'] for r in rows)} pass")
+    print("tests check: " + ("OK" if problems == 0 else "FAILED"))
+    return 1 if problems else 0
+
+
+def modes(expect):
+    """Sections 1, 2 and 4 on conformance/testing/modes.ft: every mode on one runner, reproducible, minimised, fuzzed;
+    returns the first run's records, which the report keeps."""
     code, recs = test(MODES)
     res = {(r["test"], r["case"]): r for r in results(recs)}
     fails = {r["test"]: r for r in results(recs, "property-failure")}
@@ -173,13 +214,20 @@ def main(argv):
                and second.get("evidence", {}).get("corpus", 0) <= len(entries) + 1, (first, second, entries))
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    # 1 (reference application)
+    return recs
+
+
+def application(expect):
+    """Section 1 on the reference application."""
     _, app = test("examples/apps/orders")
     kinds = {("table" if r["case"] and not r["case"].endswith("cases") else "property" if r["case"].endswith("cases") else "example") for r in results(app)}
     expect("the reference application exercises example, table and property tests on the runner, all passing",
            kinds == {"example", "table", "property"} and all(r["status"] == "pass" for r in results(app)), [(r["test"], r["case"], r["status"]) for r in results(app)])
-    # 5. one module of a package (D-54 item 9): every test runner finds the enclosing package of a module file,
-    #    loads it, and runs that module's tests with its imports resolved; the three backends agree
+
+
+def package_module(expect):
+    """5. one module of a package (D-54 item 9): every test runner finds the enclosing package of a module file,
+    loads it, and runs that module's tests with its imports resolved; the three backends agree."""
     calc = os.path.join(PKG, "src", "calc.ft")
     want = {("a test calls the sibling's functions", ""): "pass",
             ("a table test calls the sibling's functions", "two"): "pass",
@@ -237,7 +285,10 @@ def main(argv):
            lcode == 0 and statuses(lres) == want and summary(lsum) == (3, 0)
            and l2code == 0 and statuses(l2recs) == want and summary(l2recs) == (3, 0),
            (lcode, statuses(lres), l2code, statuses(l2recs)))
-    # an imported alias of String is still allocating, on both runners, at the same policy site
+
+
+def alias_of_string(expect):
+    """An imported alias of String is still allocating, on both runners, at the same policy site."""
     app = os.path.join(OBS, "src", "app.ft")
     ocode, osum, oerr = fortis_test(app)
     orecs = [r for r in osum if r.get("code") == "E-EFF-030"]
@@ -250,6 +301,10 @@ def main(argv):
             and ncode == 1 and nobs == ["refused:E-EFF-030"])   # a refusal exits 1 (D-985)
     expect("an imported alias of String is still E-EFF-030, on both runners and native, at the same site",
            same, (ocode, orecs, vcode, vhits, ncode, nobs))
+
+
+def two_dots(expect):
+    """A module file whose name begins with `..`."""
     dot = os.path.join(DOT, "src", "..calc.ft")
     d1, d1sum, d1res = fortis_test(dot)
     d2, d2recs = test(dot)
@@ -258,10 +313,13 @@ def main(argv):
            d1 == 0 and statuses(d1res) == one and summary(d1sum) == (1, 0)
            and d2 == 0 and statuses(d2recs) == one and summary(d2recs) == (1, 0),
            (d1, statuses(d1res), d2, statuses(d2recs)))
-    # 6. a test's records: every runner writes its log records (13) and the failures it reports (`report e`, 10.6),
-    #    in order, before the test's result, each naming the function that wrote or raised it (the test, a lambda, a
-    #    cleanup, the failing function); `fortisc test` once wrote no logs, and then no reports. A report is the
-    #    interpreter's whole record on every runner.
+
+
+def test_records(expect):
+    """6. a test's records: every runner writes its log records (13) and the failures it reports (`report e`, 10.6),
+    in order, before the test's result, each naming the function that wrote or raised it (the test, a lambda, a
+    cleanup, the failing function); `fortisc test` once wrote no logs, and then no reports. A report is the
+    interpreter's whole record on every runner."""
     def logged(recs):
         def row(r):
             if r["kind"] == "log":
@@ -285,19 +343,27 @@ def main(argv):
            logged(ilog) == want and logged(vlog) == want and logged(nlog) == want and lobs == ["2 passed, 1 failed"]
            and len(reports(ilog)) == 1 and reports(vlog) == reports(ilog) and reports(nlog) == reports(ilog),
            (logged(ilog), logged(vlog), logged(nlog), lobs, reports(ilog), reports(vlog), reports(nlog)))
-    # v0.2's checked property domains and portable replay, from the shared runner cases.
-    from conformance.tools.property_check import check as property_check
-    property_check(expect)
-    # v0.2's snapshot assertions (14, X-858 to X-861): the package fixture's files on every runner.
-    from conformance.tools.snapshots_check import check as snapshots_check
-    snapshots_check(expect, test, fortis_test, native_tests)
-    if "--json" in argv:
-        os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
-        json.dump({"rules": ["PROG-TST-01", "PROG-TST-02"], "checks": rows, "records": recs}, open(os.path.join(ROOT, "build", "tests.json"), "w"), indent=1)
-    print(f"\n{len(rows)} checks, {sum(r['ok'] for r in rows)} pass")
-    print("tests check: " + ("OK" if problems == 0 else "FAILED"))
-    return 1 if problems else 0
+
+
+def defect_cases(expect):
+    """7. a case that ends in a defect, stack exhaustion included, is that case's error and the run goes on, on the
+    interpreter as on the VM; `fortis test` once stopped the whole run on stack exhaustion (D-1754). Natively a
+    defect aborts the process (LR 10.8's native column): its run ends at the first, with the defect's record."""
+    icode, isum, irecs = fortis_test(DEFECTS)
+    vcode, vrecs = test(DEFECTS)
+    _, dobs, drecs = native_tests(DEFECTS)
+    want = {("deep", ""): "error", ("after the deep one", ""): "fail", ("injected", ""): "error", ("last", ""): "pass"}
+    expect("a case that exhausts the stack or hits a defect is that case's error, and the interpreter and the VM go on to the next case alike",
+           icode == 1 and vcode == 1 and statuses(irecs) == want and results(irecs) == results(vrecs)
+           and summary(isum) == (1, 3) and summary(vrecs) == (1, 3)
+           and dobs == ["defect:stack_exhaustion"] and [r.get("class") for r in drecs if r.get("kind") == "defect"] == ["stack_exhaustion"],
+           (icode, vcode, statuses(irecs), statuses(vrecs), summary(isum), dobs, drecs))
+    # then v0.2's checked property domains and portable replay, from the shared runner cases (property_check.py), and
+    # v0.2's snapshot assertions (14, X-858 to X-861): the package fixture's files on every runner (snapshots_check.py)
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

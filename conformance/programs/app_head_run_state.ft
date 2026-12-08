@@ -1,0 +1,24 @@
+// reject: E-TYP-040 (at the marked line)
+// covers: PLAT-02-07
+// `run` takes the state's value as `state:`, of the type the head names (Platform 2.3): the generated class is
+// checked like any other, so another type is refused where `main` passes it.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get }
+
+export class Other {}
+
+export class Tally {
+  count: Int
+
+  @get("/hits")
+  export PublicApi func hit(self) Int => self.count
+}
+
+application Counter {
+  state: Tally
+  routes: [Tally.hit]
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Other()) or fail      // reject: E-TYP-040 — an Other, not a Tally
+}

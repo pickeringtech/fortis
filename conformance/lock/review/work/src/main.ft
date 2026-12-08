@@ -1,0 +1,6 @@
+import fortis.host { Console }
+import app.value { value }
+
+func main(console: Console) {
+  console.print("${value()}")
+}

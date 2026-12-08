@@ -762,6 +762,12 @@ impl Options {
                     | "--replay"
                     | "--format"
             ) {
+                // the native test executable is given only the options it handles, so another one is refused rather
+                // than ignored (coverage, which native code does not measure, among them; D-872); the VM's runner
+                // shares its command line with options this parser does not read
+                if backend == "native" {
+                    return Err(format!("{flag}: not an option of the native test runner (coverage is measured by fortis test and fortisc test)"));
+                }
                 continue;
             }
             let v = args
@@ -1042,7 +1048,7 @@ pub fn property(
                 replay = format!(
                     "{} --replay {}",
                     o.command,
-                    shell_quote(&path.to_string_lossy())
+                    shell_quote(&fortis_diag::paths::shown(&path))
                 );
             }
             records.push(Json::obj([

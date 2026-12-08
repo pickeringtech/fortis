@@ -1,0 +1,26 @@
+// execute: outer|inner|mapped 9|9
+// requires: runtime
+// covers: LANG-11-09
+import fortis.host { Console }
+error Denied { code: "method.denied"
+}
+aspect guarded(label: StringView) {
+  needs console: Console
+  before { console.print(label) }
+  on failure(f: Failure) Int {
+    console.print("mapped ${self.value}")
+    report f
+    return self.value
+  }
+}
+class Counter {
+  value: Int
+  @guarded("outer")
+  @guarded("inner")
+  try func work(self, console: Console) Int { fail Denied() }
+}
+recovers func main(console: Console) {
+  let counter = Counter(value: 9)
+  let result = counter.work(console) or recover -1
+  console.print("${result}")
+}

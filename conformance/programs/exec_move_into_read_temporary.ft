@@ -1,0 +1,23 @@
+// execute: ticket 7|next
+// reports: log:level=info,message=ticket 7 closed,function=cleanup Ticket|log:level=info,message=after the statement,function=main
+// requires: runtime
+// covers: LANG-07-07
+// DQ4 (X-889, X-894): a value moved into a read parameter is lent to the call and destroyed at the end of the statement,
+// before the next one runs.
+import fortis.host { Console }
+
+class Ticket {
+  id: Int
+  cleanup(editable self) {
+    log.info("ticket ${self.id} closed")
+  }
+}
+
+func show(t: Ticket) String => "ticket ${t.id}"
+
+func main(console: Console) {
+  let t = Ticket(id: 7)
+  console.print(show(move t))
+  log.info("after the statement")
+  console.print("next")
+}

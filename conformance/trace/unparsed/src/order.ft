@@ -1,0 +1,4 @@
+// D-2025: modifiers out of their order (E-SYN-014, LR 8.1): the judgement refuses the module, so the trace
+// and its views give the judgement's records and nothing else.
+// implements GRT-01
+export noalloc pure func twice(n: Int) Int => n * 2

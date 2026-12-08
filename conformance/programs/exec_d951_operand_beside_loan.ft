@@ -10,76 +10,76 @@
 import fortis.host { Console }
 
 export error Bad {
-    code: "demo.bad"
+  code: "demo.bad"
 }
 
 class Resource {
-    label: String
-    console: Shared[Console]
-    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
-    func view(self) StringView from self => alias self.label
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+  func view(self) StringView from self => alias self.label
 }
 
 class Pair {
-    r: Resource
-    n: Int
+  r: Resource
+  n: Int
 }
 
 try func risky(flag: Bool) Int {
-    if flag {
-        fail Bad()
-    }
-    return 1
+  if flag {
+    fail Bad()
+  }
+  return 1
 }
 
 func take3(r: owned Resource, s: StringView, n: Int) Int => n
 func mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())
 
 try func loanOperand(c: Shared[Console]) Int {
-    let local = mk(c, "local")
-    let k = take3(mk(c, "own"), local.view(), risky(true) or fail)
-    return k
+  let local = mk(c, "local")
+  let k = take3(mk(c, "own"), local.view(), risky(true) or fail)
+  return k
 }
 
 try func orElse(c: Shared[Console], xs: List[Int]) Int {
-    let local = mk(c, "local2")
-    let p = Pair(r: mk(c, "own2"), n: xs.get(0) ?? (risky(true) or fail))
-    return p.n
+  let local = mk(c, "local2")
+  let p = Pair(r: mk(c, "own2"), n: xs.get(0) ?? (risky(true) or fail))
+  return p.n
 }
 
 try func tempLoan(c: Shared[Console], flag: Bool) Int {
-    let local = mk(c, "local3")
-    let k = take3(mk(c, "own3"), mk(c, "tmp3").view(), risky(flag) or fail)
-    return k
+  let local = mk(c, "local3")
+  let k = take3(mk(c, "own3"), mk(c, "tmp3").view(), risky(flag) or fail)
+  return k
 }
 
 try func paramLoan(c: Shared[Console], p: Pair) Int {
-    let local = mk(c, "local4")
-    let k = take3(mk(c, "own4"), p.r.view(), risky(true) or fail)
-    return k
+  let local = mk(c, "local4")
+  let k = take3(mk(c, "own4"), p.r.view(), risky(true) or fail)
+  return k
 }
 
 try func optLoan(c: Shared[Console], xs: List[Resource]) Int {
-    let local = mk(c, "local5")
-    let k = take3(mk(c, "own5"), xs.get(0)?.view() ?? "none", risky(true) or fail)
-    return k
+  let local = mk(c, "local5")
+  let k = take3(mk(c, "own5"), xs.get(0)?.view() ?? "none", risky(true) or fail)
+  return k
 }
 
 recovers func main(out: Console) {
-    let console = Shared.create(move out)
-    let a = loanOperand(console.retain()) or recover 0
-    console.print("-- loanOperand ${a}")
-    let empty: List[Int] = List.of()
-    let b = orElse(console.retain(), empty) or recover 0
-    console.print("-- orElse ${b}")
-    let d = tempLoan(console.retain(), true) or recover 0
-    console.print("-- tempLoan ${d}")
-    let e = tempLoan(console.retain(), false) or recover 0
-    console.print("-- tempLoan ok ${e}")
-    let pr = Pair(r: mk(console, "param"), n: 1)
-    let f = paramLoan(console.retain(), pr) or recover 0
-    console.print("-- paramLoan ${f}")
-    let rs = List.of(mk(console, "item"))
-    let g = optLoan(console.retain(), rs) or recover 0
-    console.print("-- optLoan ${g}")
+  let console = Shared.create(move out)
+  let a = loanOperand(console.retain()) or recover 0
+  console.print("-- loanOperand ${a}")
+  let empty: List[Int] = List.of()
+  let b = orElse(console.retain(), empty) or recover 0
+  console.print("-- orElse ${b}")
+  let d = tempLoan(console.retain(), true) or recover 0
+  console.print("-- tempLoan ${d}")
+  let e = tempLoan(console.retain(), false) or recover 0
+  console.print("-- tempLoan ok ${e}")
+  let pr = Pair(r: mk(console, "param"), n: 1)
+  let f = paramLoan(console.retain(), pr) or recover 0
+  console.print("-- paramLoan ${f}")
+  let rs = List.of(mk(console, "item"))
+  let g = optLoan(console.retain(), rs) or recover 0
+  console.print("-- optLoan ${g}")
 }

@@ -152,6 +152,41 @@ def base_name(t: Type) -> Optional[str]:
     return None
 
 
+# The largest capacity `N` a fixed-size type takes (LR 6.2: `Array[T, N]`, `FixedList[T, N]`, `FixedMap[K, V, N]`;
+# X-1183, D-1662): every backend holds it as an inline count, and its storage is inline. fortis-types' literals.rs
+# MAX_CAPACITY is the same number.
+MAX_CAPACITY = 65535
+
+
+def shown_capacities(text: str) -> str:
+    """A record's text with each integer type argument shown as its integer (`FixedList[Int, #2]` reads
+    `FixedList[Int, 2]`; D-1668): a `#` before a digit at the start, after `[`, `(`, `,` or a space. `show()` keeps the
+    `#`, which the runtime's facts are keyed by. fortis-types' `shown_capacities`."""
+    out, prev = [], ""
+    for i, c in enumerate(text):
+        if c == "#" and i + 1 < len(text) and text[i + 1].isdigit() and (i == 0 or prev in "[(, "):
+            prev = c
+            continue
+        out.append(c)
+        prev = c
+    return "".join(out)
+
+
+def capacity_value(t: Type) -> Optional[int]:
+    """The capacity an integer type argument (`Named("#…")`) spells in any of its forms (3.5: decimal, hexadecimal,
+    binary, octal, underscored; X-731), or None for any other type argument. fortis-types' `capacity_value`."""
+    if not (isinstance(t, Named) and t.name.startswith("#") and not t.args):
+        return None
+    text = t.name[1:].replace("_", "")
+    try:
+        return int(text, 0)
+    except ValueError:
+        try:
+            return int(text)                    # a decimal literal written with leading zeros
+        except ValueError:
+            return None
+
+
 def int_bounds(t: Type) -> Optional[Tuple[Optional[int], Optional[int]]]:
     """The declared interval of an integer type (None for non-integers)."""
     if isinstance(t, Refined) and t.kind in ("range", "exact") and not t.base.package and t.base.name in INT_TYPES:
@@ -201,6 +236,14 @@ def diagnostic_types(*types: Type) -> Tuple[str, ...]:
         if sum(module(i) == label for i in identities) > 1: label = identity
         return replace(n, name=label + '.' + n.name)
     return tuple(map_type(t, qualify).show() for t in types)
+
+
+def with_failures(t: Type, fs: FailureSet) -> Type:
+    """`t` carrying the failure set `fs`, as fortisc's `with_failures` does: only a named type or a function type
+    carries one, so a result left unknown (a call whose type arguments nothing fixed) stays unknown (D-2011)."""
+    if isinstance(t, (Named, FnT)):
+        return replace(t, failures=fs)
+    return t
 
 
 def failure_set(t: Type) -> FailureSet:

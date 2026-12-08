@@ -3,17 +3,14 @@
 <!-- covers: LR 12 -->
 *Human mode. Agent mode: [Cleanup, async and concurrency, by rule](../agent/12-async.md). Source of truth: LR 12.*
 
-> Preview: async, cancellation, scopes and sharing (LR 12.3, 12.4, 12.5, 12.6 and 12.7) arrive in v0.7. `defer` and destruction order (LR 12.1, 12.2) are in v0.0.1.
 
 This chapter is about time: what runs when a block ends, in what order values are destroyed, and how a program
 does several things at once. Fortis keeps all three visible. Cleanup is a `defer` block you can read, async work
 is a `Future` you must `await` or launch, concurrent tasks live inside a `scope` block that cannot end while they
-run, and data shared between threads is either immutable or behind a `Mutex`.
+run, and data shared between threads is either immutable or behind a `Mutex` or an atomic.
 
-The v0.2 checker already checks deferred future effects and contract-supplied `async`. Creating a static future
-charges its arguments now; polling and destruction carry their own effects through bindings, joins and returns.
-See [Effects and contracts](11-effects.md) for the checked examples (LR 11.3, LR 11.5, X-760, X-764). This does
-not bring the wider concurrency release forward.
+Creating a future evaluates its arguments now; polling and destruction carry their own effects through
+bindings, joins and returns. See [Effects and contracts](11-effects.md) (LR 11.3, LR 11.5).
 
 ## `defer`
 
@@ -284,7 +281,9 @@ arguments, exactly like a value returned `from` them, so it cannot outlive the p
 Cancellation is a signal delivered to a task, observed only at a **cancellation point**: an `await` on the
 cooperative executor, and an `await` or an explicit `checkpoint()` on the parallel and blocking pools (LR 12.4).
 It is not a failure: nothing can catch, recover or match it. A task that observes it unwinds to its boundary,
-running deferred blocks on the way, and completes as cancelled. Synchronous code always runs to completion.
+running deferred blocks on the way, and completes as cancelled. Synchronous work runs until it completes or reaches `checkpoint()` in pool work. A synchronous call that
+may reach `checkpoint()` is itself checked as a cancellation point, transitively through helper calls. A cold
+async call only constructs a future; it does not run its checkpoints (LR 12.4).
 
 Unwinding runs no user code except `defer` blocks and `abandon` methods, so a linear value that is still alive at
 an `await` would have nobody to consume it if the task were cancelled there. The rule is therefore that no linear
@@ -423,9 +422,10 @@ async func main(console: Console) {
 The futures borrow `a` and `b`. That is allowed for cooperative `launch` because the scope joins its tasks before
 any binding declared in or before it is dropped (LR 12.5).
 
-When the scope's block exits by `fail`, `return`, `break` or cancellation while tasks are still running, it
-cancels them and waits for each to finish, as part of ending the block's loans and before its deferred blocks run
-(LR 12.5). So `await first or fail` leaving the block cancels `second`:
+When the scope's block exits while tasks are still running, it cancels them and waits for each to finish, as part
+of ending the block's loans and before its deferred blocks run (LR 12.5). A `fail` or a cancellation may leave with
+`Task` values still held; a `return`, a `break`, a `continue` or the block's end must first `await`, `detach` or `abandon()` each
+one. So `await first or fail` leaving the block cancels `second`:
 
 ```fortis
 // accept
@@ -489,7 +489,7 @@ async func main() {
 |---|---|---|
 | `s.launch(f)` | the same cooperative executor and thread | the future may borrow any binding declared in or before the scope |
 | `s.launchParallel(f)` | the CPU worker pool | the future's environment is `Shareable` and holds no loans |
-| `s.launchBlocking(work)` | the bounded blocking pool | `work` is a synchronous `fn once() T` whose environment is `Shareable`; the only place `block` is allowed inside async code |
+| `s.launchBlocking(work)` | the bounded blocking pool: OS threads in native code, the scheduler's thread on the interpreter and the VM | `work` is a synchronous `fn once() T` whose environment is `Shareable`; the only place `block` is allowed inside async code |
 
 ```fortis
 // accept
@@ -523,7 +523,8 @@ async func main(console: Console) {
 sum 10, words 3
 ```
 
-The values cross to the pools by `copy` and `move`. A loan, or a value that is not `Shareable`, cannot cross:
+The values cross to the pools by `copy` and `move`. The whole environment is checked where the future
+is made, including a method receiver; binding the future does not erase its loans (LR 12.5). A loan, or a value that is not `Shareable`, cannot cross:
 `E-ASY-003` (LR 12.7). Without the annotation, `List.of("a", "b", "c")` would be a list of `StringView`s, views of
 static text, and views are never `Shareable`:
 
@@ -545,12 +546,34 @@ async func main() {
 The v1 executor runs every cooperative task of one scope tree on one thread, which is why `launch` never needs
 `Shareable` (LR 12.5).
 
+In native code, `launchBlocking` work runs on a pool of up to 64 OS threads when its captures are owned (`copy` or
+`move`) and they and its result hold plain data, so blocking calls in sibling tasks overlap. The program still
+keeps its order: each piece of work runs from one `checkpoint()` to the next when the scheduler reaches its task,
+and what it prints is released then, so the output and the trace are what the interpreter and the VM give. They
+run blocking work on the scheduler's thread, one task at a time. Work that holds a `Shared`, a `Mutex`, a
+`dynamic` value or a function value, or captures a failure or a value with a `cleanup`, runs on the scheduler's
+thread natively too. Work can run ahead while the
+scheduler waits on its sibling. If the program then cancels that work where it was waiting, or before it starts,
+what it printed and how it ended are dropped, and it ends as it does on the interpreter; only the calls it made,
+and any file it wrote, stay made (LR 12.4, LR 12.5).
+
+The [prices showcase](../../examples/showcase/v1.0.0-prices/) launches three blocking client calls this way, one
+per supplier, and its check holds native code to the overlap: each scripted supplier answers only once all three
+requests have arrived. It prints the same lines on the interpreter, the VM and native code.
+
 ### Detaching a task
 
 `detach` transfers a task's join obligation to the `Supervisor` capability and removes it from the scope
 (LR 12.5). The scope then no longer waits for it, and a supervisor observes how it ends through a
-`TaskCompletion` (LR 12.6). The core does not say when a detached task runs relative to the end of the program,
-and the completion of an `async main` ends the process (LR 4.6), so the example below shows only the hand-over:
+`TaskCompletion` (LR 12.6). Since the scope no longer bounds it, a detached task may outlive the places the scope's
+block declared, so its future borrows nothing but capabilities, which outlive every task: it takes owned values,
+such as a `Shared` handle from `retain()`, and detaching a task whose future holds another loan is `E-ASY-003`
+(LR 12.5). What a future borrows is not part of its type, so `detach` takes a task where it is launched: the launch
+written as its argument, or a `let` binding the launch initialised on the same scope, as below. A task handed through a
+function, a `let mut`, a field or a closure, or a future launched from a binding, is `E-ASY-003` too.
+An inline `launchBlocking` lambda with owned shareable captures may be detached on every backend (LR 12.5).
+The entry activation joins its detached tasks before it ends (LR 12.5). Their interleaving is not
+promised; the example prints only the hand-over and the caller's next step:
 
 ```fortis
 // accept
@@ -629,6 +652,160 @@ left
 right
 left failed, right 2
 ```
+
+
+### Whole environments at pool and detach boundaries (LANG-12-05; LR 12.5, LR 12.7)
+
+A bound future keeps the loans of the call that made it. Move the argument into the future, or use cooperative
+`launch` and keep the task in its owner's scope (LR 12.5, LR 12.7).
+
+```fortis
+// reject: E-ASY-003
+async func size(text: String) Int => text.scalarCount()
+async func main() {
+  let text = String.from("abc")
+  scope tasks {
+    let pending = size(text)
+    let task = tasks.launchParallel(move pending) // reject: E-ASY-003
+    discard await task
+  }
+}
+```
+
+```fortis
+// accept
+async func size(text: owned String) Int => text.scalarCount()
+async func main() {
+  let text = String.from("abc")
+  scope tasks {
+    let pending = size(move text)
+    let task = tasks.launchParallel(move pending)
+    discard await task
+  }
+}
+```
+
+A method's receiver is part of that environment. A read loan of `self` cannot cross a pool boundary; an owned,
+shareable receiver can (LR 12.5).
+
+```fortis
+// reject: E-ASY-003
+class Word {
+  text: String
+  async func size(self) Int => self.text.scalarCount()
+}
+async func main() {
+  let word = Word(text: "abc")
+  scope tasks {
+    let task = tasks.launchParallel(word.size()) // reject: E-ASY-003
+    discard await task
+  }
+}
+```
+
+```fortis
+// accept
+class Word {
+  text: String
+  async func size(owned self) Int => self.text.scalarCount()
+}
+async func main() {
+  let word = Word(text: "abc")
+  scope tasks {
+    let task = tasks.launchParallel(move word.size())
+    discard await task
+  }
+}
+```
+
+Moving a closure does not turn its captured loans into owned data. Copy the shareable value into the inner
+closure too (LR 8.3, LR 12.7).
+
+```fortis
+// reject: E-ASY-003
+async func main() {
+  let text = String.from("abc")
+  let read = fn[alias text]() => text.scalarCount()
+  scope tasks {
+    let task = tasks.launchBlocking(fn once[move read]() => read()) // reject: E-ASY-003
+    discard await task
+  }
+}
+```
+
+```fortis
+// accept
+async func main() {
+  let text = String.from("abc")
+  let read = fn[copy text]() => text.scalarCount()
+  scope tasks {
+    let task = tasks.launchBlocking(fn once[move read]() => read())
+    discard await task
+  }
+}
+```
+
+Cooperative tasks may borrow within a scope, but detaching removes that bound. Pass owned data, keep the direct
+launch provenance and supply the `Supervisor` capability. Only capability loans have the exception described
+above (LR 12.5).
+
+```fortis
+// reject: E-ASY-003
+import fortis.host { Supervisor }
+async func size(text: String) Int => text.scalarCount()
+async func main(supervisor: Supervisor) {
+  let text = String.from("abc")
+  scope tasks {
+    let task = tasks.launch(size(text))
+    tasks.detach(move task, supervisor) // reject: E-ASY-003
+  }
+}
+```
+
+```fortis
+// accept
+import fortis.host { Supervisor }
+async func size(text: owned String) Int => text.scalarCount()
+async func main(supervisor: Supervisor) {
+  let text = String.from("abc")
+  scope tasks {
+    let task = tasks.launch(size(move text))
+    tasks.detach(move task, supervisor)
+  }
+}
+```
+
+### A linear value across `checkpoint()` (LR 12.4)
+
+Consume the outcome before the cancellation point. This check also applies when a synchronous callee may
+reach a checkpoint; `Abandonable` is the exception, as at `await`.
+
+```fortis
+// reject: E-OBL-005
+try func main() {
+  let pending = Outcome[Int].success(3)
+  checkpoint() // reject: E-OBL-005
+  discard pending or fail
+}
+```
+
+```fortis
+// accept
+try func main() {
+  let value = Outcome[Int].success(3) or fail
+  checkpoint()
+  discard value
+}
+```
+
+The first defect raised terminates its scope tree immediately up to its supervisor. No other task in that
+tree resumes and remaining joins and cleanups do not run; the record keeps the originating task's name
+(LR 10.8, LR 12.5). Cancellation instead unwinds. A cancelled `join` consumes completed results in operand
+order, reports failures as abandoned and destroys owned results, including nested joins. `join(join(a, b), c)`
+returns `((A, B), C)` on success (LR 12.5).
+
+Task names follow the async function through returns and future fields. Async closures use `lambda`, blocking
+work `work`, with `#` and the executor's launch number appended (LR 12.5).
 
 ## Task completion
 
@@ -789,3 +966,59 @@ noalloc func work() {
 
 As ever, interleaving between tasks is not promised to match across backends: print after the `await`s, as above,
 when the order matters (LR 12.7).
+
+
+## Atomic orderings (LR 12.7)
+
+Omitting `order:` means `SeqCst`. The parameter's enum rules out unsupported orderings, including through a
+binding: a store cannot take `Acquire`, and a load cannot take `Release` (`E-TYP-040`).
+
+| Operation | Ordering type | Values |
+|---|---|---|
+| `load(order:)` | `LoadOrder` | `SeqCst`, `Acquire` |
+| `store(value, order:)` | `StoreOrder` | `SeqCst`, `Release` |
+| `fetchAdd(delta, order:)`, `compareExchange(expected:, new:, order:)` | `UpdateOrder` | `SeqCst`, `Acquire`, `Release` |
+
+`AtomicInt.fetchAdd` wraps and returns the previous value. Both atomics have `compareExchange`: it returns
+`true` when the value matched `expected` and was replaced with `new`, otherwise `false` and leaves it unchanged.
+A retry loop reloads with `load()`. The VM and native code use the corresponding Rust orderings; the interpreter
+executes them sequentially consistently. On a failed compare-exchange the read ordering is `SeqCst`, `Acquire`
+or `Relaxed` for the requested `SeqCst`, `Acquire` or `Release`; `Relaxed` is not a source option (LR 12.7).
+
+```fortis
+// accept
+import fortis.host { Console }
+func main(console: Console) {
+  let count = AtomicInt.create(0)
+  let previous = count.fetchAdd(2, order: SeqCst)
+  let changed = count.compareExchange(expected: 2, new: 7, order: Acquire)
+  let missed = count.compareExchange(expected: 2, new: 9, order: Release)
+  let ready = AtomicBool.create(false)
+  ready.store(true, order: Release)
+  let seen = ready.load(order: Acquire)
+  let reset = ready.compareExchange(expected: true, new: false)
+  console.print("${previous}|${changed}|${missed}|${count.load()}|${seen}|${reset}")
+}
+```
+
+```output
+0|true|false|7|true|true
+```
+
+```fortis
+// reject: E-TYP-040
+func main() {
+  let ready = AtomicBool.create(false)
+  let order: StoreOrder = Release
+  discard ready.load(order: order) // reject: E-TYP-040
+}
+```
+
+```fortis
+// accept
+func main() {
+  let ready = AtomicBool.create(false)
+  let order: LoadOrder = Acquire
+  discard ready.load(order: order)
+}
+```

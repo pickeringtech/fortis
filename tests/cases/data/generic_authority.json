@@ -1,0 +1,162 @@
+[
+  {
+    "name": "direct_bound",
+    "input": {
+      "source": "func probe[T](value: T) where T implements Authority {}\n"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "connection_bound",
+    "input": {
+      "source": "import fortis.data { Connection }\nfunc probe[T](value: T) where T implements Connection {}\n"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "transitive_bound",
+    "input": {
+      "source": "interface Permit requires Authority {}\nfunc probe[T](value: T) where T implements Permit {}\n"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "unbounded",
+    "input": {
+      "source": "func probe[T](value: T) {}\n"
+    },
+    "expect": {
+      "authority": false
+    }
+  },
+  {
+    "name": "unrelated_bound",
+    "input": {
+      "source": "func probe[T](value: T) where T implements Equatable {}\n"
+    },
+    "expect": {
+      "authority": false
+    }
+  },
+  {
+    "name": "fake_authority",
+    "input": {
+      "source": "interface Authority {}\nfunc probe[T](value: T) where T implements Authority {}\n"
+    },
+    "expect": {
+      "authority": false
+    }
+  },
+  {
+    "name": "fake_connection",
+    "input": {
+      "source": "interface Connection {}\nfunc probe[T](value: T) where T implements Connection {}\n"
+    },
+    "expect": {
+      "authority": false
+    }
+  },
+  {
+    "name": "fake_transitive",
+    "input": {
+      "source": "interface Authority {}\ninterface Permit requires Authority {}\nfunc probe[T](value: T) where T implements Permit {}\n"
+    },
+    "expect": {
+      "authority": false
+    }
+  },
+  {
+    "name": "shared_bound",
+    "input": {
+      "source": "func probe[T](value: Shared[T]) where T implements Authority {}\n"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "receiver_connection",
+    "input": {
+      "source": "import fortis.data { Connection }\nclass Holder[C,D] {\nvalue: C\n}\nfunc probe[C,D](value: Holder[C,D]) where C implements Connection {}\n"
+    },
+    "expect": {
+      "authority": false,
+      "receiver": [
+        "C"
+      ]
+    }
+  },
+  {
+    "name": "receiver_several",
+    "input": {
+      "source": "import fortis.data { Connection }\nclass Holder[C,D] {\nfirst: C\nsecond: D\n}\nfunc probe[C,D](value: Holder[C,D]) where C implements Connection, D implements Authority {}\n"
+    },
+    "expect": {
+      "authority": false,
+      "receiver": [
+        "C",
+        "D"
+      ]
+    }
+  },
+  {
+    "name": "receiver_shared",
+    "input": {
+      "source": "import fortis.data { Connection }\nclass Holder[C,D] {\nvalue: Shared[C]\n}\nfunc probe[C,D](value: Holder[C,D]) where C implements Authority {}\n"
+    },
+    "expect": {
+      "authority": false,
+      "receiver": [
+        "C"
+      ]
+    }
+  },
+  {
+    "name": "receiver_nested_shared",
+    "input": {
+      "source": "import fortis.data { Connection }\nclass Holder[C,D] {\nvalue: Shared[Shared[C]]\n}\nfunc probe[C,D](value: Holder[C,D]) where C implements Authority {}\n"
+    },
+    "expect": {
+      "authority": false,
+      "receiver": []
+    }
+  },
+  {
+    "name": "receiver_aggregate",
+    "input": {
+      "source": "import fortis.data { Connection }\nclass Holder[C,D] {\nvalue: List[C]\n}\nfunc probe[C,D](value: Holder[C,D]) where C implements Authority {}\n"
+    },
+    "expect": {
+      "authority": false,
+      "receiver": []
+    }
+  },
+  {
+    "name": "receiver_mixed",
+    "input": {
+      "source": "import fortis.data { Connection }\nclass Holder[C,D] {\nvalue: C\nother: D\n}\nfunc probe[C,D](value: Holder[C,D]) where C implements Connection, D implements Equatable {}\n"
+    },
+    "expect": {
+      "authority": false,
+      "receiver": [
+        "C"
+      ]
+    }
+  },
+  {
+    "name": "receiver_unbounded",
+    "input": {
+      "source": "import fortis.data { Connection }\nclass Holder[C,D] {\nvalue: C\n}\nfunc probe[C,D](value: Holder[C,D]) where D implements Authority {}\n"
+    },
+    "expect": {
+      "authority": false,
+      "receiver": []
+    }
+  }
+]

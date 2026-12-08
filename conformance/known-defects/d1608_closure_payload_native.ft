@@ -1,0 +1,23 @@
+// execute: 7
+// requires: runtime
+// covers: LANG-08-02
+// D-1608: a closure held in an enum's payload. Native code refuses it with E-INT-001 naming pick and Slot's payload:
+// Rust has no type for the closure there without boxing it, which the checkers do not charge as an allocation. A
+// declaration alone builds (conformance/programs/exec_enum_closure_payload_declared.ft). Workaround: hold the closure
+// in a class field of its own (D-988).
+import fortis.host { Console }
+enum Slot {
+  Full(f: fn once() Int)
+  Empty
+}
+func pick(full: Bool) Slot {
+  if full { return Full(f: fn once() Int => 7) }
+  return Empty
+}
+func main(console: Console) {
+  let n = match pick(true) {
+    Full(f: f) => move f()
+    Empty => 0
+  }
+  console.print("${n}")
+}

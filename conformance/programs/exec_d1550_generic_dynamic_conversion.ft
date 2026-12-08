@@ -1,0 +1,29 @@
+// execute: 4|5|6
+// requires: runtime
+// covers: LANG-09-07, LANG-06-11
+// D-1550: a class value passed for a generic callee's `dynamic Box[T]` parameter is converted to the interface at
+// the type arguments its class implements it at (`Both implements Box[Int]`), directly and into an optional, on
+// every backend.
+import fortis.host { Console }
+
+interface Box[T] {
+  func code(self) Int
+}
+
+class Both implements Box[Int] {
+  func code(self) Int => 4
+}
+
+class Other[T] implements Box[T] {
+  func code(self) Int => 5
+}
+
+func apply[T](callback: fn(T) Int, value: dynamic Box[T]) Int => value.code()
+
+func maybe[T](callback: fn(T) Int, value: dynamic Box[T]?) Int => value?.code() ?? 0
+
+func main(console: Console) {
+  console.print("${apply(fn(item) => item, Both())}")
+  console.print("${maybe(fn(item) => 1, Other[Int]())}")
+  console.print("${Int.wrappingAdd(maybe(fn(item) => item, Both()), 2)}")
+}

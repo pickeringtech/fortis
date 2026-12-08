@@ -1,0 +1,24 @@
+// execute: 90s 1h true true|true|true|true|11.25 true|true
+// requires: runtime
+// covers: LANG-06-04
+// LR 15: standard modules; D-58.8 for Decimal construction.
+import fortis.host { Console, Clock, Random, Environment, Path }
+import fortis.money { Money, Currency }
+
+try func main(console: Console, clock: Clock, random: Random, environment: Environment) {
+  let d = Duration.add(Duration.seconds(90), Duration.milliseconds(0)) or fail
+  let h = Duration.hours(1)
+  console.print("${d} ${h} ${d < h} ${Duration.minutes(2) == Duration.seconds(120)}")
+  let t = Timestamp.add(Timestamp.epoch(), Duration.days(1)) or fail
+  console.print("${Timestamp.after(t, Timestamp.epoch())}")
+  let frozen = clock.frozen(t)
+  console.print("${Timestamp.before(Timestamp.epoch(), frozen.now())}")
+  let r = random.seeded(7)
+  let n = r.below(10)
+  console.print("${n >= 0}")
+  let m = Money.add(Money.of(GBP, 1.50d), Money.of(GBP, 2.25d)) or fail
+  let tripled = Money.multiply(m, 3) or fail
+  console.print("${tripled.amount} ${Money.greaterThan(tripled, m)}")
+  let p = Path.parse("a/b.txt") or fail
+  console.print("${environment.get("FORTIS_NOT_SET") == null}")
+}

@@ -1,0 +1,39 @@
+// accept
+// requires: runtime
+// execute: [9, 1]|[9, 1, 0, 0]|4
+// covers: LANG-06-02, LANG-06-06
+// D-2014: one index may be below several collections at once: `i < small.count() && i < big.count()` proves it below
+// both, in either order, and a later test never replaces one still in force (LR 6.3).
+import fortis.host { Console }
+
+func both(small: editable Array[Int, 2], big: editable Array[Int, 4], i: Int) {
+  if 0 <= i && i < small.count() && i < big.count() {
+    small.set(i, 9)
+    big.set(i, 9)
+  }
+}
+
+func reversed(small: editable Array[Int, 2], big: editable Array[Int, 4], i: Int) {
+  if 0 <= i && i < big.count() && i < small.count() {
+    small.set(i, 1)
+    big.set(i, 1)
+  }
+}
+
+func sum(a: List[Int], b: List[Int], i: Int) Int {
+  if 0 <= i && i < a.count() && i < b.count() {
+    return Int.wrappingAdd(a[i], b[i])
+  }
+  return 0
+}
+
+func main(console: Console) {
+  let mut small: Array[Int, 2] = Array.filled(0)
+  let mut big: Array[Int, 4] = Array.filled(0)
+  both(editable small, editable big, 0)
+  reversed(editable small, editable big, 1)
+  both(editable small, editable big, 3)
+  console.print("${small}")
+  console.print("${big}")
+  console.print("${sum(List.of(1, 2), List.of(1, 2, 3), 1)}")
+}

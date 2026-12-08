@@ -1,0 +1,576 @@
+[
+ {
+  "name": "bare_parameter",
+  "input": {
+   "source": "func size(xs: List) Int => xs.count()\nfunc main() { discard size(List.of(1)) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@1:15"
+   ],
+   "message": "write `List[T]`"
+  }
+ },
+ {
+  "name": "bare_binding",
+  "input": {
+   "source": "func main() {\n  let ys: Map = Map[String, Int].default()\n  discard ys.count()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@2:11"
+   ],
+   "message": "write `Map[K, V]`"
+  }
+ },
+ {
+  "name": "bare_type_argument",
+  "input": {
+   "source": "func main() {\n  let inner: List[String] = List.of(\"abc\")\n  let xs: List[List] = List.of(move inner)\n  discard xs.count()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@3:16"
+   ]
+  }
+ },
+ {
+  "name": "bare_map_value_argument",
+  "input": {
+   "source": "func count(m: Map[String, List]) Int => m.count()\nfunc main() { discard count(Map[String, List[Int]].default()) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@1:27"
+   ]
+  }
+ },
+ {
+  "name": "partial_annotation",
+  "input": {
+   "source": "func count(m: Map[String]) Int => m.count()\nfunc main() { discard count(Map[String, Int].default()) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "message": "`Map[String]` leaves type arguments of Map unwritten"
+  }
+ },
+ {
+  "name": "bare_field",
+  "input": {
+   "source": "class Holder {\n  export xs: Set\n}\nfunc main() { discard Holder(xs: Set[Int].default()) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@2:14"
+   ]
+  }
+ },
+ {
+  "name": "bare_result",
+  "input": {
+   "source": "func make() Set => Set[Int].default()\nfunc main() { discard make() }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@1:13"
+   ]
+  }
+ },
+ {
+  "name": "bare_in_function_type",
+  "input": {
+   "source": "func size(xs: List[Int]) Int => xs.count()\nfunc main() {\n  let f: fn(List) Int = size\n  discard f(List.of(1))\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040",
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@3:13",
+    "E-TYP-040@3:25"
+   ]
+  }
+ },
+ {
+  "name": "bare_optional_and_tuple",
+  "input": {
+   "source": "func main() {\n  let a: List? = null\n  let b: (List, Int) = (List[Int].default(), 1)\n  discard a\n  discard b\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@2:10",
+    "E-TYP-160@3:11"
+   ]
+  }
+ },
+ {
+  "name": "bare_user_generic_declared_later",
+  "input": {
+   "source": "func size(b: Box) Int => 1\nclass Box[T] {\n  export n: T\n}\nfunc main() { discard size(Box(n: 1)) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@1:14"
+   ],
+   "message": "write `Box[T]`"
+  }
+ },
+ {
+  "name": "bare_alias",
+  "input": {
+   "source": "type Rows = List\nfunc main() { discard Rows(List.of(1)) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@1:13"
+   ]
+  }
+ },
+ {
+  "name": "decoder_nested_unwritten",
+  "input": {
+   "source": "import fortis.host { Console }\ntry func main(console: Console) {\n  let xs: List[List[Int]] = List[List].fromText(\"[[1,9]]\") or fail\n  console.print(\"${xs.count()}\")\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@3:34"
+   ]
+  }
+ },
+ {
+  "name": "decoder_nested_map_unwritten",
+  "input": {
+   "source": "import fortis.host { Console }\ntry func main(console: Console) {\n  let m: Map[String, List[Int]] = Map[String, List].fromText(\"[]\") or fail\n  console.print(\"${m.count()}\")\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@3:47"
+   ]
+  }
+ },
+ {
+  "name": "receiver_argument_unwritten",
+  "input": {
+   "source": "func main() {\n  let m: Map[String, List[Int]] = Map[String, List].default()\n  discard m.count()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-160"
+   ],
+   "records": [
+    "E-TYP-160@2:47"
+   ]
+  }
+ },
+ {
+  "name": "receiver_left_to_inference",
+  "input": {
+   "source": "func main() {\n  let xs: List[Int] = List.of(1, 2)\n  let m: Map[String, Int] = Map.default()\n  discard xs.count()\n  discard m.count()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "receiver_partly_written",
+  "input": {
+   "source": "func main() {\n  let a: Array[Int<0..9>, 3] = Array[Int<0..9>].filled(1)\n  discard a.count()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "written_whole_accepted",
+  "input": {
+   "source": "func total(xs: List[List[Int]]) Int => xs.count()\nfunc first[T](xs: List[T]) Int => xs.count()\nfunc main() {\n  let a: Array[Int, 3] = Array[Int, 3].filled(0)\n  discard total(List[List[Int]].default())\n  discard first(List.of(1))\n  discard a.count()\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "extra_arguments",
+  "input": {
+   "source": "func first(xs: List[String, Int]) Int => xs.count()\nfunc main() { discard first(List.of(\"a\")) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "records": [
+    "E-TYP-040@1:16"
+   ],
+   "message": "`List[String, Int]` gives List 2 type arguments; it takes 1"
+  }
+ },
+ {
+  "name": "arguments_on_a_plain_type",
+  "input": {
+   "source": "func main() {\n  let n: Int[String] = 5\n  discard n\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "records": [
+    "E-TYP-040@2:10"
+   ],
+   "message": "it takes none"
+  }
+ },
+ {
+  "name": "extra_arguments_on_a_receiver",
+  "input": {
+   "source": "func main() { discard List[Int, Int].of(1) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "gives List 2 type arguments"
+  }
+ },
+ {
+  "name": "fn_result_in_type_argument",
+  "input": {
+   "source": "import fortis.host { Console }\nclass Box[T] {\n  export n: T\n}\nfunc wide() Box[Int<0..10>] { return Box(n: 9) }\nfunc main(console: Console) {\n  let f: fn() Box[Int<0..5>] = wide\n  let b: Box[Int<0..5>] = f()\n  console.print(\"${b.n}\")\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "result Int<0..10> is not within Int<0..5>"
+  }
+ },
+ {
+  "name": "fn_result_list_argument",
+  "input": {
+   "source": "func wides() List[Int<0..10>] { return List.of(9) }\nfunc main() {\n  let f: fn() List[Int<0..5>] = wides\n  discard f().count()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "result Int<0..10> is not within Int<0..5>"
+  }
+ },
+ {
+  "name": "fn_result_nested_optional_argument",
+  "input": {
+   "source": "class Box[T] {\n  export n: T\n}\nfunc wide() Map[String, Box[Int<0..10>?]] { return Map[String, Box[Int<0..10>?]].default() }\nfunc main() {\n  let f: fn() Map[String, Box[Int<0..5>?]] = wide\n  discard f().count()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "is not within Int<0..5>"
+  }
+ },
+ {
+  "name": "fn_result_tuple_argument",
+  "input": {
+   "source": "func wide() List[(Int<0..10>, String)] { return List.of((9, \"a\")) }\nfunc main() {\n  let f: fn() List[(Int<0..5>, String)] = wide\n  discard f().count()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "is not within Int<0..5>"
+  }
+ },
+ {
+  "name": "fn_result_argument_position",
+  "input": {
+   "source": "class Box[T] {\n  export n: T\n}\nfunc wide() Box[Int<0..10>] { return Box(n: 9) }\nfunc use(f: fn() Box[Int<0..5>]) Int => f().n\nfunc main() { discard use(wide) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "argument `f`"
+  }
+ },
+ {
+  "name": "fn_result_try",
+  "input": {
+   "source": "class Box[T] {\n  export n: T\n}\ntry func wide() Box[Int<0..10>] { return Box(n: 9) }\ntry func main() {\n  let f: try fn() Box[Int<0..5>] = wide\n  let b = f() or fail\n  discard b\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "is not within Int<0..5>"
+  }
+ },
+ {
+  "name": "fn_type_as_type_argument",
+  "input": {
+   "source": "class Box[T] {\n  export n: T\n}\nfunc wide() Int<0..10> => 9\nfunc main() {\n  let b: Box[fn() Int<0..5>] = Box(n: wide)\n  discard b\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OWN-001",
+    "E-TYP-040"
+   ],
+   "message": "is not within Int<0..5>"
+  }
+ },
+ {
+  "name": "fn_result_narrower_argument_invariant",
+  "input": {
+   "source": "class Box[T] {\n  export n: T\n}\nfunc small() Box[Int<0..3>] { return Box(n: 1) }\nfunc main() {\n  let f: fn() Box[Int<0..5>] = small\n  discard f()\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-040"
+   ],
+   "message": "invariant"
+  }
+ },
+ {
+  "name": "fn_result_same_argument_accepted",
+  "input": {
+   "source": "class Box[T] {\n  export n: T\n}\nfunc same() Box[Int<0..5>] { return Box(n: 3) }\nfunc main() {\n  let f: fn() Box[Int<0..5>] = same\n  discard f().n\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "forwarded_interval_wider",
+  "input": {
+   "source": "import fortis.host { Console }\naspect lim(n: Int<0..5>) {\n  needs console: Console\n  before {\n    console.print(\"n=${n}\")\n  }\n}\naspect wide(m: Int<0..100>) = lim(n: m)\n@wide(m: 50)\nfunc work(console: Console) { console.print(\"body\") }\nfunc main(console: Console) { work(console) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ],
+   "records": [
+    "E-REF-001@8:38"
+   ],
+   "message": "aspect argument `n` has interval [0, 100]"
+  }
+ },
+ {
+  "name": "forwarded_string_for_int",
+  "input": {
+   "source": "import fortis.host { Console }\naspect lim(n: Int<0..5>) {\n  needs console: Console\n  before {\n    console.print(\"n=${n}\")\n  }\n}\naspect wide(m: String) = lim(n: m)\n@wide(m: \"fifty\")\nfunc work(console: Console) { console.print(\"body\") }\nfunc main(console: Console) { work(console) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "records": [
+    "E-TYP-150@8:33"
+   ],
+   "message": "aspect argument `n` has type String"
+  }
+ },
+ {
+  "name": "forwarded_optional_for_value",
+  "input": {
+   "source": "import fortis.host { Console }\naspect lim(n: Int) {\n  needs console: Console\n  before {\n    console.print(\"n=${n}\")\n  }\n}\naspect opt(m: Int?) = lim(n: m)\n@opt(m: 3)\nfunc work(console: Console) { console.print(\"body\") }\nfunc main(console: Console) { work(console) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "message": "Int? is not Int"
+  }
+ },
+ {
+  "name": "forwarded_through_a_chain",
+  "input": {
+   "source": "import fortis.host { Console }\naspect lim(n: Int<0..5>) {\n  needs console: Console\n  before {\n    console.print(\"n=${n}\")\n  }\n}\naspect mid(k: Int<0..50>) = lim(n: k)\naspect top(m: Int<0..5>) = mid(k: m)\n@top(m: 3)\nfunc work(console: Console) { console.print(\"body\") }\nfunc main(console: Console) { work(console) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ],
+   "records": [
+    "E-REF-001@8:36"
+   ]
+  }
+ },
+ {
+  "name": "forwarded_count_wider",
+  "input": {
+   "source": "import fortis.host { Console }\naspect tag(label: String<scalars: 1..3>) {\n  needs console: Console\n  before {\n    console.print(label)\n  }\n}\naspect longer(text: String<scalars: 1..10>) = tag(label: text)\n@longer(text: \"abc\")\nfunc work(console: Console) { console.print(\"body\") }\nfunc main(console: Console) { work(console) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ],
+   "message": "aspect argument `label`"
+  }
+ },
+ {
+  "name": "application_value_for_specialisation_parameter",
+  "input": {
+   "source": "import fortis.host { Console }\naspect lim(n: Int) {\n  needs console: Console\n  before {\n    console.print(\"n=${Int.wrappingAdd(n, 1)}\")\n  }\n}\naspect wide(m: Int) = lim(n: m)\n@wide(m: \"fifty\")\nfunc work(console: Console) { console.print(\"body\") }\nfunc main(console: Console) { work(console) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "records": [
+    "E-TYP-150@9:10"
+   ],
+   "message": "aspect argument `m` has type a string literal"
+  }
+ },
+ {
+  "name": "application_interval_for_specialisation_parameter",
+  "input": {
+   "source": "import fortis.host { Console }\naspect lim(n: Int<0..500>) {\n  needs console: Console\n  before {\n    console.print(\"n=${n}\")\n  }\n}\naspect wide(m: Int<0..100>) = lim(n: m)\n@wide(m: 400)\nfunc work(console: Console) { console.print(\"body\") }\nfunc main(console: Console) { work(console) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-REF-001"
+   ],
+   "records": [
+    "E-REF-001@9:10"
+   ]
+  }
+ },
+ {
+  "name": "forwarded_callback_wider",
+  "input": {
+   "source": "import fortis.host { Console }\naspect call(f: fn() Int<0..5>) {\n  needs console: Console\n  before {\n    console.print(\"f=${f()}\")\n  }\n}\nfunc nine() Int<0..10> => 9\naspect via(g: fn() Int<0..10>) = call(f: g)\n@via(g: nine)\nfunc work(console: Console) { console.print(\"body\") }\nfunc main(console: Console) { work(console) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ],
+   "message": "callback `f`"
+  }
+ },
+ {
+  "name": "forwarded_within_accepted",
+  "input": {
+   "source": "import fortis.host { Console }\naspect lim(n: Int<0..100>) {\n  needs console: Console\n  before {\n    console.print(\"n=${n}\")\n  }\n}\naspect narrow(m: Int<0..5>) = lim(n: m)\n@narrow(m: 3)\nfunc work(console: Console) { console.print(\"body\") }\nfunc main(console: Console) { work(console) }\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "forwarded_rest_accepted",
+  "input": {
+   "source": "import fortis.host { Console }\naspect lim(n: Int<0..5>) {\n  needs console: Console\n  before {\n    console.print(\"n=${n}\")\n  }\n}\naspect again(...rest) = lim(...rest)\n@again(n: 3)\nfunc work(console: Console) { console.print(\"body\") }\nfunc main(console: Console) { work(console) }\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "unapplied_specialisation_not_judged",
+  "input": {
+   "source": "import fortis.host { Console }\naspect lim(n: Int<0..5>) {\n  needs console: Console\n  before {\n    console.print(\"n=${n}\")\n  }\n}\naspect wide(m: Int<0..100>) = lim(n: m)\nfunc main(console: Console) { console.print(\"x\") }\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "if_without_give_loans",
+  "input": {
+   "source": "func pick(c: Bool, a: String, b: String) Int {\n  let v = if c { a } else { b }\n  return v.scalarCount()\n}\nfunc main() { discard pick(true, \"x\", \"yy\") }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-110",
+    "E-TYP-140"
+   ],
+   "records": [
+    "E-TYP-140@2:18",
+    "E-TYP-110@2:16",
+    "E-TYP-140@2:29"
+   ],
+   "replacements": [
+    "discard ",
+    "discard "
+   ]
+  }
+ },
+ {
+  "name": "if_without_give_values",
+  "input": {
+   "source": "func pick(c: Bool) Int {\n  let v = if c { 1 } else { 2 }\n  return v\n}\nfunc main() { discard pick(true) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-110",
+    "E-TYP-140"
+   ],
+   "records": [
+    "E-TYP-140@2:18",
+    "E-TYP-110@2:16",
+    "E-TYP-140@2:29"
+   ],
+   "replacements": [
+    "discard ",
+    "discard "
+   ]
+  }
+ },
+ {
+  "name": "if_without_give_same_type_values",
+  "input": {
+   "source": "func pick(c: Bool, a: Int, b: Int) Int {\n  let v = if c { a } else { b }\n  return v\n}\nfunc main() { discard pick(true, 1, 2) }\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-110",
+    "E-TYP-140"
+   ],
+   "records": [
+    "E-TYP-140@2:18",
+    "E-TYP-110@2:16",
+    "E-TYP-140@2:29"
+   ],
+   "replacements": [
+    "discard ",
+    "discard "
+   ]
+  }
+ }
+]

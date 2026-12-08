@@ -1,0 +1,8 @@
+// accept
+// Model formatting preserves the declarations accepted by its validator (X-973).
+export model Item {
+ table:"items" // the table
+      key id:Int
+ stock:Int=0
+ export pure func inStock(self) Bool=>self.stock>0
+}

@@ -1,0 +1,28 @@
+// execute: ok 1
+// reports-last: buffer-overflow:bound=1000,dropped=202
+// requires: runtime
+// covers: LANG-12-05, LANG-13-03, LANG-13-04
+// D-2090, D-2091 (PROG-NFR-13; 12.5): blocking work writes 1,200 events, passing checkpoints among them, then a log
+// whose fields hold `kind: "defect"`. Natively every one of them reaches the run's reporter on the scheduler's
+// thread, where the bound reads the record's own kind: the log is dropped and counted like the late events.
+import fortis.host { Console }
+observation Sample {
+  value: Int                         required: all
+}
+func many() Int {
+  for i in 1..1200 {
+    record Sample(value: i)
+    if i % 100 == 0 {
+      checkpoint()
+    }
+  }
+  log.info("late", kind: "defect")
+  return 1
+}
+async func main(console: Console) {
+  scope tasks {
+    let a = tasks.launchBlocking(fn once() Int => many())
+    let x = await a
+    console.print("ok ${x}")
+  }
+}

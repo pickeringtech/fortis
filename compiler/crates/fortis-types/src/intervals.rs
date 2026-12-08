@@ -1,6 +1,6 @@
 //! The interval domain of Language Reference 6.3 (DEL-13): a port of checker/intervals.py.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::types::{int_bounds, Int, Type};
 
@@ -96,6 +96,17 @@ pub fn arith(op: &str, a: Interval, b: Interval, width: Int) -> Option<Interval>
 }
 
 /// The interval of a place p after `p op c` holds.
+/// The key of the fact `place < N` that a test against an `Array[T, N]`'s count gives (D-1891). It sits under the
+/// place, so a write of the place discards it, and no loan or write of the array does, since an array's count is N.
+pub fn shown_place(place: &str) -> String {
+    // a place as the reader writes it: an index step `xs.[0]` is `xs[0]` (D-1897)
+    place.replace(".[", "[")
+}
+
+pub fn below_key(place: &str) -> String {
+    format!("{place}.#below")
+}
+
 pub fn narrow(op: &str, p: Interval, c: Interval) -> Option<Interval> {
     match op {
         "<" => meet(p, (p.0, c.1 - 1)),
@@ -145,7 +156,9 @@ pub fn flip_op(op: &str) -> &'static str {
 pub struct Facts {
     pub ints: BTreeMap<String, Interval>,
     pub present: BTreeMap<String, usize>,
-    pub below: BTreeMap<String, String>,
+    /// index place -> every collection place whose length bounds it: a later test against another collection adds to
+    /// the set and never replaces a test still in force (D-2014)
+    pub below: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// The place `a` is `b`, a prefix of it, or a field of it: a write to one may change the other.
@@ -173,16 +186,35 @@ impl Facts {
             }
         }
         let present = self.present.iter().filter_map(|(k, v)| other.present.get(k).map(|w| (k.clone(), (*v).min(*w)))).collect();
-        let below = self.below.iter().filter(|(k, v)| other.below.get(*k) == Some(*v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let below = self.below.iter().filter_map(|(k, v)| {
+            let both: BTreeSet<String> = v.intersection(other.below.get(k)?).cloned().collect();
+            (!both.is_empty()).then(|| (k.clone(), both))
+        }).collect();
         Facts { ints, present, below }
     }
 
-    /// Every fact about the place, a prefix of it, or a field of it is discarded (6.3).
+    /// `index < coll.count()` holds, beside every such fact already in force (D-2014).
+    pub fn add_below(&mut self, index: &str, coll: &str) {
+        self.below.entry(index.to_string()).or_default().insert(coll.to_string());
+    }
+
+    /// Whether `index < coll.count()` is in force.
+    pub fn is_below(&self, index: &str, coll: &str) -> bool {
+        self.below.get(index).is_some_and(|v| v.contains(coll))
+    }
+
+    /// Every fact about the place, a prefix of it, or a field of it is discarded (6.3). A collection's length fact
+    /// (`i < xs.count()`) is discarded when the collection itself, or a place holding it, is written or loaned, but not
+    /// when one of its elements is (`xs[0] = v`, `xs.[0]`): an element write never changes the count (D-1892).
     pub fn invalidate(&mut self, place: &str) {
         let hit = |k: &str| k == place || k.starts_with(&format!("{place}.")) || place.starts_with(&format!("{k}."));
+        let holds = |v: &str| v == place || v.starts_with(&format!("{place}."));
         self.ints.retain(|k, _| !hit(k));
         self.present.retain(|k, _| !hit(k));
-        self.below.retain(|k, v| !hit(k) && !hit(v));
+        self.below.retain(|k, v| {
+            v.retain(|c| !holds(c));
+            !hit(k) && !v.is_empty()
+        });
     }
 
     /// Facts about `names` (each place, a prefix of it, or a field of it), removed from `self`.
@@ -200,7 +232,7 @@ impl Facts {
                 saved.present.insert(k, v);
             }
         }
-        for k in self.below.iter().filter(|(k, v)| hit(k) || hit(v)).map(|(k, _)| k.clone()).collect::<Vec<_>>() {
+        for k in self.below.iter().filter(|(k, v)| hit(k) || v.iter().any(|c| hit(c))).map(|(k, _)| k.clone()).collect::<Vec<_>>() {
             if let Some(v) = self.below.remove(&k) {
                 saved.below.insert(k, v);
             }

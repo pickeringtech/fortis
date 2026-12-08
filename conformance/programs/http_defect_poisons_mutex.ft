@@ -1,0 +1,37 @@
+// accept
+// covers: PLAT-04-01, LANG-10-06
+// v0.3 (X-952, D-1124; LR 12.7, 10.8): a handler that stops on a defect while it holds a lock never drops its
+// guard, so on the interpreter and the VM, where the host goes on serving (D-1039), the mutex is poisoned: the next
+// request's lock fails `concurrency.poisoned`, answered 500, instead of `mutex.deadlock`, which says the task
+// already holds it. Natively the defect aborts the process (LR 10.8's native column). tests/cases/http/serve.json
+// serves it on the interpreter and the VM.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Box {
+  cell: Mutex[Int]
+
+  @get("/value")
+  export PublicApi try func value(self) Int {
+    let g = self.cell.lockBlocking() or fail
+    return g.get()
+  }
+
+  @get("/snap")
+  export PublicApi try func snap(self) Int {
+    let g = self.cell.lockBlocking() or fail
+    g.set(1)
+    injectDefect("contract_violation")
+  }
+}
+
+application Wedge {
+  state: Box
+  routes: [Box.value, Box.snap, operations]
+}
+
+func fresh() Box => Box(cell: Mutex.create(0))
+
+try func main(network: Network) {
+  Wedge.run(network, state: fresh()) or fail
+}

@@ -77,7 +77,7 @@ def run(args, fault, out):
     cmd = [sys.executable, os.path.join(HERE, "reload_check.py"), "--json", out, "--fortisc", args.fault_fortisc, "--seed", str(args.seed), "--soak", str(args.soak), "--work", work, "--fault-fortisc", args.fault_fortisc]
     if fault:
         cmd += ["--fault", fault]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, encoding="utf-8")
     tail = (p.stdout + p.stderr)[-800:]
     if p.returncode not in (0, 1):
         return None, f"the harness exited {p.returncode}: {tail}"
@@ -116,13 +116,13 @@ def main():
         records.append(rec)
         print(f"{rec['status']:<17} {name} ({fam}): {rec.get('by') or rec.get('detail', '')}", flush=True)
         # the records so far, so an interrupted run still shows what it found
-        with open(a.json + ".partial", "w", encoding="utf-8") as f:
+        with open(a.json + ".partial", "w", encoding="utf-8", newline="") as f:
             json.dump(records, f, indent=1, ensure_ascii=False)
     killed = sum(r["status"] == "killed" for r in records)
     failures = sum(r["status"] == "apparatus-failure" for r in records)
     out = {"schema": "fortis.reload-mutations/v1", "seed": a.seed, "soak": a.soak, "control": {"complete": bool(control and control["complete"]), "passed": control and control["passed"], "total": control and control["total"], "pass": control_ok},
            "faults": len(FAULTS), "killed": killed, "apparatus_failures": failures, "seconds": round(time.time() - t0, 1), "records": records}
-    with open(a.json, "w", encoding="utf-8") as f:
+    with open(a.json, "w", encoding="utf-8", newline="") as f:
         json.dump(out, f, indent=1, ensure_ascii=False)
         f.write("\n")
     print(f"reload mutations: {killed}/{len(FAULTS)} killed, {failures} apparatus failures, control {'pass' if control_ok else 'FAIL'}, {out['seconds']} s")
@@ -130,4 +130,7 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main())

@@ -64,7 +64,7 @@
   {
     "name": "list_bad",
     "input": {
-      "source": "func f() { let mut xs: List[Int<0..3>] = List.of(1)\n xs[0] = 9 }"
+      "source": "func f() { let mut xs: List[Int<0..3>] = List.of(1)\n if 0 < xs.count() {\n xs[0] = 9\n }\n}"
     },
     "expect": {
       "codes": [
@@ -75,7 +75,7 @@
   {
     "name": "list_optional_bad",
     "input": {
-      "source": "func f() { let mut xs: List[Int<0..3>?] = List.of(1)\n xs[0] = 9 }"
+      "source": "func f() { let mut xs: List[Int<0..3>?] = List.of(1)\n if 0 < xs.count() {\n xs[0] = 9\n }\n}"
     },
     "expect": {
       "codes": [
@@ -86,7 +86,7 @@
   {
     "name": "list_good",
     "input": {
-      "source": "func f() { let mut xs: List[Int<0..3>] = List.of(1)\n xs[0] = 2 }"
+      "source": "func f() { let mut xs: List[Int<0..3>] = List.of(1)\n if 0 < xs.count() {\n xs[0] = 2\n }\n}"
     },
     "expect": {
       "codes": []
@@ -95,7 +95,7 @@
   {
     "name": "list_optional_null",
     "input": {
-      "source": "func f() { let mut xs: List[Int<0..3>?] = List.of(1)\n xs[0] = null }"
+      "source": "func f() { let mut xs: List[Int<0..3>?] = List.of(1)\n if 0 < xs.count() {\n xs[0] = null\n }\n}"
     },
     "expect": {
       "codes": []
@@ -104,7 +104,7 @@
   {
     "name": "list_generic",
     "input": {
-      "source": "func f[T](xs: editable List[T], v: owned T) { xs[0] = move v }"
+      "source": "func f[T](xs: editable List[T], v: owned T) {\n if 0 < xs.count() {\n  xs[0] = move v\n }\n}"
     },
     "expect": {
       "codes": []

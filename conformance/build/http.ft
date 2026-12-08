@@ -1,0 +1,13 @@
+// A program that imports `fortis.http` (v0.3 R14; PROG-CMP-06 as X-930 reads it): its native build links the runtime
+// built with the vendored Tokio, hyper and rustls, the only build that may run their four build scripts (ring's C and
+// assembly; libc's, httparse's and rustls's configuration probes). `plain.ft`, which imports no `fortis.http`, links
+// none of them.
+import fortis.http.server
+
+func main(args: List[String]) {
+  let mut total = 0
+  for a in args {
+    total = Int.wrappingAdd(total, a.scalarCount())
+  }
+  discard total
+}

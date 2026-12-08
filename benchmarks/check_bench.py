@@ -51,7 +51,7 @@ def main(argv):
         times = []
         for _ in range(runs):
             t0 = time.perf_counter()
-            r = subprocess.run([FORTISC, "check"] + [os.path.join(d, f) for f in files], capture_output=True, text=True)
+            r = subprocess.run([FORTISC, "check"] + [os.path.join(d, f) for f in files], capture_output=True, text=True, encoding="utf-8")
             times.append(time.perf_counter() - t0)
             if r.returncode != 0 or r.stdout.strip() or r.stderr.strip():
                 print(f"{name}: the check did not accept the workload: {(r.stdout + r.stderr)[:300]}")
@@ -66,9 +66,12 @@ def main(argv):
               f"budget {budget:.0f} s {'met' if row['met'] else 'NOT met'}; {row['lines_per_s']} lines/s")
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build", "bench"), exist_ok=True)
-        json.dump({"rule": "PROG-NFR-04", "rows": rows}, open(os.path.join(ROOT, "build", "bench", "check-results.json"), "w"), indent=1)
+        json.dump({"rule": "PROG-NFR-04", "rows": rows}, open(os.path.join(ROOT, "build", "bench", "check-results.json"), "w", encoding="utf-8", newline=""), indent=1)
     return 0 if ok else 1
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "conformance", "tools"))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

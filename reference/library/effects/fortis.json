@@ -729,6 +729,33 @@
   },
   {
    "module": "fortis.prelude",
+   "owner": "OrderedMap",
+   "name": "keys",
+   "effects": [
+    "alloc"
+   ],
+   "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "OrderedMap",
+   "name": "set",
+   "effects": [
+    "alloc"
+   ],
+   "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "OrderedMap",
+   "name": "values",
+   "effects": [
+    "alloc"
+   ],
+   "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.prelude",
    "owner": "Outcome",
    "name": "collect",
    "effects": [
@@ -996,6 +1023,42 @@
     "alloc"
    ],
    "why": "grows or creates heap storage (C.3)"
+  },
+  {
+   "module": "fortis.text",
+   "owner": "Text",
+   "name": "upper",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns an owned string, which may be longer than the text (ß becomes SS) (LR 6.6; v0.8 R2 to R4)"
+  },
+  {
+   "module": "fortis.text",
+   "owner": "Text",
+   "name": "lower",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns an owned string, which may be longer than the text (LR 6.6; v0.8 R2 to R4)"
+  },
+  {
+   "module": "fortis.text",
+   "owner": "Text",
+   "name": "nfc",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns an owned string in Normalization Form C (LR 6.6; v0.8 R2 to R4)"
+  },
+  {
+   "module": "fortis.text",
+   "owner": "Text",
+   "name": "nfd",
+   "effects": [
+    "alloc"
+   ],
+   "why": "returns an owned string in Normalization Form D (LR 6.6; v0.8 R2 to R4)"
   },
   {
    "module": "fortis.prelude",
@@ -1452,8 +1515,30 @@
    "module": "fortis.host",
    "owner": "Console",
    "name": "printed",
-   "effects": ["alloc"],
+   "effects": [
+    "alloc"
+   ],
    "why": "A fresh snapshot of the recording test console (X-817)."
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "AtomicInt",
+   "name": "compareExchange",
+   "effects": [
+    "mutate",
+    "nondet"
+   ],
+   "why": "writes storage shared between tasks (11.1); returns whether the observed value matched (12.7; X-1130)"
+  },
+  {
+   "module": "fortis.prelude",
+   "owner": "AtomicBool",
+   "name": "compareExchange",
+   "effects": [
+    "mutate",
+    "nondet"
+   ],
+   "why": "writes storage shared between tasks (11.1); returns whether the observed value matched (12.7; X-1130)"
   }
  ]
 }

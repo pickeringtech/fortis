@@ -1,0 +1,5 @@
+// Signature module for `fortis.config` (Language Reference 15; Platform 10.1).
+import fortis.host { Environment, FileSystem }
+export class Config {
+  export trusted try func load[T](environment: Environment, files: FileSystem, args: ListView[String]) T
+}

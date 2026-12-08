@@ -27,6 +27,18 @@ thread_local! {
     static HOLES_AT: RefCell<HashMap<(usize, usize, String, usize, usize), Option<&'static Parsed>>> = RefCell::new(HashMap::new());
 }
 
+/// The type parameters a prelude operation's signature may drop a value of (10.7): instantiating one at a linear type
+/// for such a parameter is E-OBL-003 (X-621, X-1177, X-1181; D-1660). checker/typer.py's DROPPING_TYPE_PARAMS is the
+/// same table, and tests/cases/obligations/dropping_operations.json checks both.
+pub fn dropping_type_params(operation: &str) -> &'static [&'static str] {
+    match operation {
+        "Outcome.map" | "Outcome.collect" | "List.set" | "Array.set" | "Set.add" | "Set.remove" | "FixedList.push" | "FixedList.set" => &["T"],
+        "Map.set" | "OrderedMap.set" | "FixedMap.set" => &["K", "V"],
+        "Map.remove" | "OrderedMap.remove" | "FixedMap.remove" => &["K"],
+        _ => &[],
+    }
+}
+
 /// What `x as T` resolves to for a pair of known types (6.13, X-475): shared by the typer's judgement and the IR
 /// builder's lowering, so both name the same row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,7 +91,7 @@ pub fn hole_tree_at<'t>(tk: &'t Token, k: usize, src: &str) -> Option<&'t Parsed
     // leaked a tree for every hole of every check, so a long-running process grew without bound)
     if let (Some(slot), Some((s, _, _))) = (tk.holes.0.get(k), tk.interps.get(k)) {
         if s == src {
-            return slot.get_or_init(|| parse_hole(src, line, col).map(Box::new)).as_deref();
+            return slot.get_or_init(|| parse_hole(src, line, col, tk.html_generated).map(Box::new)).as_deref();
         }
     }
     // a token without slots (synthesised): the old cache, which keeps its trees for the process's life
@@ -90,16 +102,17 @@ pub fn hole_tree_at<'t>(tk: &'t Token, k: usize, src: &str) -> Option<&'t Parsed
         if let Some(p) = h.get(&key) {
             return *p;
         }
-        let p = parse_hole(src, line, col).map(|p| &*Box::leak(Box::new(p)));
+        let p = parse_hole(src, line, col, tk.html_generated).map(|p| &*Box::leak(Box::new(p)));
         h.insert(key, p);
         p
     })
 }
 
 /// A hole's parse, its tokens moved to the hole's place in the file.
-fn parse_hole(src: &str, line: usize, col: usize) -> Option<Parsed> {
+fn parse_hole(src: &str, line: usize, col: usize, generated: bool) -> Option<Parsed> {
     parse_from(src, "expr").ok().map(|mut p| {
         for t in &mut p.toks {
+            t.html_generated = generated;
             if t.line == 1 {
                 t.col += col - 1;
                 for x in &mut t.interps {
@@ -132,6 +145,25 @@ pub fn hole_sources(tk: &Token) -> Vec<String> {
     } else {
         tk.interps.iter().map(|(s, _, _)| s.clone()).collect()
     }
+}
+
+/// `toks`, each string token followed by the tokens of its `${…}` holes at their places in the file, a hole's own
+/// holes included: a hole is an expression evaluated where its string is (3.6), so a name written only in
+/// `"v ${helper()}"` is written, and after the tokens before its string (D-2052; the Python checker's
+/// `with_hole_tokens`).
+pub fn with_hole_tokens<'t>(toks: impl IntoIterator<Item = &'t Token>) -> Vec<&'t Token> {
+    let mut out = Vec::new();
+    for t in toks {
+        out.push(t);
+        if t.kind == Kind::Str && t.text.contains("${") {
+            for (k, src) in hole_sources(t).into_iter().enumerate() {
+                if let Some(p) = hole_tree_at(t, k, &src) {
+                    out.extend(with_hole_tokens(p.toks.iter()));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The source of each `${…}` hole of a string literal's text, in order (braces only; see `hole_sources`).
@@ -184,6 +216,48 @@ fn default_is_temporary(decl: N, pname: &str) -> bool {
 }
 
 /// The source of a node with canonical spacing (as the CFG renders statements).
+/// Tokens of one line as the source spells them, each gap the columns between two tokens, for a correction's
+/// replacement (the Python checker's `spelled`).
+pub(crate) fn spelled(toks: &[&Token]) -> String {
+    let mut s = String::new();
+    for (k, t) in toks.iter().enumerate() {
+        if k > 0 {
+            s.push_str(&" ".repeat(t.col.saturating_sub(crate::decls::tok_end(toks[k - 1]))));
+        }
+        s.push_str(&t.text);
+    }
+    s
+}
+
+/// What an operand is below its single-child wrappers, when `as` can follow it unparenthesised (5.6): a token, a
+/// postfix expression (a call, a field, an index) or a parenthesised expression; None for anything looser (the Python
+/// checker's `postfix_shape`).
+pub(crate) fn postfix_shape(mut c: C) -> Option<&'static str> {
+    loop {
+        let Some(n) = c.node() else { return Some("token") };
+        let kids = n.kids();
+        if kids.len() == 1 {
+            c = kids[0];
+            continue;
+        }
+        return match n.name() {
+            "postfixExpr" => Some("postfix"),
+            "primaryExpr" if kids.len() == 3 && kids[0].tok().is_some_and(|t| t.text == "(") => Some("parenthesised"),
+            _ => None,
+        };
+    }
+}
+
+/// A node's source as written, spliced from its tokens' columns (`spelled`), when it lies on one line; None when it
+/// spans lines. An edit's replacement is built from this, never from re-joined tokens, which rewrite the text inside a
+/// string literal (D-2013).
+pub fn spliced(c: C) -> Option<String> {
+    let toks: Vec<&Token> = c.tokens().into_iter().filter(|t| t.kind != Kind::Nl).collect();
+    let (first, last) = (toks.first()?, toks.last()?);
+    (first.line == last.line).then(|| spelled(&toks))
+}
+
+/// A node's source as its tokens spell it, for a message only: an edit splices (`spliced`).
 pub fn source_text(c: C) -> String {
     let toks = c.tokens();
     let mut s = toks.iter().filter(|t| t.kind != Kind::Nl).map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
@@ -373,11 +447,71 @@ impl<'a> Typer<'a> {
         t
     }
 
+    /// Retain an argument's loans in the future environment, whatever its shape (D-1591, D-1594, D-1840): a place
+    /// read unmarked is lent to the future, and the loans held by every binding the argument reads go with it, a
+    /// `move`d aggregate's included. A `copy` is owned and holds none (7.5).
+    fn retain_async_argument(&mut self, e: N<'a>, t: &Type) {
+        if !self.holds_loan(t) { return; }
+        let core = self.core_expr(e);
+        let path = self.path_of_expr(Some(e));
+        let marker = if core.name() == "markerExpr" { core.tokens().first().map(|t| t.text.clone()) } else { None };
+        if path.is_some() {
+            if !self.is_bearing(t) && marker.is_none() {
+                self.reserve(path.as_deref().unwrap(), "alias", ftok(e));
+            }
+        } else {
+            match t {
+                Type::Tuple(items) if core.name() == "tupleLit" => {
+                    for (value, item) in core.child_nodes("expr").into_iter().zip(items) {
+                        self.retain_async_argument(value, item);
+                    }
+                }
+                Type::Record(fields) if core.name() == "recordLit" => {
+                    for (value, (_, item)) in core.child_nodes("expr").into_iter().zip(fields) {
+                        self.retain_async_argument(value, item);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let names: BTreeSet<String> = e.tokens().iter().filter(|tk| tk.kind == Kind::Lower).map(|tk| tk.text.clone()).collect();
+        let line = e.tokens().first().map_or(0, |t| t.line);
+        let guards = self.guard_reads(Some(e));
+        // a moved value takes the parts it owns with it: only what it lends stays the owner's
+        self.retain_future_loans(&names, &guards, line, marker.as_deref() != Some("move"));
+    }
+
+    /// An async method's future holds the loans its receiver carries, whatever the receiver expression is: a place,
+    /// a tuple's element, a chain on a bound loan (`v.lent().show()`), a call's result (12.3, 12.5; D-1593, D-1595).
+    /// A `copy` receiver is owned and holds none; a `move`d one takes the parts it owns with it.
+    fn retain_receiver_loans(&mut self, rp: Option<&str>, span: Option<BTreeSet<String>>, tok: &Token) {
+        let rmk = self.receiver.as_ref().map(|r| r.1.clone());
+        if rmk.as_deref() == Some("copy") {
+            return;
+        }
+        let rpath = self.receiver.as_ref().map(|r| r.0.clone()).or_else(|| rp.map(String::from));
+        let names: BTreeSet<String> = match &rpath {
+            Some(p) => [root_of(p)].into_iter().collect(),
+            None => span.unwrap_or_default(),
+        };
+        let live: BTreeSet<String> = self.guards.iter().map(|g| g.0.clone()).collect();
+        let guards: BTreeSet<String> = match &rpath {
+            Some(p) if *p == root_of(p) && rmk.as_deref() != Some("move") => names.intersection(&live).cloned().collect(),
+            _ => BTreeSet::new(),
+        };
+        self.retain_future_loans(&names, &guards, tok.line, rmk.as_deref() != Some("move"));
+    }
+
     fn check_call_at(&mut self, sig: &Sig<'a>, al: Option<N<'a>>, env: &Env, m: &mut BTreeMap<String, Type>, where_: &str, tok: &Token, expected: Option<&Type>) -> Type {
+        let call_loans = self.carried.len();
         for value in m.values_mut() { *value = crate::future_effects::forget_local_cleanup(value); }
         let optional = std::mem::take(&mut self.optional_arguments);
         let (call_decl, call_label) = (self.call_decl.clone(), self.call_label.clone());
-        let args = Self::arg_nodes(al);
+        let entry_coll_path = self.coll_path.clone(); // the receiver's place, before an argument's chain resets it
+        let mut args = Self::arg_nodes(al);
+        if let Some(limit) = self.call_args_limit.take() {
+            args.truncate(limit); // a `Logger` call's message only (X-907)
+        }
         let has_lambda = args.iter().any(|a| self.is_lambda(Self::arg_expr(*a)));
         if let Some(expected) = expected {
             // the expected result fixes type arguments before the arguments are typed (6.10). A function binding
@@ -505,7 +639,7 @@ impl<'a> Typer<'a> {
                 p.2.clone()
             };
             self.arg_mode = Some(pmode.clone());
-            let want = self.subst(&p.1, m);
+            let want = self.expected_of(&p.1, m);
             let n0 = self.own.reservations.len();
             let saved_inferred_target = self.inferred_conversion_target;
             self.inferred_conversion_target = !Self::tparams_of(&p.1).is_empty();
@@ -533,6 +667,9 @@ impl<'a> Typer<'a> {
             self.arg_mode = None;
             if let Some(e) = e {
                 self.check_arg_marker(e, &p.0, &pmode, &t, ftok(e), env);
+                if sig.has_mod("async") {
+                    self.retain_async_argument(e, &t);
+                }
                 if sig.has_mod("async") && (pmode.is_empty() || pmode == "loan") && self.lends_temporary(e, &t) {
                     temps.push(ftok(e).clone());
                 }
@@ -559,7 +696,27 @@ impl<'a> Typer<'a> {
         let depth = self.call_depth;
         self.carried_temps.extend(temps.into_iter().map(|tk| (tk, depth)));
         let carries = Self::result_carries(sig);
+        // Another callback may supply the ambiguous type; type it before a callback that needs it.
+        deferred.sort_by_key(|(p, e)| {
+            let want = self.subst(&p.1, m);
+            if let (Type::Fn { params, .. }, Some(lp)) = (strip(&want), e.and_then(|n| n.find("lambda")).and_then(|n| n.child_node("lambdaParams"))) {
+                lp.find_all("lambdaParam").iter().enumerate().any(|(i, part)|
+                    part.find("paramType").is_none() && params.get(i).map_or(false, |pt|
+                        Self::tparams_of(pt).iter().any(|tp| !m.contains_key(tp) && m.contains_key(&format!("$ambiguous:{tp}")))))
+            } else { false }
+        });
         for (p, e) in deferred {
+            // Report the call's ambiguous contextual parameter, without invented lambda-body errors.
+            let want = self.subst(&p.1, m);
+            let blocked = if let (Type::Fn { params, .. }, Some(lp)) = (strip(&want), e.and_then(|n| n.find("lambda")).and_then(|n| n.child_node("lambdaParams"))) {
+                lp.find_all("lambdaParam").iter().enumerate().any(|(i, part)|
+                    part.find("paramType").is_none() && params.get(i).map_or(false, |pt|
+                        Self::tparams_of(pt).iter().any(|tp| !m.contains_key(tp) && m.contains_key(&format!("$ambiguous:{tp}")))))
+            } else { false };
+            if blocked {
+                arg_types.push((p, Type::Unknown("ambiguous inference".into()), e));
+                continue;
+            }
             let mut result_origins = vec![];
             Self::nested_origins(&sig.ret, true, &mut result_origins);
             if result_origins.iter().any(|(o, _)| o == &p.0) && p.2.trim_start_matches('.') != "owned" {
@@ -608,11 +765,28 @@ impl<'a> Typer<'a> {
         self.call_decl = call_decl.clone();
         self.call_label = call_label.clone();
         let mut callee = self.callee_summary(call_decl.as_ref(), sig, &call_label);
+        // A blocking launch executes this literal, so its authority permissions need not be erased.
+        if call_decl.as_ref().is_some_and(|d| d.module == "fortis.prelude" && d.name == "Scope") && sig.name == "launchBlocking" {
+            for (_, t, e) in &arg_types {
+                if let (Type::Fn { dynamic: false, identity, .. }, Some(lam)) = (strip(t), e.and_then(|e| e.find("lambda"))) {
+                    let expected = lam.direct_tokens().into_iter().find(|t| t.text == "fn").map(|t| format!("{}:{}:{}", self.module, t.line, t.col));
+                    if expected.as_ref() == Some(identity) {
+                        if let Some(body) = self.closure_info.get(&lam.id()).and_then(|c| c.eff.as_ref()) {
+                            let mut authority = body.clone();
+                            authority.imports(&self.future_operation(strip(t), "destroy"), None, &[]);
+                            callee.authorities = authority.authorities;
+                            callee.authority_exclusions = authority.authority_exclusions;
+                        }
+                    }
+                }
+            }
+        }
         if let Some(Type::TypeParam(tp)) = m.get("$effect_receiver") {
             let mut dependent = Summary { footprint: callee.footprint.clone(), terms: callee.terms.clone(), authorities: callee.authorities.clone(), authority_exclusions: callee.authority_exclusions.clone(), ..Summary::default() };
             for effect in ["fail", "suspend", "recovers"] {
                 if callee.has(effect) { dependent.add(effect, "proved", None); }
             }
+            dependent.cancels = callee.cancels;
             dependent.failures = callee.failures.clone();
             dependent.term(tp, &sig.name, &BTreeMap::new());
             callee = dependent;
@@ -624,7 +798,21 @@ impl<'a> Typer<'a> {
             .collect();
         let rp = recv.as_ref().map(|r| r.0.clone()).or_else(|| self.coll_path.clone());
         let mut future_mapping = m.clone();
-        for (p, t, _) in &arg_types { future::bind_parameters(&self.with_closure(&self.subst(&p.1, m), t), &p.0, &mut future_mapping); }
+        for (p, t, _) in &arg_types { future_mapping.insert(format!("$argument:{}", p.0), t.clone()); future::bind_parameters(&self.with_closure(&self.subst(&p.1, m), t), &p.0, &mut future_mapping); }
+        if call_decl.as_ref().is_some_and(|d| d.kind == "interface") {
+            if let Some(path) = &rp {
+                if env_lookup(env, path).is_some_and(|b| ["param", "editable", "owned"].contains(&b.kind.as_str())) {
+                    callee.cancels = false;
+                    callee.cancel_params = BTreeSet::from([format!("$method:{path}:{}", sig.name)]);
+                }
+            }
+        }
+        let (cancels, parameters) = self.cancellation(callee.cancels, &callee.cancel_params, &future_mapping, tok);
+        let guards = self.check_cancellation_guards(&callee.cancel_guards, &future_mapping, tok);
+        callee.cancels = cancels;
+        callee.cancel_params = parameters.clone();
+        self.eff.cancel_guards.extend(guards.iter().cloned()); // static requirements survive cold construction
+        callee.cancel_guards = guards;
         let mut deferred = None;
         self.call_sites.insert((tok.line, tok.col), sig.has_mod("async")); // what made a future that is dropped (D-987)
         if sig.has_mod("async") {
@@ -637,7 +825,7 @@ impl<'a> Typer<'a> {
                     self.charge_drop(&self.subst(&ty, m), tok);
                 }
             }
-            deferred = Some(Box::new(Deferred { poll, destroy: std::mem::replace(&mut self.eff, saved) }));
+            deferred = Some(Box::new(Deferred { pool_params: BTreeSet::new(), pool_safe: self.carried[call_loans..].is_empty() && arg_types.iter().all(|(_, t, _)| self.pool_value(strip(t))) && call_decl.as_ref().filter(|_| sig.receiver.is_some()).is_none_or(|d| self.pool_value(&self.subst(&named_of_decl(d, d.type_params.iter().map(|p| Type::TypeParam(p.clone())).collect()), m))), poll, destroy: std::mem::replace(&mut self.eff, saved) }));
             // the future owns what its call took `owned`: a linear one makes it a future that may not be dropped
             // unpolled (12.3; D-978)
             // a cold future handed on is itself droppable unpolled, so it does not stop this one being cold
@@ -650,20 +838,31 @@ impl<'a> Typer<'a> {
                 self.linear_futures.insert((tok.line, tok.col));
             }
         } else {
+            let prior_cancels = std::mem::replace(&mut self.eff.cancels, false);
             self.import_call(&callee, tok, rp.clone(), &arg_places, env, false);
             self.instantiate_terms(&callee, &future_mapping, tok, true);
+            let reached = self.eff.cancels;
+            self.eff.cancels |= prior_cancels;
+            if reached || !parameters.is_empty() { self.cancel_point(tok, &sig.name, env, reached, &parameters); }
         }
         let scope = call_decl.as_ref().is_some_and(|d| d.module == "fortis.prelude" && d.name == "Scope");
         let mut launched = if scope && sig.name == "launchBlocking" {
-            Some(Box::new(Deferred { poll: future::flat(&callee), destroy: Summary::default() }))
+            Some(Box::new(Deferred { pool_params: BTreeSet::new(), pool_safe: false, poll: future::flat(&callee), destroy: Summary::default() }))
         } else { None };
+        if scope && sig.name == "launchBlocking" {
+            self.check_blocking_work(&arg_types);
+        }
         if scope && matches!(sig.name.as_str(), "launch" | "launchParallel") {
             for (p, t, _) in &arg_types {
                 if p.0 == "work" && future::is_future(strip(t)) {
                     self.import_future(strip(t), tok, sig.name == "launchParallel");
                     let mut poll = self.future_operation(strip(t), "poll");
                     if sig.name == "launchParallel" { poll.remove("block"); }
-                    launched = Some(Box::new(Deferred { poll, destroy: self.future_operation(strip(t), "destroy") }));
+                    let pool_safe = t.deferred().is_some_and(|d| d.pool_safe && d.pool_params.is_empty());
+                    if sig.name == "launchParallel" && !pool_safe {
+                        self.asy_err("the future's environment is not proved Shareable without loans: loans never cross a pool launch (12.5)".into(), tok, &sig.name);
+                    }
+                    launched = Some(Box::new(Deferred { pool_params: BTreeSet::new(), pool_safe, poll, destroy: self.future_operation(strip(t), "destroy") }));
                 }
             }
         }
@@ -672,13 +871,25 @@ impl<'a> Typer<'a> {
             let at: Vec<(Type, N<'a>)> = arg_types.iter().filter_map(|(_, t, e)| e.map(|e| (t.clone(), e))).collect();
             self.check_shared_shape(&at, &what);
         }
+        if self.call_label == "method Array.filled" && call_decl.as_ref().map_or(false, |d| d.module == "fortis.prelude") {
+            // D-1007 (X-894): `filled` makes N copies of a value it only reads, so the element type is Copyable (6.11),
+            // which no linear type and no `dynamic I` is; a linear one is E-OBL-001 already
+            if let Some(elem) = m.get("T").filter(|t| known(t)).cloned() {
+                if !self.is_linear(&elem) && !self.dc.is_copyable(strip(&elem)) {
+                    let shown = diagnostic_types(&[&elem]).remove(0);
+                    self.typ("E-TYP-090", format!("Array.filled copies its value into every element, so the element type must be Copyable; {shown} is not (6.11)"), tok, "Copyable", &shown, "Array.filled", "LANG-06-10");
+                }
+            }
+        }
+        self.check_web_session_call(call_decl.as_ref(), where_, tok, m, &arg_types);
         for (p, t, e) in &arg_types {
             let want = self.subst(&p.1, m);
             let e = match e {
                 Some(e) => *e,
                 None => continue,
             };
-            if !has_free(&want) {
+            let moved = Self::moved_place_expr(e);
+            if self.judged_now(&p.1, m, &want) {
                 // a declared function against a lambda-pinned parameter is the same clash as two lambdas (8.4).
                 // `expect` would accept it: an empty identity is not a `closure_conflict`. One record, not both.
                 if declared_vs_lambda(t, &want) {
@@ -687,13 +898,24 @@ impl<'a> Typer<'a> {
                     let what = format!("argument `{}`", p.0);
                     self.typ("E-TYP-040", format!("{what} has type {shown}, expected {ws}: {CLOSURE_WHY}"), ftok(e), &ws, &shown, &what, "LANG-08-04");
                 } else {
-                    self.lending = p.2 != "payload" && !p.2.trim_start_matches('.').starts_with("owned"); // a loan (X-883)
+                    // a loan (X-883); a value moved into a read or `editable` parameter is not lent but given up, so it is a
+                    // temporary of the statement and every conversion check applies to it (7.6, DQ4; X-894)
+                    self.lending = p.2 != "payload" && !p.2.trim_start_matches('.').starts_with("owned") && !moved;
+                    self.lending_place = self.lending && self.path_of_expr(Some(e)).is_some();
                     self.expect(t, &want, ftok(e), &format!("argument `{}`", p.0));
                     self.lending = false;
+                    self.lending_place = false;
                 }
+            } else {
+                self.charge_boxing(t, &want, ftok(e)); // D-1102
+                let lent = p.2 != "payload" && !p.2.trim_start_matches('.').starts_with("owned") && !moved;
+                self.free_dynamic_checks(t, &want, ftok(e), &format!("argument `{}`", p.0), lent); // D-1135
             }
             let judged = if dynamic_positions(t, &want).is_empty() { t.clone() } else { converted(t, &want) };
-            if self.is_linear(t) && self.path_of_expr(Some(e)).is_none() && p.2 != "payload" && !p.2.trim_start_matches('.').starts_with("owned") && e.find("markerExpr").is_none() && assignable(&judged, &want).0 != Some(false) {
+            let reads = p.2 != "payload" && !p.2.trim_start_matches('.').starts_with("owned");
+            // the conversion has judged a moved value that becomes `dynamic`: a linear value never does (E-OBL-003)
+            let temporary = ((self.path_of_expr(Some(e)).is_none() && e.find("markerExpr").is_none()) || moved) && !(moved && !dynamic_positions(t, &want).is_empty());
+            if self.is_linear(t) && temporary && reads && assignable(&judged, &want).0 != Some(false) {
                 let ft = ftok(e);
                 self.obl_err(
                     "E-OBL-001",
@@ -724,11 +946,26 @@ impl<'a> Typer<'a> {
                 self.typ("E-TYP-090", format!("{where_} needs `{tp}` to implement {}; {} does not (6.10)", displays[0], displays[1]), tok, &displays[0], &displays[1], where_, "LANG-06-10");
             }
         }
-        // Prelude signatures with a dropping/short-circuit path cannot discharge a linear payload (10.7).
-        let limited = if call_decl.as_ref().map_or(false, |d| d.module == "fortis.prelude") {
-            match where_ { "Outcome.map" | "Outcome.collect" => Some("T"), _ => None }
-        } else { None };
-        if let Some(tp) = limited {
+        // `Array.set` replaces in place and cannot fail, so its index needs the proof `a[i] = v` needs (6.7; D-1891)
+        if where_ == "Array.set" && call_decl.as_ref().map_or(false, |d| d.module == "fortis.prelude") {
+            if let Some(n) = m.get("N").cloned() {
+                if let Some((_, it, e)) = arg_types.iter().find(|(p, _, _)| p.0 == "index").cloned() {
+                    let array = crate::types::NamedT { args: vec![m.get("T").cloned().unwrap_or_else(|| unknown("")), n], ..crate::types::nt("Array") };
+                    let saved = std::mem::replace(&mut self.coll_path, recv.as_ref().map(|r| r.0.clone()).or(entry_coll_path.clone()));
+                    let at = e.map(|e| ftok(e).clone()).unwrap_or_else(|| tok.clone());
+                    self.array_set_proof(&array, &it, e, &at);
+                    self.coll_path = saved;
+                }
+            }
+        }
+        // Prelude signatures with a dropping/short-circuit path cannot discharge a linear payload (10.7). Every
+        // collection operation that replaces or removes an element is here (X-1177, X-1181; D-1660): `set` drops the
+        // value it replaces and the key it does not keep, `remove` drops the stored key (or member), `add` drops a
+        // member already present, and a failed `push` or `set` drops what it was given.
+        let limited: &[&str] = if call_decl.as_ref().map_or(false, |d| d.module == "fortis.prelude") {
+            dropping_type_params(where_)
+        } else { &[] };
+        for &tp in limited {
             if let Some(a) = m.get(tp) {
                 if self.is_linear(a) {
                     self.obl_err("E-OBL-003", format!("{where_} cannot be instantiated with the linear type {} for `{tp}`: its signature may drop that value; use a consuming loop and handle every item (10.7)", a.show()), tok, &format!("{}:{}", tok.line, tok.col), tp, "LANG-10-02");
@@ -737,29 +974,19 @@ impl<'a> Typer<'a> {
         }
         // a callee holding one of its own type parameters by value (an `owned` argument that is the parameter or a
         // structure whose linearity depends on it) cannot be instantiated at a linear type unless it declares that
-        // parameter `T: linear` (6.12, 10.7; X-519); an owner's type parameters are judged on the owner's own
-        // declaration. A by-value result or callback result also holds the parameter, even inside Outcome (D-596).
-        for tp in &sig.type_params {
-            if sig.linear.contains(tp) {
-                continue;
-            }
-            let a = match m.get(tp) {
-                Some(a) => strip(a).clone(),
-                None => continue,
-            };
-            if !self.is_linear(&a) {
-                continue;
-            }
-            let holds = self.holds_by_value(&sig.ret, tp, true) || sig.params.iter().any(|p|
-                (p.2.trim_start_matches('.').starts_with("owned") && self.holds_by_value(&p.1, tp, false)) ||
-                matches!(strip(&p.1), Type::Fn { ret, .. } if self.holds_by_value(ret, tp, true)));
-            if holds {
-                self.obl_err("E-OBL-003", format!("{where_} cannot be instantiated with the linear type {} for `{tp}`: it holds `{tp}` by value and does not declare `{tp}: linear` (6.12)", a.show()), tok, &format!("{}:{}", tok.line, tok.col), tp, "LANG-10-02");
-            }
-        }
+        // parameter `T: linear` (6.12, 10.7; X-519); a generic owner's type parameters are judged as the callee's own,
+        // against the owner's `T: linear` (D-2010). A by-value result or callback result also holds the parameter, even
+        // inside Outcome (D-596), and so does an `editable` parameter that holds it by value, whose body may drop one (D-1890).
+        self.linear_holders(sig, m, where_, tok, call_decl.as_deref());
         for p in &params {
             if !bound.contains(&p.0) && !p.2.starts_with("...") && !Self::has_default(sig, &p.0) && !unknown_named {
                 self.typ("E-TYP-050", format!("{where_} needs argument `{}`", p.0), tok, &p.0, "absent", where_, "LANG-05-09");
+            }
+        }
+        for tp in &sig.type_params {
+            if !m.contains_key(tp) && m.contains_key(&format!("$ambiguous:{tp}")) {
+                self.typ("E-TYP-160", format!("type argument `{tp}` of {where_} is ambiguous between dynamic interface instantiations: annotate an argument or the receiving binding (6.10)"), tok, "one interface instantiation", "ambiguous interface instantiations", &tok.text, "LANG-06-11");
+                m.insert(tp.clone(), Type::Unknown("ambiguous inference".into()));
             }
         }
         let unknown_args = arg_types.iter().any(|(_, t, _)| !known(&strip(t)));
@@ -836,7 +1063,7 @@ impl<'a> Typer<'a> {
         let known_body = call_decl.as_ref().map_or(false, |d| d.module == self.module || self.dc.library().modules.contains_key(&d.module));
         if callee.returned.is_none() && sig.body.is_some() && !sig.has_mod("trusted") && known_body {
             result = future::map_values(result, "", &mut |mut n, _| {
-                if n.deferred().is_none() { n.set_deferred(Some(Box::new(Deferred { poll: Summary::default(), destroy: Summary::default() }))); }
+                if n.deferred().is_none() { n.set_deferred(Some(Box::new(Deferred { pool_params: BTreeSet::new(), pool_safe: false, poll: Summary::default(), destroy: Summary::default() }))); }
                 n
             });
         }
@@ -854,6 +1081,9 @@ impl<'a> Typer<'a> {
             }
         }
         self.check_stored_type(&result, tok, false);
+        if self.final_pass && self.architecture_enabled && !m.is_empty() {
+            if let Some(decl) = &call_decl { self.architecture_calls.push(crate::architecture::call_fact(self,decl,sig,m,tok)); }
+        }
         result
     }
 
@@ -979,6 +1209,392 @@ impl<'a> Typer<'a> {
         Some(t)
     }
 
+    /// `Type.name` in a constant expression of the module that declares `Type`: the associated constant stands for its
+    /// value, as a module constant does (4.2, 9.3; X-1317). None leaves the term to `type_primary`.
+    pub fn assoc_const_term(&mut self, node: N<'a>) -> Option<Type> {
+        let m = node.child_node("memberName")?;
+        let tr = node.child_node("typeRef")?;
+        if node.direct_tokens().iter().any(|t| t.text == "(") {
+            return None;
+        }
+        let rts = tr.direct_tokens();
+        let mut d = if tr.find("typeArgs").is_none() && tr.find("refinement").is_none() {
+            // an owner's unwritten type arguments are left to the read, as in a body (6.10, X-1319; X-1335)
+            let key = if rts[0].kind == Kind::Lower && rts.len() > 2 { format!("{}.{}", rts[0].text, rts[2].text) } else { rts[0].text.clone() };
+            self.dc.table.get(&key).cloned()
+        } else {
+            let t = self.dc.type_of_ref(tr);
+            self.decl_of(&t)
+        };
+        if rts[0].kind == Kind::Lower && rts.len() > 2 {
+            // `alias.Type`, as type_primary reads it
+            if let Some(dq) = self.dc.table.get(&format!("{}.{}", rts[0].text, rts[2].text)) {
+                d = Some(dq.clone());
+            }
+        }
+        let d = d?;
+        let mt = m.tokens()[0].text.clone();
+        if (d.kind != "class" && d.kind != "enum") || !d.constants.contains(&mt) || d.module != self.module {
+            return None;
+        }
+        self.assoc_const_value_type(&d, &mt)
+    }
+
+    /// The `constDecl` of the associated constant `m` of the class or enum `d` (an enum's member is the class member
+    /// `enumMember` wraps, D-1874), or None.
+    pub fn assoc_const_node(d: &Decl<'a>, m: &str) -> Option<N<'a>> {
+        let node = d.node?;
+        for c in node.kids().into_iter().filter_map(|c| c.node()) {
+            if c.name() != "classMember" && c.name() != "enumMember" {
+                continue;
+            }
+            let member = if c.name() == "enumMember" { c.child_node("classMember") } else { Some(c) };
+            let Some(cd) = member.and_then(|n| n.child_node("constDecl")) else { continue };
+            if cd.direct_tokens().iter().find(|t| t.kind == Kind::Lower).is_some_and(|t| t.text == m) {
+                return Some(cd);
+            }
+        }
+        None
+    }
+
+    /// The type of `Type.m` at a use: its declared type, else its initialiser's, kept for every module of the check,
+    /// exactly as a module constant's (4.2, 9.3; D-54.4, X-1317). Before, an unannotated one was Unknown and accepted
+    /// anywhere (D-2070).
+    pub fn assoc_const_type(&mut self, d: &Decl<'a>, m: &str) -> Type {
+        let t = d.constants.get(m).cloned().unwrap_or_else(|| unknown("untyped const"));
+        if known(strip(&t)) {
+            return t;
+        }
+        if let Some(stored) = self.inferred_const(&d.module, &format!("{}.{m}", d.name)) {
+            return stored;
+        }
+        if d.module == self.module {
+            if let Some(value) = self.assoc_const_value_type(d, m) {
+                return value;
+            }
+        }
+        t
+    }
+
+    /// An associated constant's value type, as `const_value_type` gives a module constant's (4.2, 9.3; X-1317): the type
+    /// its initialiser gives when that fits the declared type; an unannotated one's type is its initialiser's, noted for
+    /// the check. Its initialiser's own records are reported where it is declared.
+    pub fn assoc_const_value_type(&mut self, d: &Decl<'a>, m: &str) -> Option<Type> {
+        let key = format!("{}.{m}", d.name);
+        if d.module != self.module || self.const_stack.contains(&key) {
+            return None;
+        }
+        let cd = Self::assoc_const_node(d, m)?;
+        let ce = cd.child_node("constExpr")?;
+        self.const_stack.insert(key.clone());
+        let before = self.nrecords();
+        let t = self.infer(Some(ce), &env_new(None), None);
+        self.dc.records.truncate(before);
+        self.const_stack.remove(&key);
+        if !known(strip(&t)) {
+            return None;
+        }
+        if cd.child_node("type").is_some() {
+            let want = d.constants.get(m).cloned()?;
+            return if crate::literals::assignable(&t, &want).0 == Some(true) { Some(t) } else { None };
+        }
+        self.note_inferred_const(&d.module, &key, &t);
+        Some(t)
+    }
+
+    fn const_key_shown(key: &ConstKey) -> String {
+        match key.0.as_str() {
+            "const" => key.2.clone(),
+            "default" => format!("{}.default()", key.2),
+            _ => format!("{}.{}", key.2, key.3),
+        }
+    }
+
+    /// The constants a constant's initialiser reaches back to it through, from it to itself, or None (4.2, 9.3; X-1317).
+    /// A constant is built once at load from the constants its initialiser names (`name`, `module.name`, `Type.name`)
+    /// and the field defaults a constructor or a derived `default()` it calls evaluates, so one that reaches itself has
+    /// no value: the interpreter and the VM recursed until the stack ran out and native code hung (D-2072). The walk
+    /// follows each name in the module that declares the initialiser (the Python checker's `const_cycle`).
+    pub fn const_cycle(&self, start: &ConstKey) -> Option<Vec<String>> {
+        let mut seen: BTreeSet<ConstKey> = BTreeSet::new();
+        let mut stack: Vec<(ConstKey, Vec<String>)> = vec![(start.clone(), vec![Self::const_key_shown(start)])];
+        while let Some((key, path)) = stack.pop() {
+            for nxt in self.const_refs(&key) {
+                if &nxt == start {
+                    let mut p = path.clone();
+                    p.push(Self::const_key_shown(start));
+                    return Some(p);
+                }
+                if seen.insert(nxt.clone()) {
+                    let mut p = path.clone();
+                    p.push(Self::const_key_shown(&nxt));
+                    stack.push((nxt, p));
+                }
+            }
+        }
+        None
+    }
+
+    /// The constants the initialiser of `key` names, and the field defaults a constructor or a derived `default()` it
+    /// calls evaluates: ("const", module, name, ""), ("assoc", module, Type, name) or ("field", module, Type, field).
+    /// Each is resolved in the table of the module that declares the initialiser: this module's, or one the check loaded.
+    pub fn const_refs(&self, key: &ConstKey) -> Vec<ConstKey> {
+        let owned: Rc<crate::decls::Table<'a>>;
+        let table: &crate::decls::Table<'a> = if key.1 == self.module {
+            &self.dc.table
+        } else {
+            let found = self.dc.sess.loaded.borrow().iter().find(|((_, path), _)| *path == key.1).map(|(_, t)| t.clone());
+            match found {
+                Some(t) => {
+                    owned = t;
+                    &owned
+                }
+                None => return vec![],
+            }
+        };
+        let Some(d) = table.get(&key.2).cloned() else { return vec![] };
+        if d.module != key.1 {
+            return vec![];
+        }
+        if key.0 == "default" {
+            return Self::derived_default_refs(table, &d);
+        }
+        let ce = match key.0.as_str() {
+            "const" if d.kind == "const" => d.node.and_then(|n| n.child_node("constExpr")),
+            "assoc" if d.kind == "class" || d.kind == "enum" => Self::assoc_const_node(&d, &key.3).and_then(|cd| cd.child_node("constExpr")),
+            "field" if d.kind == "class" => Self::field_default_node(&d, &key.3),
+            _ => None,
+        };
+        let mut out = vec![];
+        let Some(ce) = ce else { return out };
+        for term in ce.find_all("constTerm") {
+            let kids = term.kids();
+            match kids.first() {
+                Some(C::T(first)) if first.kind == Kind::Lower => {
+                    let ms: Vec<String> = kids.iter().filter_map(|k| k.node()).filter(|k| k.name() == "memberName").map(|k| k.tokens()[0].text.clone()).collect();
+                    let mut c = ms.first().and_then(|m0| table.get(&format!("{}.{m0}", first.text)).cloned());
+                    if c.as_ref().map_or(true, |c| c.kind != "const") {
+                        c = table.get(&first.text).cloned();
+                    }
+                    if let Some(c) = c {
+                        if c.kind == "const" && c.node.is_some() {
+                            out.push(("const".to_string(), c.module.clone(), c.name.clone(), String::new()));
+                        }
+                    }
+                }
+                Some(C::N(tr)) if tr.name() == "typeRef" => {
+                    let ts: Vec<String> = tr.tokens().iter().filter(|t| matches!(t.kind, Kind::Lower | Kind::Upper)).map(|t| t.text.clone()).collect();
+                    let Some(upper) = ts.iter().find(|t| t.chars().next().is_some_and(|c| c.is_uppercase())).cloned() else { continue };
+                    let owner = if ts[0] != upper { table.get(&format!("{}.{upper}", ts[0])).cloned() } else { table.get(&upper).cloned() };
+                    let Some(o) = owner else { continue };
+                    let member = term.child_node("memberName").map(|mn| mn.tokens()[0].text.clone());
+                    if !term.direct_tokens().iter().any(|t| t.text == "(") {
+                        // read from the declaration's own text: a module of an import cycle may be seen as its heads (D-38)
+                        if let Some(m) = member {
+                            if (o.kind == "class" || o.kind == "enum") && Self::assoc_const_node(&o, &m).is_some() {
+                                out.push(("assoc".to_string(), o.module.clone(), o.name.clone(), m));
+                            }
+                        }
+                        continue;
+                    }
+                    // a constructor evaluates the defaults of the fields it is not given, a derived `default()` all of them
+                    if o.kind != "class" {
+                        continue;
+                    }
+                    let named: BTreeSet<String> = match member.as_deref() {
+                        Some("default") => {
+                            out.push(("default".to_string(), o.module.clone(), o.name.clone(), String::new()));
+                            continue;
+                        }
+                        Some(_) => continue,
+                        None if kids[1..].iter().any(|k| matches!(k, C::T(t) if t.kind == Kind::Upper)) => continue,
+                        None => Self::constructor_fields(term),
+                    };
+                    for f in Self::field_defaults(&o) {
+                        if !named.contains(&f) {
+                            out.push(("field".to_string(), o.module.clone(), o.name.clone(), f));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        out.extend(Self::hole_const_refs(table, ce));
+        out
+    }
+
+    /// What a derived `Type.default()` evaluates: each field's written default, and for a field written without one its
+    /// type's own derived `default()` (6.10), recursively and in the module that declares the type, so
+    /// `const root: A = A.default()` with `A { b: B }` and `B { back: A? = root }` reaches itself (X-1335; the Python
+    /// checker's `derived_default_refs`).
+    fn derived_default_refs(table: &crate::decls::Table<'a>, d: &Decl<'a>) -> Vec<ConstKey> {
+        let mut out = vec![];
+        if d.kind != "class" {
+            return out;
+        }
+        let written = Self::field_defaults(d);
+        for (f, (ft, _, _)) in d.fields.iter() {
+            if written.contains(f) {
+                out.push(("field".to_string(), d.module.clone(), d.name.clone(), f.clone()));
+                continue;
+            }
+            if let Type::Named(n) = strip(ft) {
+                if let Some(fd) = table.get(&n.name) {
+                    if fd.kind == "class" && fd.derives.iter().any(|(n, _)| n == "Default") {
+                        out.push(("default".to_string(), fd.module.clone(), fd.name.clone(), String::new()));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The constants named in the `${…}` holes of a constant expression's strings (`const a: String = "${b}"`): a hole
+    /// is evaluated where its string is built (3.6), so a constant reaches what its holes read (X-1335; the Python
+    /// checker's `hole_const_refs`).
+    fn hole_const_refs(table: &crate::decls::Table<'a>, ce: N<'a>) -> Vec<ConstKey> {
+        let own_toks = ce.tokens();
+        let own: BTreeSet<*const Token> = own_toks.iter().map(|t| *t as *const Token).collect();
+        let hole: Vec<&Token> = with_hole_tokens(own_toks.iter().copied()).into_iter().filter(|t| !own.contains(&(*t as *const Token))).collect();
+        let at = |i: isize| -> Option<&Token> { if i >= 0 { hole.get(i as usize).copied() } else { None } };
+        let mut out = vec![];
+        for i in 0..hole.len() as isize {
+            let t = hole[i as usize];
+            if at(i - 1).is_some_and(|p| p.text == ".") {
+                continue;
+            }
+            let (dot, nxt, third) = (at(i + 1), at(i + 2), at(i + 3));
+            let is_dot = dot.is_some_and(|d| d.text == ".");
+            let (owner, member) = if t.kind == Kind::Lower && is_dot && nxt.is_some_and(|n| n.kind == Kind::Upper) && third.is_some_and(|x| x.text == ".") && at(i + 4).is_some() {
+                (table.get(&format!("{}.{}", t.text, nxt.unwrap().text)).cloned(), Some(at(i + 4).unwrap().text.clone())) // `alias.Type.name`
+            } else if t.kind == Kind::Upper && is_dot && nxt.is_some_and(|n| n.kind == Kind::Lower) {
+                (table.get(&t.text).cloned(), Some(nxt.unwrap().text.clone())) // `Type.name`
+            } else if t.kind == Kind::Lower {
+                let mut c = if is_dot && nxt.is_some_and(|n| n.kind == Kind::Lower) { table.get(&format!("{}.{}", t.text, nxt.unwrap().text)).cloned() } else { None };
+                if c.as_ref().map_or(true, |c| c.kind != "const") {
+                    c = table.get(&t.text).cloned();
+                }
+                if let Some(c) = c {
+                    if c.kind == "const" && c.node.is_some() {
+                        out.push(("const".to_string(), c.module.clone(), c.name.clone(), String::new()));
+                    }
+                }
+                continue;
+            } else {
+                (None, None)
+            };
+            if let (Some(o), Some(m)) = (owner, member) {
+                if (o.kind == "class" || o.kind == "enum") && Self::assoc_const_node(&o, &m).is_some() {
+                    out.push(("assoc".to_string(), o.module.clone(), o.name.clone(), m));
+                }
+            }
+        }
+        out
+    }
+
+    /// The fields of a class whose declarations give a default, in declaration order.
+    fn field_defaults(d: &Decl<'a>) -> Vec<String> {
+        let Some(node) = d.node else { return vec![] };
+        node.child_nodes("classMember")
+            .into_iter()
+            .filter_map(|m| m.child_node("fieldDecl"))
+            .filter(|fd| fd.child_node("constExpr").is_some())
+            .map(|fd| fd.direct_tokens()[0].text.clone())
+            .collect()
+    }
+
+    /// The default of the field `f` of the class `d`, or None.
+    fn field_default_node(d: &Decl<'a>, f: &str) -> Option<N<'a>> {
+        d.node?.child_nodes("classMember").into_iter().filter_map(|m| m.child_node("fieldDecl")).find(|fd| fd.direct_tokens()[0].text == f).and_then(|fd| fd.child_node("constExpr"))
+    }
+
+    /// The fields a constructor term names: each labelled argument's label, and each argument that is a bare name (a
+    /// pun, `P(k)` for `P(k: k)`).
+    fn constructor_fields(term: N<'a>) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for a in term.child_node("constArgList").map(|al| al.child_nodes("constArg")).unwrap_or_default() {
+            let dts = a.direct_tokens();
+            if dts.len() >= 2 && dts[0].kind == Kind::Lower && dts[1].text == ":" {
+                out.insert(dts[0].text.clone());
+            } else if let Some(ce) = a.child_node("constExpr") {
+                let ts = ce.tokens();
+                if ts.len() == 1 && ts[0].kind == Kind::Lower {
+                    out.insert(ts[0].text.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// E-TYP-040 at a constant whose initialiser reaches back to it (4.2; X-1317, D-2072); true when reported.
+    pub fn report_const_cycle(&mut self, key: &ConstKey, tok: &Token) -> bool {
+        let Some(cycle) = self.const_cycle(key) else { return false };
+        let chain = cycle.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(" -> ");
+        self.typ(
+            "E-TYP-040",
+            format!("constant `{}` is built from itself ({chain}): a constant's initialiser names only constants that are built without it (4.2)", cycle[0]),
+            tok,
+            "a constant built from other constants",
+            &cycle.join(" -> "),
+            &cycle[0],
+            "LANG-04-02",
+        );
+        true
+    }
+
+    /// An associated constant belongs to its type, not to a value: `value.limit` is E-NAM-001 asking for `Box.limit`
+    /// (4.5, 9.3; X-1318, D-2071). Before, it was Unknown and accepted anywhere, and the backends disagreed on it. The
+    /// correction rewrites a receiver that is a name or a path of names, which evaluates nothing, and only where the
+    /// type's own name reaches the declaration here.
+    /// A constant not visible at the read is E-NAM-004, as `Type.name` there is, with no correction, since `Type.name`
+    /// would not fix it (4.4; X-1335).
+    pub fn const_through_value(&mut self, d: &Decl<'a>, m: &str, mtok: &Token) {
+        if self.foreign(d) && !self.member_visible(d, m) {
+            self.check_member(d, m, mtok, "associated constant");
+            return;
+        }
+        // a mixin body is typed once for each class it is applied to, so its text names none of them (9.6)
+        let here = self.mixin_view.is_none() && self.dc.table.get(&d.name).is_some_and(|h| h.name == d.name && h.module == d.module);
+        let file = self.dc.file.clone();
+        let corr = match self.name_path_start(mtok) {
+            Some(first) if here => Some(crate::decls::correction(
+                "read the constant through its type",
+                vec![crate::decls::edit(&file, first.line, first.col, crate::decls::tok_end(mtok), &format!("{}.{m}", d.name))],
+            )),
+            _ => None,
+        };
+        self.rec_c(
+            "E-NAM-001",
+            format!("`{m}` is an associated constant of {}, read as `{}.{m}`, never through a value (9.3)", d.name, d.name),
+            "LANG-04-08",
+            mtok,
+            Self::nam(m, vec![format!("{}.{m}", d.name)]),
+            corr,
+        );
+    }
+
+    /// The first token of the receiver of the member `mtok` when that receiver is a path of names (`b`, `self`,
+    /// `self.inner`) written on one line without spaces, which evaluates nothing; otherwise None (X-1318). The module's
+    /// tokens are read with its interpolation holes' (the Python checker's `name_path_start`).
+    pub fn name_path_start(&self, mtok: &Token) -> Option<Token> {
+        let mut i = *self.path_index.get(&(mtok.line, mtok.col, mtok.text.clone()))?;
+        let toks = &self.path_toks;
+        let mut first: Option<&Token> = None;
+        while i >= 2 && toks[i - 1].text == "." && toks[i - 1].line == toks[i].line && toks[i - 1].col + 1 == toks[i].col {
+            let nt = &toks[i - 2];
+            if !(nt.kind == Kind::Lower || nt.text == "self") || nt.line != toks[i - 1].line || nt.col + nt.text.chars().count() != toks[i - 1].col {
+                return None;
+            }
+            first = Some(nt);
+            i -= 2;
+        }
+        let first = first?;
+        if i >= 1 && matches!(toks[i - 1].text.as_str(), "." | "?." | "move" | "copy" | "editable") {
+            return None;
+        }
+        Some(first.clone())
+    }
+
     /// A constant term `Type.member(args)` that is not a constant expression (4.2): only a constructor, an enum variant,
     /// a `Type.of` constructor of the `fortis` package and a derived `Type.default()` are (D-149).
     pub fn nonconstant_term(&mut self, node: N<'a>) -> Option<(Token, String)> {
@@ -1087,19 +1703,25 @@ impl<'a> Typer<'a> {
     }
 
     /// A lambda value, including one wrapped in parentheses (8.4).
+    pub fn is_lambda(&self, e: Option<N<'a>>) -> bool {
+        Self::lambda_literal(e).is_some()
+    }
+
+    /// The lambda literal that expression `e` is, including one wrapped in parentheses (8.4), else None.
     ///
     /// `(fn ...)(1)` is a call: a postfix on the group is not a lambda value. A bare lambda's
     /// first token is a lambda keyword; parentheses hide that token, so a group with an empty
-    /// postfix is peeled and the inner expression is judged again.
-    pub fn is_lambda(&self, e: Option<N<'a>>) -> bool {
+    /// postfix is peeled and the inner expression is judged again. A lambda nested inside another
+    /// expression (a call's argument, a branch) is not the expression's value (D-1509).
+    pub fn lambda_literal(e: Option<N<'a>>) -> Option<N<'a>> {
         let mut node = e;
         while let Some(n) = node {
             if n.name() == "lambda" {
-                return true;
+                return Some(n);
             }
             if n.name() == "postfixExpr" {
                 if n.child_node("postfix").is_some() {
-                    return false;
+                    return None;
                 }
                 node = n.child_node("primaryExpr");
                 continue;
@@ -1109,7 +1731,7 @@ impl<'a> Typer<'a> {
                     node = n.child_node("expr");
                     continue;
                 }
-                return n.child_node("lambda").is_some();
+                return n.child_node("lambda");
             }
             let kids: Vec<N<'a>> = n.kids().into_iter().filter_map(|c| c.node()).collect();
             let has_op = n.direct_tokens().iter().any(|t| !matches!(t.kind, Kind::Nl | Kind::Newline));
@@ -1117,10 +1739,12 @@ impl<'a> Typer<'a> {
                 node = Some(kids[0]);
                 continue;
             }
-            return n.find("lambda").is_some()
-                && n.first_token().map_or(false, |t| ["fn", "pure", "noalloc", "async", "try"].contains(&t.text.as_str()));
+            if n.first_token().map_or(false, |t| ["fn", "pure", "noalloc", "async", "try"].contains(&t.text.as_str())) {
+                return n.find("lambda");
+            }
+            return None;
         }
-        false
+        None
     }
 
     /// Bind type parameters from the expected result (LR 6.10), then drop what must not stick.
@@ -1231,7 +1855,9 @@ impl<'a> Typer<'a> {
             return;
         }
         let before: BTreeSet<String> = m.keys().cloned().collect();
-        self.unify(&pat, strip(expected), m);
+        // a result that is not optional reaches an optional expected type by present injection (6.8), so the injected
+        // type fixes it: `Outcome.failure(e)` where an `Outcome[Int]?` is expected is an `Outcome[Int]` (D-2011)
+        self.unify(&pat, if strip(&pat).is_optional() { strip(expected) } else { target }, m);
         let keys: Vec<String> = m.keys().cloned().collect();
         for k in keys {
             if before.contains(&k) {
@@ -1356,7 +1982,7 @@ impl<'a> Typer<'a> {
         let hs = strip(have);
         if future::is_future(ws) && !future::is_future(hs) && known(hs) {
             let Type::Named(mut n) = ws.clone() else { unreachable!() };
-            if n.deferred.is_none() { n.deferred = Some(Box::new(Deferred { poll: Summary::default(), destroy: Summary::default() })); }
+            if n.deferred.is_none() { n.deferred = Some(Box::new(Deferred { pool_params: BTreeSet::new(), pool_safe: false, poll: Summary::default(), destroy: Summary::default() })); }
             return Type::Named(n);
         }
         if let Type::Optional(inner) = ws {
@@ -1368,7 +1994,7 @@ impl<'a> Typer<'a> {
         }
         if matches!(ws, Type::Fn { .. }) && matches!(hs, Type::Unknown(why) if matches!(why.as_str(), "stored function loan" | "unsupported function value")) {
             let mut value = ws.clone();
-            value.set_deferred(Some(Box::new(Deferred { poll: Summary::default(), destroy: Summary::default() })));
+            value.set_deferred(Some(Box::new(Deferred { pool_params: BTreeSet::new(), pool_safe: false, poll: Summary::default(), destroy: Summary::default() })));
             return value;
         }
         if let (Type::Fn { deferred, failures, params, ret, kind, modifiers, origin, dynamic, identity, param_modes, capture_origins }, Type::Fn { deferred: hdeferred, identity: hid, dynamic: hd, origin: ho, capture_origins: hc, .. }) = (ws, hs) {
@@ -1570,6 +2196,27 @@ impl<'a> Typer<'a> {
                 }
                 false
             }
+            Type::Tuple(_) | Type::Record(_) | Type::Fn { .. } | Type::Optional(_) => {
+                // D-1005 (X-894): only a class, an enum, a type parameter or another `dynamic` value becomes `dynamic`
+                let names = diagnostic_types(&[have, want]);
+                let why = if matches!(hs, Type::Optional(_)) { "it is optional; unwrap it first" } else { "a tuple, record or function value never becomes `dynamic`" };
+                self.typ("E-TYP-040", format!("{what} has type {}, expected {}: {why} (9.5)", names[0], names[1]), tok, &names[1], &names[0], what, "LANG-09-07");
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Does `have` convert to the `dynamic` type `want` names (9.5), judged without recording: the implementation, and
+    /// linearity, since a constant is never lent (DQ3).
+    pub fn converts(&self, have: &Type, want: &Type) -> bool {
+        let Type::Dynamic(wi) = strip(want).clone() else { return false };
+        match strip(have).clone() {
+            Type::Dynamic(hi) => self.grants(&hi, &wi, &[]),
+            hs @ (Type::Named(_) | Type::Refined { .. } | Type::TypeParam(_)) => {
+                let a = if crate::literals::is_strlit(&hs) { string() } else { hs };
+                self.bound_holds(&a, &wi) != Some(false) && !self.is_linear(have)
+            }
             _ => false,
         }
     }
@@ -1646,8 +2293,97 @@ impl<'a> Typer<'a> {
         self.expect_type(have, want, tok, what);
     }
 
+    /// A conversion judged while its target still holds a free type parameter is not `expect`ed, but it boxes all the
+    /// same: a callable made a `dynamic fn` (X-761), or a class value or a bounded `T`'s made an owned `dynamic I` (C.3;
+    /// X-117), allocates. A generic function that boxes its owned parameter into a `dynamic fn` field is charged as the
+    /// non-generic one is (D-1102).
+    fn charge_boxing(&mut self, have: &Type, want: &Type, tok: &Token) {
+        let boxes = boxes_callable(have, want)
+            || dynamic_positions(have, want).iter().any(|(h, w)| matches!(w, Type::Dynamic(_)) && matches!(strip(h), Type::Named(_) | Type::Refined { .. } | Type::TypeParam(_)));
+        if boxes {
+            self.eff.add("alloc", "proved", Some(tok));
+        }
+    }
+
+    /// Can a value be judged against `want`, which is `declared` with `bound` applied (6.12; D-1135)? A parameter the call
+    /// or the constructor has not bound is not known yet. One bound to this body's own type parameter is known: it is
+    /// rigid, and a value is judged against it as against any type, so `(Int, A)` refuses a `String` and
+    /// `Hold[(dynamic Tag, A)]` refuses a `Hold[(Pending, A)]`, since a type argument is no conversion position (9.5). A port
+    /// of checker/typer.py `judged_now`.
+    fn judged_now(&self, declared: &Type, bound: &BTreeMap<String, Type>, want: &Type) -> bool {
+        if !has_free(want) {
+            return true;
+        }
+        Self::tparams_of(declared).iter().all(|p| bound.contains_key(p)) && Self::tparams_of(want).iter().all(|p| self.tparams_in_scope.contains(p))
+    }
+
+    /// `declared` once this value has bound its parameters, and whether it can be judged: `let b = Box(item: move h)` fixes
+    /// `A` from `h` and still refuses a `Hold[(Pending, Int)]` as a `Hold[(dynamic Tag, A)]`. A literal's own type bound to a
+    /// parameter is no type to judge against; the binding it reaches decides (D-1135).
+    fn rejudged(&self, declared: &Type, bound: &BTreeMap<String, Type>) -> (Type, bool) {
+        let now = self.subst(declared, bound);
+        let judge = self.judged_now(declared, bound, &now) && !Self::holds_literal(&now);
+        (now, judge)
+    }
+
+    /// Does a type mention a string literal's own type, which only a literal has (6.6)?
+    fn holds_literal(t: &Type) -> bool {
+        let s = strip(t);
+        if is_strlit(s) || *s == interp() {
+            return true;
+        }
+        match s {
+            Type::Optional(i) => Self::holds_literal(i),
+            Type::Tuple(xs) => xs.iter().any(Self::holds_literal),
+            Type::Record(fs) => fs.iter().any(|(_, x)| Self::holds_literal(x)),
+            Type::Named(n) => n.args.iter().any(Self::holds_literal),
+            _ => false,
+        }
+    }
+
+    /// The type an argument or field is inferred against: `declared` with `bound` applied. A parameter still unbound that
+    /// is spelt as one of this body's own is renamed for the inference, so a value nested in the argument does not read
+    /// it as the body's rigid one (D-1135).
+    fn expected_of(&self, declared: &Type, bound: &BTreeMap<String, Type>) -> Type {
+        let clash: Vec<String> = Self::tparams_of(declared).into_iter().filter(|p| !bound.contains_key(p) && self.tparams_in_scope.contains(p)).collect();
+        if clash.is_empty() {
+            return self.subst(declared, bound);
+        }
+        let mut with = bound.clone();
+        for p in clash {
+            with.insert(p.clone(), Type::TypeParam(format!("{p}'")));
+        }
+        self.subst(declared, &with)
+    }
+
+    /// A conversion judged while its target still holds a free type parameter is not `expect`ed, but each position where
+    /// the value becomes `dynamic I` is judged as `expect` judges it (9.5; D-1135): the interface, when `I`'s own
+    /// arguments are fixed, and for a value made rather than lent its linearity (X-880) and whether its destruction, or a
+    /// boxed closure's, may block (X-875, X-881). `charge_boxing` charges the allocation; a port of checker/typer.py
+    /// `free_dynamic_checks`.
+    fn free_dynamic_checks(&mut self, have: &Type, want: &Type, tok: &Token, what: &str, lent: bool) {
+        for (h, w) in &dynamic_positions(have, want) {
+            let Type::Dynamic(iface) = strip(w) else { continue };
+            if !has_free(&Type::Named(iface.clone())) && self.dynamic_conversion_refused(h, w, tok, what) {
+                return;
+            }
+            if !lent && !matches!(strip(h), Type::Dynamic(_)) {
+                if self.linear_dynamic_refused(h, w, tok, what) {
+                    return;
+                }
+                self.dynamic_drop_blocks(h, w, tok, what);
+            }
+        }
+        if !lent {
+            for (h, w) in callable_boxings(have, want) {
+                self.dynamic_fn_drop_blocks(&h, &w, tok, what);
+            }
+        }
+    }
+
     fn expect_type(&mut self, have: &Type, want: &Type, tok: &Token, what: &str) {
         self.dc.check_linear_instantiation(want, &self.linear_in_scope, tok);
+        if self.web_local_path_literal(have, want, tok, what) { return; }
         let mut target = strip(want);
         while let Type::Optional(inner) = target { target = strip(inner); }
         if boxes_callable(have, want) {
@@ -1661,7 +2397,16 @@ impl<'a> Typer<'a> {
         // A loan (a read or editable parameter's argument) makes no value and drops nothing, so of the conversion's checks
         // only the interface check applies there (X-883): not linearity (X-880), X-875 or X-881.
         let lent = std::mem::replace(&mut self.lending, false);
+        let lent_place = std::mem::replace(&mut self.lending_place, false);
         let positions = dynamic_positions(have, want);
+        if lent && lent_place && !positions.is_empty() && crate::literals::nested_in_aggregate(have, want) && positions.iter().any(|(h, w)| strip(h) != strip(w)) {
+            // DQ5 (X-894; D-996): a loan makes no new value, so it converts only where the value itself becomes `dynamic I`
+            // (injected into an optional too); an element of a lent tuple or record, or the inside of a lent optional,
+            // keeps its own representation
+            let names = diagnostic_types(&[have, want]);
+            self.typ("E-TYP-040", format!("{what} has type {}, expected {}: a lent value converts to `dynamic` only as a whole; inside a tuple, record or optional it cannot, since a loan makes no new value. Pass a fresh value, which converts where it is made (9.5)", names[0], names[1]), tok, &names[1], &names[0], what, "LANG-09-07");
+            return;
+        }
         for (h, w) in &positions {
             // a class value, or a bounded `T`'s, made an owned `dynamic I` is boxed: the creation allocates (Appendix C.3;
             // X-117; D-88)
@@ -1792,9 +2537,41 @@ impl<'a> Typer<'a> {
         }
     }
 
+    /// DQ2 (X-889, X-894; D-1008, D-1004): when the expected type, or any branch, is `dynamic I`, a join is `dynamic I` in
+    /// any order; with several `dynamic` branches it is the one every other grants (an upcast). None when no branch is
+    /// `dynamic`, or no such `dynamic I` exists (the branches are then judged as before).
+    fn dynamic_join(&self, types: &[(Type, Token)], expected: Option<&Type>) -> Option<Type> {
+        fn unwrap(t: &Type) -> &Type {
+            match strip(t) {
+                Type::Optional(i) => strip(i),
+                s => s,
+            }
+        }
+        let dyns: Vec<NamedT> = types.iter().filter(|(t, _)| known(t)).filter_map(|(t, _)| match unwrap(t) { Type::Dynamic(i) => Some(i.clone()), _ => None }).collect();
+        if dyns.is_empty() {
+            return None; // branches of classes alone join as before, and convert where the join is used
+        }
+        let exp = expected.filter(|e| known(e)).map(unwrap);
+        let target = match exp {
+            Some(Type::Dynamic(i)) => i.clone(),
+            _ => dyns.iter().find(|c| dyns.iter().all(|d| self.grants(d, c, &[])))?.clone(),
+        };
+        let optional = types.iter().any(|(t, _)| known(t) && matches!(strip(t), Type::Optional(_))) || expected.map_or(false, |e| matches!(strip(e), Type::Optional(_)));
+        Some(if optional { Type::Optional(Box::new(Type::Dynamic(target))) } else { Type::Dynamic(target) })
+    }
+
     pub fn unify_branches(&mut self, types: &[(Type, Token)], what: &str, expected: Option<&Type>) -> Type {
         let values: Vec<_> = types.iter().map(|(t, tok)| (crate::future_effects::forget_local_cleanup(t), tok.clone())).collect();
         let types = values.as_slice();
+        if let Some(joined) = self.dynamic_join(types, expected) {
+            // each branch converts where it is produced, with every check of the conversion rule (9.5)
+            for (t, tok) in types {
+                if known(t) && *t != never() {
+                    self.expect_type(t, &joined, tok, what);
+                }
+            }
+            return joined;
+        }
         let mut result: Option<Type> = None;
         for (t, tok) in types {
             if !known(t) || *t == never() {
@@ -2037,7 +2814,13 @@ impl<'a> Typer<'a> {
                     let op = kids[i].tok().unwrap().clone();
                     let before = self.nrecords();
                     let base_is_int = core_name(strip(&t)) == Some("Int");
+                    let left = t.clone();
                     t = self.arith(&op, &t, &r);
+                    if self.nrecords() > before {
+                        if let Some(c) = self.decimal_correction(node, i, &left, &r) {
+                            self.dc.records.last_mut().unwrap().correction = Some(c);
+                        }
+                    }
                     if kids.len() == 3 && base_is_int && self.nrecords() > before && self.dc.records.last().map_or(false, |x| x.code == "E-REF-002") {
                         if let Some(c) = self.checked_alternative(node, &op) {
                             self.dc.records.last_mut().unwrap().correction = Some(c);
@@ -2122,6 +2905,9 @@ impl<'a> Typer<'a> {
                 let result = self.stamp_literal(literal_type(tk));
                 let mut target = expected.map(strip);
                 while let Some(Type::Optional(inner)) = target { target = Some(strip(inner)); }
+                if let Some(target) = target {
+                    if is_strlit(&result) && self.web_local_path_literal(&result, target, tk, "literal") { return target.clone(); }
+                }
                 if is_strlit(&result) && (target == Some(&string()) || matches!(target, Some(Type::Refined { base, .. }) if base.as_type() == string())) {
                     self.eff.add("alloc", "proved", Some(tk));
                 }
@@ -2162,7 +2948,14 @@ impl<'a> Typer<'a> {
     /// to the quota (E-LIM-002).
     #[inline(never)]
     fn coalesce_expr(&mut self, node: N<'a>, kids: &[C<'a>], env: &Env) -> Type {
+        let lts = kids[0].tokens();
+        let span = match (lts.first(), lts.last()) {
+            (Some(a), Some(b)) => Some(((a.line, a.col), (b.line, b.col))),
+            _ => None,
+        };
+        let saved_left = std::mem::replace(&mut self.optional_left, span);
         let left = self.infer_c(kids[0], env, None);
+        self.optional_left = saved_left;
         self.settle_element(); // `move p ?? …` moves `p` on every path; `copy p` is done (7.5; D-357)
         let after_left = self.facts.clone();
         let skip_own = self.own.copy(); // the fallback runs only when the left is null (5.7)
@@ -2230,6 +3023,123 @@ impl<'a> Typer<'a> {
         tt
     }
 
+    // ---- variant maps (LR 6.9; X-1173, D-1643) -------------------------------------------------------------------
+    /// The core `VariantMap[E, V]` a variant-keyed literal is written for, through optional injection, or None.
+    pub fn variant_map_expected(&self, expected: Option<&Type>) -> Option<Type> {
+        let exp = peel_optional(expected?);
+        match exp {
+            Type::Named(n) if n.package.is_empty() && n.name == "VariantMap" && n.args.len() == 2 => {
+                match self.decl_of(exp) {
+                    Some(d) if !crate::decls::is_standard(&d.module) => None,
+                    _ => Some(exp.clone()),
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// A variant-keyed literal where no `VariantMap[E, V]` is expected is E-TYP-040: its keys are variants of no enum
+    /// the checker knows, so nothing checks them, and it would pass as any type (6.9; X-1173, D-1643). The HTTP kit's
+    /// own `failures:` argument is the one exception, by declaration: its keys are errors, which the kit checks
+    /// (typer/http.rs `http_check_failures`); any other aspect's argument is checked here (X-1182; D-1661).
+    fn variant_map_unexpected(&mut self, node: N<'a>, expected: Option<&Type>) {
+        if self.kit_argument.as_deref() == Some("failures") {
+            self.kit_argument = None; // the argument's own literal only, never one nested in its values
+            return;
+        }
+        let exp = expected.map(peel_optional);
+        if exp.is_some_and(|t| !known(t)) {
+            return; // a type the checker cannot see, reported where it is written
+        }
+        let shown = exp.map(|t| t.show()).unwrap_or_else(|| "no type".to_string());
+        self.typ(
+            "E-TYP-040",
+            format!("a variant map literal is written where a VariantMap[E, V] is expected, which gives its keys their enum; here {shown} is expected: annotate it, as `let statuses: VariantMap[Lookup, Int] = {{ Found: 200, NotFound: 404 }}` (6.9)"),
+            node.tokens()[0],
+            "VariantMap[E, V]",
+            &shown,
+            "variant map literal",
+            "LANG-06-01",
+        );
+    }
+
+    /// The variants of a variant map's key type in declaration order: none for a known type that is not an enum (a
+    /// type parameter included), and None for a type the checker cannot see, whose name is reported where it is
+    /// written.
+    fn variant_names(&self, t: &Type) -> Option<Vec<String>> {
+        if !known(strip(t)) {
+            return None;
+        }
+        match self.decl_of(t) {
+            Some(d) if d.kind == "unknown" => None,
+            Some(d) if d.kind == "enum" => Some(d.variants.keys().cloned().collect()),
+            _ => Some(Vec::new()),
+        }
+    }
+
+    /// `{ Found: 200, NotFound: 404 }` where a `VariantMap[E, V]` is expected (LR 6.9; X-1173, D-1643). Each key
+    /// names a variant of the enum `E` (else E-NAM-001), no key is written twice (E-TYP-070), every variant has an
+    /// entry (else E-TYP-050, an entry left unbound as a constructor field is), and each value is a `V`. The literal
+    /// is then a `VariantMap[E, V]`, so a read of it finds an entry for every variant. This covers an aspect's
+    /// argument too, whose `E` is the target's result (the HTTP kit's `responses:`, which therefore names the
+    /// `fallback:` variant as well).
+    fn variant_map_literal(&mut self, node: N<'a>, ks: &[&Token], es: &[N<'a>], vm: &Type, env: &Env, constant: bool) -> Type {
+        let Type::Named(n) = vm else { return vm.clone() };
+        let (e_t, v_t) = (n.args[0].clone(), n.args[1].clone());
+        let label = vm.show();
+        let e_label = strip(&e_t).show();
+        let variants = self.variant_names(&e_t);
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for k in ks {
+            match &variants {
+                Some(vs) if !vs.contains(&k.text) => {
+                    let mut cands = vs.clone();
+                    cands.sort();
+                    self.rec("E-NAM-001", format!("{e_label} has no variant `{}`: a key of {label} is a variant of {e_label} (6.9)", k.text), "LANG-04-08", k, Self::nam(&k.text, cands));
+                }
+                _ if seen.contains(&k.text) => {
+                    self.typ("E-TYP-070", format!("`{}` is a key of this {label} twice: a variant map has one entry per variant (6.9)", k.text), k, "one entry per variant", &k.text, &k.text, "LANG-06-01");
+                }
+                _ => {}
+            }
+            seen.insert(k.text.clone());
+        }
+        let missing: Vec<String> = variants.iter().flatten().filter(|v| !seen.contains(*v)).cloned().collect();
+        if !missing.is_empty() {
+            let listed = missing.iter().map(|v| format!("`{v}`")).collect::<Vec<_>>().join(", ");
+            let word = if missing.len() > 1 { "variants" } else { "variant" };
+            let first = node.tokens()[0];
+            self.typ("E-TYP-050", format!("this {label} lacks an entry for {word} {listed}: a variant map has one entry per variant of {e_label} (6.9)"), first, &missing.join(", "), "absent", &label, "LANG-06-01");
+        }
+        // the HTTP kit's own `responses:` map, by declaration, has status numbers for its `HttpStatus` entries, which the
+        // kit checks from 100 to 599 (typer/http.rs `http_check_responses`; X-1182, D-1646); every other variant map's
+        // entries, an aspect's argument included, are `V`s (D-1661)
+        let values = self.kit_argument.as_deref() != Some("responses");
+        self.kit_argument = None; // the argument's own literal only, never one nested in its values
+        let mut owned = false;
+        let n_hand = self.handing.len();
+        for (k, e) in ks.iter().zip(es.iter()) {
+            let t = self.infer(Some(*e), env, if values { Some(&v_t) } else { None });
+            if !constant {
+                self.check_element_marker(*e, &t, Some(&v_t), env);
+                owned = owned || self.owns_value(Some(*e), &t, env) || self.has_owned_part(Some(*e));
+            }
+            if values {
+                self.expect(&t, &v_t, e.tokens()[0], &format!("the entry `{}` of {label}", k.text));
+            }
+            if !constant {
+                self.settle_element();
+                self.hand_later(*e);
+            }
+        }
+        if constant {
+            return vm.clone();
+        }
+        self.hand_over(n_hand); // the variant map holds its values, as a record holds its fields (D-934)
+        self.note_owned_part(node, vm, owned);
+        vm.clone()
+    }
+
     #[inline(never)]
     fn record_lit(&mut self, node: N<'a>, kids: &[C<'a>], env: &Env, expected: Option<&Type>) -> Type {
         let mut ks: Vec<&Token> = kids.iter().filter(|k| k.is("ident")).map(|k| ctok(*k)).collect();
@@ -2238,6 +3148,10 @@ impl<'a> Typer<'a> {
         }
         let es = node.child_nodes("expr");
         if ks.iter().any(|k| k.kind == Kind::Upper) {
+            if let Some(vm) = self.variant_map_expected(expected) {
+                return self.variant_map_literal(node, &ks, &es, &vm, env, false);
+            }
+            self.variant_map_unexpected(node, expected);
             for e in es {
                 self.infer(Some(e), env, None);
                 self.settle_element();
@@ -2273,9 +3187,11 @@ impl<'a> Typer<'a> {
         }
         for (gname, gdepth, gtok) in self.guards.clone() {
             if gdepth <= self.depth && env_lookup(env, &gname).is_some() && !self.own.is_moved(&gname) {
+                let direct = env_lookup(env, &gname).is_some_and(|b| matches!(strip(&b.ty), Type::Named(n) if n.name == "MutexGuard"));
+                let what = if direct { format!("the MutexGuard `{gname}`") } else { format!("the MutexGuard that `{gname}` holds") };
                 self.rec(
                     "E-ASY-002",
-                    format!("the MutexGuard `{gname}` (line {}) is live across this await: an exclusive guard may not be held across a suspension (12.3)", gtok.line),
+                    format!("{what} (line {}) is live across this await: an exclusive guard may not be held across a suspension (12.3)", gtok.line),
                     "LANG-12-06",
                     optok,
                     Json::obj([("offending_statement", Json::str("await")), ("rule_reference", Json::str("12.3"))]),
@@ -2360,10 +3276,56 @@ impl<'a> Typer<'a> {
         if first.line != last.line {
             return None;
         }
-        let l = crate::typer::expr::source_text(kids[0]);
-        let r = crate::typer::expr::source_text(kids[2]);
+        // each operand as the source spells it, spliced from its own columns: re-joining tokens would rewrite the text
+        // inside a string literal operand, and so the program's meaning (D-2013)
+        let l = spelled(&kids[0].tokens());
+        let r = spelled(&kids[2].tokens());
         let file = self.dc.file.clone();
         Some(crate::decls::correction("use the checked operation", vec![crate::decls::edit(&file, first.line, first.col, crate::decls::tok_end(last), &format!("Int.{f}({l}, {r}) or fail"))]))
+    }
+
+    /// The explicit Decimal literal, conversion or checked handler for a refused operator (6.4). The text is the
+    /// operand's own spelling, and `as Decimal` takes parentheses only where it would bind into the operand (5.6); the
+    /// Python checker's `decimal_correction` gives the same edit. A correction is offered only where applying it fixes
+    /// the operator (D-1893): the checked form `(a + b or fail)` only in a `try` function, and an operand's spelling
+    /// only in a region; none in an interpolation hole, which may not handle an outcome (3.6).
+    fn decimal_correction(&self, node: N<'a>, i: usize, left: &Type, right: &Type) -> Option<Json> {
+        let (lb, rb) = (core_name(strip(left)), core_name(strip(right)));
+        let kids = node.kids();
+        let op = kids[i].tok()?;
+        if ![lb, rb].contains(&Some("Decimal")) || !["+", "-", "*", "/", "%"].contains(&op.text.as_str()) || self.hole_depth > 0 {
+            return None;
+        }
+        if lb == rb && !self.in_try {
+            return None;
+        }
+        if lb != rb && !self.regions.last().is_some_and(|r| r.0.contains(&(op.line, op.col))) {
+            return None;
+        }
+        let (toks, replacement) = if lb == rb {
+            let toks = node.tokens();
+            let text = spelled(&toks);
+            (toks, format!("({text} or fail)"))
+        } else if (lb == Some("Decimal") && rb.is_some_and(is_int_type)) || (rb == Some("Decimal") && lb.is_some_and(is_int_type)) {
+            let operands = if lb == Some("Decimal") { &kids[i + 1..i + 2] } else { &kids[..i] };
+            let toks: Vec<_> = operands.iter().flat_map(|c| c.tokens()).collect();
+            let text = spelled(&toks);
+            let shape = if operands.len() == 1 { postfix_shape(operands[0]) } else { None };
+            let checked = operands.iter().any(|c| {
+                c.tok().is_some_and(|t| self.checked_ops.contains(&(t.line, t.col)))
+                    || region_operators(*c).iter().any(|op| self.checked_ops.contains(op))
+            });
+            let replacement = if checked {
+                let inner = if shape == Some("parenthesised") && toks.len() > 2 { spelled(&toks[1..toks.len() - 1]) } else { text };
+                format!("({inner} or fail) as Decimal")
+            } else if toks.len() == 1 && toks[0].kind == Kind::Int { crate::literals::decimal_spelling(&text) }
+            else if shape.is_some() { format!("{text} as Decimal") }
+            else { format!("({text}) as Decimal") };
+            (toks, replacement)
+        } else { return None; };
+        let (first, last) = (*toks.first()?, *toks.last()?);
+        if first.line != last.line { return None; }
+        Some(crate::decls::correction("use Decimal checked arithmetic", vec![crate::decls::edit(&self.dc.file, first.line, first.col, crate::decls::tok_end(last), &replacement)]))
     }
 
     pub fn arith(&mut self, op: &Token, l: &Type, r: &Type) -> Type {
@@ -2387,10 +3349,24 @@ impl<'a> Typer<'a> {
                 return named(lb);
             }
         }
+        if lb.as_deref() == Some("Decimal") && rb == lb && ["+", "-", "*", "/", "%"].contains(&op.text.as_str()) {
+            if self.regions.last().is_some_and(|r| r.0.contains(&(op.line, op.col))) {
+                self.regions.last_mut().unwrap().1.push(op.clone());
+                self.checked_ops.insert((op.line, op.col));
+                if crate::effects::lowering_allocates("failure_payload") {
+                    self.eff.add("alloc", "proved", Some(op));
+                }
+                return named("Decimal");
+            }
+            let o = &op.text;
+            let how = if self.in_try || self.test_body { format!("write `a {o} b or fail`") } else { format!("handle `a {o} b` with `or recover` or `catch`, or write `a {o} b or fail` in a `try` function") };
+            self.typ("E-TYP-040", format!("Decimal `{o}` needs a checked region: {how}"), op, "checked Decimal arithmetic", "Decimal, Decimal", &op.text, "LANG-06-01");
+            return unknown("");
+        }
         let lbs = lb.clone().unwrap_or_default();
         let rbs = rb.clone().unwrap_or_default();
         let hint = if lbs == "Decimal" || rbs == "Decimal" {
-            " (use Decimal.add and friends)"
+            " (write a Decimal literal with `d`, or convert the integer with `as Decimal`)"
         } else if lbs == "Duration" || rbs == "Duration" {
             " (use Duration.add and friends)"
         } else if lbs == "String" || lbs == "StringView" {
@@ -2563,7 +3539,7 @@ impl<'a> Typer<'a> {
         // on the right, since the operators associate to the left)
         let operand = |x: N<'a>, right: bool| -> String {
             let mut top: u8 = 0;
-            let mut text = source_text(C::N(x));
+            let mut text = spelled(&x.tokens()); // the operand's own spelling, never re-joined tokens (D-2013)
             let mut cur = C::N(x);
             loop {
                 let Some(n) = cur.node() else { break };
@@ -2773,7 +3749,7 @@ impl<'a> Typer<'a> {
             self.obs_exit("failure", &ortok, &format!("the `or fail` at line {}", ortok.line));
             if !self.in_try {
                 let t0 = ctok(kids[0]);
-                let c = if self.ctx.iter().any(|c| c == "lambda") { None } else { self.insert_modifier("make the function `try`", "try", &["recovers", "func"]) };
+                let c = if self.ctx.iter().any(|c| c == "lambda") || self.try_breaks { None } else { self.insert_modifier("make the function `try`", "try", &["recovers", "func"]) };
                 self.rec_c(
                     "E-ERR-001",
                     "`or fail` outside a `try` function".into(),
@@ -2820,8 +3796,10 @@ impl<'a> Typer<'a> {
         self.arm_loans.push(vec![]);
         self.arm_owned.push(false);
         self.exit_frames.push((self.depth, vec![]));
+        self.give_captures.push(vec![]);
         self.branch_expected.push(Some(target.clone()));
-        let blk = node.find("block").unwrap();
+        // the handler is the expression's own block, never a lambda's in the left operand (D-941)
+        let blk = node.child_node("block").unwrap();
         let d = self.depth + 1;
         self.own.open_obligation(&ident.text, ident.clone(), d);
         self.catch_bound.push(ident.text.clone());
@@ -2831,6 +3809,7 @@ impl<'a> Typer<'a> {
         }
         self.walk_block(blk, &e);
         let recovered = self.exit_frames.pop().map(|f| f.1).unwrap_or_default();
+        self.give_captures.pop(); // the skip path joins the handler's end state below, which keeps a capture partial
         // A handler that terminates without `recover` leaves the function; it does not continue (10.2).
         let handler_returns = self.terminates(blk) && recovered.is_empty();
         // D-76: the handler runs only on failure, and its value leaves at each `recover`
@@ -3228,7 +4207,7 @@ impl<'a> Typer<'a> {
             // `copy v` of a binding that holds a loan copies the value it lends, narrowed or not (7.5; D-341)
             let declared = if !call_follows { self.declared_type(pl, env) } else { unknown("") };
             let base = Self::lent(&declared).unwrap_or_else(|| strip(&declared).clone());
-            if known(&base) && !self.dc.is_trivial(&base) {
+            if known(&base) && self.dc.copy_allocates(&base) {
                 self.eff.add("alloc", "proved", Some(&mtok));
             }
             // `copy x` of a `T` needs `T implements Copyable` (6.10, X-513; D-352)
@@ -3373,10 +4352,16 @@ impl<'a> Typer<'a> {
             if pf.is("postfix") {
                 let pfn = pf.node().unwrap();
                 self.temp_field_siblings(&t, pfn);
+                self.receiver_span = Some(Self::span_names(kids.iter().take_while(|k| !matches!(k, C::N(n) if n.same(pfn)))));
                 (t, fresh) = self.temp_postfix(&t, pfn, env, fresh, false, false);
             }
         }
         t
+    }
+
+    /// The names the expression made of `parts` reads: a receiver expression's (D-1595).
+    fn span_names<'b>(parts: impl Iterator<Item = &'b C<'a>>) -> BTreeSet<String> where 'a: 'b {
+        parts.flat_map(|c| c.tokens()).filter(|tk| tk.kind == Kind::Lower).map(|tk| tk.text.clone()).collect()
     }
 
     pub fn call_fn(&mut self, ft: &Type, al: Option<N<'a>>, env: &Env, where_: &str, tok: Option<&Token>, known_eff: Option<Summary>) -> Type {
@@ -3390,7 +4375,21 @@ impl<'a> Typer<'a> {
         self.call_label = "closure".into();
         // A substituted null constant has no invocation, including in a hook's unreachable present arm.
         let absent = self.coll_path.as_ref().and_then(|p| env_lookup(env, p)).is_some_and(|b| b.absent_callable);
-        let s = if absent { Summary::default() } else { known_eff.unwrap_or_else(|| self.declared_summary(&sig)) };
+        let mut s = if absent { Summary::default() } else { known_eff.clone().unwrap_or_else(|| self.declared_summary(&sig)) };
+        if !absent {
+            if let Some(info) = ft.deferred() {
+                // The call imports the closure's effects; its result's facts come with the result's type (D-1581).
+                s = crate::future_effects::flat(&s);
+                // An inferred-pure closure still carries the authorities its callees take (D-1553).
+                s.imports(&Summary { authorities: info.poll.authorities.clone(),
+                    authority_exclusions: info.poll.authority_exclusions.clone(),
+                    auth_paths: info.poll.auth_paths.clone(), needs_auth: info.poll.needs_auth,
+                    ..Summary::default() }, None, &[]);
+                s.cancels = info.poll.cancels;
+                s.cancel_params = info.poll.cancel_params.clone();
+                s.cancel_guards = info.poll.cancel_guards.clone();
+            }
+        }
         self.summaries.insert("closure".into(), s);
         let t = match tok {
             Some(t) => t.clone(),
@@ -3421,7 +4420,16 @@ impl<'a> Typer<'a> {
             }
         }
         let mut t = self.root_type(ts[0], env);
-        for k in pl.kids().into_iter().skip(1) {
+        let mut skip = 1;
+        let first = pl.kids().get(2).and_then(|k| k.node()).filter(|n| n.name() == "memberName").map(|n| n.tokens()[0].text.clone());
+        if let (Some(first), true) = (first, self.aliases.contains_key(&ts[0].text) && env_lookup(env, &ts[0].text).is_none()) {
+            if let Some(dq) = self.dc.table.get(&format!("{}.{first}", ts[0].text)).cloned().filter(|d| d.kind == "const") {
+                // `copy boxes.h`: a module constant read through its module's alias is that constant (7.2, 9.3; X-1333)
+                t = self.const_use_type(&dq.module, &dq.name, dq.alias.as_ref());
+                skip = 3;
+            }
+        }
+        for k in pl.kids().into_iter().skip(skip) {
             if writing && k.text_is("[") {
                 let coll = strip(&t);
                 if matches!(coll, Type::Refined { kind, .. } if kind == "length") {
@@ -3432,6 +4440,18 @@ impl<'a> Typer<'a> {
                 C::N(n) if n.name() == "memberName" => t = self.member_type_as(&t, n.tokens()[0], as_value),
                 C::T(tk) if tk.kind == Kind::Int => {
                     let s = strip(&t).clone();
+                    if writing {
+                        self.check_index_place(&s, tk);
+                        if let Type::Named(n) = &s {
+                            if n.package.is_empty() && matches!(n.name.as_str(), "List" | "Array" | "FixedList") && !n.args.is_empty() {
+                                // the write is proved against the current count, as the read is (6.7; D-1674)
+                                let prefix = self.path_of_place_prefix(pl, tk);
+                                let saved = std::mem::replace(&mut self.coll_path, Some(prefix));
+                                self.index_proof(&s, n, &literal_type(tk), None, tk, true);
+                                self.coll_path = saved;
+                            }
+                        }
+                    }
                     t = match &s {
                         Type::Named(n) if n.package.is_empty() && matches!(n.name.as_str(), "List" | "Array" | "FixedList") && !n.args.is_empty() => n.args[0].clone(),
                         _ => unknown("element"),
@@ -3442,6 +4462,94 @@ impl<'a> Typer<'a> {
         }
         let p = self.path_of_place(pl);
         self.fact_type(Some(&p), t)
+    }
+
+    /// An index place is an element of a `List`, `Array` or `FixedList` (6.7, 7.2): a write through an index into
+    /// anything else, a map's entry, a set's member or a view's element included, is E-TYP-040, since no backend has
+    /// such a place and a map's `set` is the operation that judges what it replaces (10.7; D-1674). checker/typer.py's
+    /// `check_index_place`.
+    fn check_index_place(&mut self, coll: &Type, tok: &Token) {
+        let base = match coll {
+            Type::Refined { base, .. } => Type::Named(base.clone()),
+            other => other.clone(),
+        };
+        if !known(&base) || matches!(base, Type::TypeParam(_)) {
+            return;
+        }
+        let named = |names: &[&str]| matches!(&base, Type::Named(n) if n.package.is_empty() && names.contains(&n.name.as_str()));
+        if named(&["List", "Array", "FixedList"]) {
+            return;
+        }
+        let shown = base.show();
+        let keyed = named(&["Map", "OrderedMap", "FixedMap"]);
+        let hint = if keyed { "write its entry with `set(key, value)`" } else { "only a List, Array or FixedList element is assigned through an index" };
+        self.typ("E-TYP-040", format!("{shown} has no index place: {hint} (6.7, 7.2)"), tok, "a List, Array or FixedList", &shown, "index place", "LANG-06-01");
+        if keyed {
+            self.map_place_refused = Some((tok.clone(), self.dc.records.len() - 1, named(&["FixedMap"]), base.clone()));
+        }
+    }
+
+    /// The correction of `m[k] = v` on a map: `m.set(k, v)` (6.7; D-1675), when the map's index is the place's last
+    /// step and the statement is on one line. A `FixedMap`'s `set` fails `collection.full`, so its call is handled:
+    /// `or fail` in a `try` function, implied in a test body, and with no single edit elsewhere, no correction (D-1893).
+    /// The key and the value must be ones `set` takes, the map's `K` and `V`, or `set` would be refused (D-2012).
+    /// checker/typer.py's `map_set_correction`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn map_set_correction(&mut self, pl: N<'a>, e: N<'a>, idx: &Token, at: usize, fixed: bool, coll: &Type, value: &Type) {
+        let pts = pl.tokens();
+        let ets = e.tokens();
+        if pts.len() < 4 || (pts[pts.len() - 2].line, pts[pts.len() - 2].col) != (idx.line, idx.col) || ets.is_empty() || pts[0].line != ets[ets.len() - 1].line {
+            return;
+        }
+        if fixed && !(self.in_try || self.test_body) {
+            return;
+        }
+        let Type::Named(map) = coll else { return };
+        if map.args.len() < 2 || assignable(&literal_type(idx), &map.args[0]).0 != Some(true) || assignable(value, &map.args[1]).0 != Some(true) {
+            return;
+        }
+        let handled = if fixed && !self.test_body { " or fail" } else { "" };
+        let last = ets[ets.len() - 1];
+        let replacement = format!("{}.set({}, {}){handled}", spelled(&pts[..pts.len() - 3]), idx.text, spelled(&ets));
+        if let Some(r) = self.dc.records.get_mut(at) {
+            r.correction = Some(crate::decls::correction("write a map entry with set", vec![crate::decls::edit(&self.dc.file, pts[0].line, pts[0].col, crate::decls::tok_end(last), &replacement)]));
+        }
+    }
+
+    /// `m[k]` on a `Map`, `OrderedMap` or `FixedMap` is E-TYP-040: a map is read with `get(key)`, which lends the entry
+    /// or gives null (6.7), and no backend indexes a map (D-1675). The correction writes `.get(k)`, only where an
+    /// optional is wanted (expected, or the left operand of `??`), since elsewhere `get`'s `V?` is refused in turn and
+    /// no single edit fixes it (D-1893).
+    /// checker/typer.py's `map_index_refused`.
+    fn map_index_refused(&mut self, s: &Type, open: &Token, e: N<'a>, close: Option<&Token>, wanted: bool) {
+        let shown = s.show();
+        self.typ("E-TYP-040", format!("{shown} is read with `get(key)`, not by an index: `m[k]` is defined only on a List, ListView, Array or FixedList (6.7)"), open, "a List, ListView, Array or FixedList", &shown, "index", "LANG-06-01");
+        let ts = e.tokens();
+        if !wanted {
+            return;
+        }
+        if let (Some(close), Some(first), Some(last)) = (close, ts.first(), ts.last()) {
+            if open.line == close.line && first.line == open.line && last.line == open.line {
+                let replacement = format!(".get({})", spelled(&ts));
+                let c = crate::decls::correction("read a map entry with get", vec![crate::decls::edit(&self.dc.file, open.line, open.col, crate::decls::tok_end(close), &replacement)]);
+                self.dc.records.last_mut().unwrap().correction = Some(c);
+            }
+        }
+    }
+
+    /// The path of the part of a place before its index `upto`: `xs` in `xs[0]`, `self.items` in `self.items[2]`.
+    pub fn path_of_place_prefix(&self, pl: N<'a>, upto: &Token) -> String {
+        let ts = pl.direct_tokens();
+        let mut parts = vec![ts[0].text.clone()];
+        for k in pl.kids().into_iter().skip(1) {
+            match k {
+                C::T(t) if std::ptr::eq(t, upto) => break,
+                C::N(n) if n.name() == "memberName" => parts.push(n.tokens()[0].text.clone()),
+                C::T(t) if t.kind == Kind::Int => parts.push(format!("[{}]", t.text)),
+                _ => {}
+            }
+        }
+        parts.join(".")
     }
 
     pub fn root_type(&mut self, tok: &Token, env: &Env) -> Type {
@@ -3480,6 +4588,7 @@ impl<'a> Typer<'a> {
 
     /// A callable expression has one complete, monomorphic signature (LR 8.1).
     pub fn function_value(&mut self, sig: &Sig<'a>, subst: &BTreeMap<String, Type>, owner: &DeclRef<'a>, tok: &Token) -> Type {
+        if self.web_session_callable_value(owner, sig, tok) { return unknown("stored session-sensitive function") }
         let mut subst = subst.clone();
         let parameters: BTreeSet<_> = sig.type_params.iter().chain(&owner.type_params).cloned().collect();
         let wanted = self.storage_expected.as_deref().map(strip).cloned();
@@ -3495,7 +4604,7 @@ impl<'a> Typer<'a> {
         self.check_storage_function(sig, &subst, owner, tok);
         if self.dc.records[before..].iter().any(|r| r.code == "E-OWN-053") { return unknown("stored function loan"); }
         // A function type stores its success result, as a lambda does. call_fn applies the modifiers once.
-        let ft = Type::Fn { deferred: crate::types::ValueEffects(Some(Box::new(Deferred { poll: Summary::default(), destroy: Summary::default() }))), failures: None, capture_origins: Vec::new(), params: sig.params.iter().map(|p| self.subst(&p.1, &subst)).collect(),
+        let ft = Type::Fn { deferred: crate::types::ValueEffects(Some(Box::new(Deferred { pool_params: BTreeSet::new(), pool_safe: false, poll: Summary::default(), destroy: Summary::default() }))), failures: None, capture_origins: Vec::new(), params: sig.params.iter().map(|p| self.subst(&p.1, &subst)).collect(),
             ret: Box::new(self.subst(&sig.ret, &subst)), kind: "fn".into(), modifiers: sig.modifiers.clone(), origin: String::new(),
             dynamic: false, identity: String::new(), param_modes: sig.params.iter().map(|p| p.2.trim_start_matches('.').to_string()).collect() };
         let missing = parameters.iter().any(|p| !subst.contains_key(p)) || Self::tparams_of(&ft).iter().any(|p| !self.tparams_in_scope.contains(p));
@@ -3504,9 +4613,12 @@ impl<'a> Typer<'a> {
                 "a complete function type", "a generic or constrained function value", &tok.text, "LANG-06-01");
             return unknown("unsupported function value");
         }
+        self.linear_holders(sig, &subst, &tok.text, tok, Some(&**owner)); // the value fixes its type arguments as a call does (D-1890, D-2010)
         let label = if owner.kind == "func" { self.function_label(owner) } else { self.method_label(owner, &sig.name) };
         let summary = self.callee_summary(Some(owner), sig, &label);
         self.instantiate_terms(&summary, &subst, tok, false);
+        let mut ft = ft;
+        ft.set_deferred(Some(Box::new(Deferred { pool_params: BTreeSet::new(), pool_safe: true, poll: future::flat(&summary), destroy: Summary::default() })));
         with_failures(ft, summary.failures)
     }
 
@@ -3532,7 +4644,7 @@ impl<'a> Typer<'a> {
                     return ft.clone();
                 }
             }
-            self.rec("E-NAM-001", format!("record has no field `{}`", mtok.text), "LANG-04-05", mtok, Self::nam(&mtok.text, fs.iter().map(|(k, _)| k.clone()).collect()));
+            self.rec("E-NAM-001", format!("record has no field `{}`", mtok.text), "LANG-04-08", mtok, Self::nam(&mtok.text, fs.iter().map(|(k, _)| k.clone()).collect()));
             return unknown("");
         }
         let d = match self.decl_of(&s) {
@@ -3569,10 +4681,12 @@ impl<'a> Typer<'a> {
             );
             return unknown("method value");
         }
-        if (d.kind == "class" || d.kind == "enum") && !d.constants.contains(m) {
+        if (d.kind == "class" || d.kind == "enum") && d.constants.contains(m) {
+            self.const_through_value(&d, m, mtok);
+        } else if d.kind == "class" || d.kind == "enum" {
             let mut c = d.fields.sorted_keys();
             c.extend(d.methods.sorted_keys());
-            self.rec("E-NAM-001", format!("{} has no member `{m}`", d.name), "LANG-04-05", mtok, Self::nam(m, c));
+            self.rec("E-NAM-001", format!("{} has no member `{m}`", d.name), "LANG-04-08", mtok, Self::nam(m, c));
         }
         unknown("member")
     }
@@ -3675,6 +4789,19 @@ impl<'a> Typer<'a> {
         Some(self.check_call(&rest, al, env, &mut mm, &where_, mtok))
     }
 
+    /// A member of a temporary whose type arguments nothing fixed is E-TYP-160 at the member (6.10; D-2051): the call
+    /// that made it has no expected type, so its type, and the member's signature with it, is unknown, and the member's
+    /// arguments, its failures and its result would go unjudged (`Wiper.make(1).wipe2(editable xs)`,
+    /// `Outcome.failure(e).isFailure()`). A binding of such a value has its own record at its initialiser, so a member
+    /// of the binding adds none. Annotating a binding of the value, or writing the type arguments, repairs it (the
+    /// Python checker's `unfixed_receiver`).
+    fn unfixed_receiver(&mut self, s: &Type, mtok: &Token, fresh: bool) {
+        if fresh && matches!(s, Type::Unknown(why) if why == "generic result") {
+            self.typ("E-TYP-160", format!("`.{}` of a value whose type arguments nothing fixed: bind the value with an annotated type, or write its type arguments (6.10)", mtok.text),
+                mtok, "an annotated binding", "uninferred type arguments", &mtok.text, "LANG-06-11");
+        }
+    }
+
     pub fn method_call(&mut self, recv: &Type, mc: N<'a>, env: &Env) -> Type {
         let mtok = mc.find("memberName").unwrap().tokens()[0];
         let optional = mc.tokens()[0].text == "?.";
@@ -3702,9 +4829,11 @@ impl<'a> Typer<'a> {
     }
 
     fn method_call_named_optional(&mut self, recv: &Type, mtok: &Token, al: Option<N<'a>>, env: &Env, optional: bool) -> Type {
+        self.web_shown_field(recv, mtok, al);
         // A marked receiver (`editable p.m(...)`) belongs to this call only: it is handed back on the path that
         // reaches check_call and dropped on every other exit, so it cannot attach to a later call (7.6; X-114).
         let marked = self.receiver.take();
+        let span = self.receiver_span.take(); // the receiver expression's names (D-1595)
         let fresh_recv = std::mem::replace(&mut self.fresh_receiver, false); // the chain's own: not an argument's (D-937)
         let mut s = concrete(strip(recv));
         let forwarded = self.collection_representation(&s);
@@ -3767,6 +4896,7 @@ impl<'a> Typer<'a> {
             return self.record_field_call(&s, mtok, al, env);
         }
         if d.is_none() || matches!(s, Type::Unknown(_)) {
+            self.unfixed_receiver(&s, mtok, fresh_recv);
             if let Some(al) = al {
                 self.infer(Some(al), env, None);
             }
@@ -3774,6 +4904,13 @@ impl<'a> Typer<'a> {
         }
         let d = d.unwrap();
         let m = mtok.text.clone();
+        if m == "count" && al.is_none() && d.module == "fortis.prelude" && d.name == "Array" {
+            if let Type::Named(n) = &s {
+                if let Some(c) = n.args.get(1).and_then(crate::literals::capacity_value) {
+                    self.array_counts.insert((mtok.line, mtok.col), c);
+                }
+            }
+        }
         if d.module == "fortis.host" && d.name == "Console" && m == "printed" && !self.in_test_code {
             let actual = if self.current_label.is_empty() { "a function body".into() } else { self.current_label.clone() };
             self.typ("E-TYP-120", "`Console.printed()` outside a `test` or `property` body: it is test code (14)".into(), mtok,
@@ -3814,8 +4951,20 @@ impl<'a> Typer<'a> {
                 }
                 return unknown("to[T]");
             }
-            if sig.is_none() && (m == "toText" || m == "toBytes") {
+            if sig.is_none() && m == "toJson" && self.applies_json(&d, "JsonSerialised") {
+                // the JSON format's method (6.10, Platform 4.5): a class that applies `JsonSerialised` has it (X-903)
                 if !self.dc.implements(&s, "Encodable") {
+                    let displays = diagnostic_types(&[&s, &named("Encodable")]);
+                    self.typ("E-TYP-090", format!("`toJson` needs {} to be {expected}", displays[0], expected = displays[1]), mtok, &displays[1], &displays[0], &m, "LANG-06-10");
+                }
+                if let Some(al) = al {
+                    self.infer(Some(al), env, None);
+                }
+                self.eff.add("alloc", "proved", Some(mtok));
+                return string();
+            }
+            if sig.is_none() && (m == "toText" || m == "toBytes") {
+                if !self.dc.implements(&s, "Encodable") && !self.dc.model_codec_allowed(mtok,&s) {
                     let displays = diagnostic_types(&[&s, &named("Encodable")]);
                     self.typ("E-TYP-090", format!("`{m}` needs {} to be {expected}", displays[0], expected = displays[1]), mtok, &displays[1], &displays[0], &m, "LANG-06-10");
                 }
@@ -3826,6 +4975,11 @@ impl<'a> Typer<'a> {
                 return if m == "toText" { string() } else { named("Bytes") };
             }
             if sig.is_none() && ["equals", "compare", "hash", "display", "encode"].contains(&m.as_str()) && (self.dc.implements(&s, "Equatable") || self.dc.implements(&s, "Encodable") || self.dc.implements(&s, "Displayable")) {
+                if m == "compare" && !self.dc.implements(&s, "Comparable") {
+                    // `compare` is `Comparable`'s, as `<` is: an `Instant` has neither (6.10; D-1896)
+                    let displays = diagnostic_types(&[&s, &named("Comparable")]);
+                    self.typ("E-TYP-040", format!("`compare` needs {expected}; {} does not implement it", displays[0], expected = displays[1]), mtok, &displays[1], &displays[0], "compare", "LANG-06-01");
+                }
                 if let Some(al) = al {
                     self.infer(Some(al), env, None);
                 }
@@ -3844,7 +4998,7 @@ impl<'a> Typer<'a> {
                 } else if d.fields.contains(&m) {
                     self.typ("E-TYP-040", format!("`{m}` is a field of {}, not a method", d.name), mtok, "a method", "field", &m, "LANG-06-01");
                 } else {
-                    self.rec("E-NAM-001", format!("{} has no method `{m}`", d.name), "LANG-04-05", mtok, Self::nam(&m, d.methods.sorted_keys()));
+                    self.rec("E-NAM-001", format!("{} has no method `{m}`", d.name), "LANG-04-08", mtok, Self::nam(&m, d.methods.sorted_keys()));
                 }
                 if let Some(al) = al {
                     self.infer(Some(al), env, None);
@@ -3859,7 +5013,7 @@ impl<'a> Typer<'a> {
         if let Some((nd, rep)) = &forwarded {
             if matches!(sig.receiver.as_deref(), Some("editable self" | "owned self")) {
                 if self.foreign(nd) {
-                    self.rec("E-NAM-004", format!("`{m}` of {} is visible only in its declaring module {}", nd.name, nd.module), "LANG-04-05", mtok, Self::nam(&m, vec![]));
+                    self.rec("E-NAM-004", format!("`{m}` of {} is visible only in its declaring module {}", nd.name, nd.module), "LANG-04-09", mtok, Self::nam(&m, vec![]));
                 }
                 if sig.receiver.as_deref() == Some("editable self") && matches!(rep, Type::Refined { kind, .. } if kind == "length") {
                     self.ref_("E-REF-003", format!("{} represents {}, which may not be loaned editable", nd.name, rep.show()), mtok, "violated", &rep.show(), "", "");
@@ -3876,6 +5030,7 @@ impl<'a> Typer<'a> {
         let mut mm = self.recv_subst(&s, &d);
         if let Type::TypeParam(_) = &s { mm.insert("$effect_receiver".into(), s.clone()); }
         let rp = self.coll_path.clone();
+        let detach_receiver = rp.clone(); // the scope `detach` is called on (X-956)
         let receiver_place = rp.is_some();
         if marked.is_none() && rp.is_none() && matches!(sig.receiver.as_deref(), Some("self" | "editable self")) && self.is_linear(recv) {
             self.obl_err("E-OBL-001", format!("the linear receiver of `{m}` is only loaned for the call and dropped afterwards; bind it and consume it after the call"), mtok, &format!("{}:{}", mtok.line, mtok.col), "temporary receiver", "LANG-10-01");
@@ -3907,8 +5062,10 @@ impl<'a> Typer<'a> {
             // trivial value or a read loan included): a `let` binding, a read parameter, capture or loan, a read `self`
             let rp = rp.clone().unwrap();
             self.own_err("E-OWN-001", format!("`{m}` takes `editable self`, and `{rp}` cannot change: declare it `let mut` or take it `editable`"), mtok, &rp, "editable receiver on an immutable root", "LANG-07-01", "");
-        } else if self.receiver.is_none() && rp.is_some() && self.is_bearing(recv) && sig.receiver.is_some() {
-            let rp = rp.unwrap();
+        } else if self.receiver.is_none() && rp.is_some() && sig.receiver.is_some()
+            && (self.is_bearing(recv) || sig.has_mod("async") && sig.receiver.as_deref() != Some("owned self") && self.holds_loan(recv)) {
+            // A bound loan is not ownership-bearing, but an async call keeps its receiver loan (D-1572).
+            let rp = rp.clone().unwrap();
             match sig.receiver.as_deref() {
                 Some("owned self") => self.own_err("E-OWN-001", format!("`{m}` takes `owned self`: write `move {rp}.{m}(…)`"), mtok, &rp, "move receiver marker required", "LANG-07-01", ""),
                 _ => self.receiver = Some((rp, "alias".into())),
@@ -3938,17 +5095,55 @@ impl<'a> Typer<'a> {
         let mut sig = sig;
         if d.module == "fortis.prelude"
             && !sig.params.is_empty()
-            && ((d.name == "Map" && matches!(m.as_str(), "get" | "containsKey" | "remove") && mm.get("K") == Some(&string()))
+            && ((matches!(d.name.as_str(), "Map" | "OrderedMap" | "FixedMap") && matches!(m.as_str(), "get" | "containsKey" | "remove") && mm.get("K") == Some(&string()))
                 || (d.name == "Set" && matches!(m.as_str(), "contains" | "remove") && mm.get("T") == Some(&string())))
         {
             // these only read their key: on a Map[String, V] or Set[String] the key is a StringView, so no copy makes
             // one (6.7, X-345; X-479 for `containsKey`, `remove` and the Set's)
             sig.params[0].1 = string_view();
         }
+        let logger = d.name == "Logger" && d.module == "fortis.http.server" && fortis_names::reading::LOG_LEVELS.contains(&m.as_str()) && sig.receiver.as_deref() == Some("self");
+        if logger && !self.log_arguments_shape(&Self::arg_nodes(al), mtok, &format!("Logger.{m}"), env) {
+            self.receiver = None;
+            self.pending_call_expected = None;
+            return void();
+        }
         let saved_optional = self.optional_arguments;
         self.optional_arguments |= optional;
+        if logger {
+            self.call_args_limit = Some(1); // the message is the method's argument; its fields follow (X-907)
+        }
+        if sig.receiver.as_deref() == Some("owned self") && recv.is_loan() && self.holds_loan(recv) && self.receiver.as_ref().is_none_or(|r| r.1 == "move") {
+            // a loan cannot give up the value it borrows: `owned self` would consume the owner's value through it, in
+            // synchronous code as in async (7.6; D-1598, D-1842)
+            let shown = self.receiver.as_ref().map(|r| r.0.clone()).or_else(|| rp.clone()).unwrap_or_else(|| "the receiver".into());
+            let inner = match recv { Type::Loan { inner, .. } => strip(inner).show(), _ => recv.show() };
+            self.own_err("E-OWN-001", format!("`{m}` takes `owned self`, but `{shown}` is a loan of {inner}, which cannot give up the value it borrows: copy it first (`let c = copy {shown}`, then `move c.{m}(…)`)"), mtok, &shown, "loan into owned self", "LANG-07-01", "");
+        } else if sig.has_mod("async") && sig.receiver.is_some() && self.holds_loan(recv) {
+            self.retain_receiver_loans(rp.as_deref(), span, mtok);
+        }
+        let n_carried = self.carried.len();
         let mut t = self.check_call(&sig, al, env, &mut mm, &where_, mtok);
         self.optional_arguments = saved_optional;
+        if sig.has_mod("async") && sig.receiver.is_some() {
+            // Method lookup strips a `from` result's loan, but the future still holds that receiver (D-1539).
+            if let Some(mut deferred) = t.deferred().cloned() {
+                deferred.pool_safe &= self.pool_value(recv);
+                t.set_deferred(Some(Box::new(deferred)));
+            }
+        }
+        if d.name == "Scope" && crate::decls::is_standard(&d.module) {
+            if m == "launch" || m == "launchBlocking" {
+                // what its task carries (X-956)
+                let carried = self.carried.get(n_carried..).map(|c| c.to_vec()).unwrap_or_default();
+                self.launch_loans.insert((mtok.line, mtok.col), carried);
+            } else if m == "detach" {
+                self.check_detach(al, env, detach_receiver.as_deref()); // after its argument is inferred: a launch written there (X-956)
+            }
+        }
+        if logger {
+            self.log_fields(&Self::arg_nodes(al)[1..], env);
+        }
         if d.module == "fortis.prelude" && d.name == "Outcome" && m == "map" { t = with_failures(t, failure_set(&recv)); }
         if d.name == "Scope" && (m == "launch" || m == "launchParallel") {
             // a future launched directly owns its call's own temporaries (its arguments and receiver): they live as
@@ -4150,6 +5345,7 @@ impl<'a> Typer<'a> {
                         return unknown("");
                     }
                     let mut base = s.opt_inner().cloned().unwrap_or_else(|| s.clone());
+                    self.unfixed_receiver(&base, mt, self.fresh_receiver);
                     let r0 = self.member_type_as(&base, mt, true);
                     if for_receiver && !base.is_loan() {
                         if let Some(path) = self.coll_path.clone() {
@@ -4168,6 +5364,7 @@ impl<'a> Typer<'a> {
                     self.typ("E-TYP-040", format!("member `{}` of an optional {}: use `?.` or match on it", mt.text, s.show()), mt, &i.show(), &s.show(), &mt.text, "LANG-06-08");
                     return unknown("");
                 }
+                self.unfixed_receiver(&s, mt, self.fresh_receiver);
                 let r0 = self.member_type_as(&s, mt, true);
                 return self.lent_member(t, r0);
             }
@@ -4204,33 +5401,80 @@ impl<'a> Typer<'a> {
                 Type::Refined { base, .. } => base.as_type(),
                 _ => coll_t.clone(),
             };
+            if let Type::Named(n) = &s {
+                if (n.package.is_empty() && ["Map", "OrderedMap", "FixedMap"].contains(&n.name.as_str())) && n.args.len() >= 2 {
+                    let close = pf.kids().last().and_then(|k| k.tok()).filter(|t| t.text == "]").cloned();
+                    // an optional is wanted where one is expected, or where the read is the whole left operand of `??`
+                    let mut wanted = self.result_expected.as_ref().is_some_and(|t| matches!(strip(t), Type::Optional(_)));
+                    wanted = wanted || close.as_ref().is_some_and(|c| self.chain_span.is_some() && self.chain_span == self.optional_left && self.chain_span.map(|s| s.1) == Some((c.line, c.col)));
+                    self.map_index_refused(&s, &ft, e, close.as_ref(), wanted);
+                    return unknown("index");
+                }
+                if n.package.is_empty() && n.name == "VariantMap" && n.args.len() >= 2 {
+                    // a VariantMap is read with `get(variant)` (6.9), not by an index: one record, not an integer index's too
+                    let shown = s.show();
+                    self.typ("E-TYP-040", format!("{shown} is read with `get(variant)`, not by an index: `v[k]` is defined only on a List, ListView, Array or FixedList (6.7, 6.9)"), &ft, "a List, ListView, Array or FixedList", &shown, "index", "LANG-06-01");
+                    return unknown("index");
+                }
+            }
             if known(strip(&it)) && int_bounds(strip(&it)).is_none() {
                 let displays = diagnostic_types(&[&it, &named("Int")]);
                 self.typ("E-TYP-040", format!("index has type {}, expected an integer", displays[0]), ftok(e), &displays[1], &displays[0], "index", "LANG-06-01");
             }
             if let Type::Named(n) = &s {
                 if (n.package.is_empty() && ["List", "ListView", "Array", "FixedList"].contains(&n.name.as_str())) && !n.args.is_empty() {
-                    self.index_proof(coll_t, n, &it, e, &ft);
+                    self.index_proof(coll_t, n, &it, Some(e), &ft, false);
                     return n.args[0].clone();
-                }
-                if (n.package.is_empty() && ["Map", "OrderedMap", "FixedMap"].contains(&n.name.as_str())) && n.args.len() >= 2 {
-                    return optional(n.args[1].clone());
                 }
             }
             if known(&s) {
-                self.typ("E-TYP-040", format!("indexing a value of type {}", s.show()), &ft, "a list, array or map", &s.show(), "index", "LANG-06-01");
+                // a literal's internal type is a String to the reader (D-1897)
+                let shown = if crate::literals::is_strlit(&s) { "String".to_string() } else { s.show() };
+                self.typ("E-TYP-040", format!("indexing a value of type {shown}"), &ft, "a List, ListView, Array or FixedList", &shown, "index", "LANG-06-01");
             }
             return unknown("index");
         }
         unknown("postfix")
     }
 
-    pub fn index_proof(&mut self, coll_t: &Type, s: &NamedT, it: &Type, e: N<'a>, tok: &Token) {
+    /// `list[i]` needs i >= 0 and i below the length (6.7): from the type, a `i < p.count()` fact, or Array[T, N]. A
+    /// write through an index place (`xs[0] = v`, whose index is a literal: 7.2) needs the same proof (D-1674); `e`
+    /// is None for it.
+    /// `Array.set`'s index needs the proof an index needs, in [0, N), from its interval or a `i < a.count()` fact
+    /// (6.7; D-1891): `set` replaces in place and cannot fail.
+    pub fn array_set_proof(&mut self, s: &NamedT, it: &Type, e: Option<N<'a>>, tok: &Token) {
         let ii = match self.interval_of(it) {
             Some(i) => i,
             None => return,
         };
-        let ip = self.path_of_expr(Some(e));
+        let ip = if e.is_some() { self.path_of_expr(e) } else { None };
+        let cp = self.coll_path.clone();
+        let upper = if s.args.len() > 1 { crate::literals::capacity_value(&s.args[1]) } else { None };
+        let fact = matches!((&ip, &cp), (Some(ip), Some(cp)) if self.facts.is_below(ip, cp));
+        let fixed = ip.as_ref().and_then(|p| self.facts.ints.get(&crate::intervals::below_key(p)).copied()); // `i < N` (D-1891)
+        let below = upper.map_or(false, |u| ii.1 < u || fixed.map_or(false, |f| f.1 <= u)) || fact;
+        if ii.0 < 0 || !below {
+            let status = if ii.1 < 0 || upper.map_or(false, |u| ii.0 >= u) { "violated" } else { "unproved" };
+            let range = format!("[0, {})", upper.map_or("N".to_string(), |u| u.to_string()));
+            let array = cp.as_deref().map(crate::intervals::shown_place).unwrap_or("array".into());
+            self.ref_(
+                "E-REF-002",
+                format!("the index of `{array}.set` has interval {}, not proved in {range}: `Array.set` needs the proof an index needs (6.7); test `0 <= i && i < {array}.count()` first", Self::show_iv(Some(ii))),
+                tok,
+                status,
+                &range,
+                &Self::show_iv(Some(ii)),
+                "",
+            );
+        }
+    }
+
+    pub fn index_proof(&mut self, coll_t: &Type, s: &NamedT, it: &Type, e: Option<N<'a>>, tok: &Token, writing: bool) {
+        let ii = match self.interval_of(it) {
+            Some(i) => i,
+            None => return,
+        };
+        let ip = if e.is_some() { self.path_of_expr(e) } else { None };
         if ii.0 < 0 {
             self.ref_(
                 "E-REF-002",
@@ -4244,12 +5488,8 @@ impl<'a> Typer<'a> {
             return;
         }
         let mut upper: Option<Int> = None;
-        if (s.name == "Array" || s.name == "FixedList") && s.args.len() > 1 {
-            if let Type::Named(a) = &s.args[1] {
-                if let Some(n) = a.name.strip_prefix('#') {
-                    upper = n.parse().ok();
-                }
-            }
+        if s.name == "Array" && s.args.len() > 1 {
+            upper = crate::literals::capacity_value(&s.args[1]); // any integer spelling (6.2, 3.5): `Array[T, 0x10]` has 16
         }
         let mut maximum = upper;
         if let Type::Refined { kind, lo, hi, .. } = coll_t {
@@ -4261,15 +5501,33 @@ impl<'a> Typer<'a> {
         }
         let cp = self.coll_path.clone();
         if let (Some(ip), Some(cp)) = (&ip, &cp) {
-            if self.facts.below.get(ip) == Some(cp) {
+            if self.facts.is_below(ip, cp) {
+                return;
+            }
+        }
+        // a literal index below a literal one proved below the count (D-1674)
+        if let (None, Some(cp)) = (&ip, &cp) {
+            if ii.0 == ii.1 && self.facts.below.iter().any(|(k, v)| v.contains(cp) && k.strip_prefix('#').and_then(|n| n.parse::<Int>().ok()).map_or(false, |n| n >= ii.0)) {
                 return;
             }
         }
         if let Some(u) = upper {
-            if ii.1 < u {
+            // `i < N` from an Array's count, which no loan or write of the array discards (D-1891)
+            let fixed = ip.as_ref().and_then(|p| self.facts.ints.get(&crate::intervals::below_key(p)).copied());
+            if ii.1 < u || fixed.map_or(false, |f| f.1 <= u) {
                 return;
             }
             self.ref_("E-REF-002", format!("index interval {} is not below the length {u}", Self::show_iv(Some(ii))), tok, if maximum.map_or(false, |h| ii.0 >= h) { "violated" } else { "unproved" }, &format!("[0, {u})"), &Self::show_iv(Some(ii)), "");
+            return;
+        }
+        if writing {
+            let shown = cp.as_deref().map(crate::intervals::shown_place);
+            let list = shown.clone().unwrap_or("list".into());
+            let index = if ii.0 == ii.1 { ii.0.to_string() } else { "i".into() };
+            let of = shown.unwrap_or("the list".into());
+            let call = format!("{list}.set({index}, value)");
+            let how = if self.in_try { format!("write `{call} or fail`, which fails `collection.index`") } else { format!("write `{call}`, which fails `collection.index`, and handle its outcome (`or recover`, `catch`, or `or fail` in a `try` function)") };
+            self.ref_("E-REF-002", format!("the index place is not proved below the length of {of}: an index write needs the proof a read needs (6.7); {how}"), tok, "unproved", "[0, length)", &Self::show_iv(Some(ii)), "");
             return;
         }
         self.ref_(
@@ -4311,8 +5569,15 @@ impl<'a> Typer<'a> {
 
     pub fn postfix_chain(&mut self, node: N<'a>, env: &Env, expected: Option<&Type>) -> Type {
         let saved_result = self.result_expected.clone();
+        let ts = node.tokens();
+        let span = match (ts.first(), ts.last()) {
+            (Some(a), Some(b)) => Some(((a.line, a.col), (b.line, b.col))),
+            _ => None,
+        };
+        let saved_span = std::mem::replace(&mut self.chain_span, span);
         let t = self.postfix_chain_at(node, env, expected);
         self.result_expected = saved_result;
+        self.chain_span = saved_span;
         t
     }
 
@@ -4333,9 +5598,9 @@ impl<'a> Typer<'a> {
                             cands
                         };
                         match &d {
-                            Some(d) if !d.exported && d.kind != "unknown" => {
+                            Some(d) if !d.exported && d.kind != "unknown" && !fortis_di::models::intrinsic_allowed(&self.dc.file, mtok, &self.aliases[&t0.text], &mtok.text) => {
                                 let cands = exported();
-                                self.rec("E-NAM-004", format!("{} does not export `{}`", self.aliases[&t0.text], mtok.text), "LANG-04-05", mtok, Self::nam(&mtok.text, cands));
+                                self.rec("E-NAM-004", format!("{} does not export `{}`", self.aliases[&t0.text], mtok.text), "LANG-04-09", mtok, Self::nam(&mtok.text, cands));
                             }
                             // a member the module does not declare (D-36), reported as the same name in a type position
                             // is (fortis-names); a module the corpus does not contain has no declarations to judge against
@@ -4377,10 +5642,14 @@ impl<'a> Typer<'a> {
                             nt_.insert(k1.id(), t.clone());
                         }
                         self.coll_path = None; // a call's result is not a place (7.2): what follows has a temporary receiver
+                        if matches!(&d, Some(d) if d.kind == "const") && !is_call {
+                            self.coll_path = Some(format!("{}.{}", t0.text, mtok.text)); // a module constant is a place no code changes (7.2; X-1333)
+                        }
                         let mut fresh = matches!(&d, Some(d) if d.kind == "func" && d.sig.is_some()) && is_call;
-                        for pf in &kids[2..] {
+                        for (i, pf) in kids[2..].iter().enumerate() {
                             let pfn = pf.node().unwrap();
                             self.temp_field_siblings(&t, pfn);
+                            self.receiver_span = Some(Self::span_names(kids[..2 + i].iter()));
                             (t, fresh) = self.temp_postfix(&t, pfn, env, fresh, false, false);
                             if let Some(nt_) = self.node_types.as_mut() {
                                 nt_.insert(pfn.id(), t.clone());
@@ -4419,6 +5688,7 @@ impl<'a> Typer<'a> {
                             for (i, pf) in kids[2..].iter().enumerate() {
                                 let pfn = pf.node().unwrap();
                                 self.temp_field_siblings(&t, pfn);
+                                self.receiver_span = Some(Self::span_names(kids[..2 + i].iter()));
                                 (t, fresh) = self.temp_postfix(&t, pfn, env, fresh, false, false);
                                 if let Some(nt_) = self.node_types.as_mut() {
                                     nt_.insert(pfn.id(), t.clone());
@@ -4483,7 +5753,15 @@ impl<'a> Typer<'a> {
                     let saved = std::mem::take(&mut self.facts);
                     let mut decl_t = self.root_type(ftok(prim), env);
                     for mt in &member_toks {
-                        decl_t = self.member_type(&decl_t, mt);
+                        if mt.kind == Kind::Int {
+                            // a tuple's element (D-1593)
+                            decl_t = match strip(&decl_t) {
+                                Type::Tuple(items) => mt.text.parse::<usize>().ok().and_then(|i| items.get(i).cloned()).unwrap_or_else(|| unknown("tuple field")),
+                                _ => unknown("tuple field"),
+                            };
+                        } else {
+                            decl_t = self.member_type(&decl_t, mt);
+                        }
                     }
                     self.facts = saved;
                     let decl_t = strip(&decl_t).clone();
@@ -4501,6 +5779,7 @@ impl<'a> Typer<'a> {
                 self.temp_field_siblings(&t, pfn);
             }
             let for_receiver = posts.iter().skip(i + 1).any(|q| q.node().is_some_and(|n| n.name() == "methodCall" || n.kid(0).is_some_and(|c| c.is("methodCall"))));
+            self.receiver_span = Some(Self::span_names(kids[..i + 1].iter()));
             (t, fresh) = self.temp_postfix(&t, pfn, env, fresh && path.is_none(), temporary, for_receiver);
             temporary = self.is_bearing(&t) && !self.borrows_value(&t);
             let k = pfn.kids();
@@ -4509,6 +5788,13 @@ impl<'a> Typer<'a> {
                 path = Some(format!("{}.{}", path.unwrap(), k[1].node().unwrap().tokens()[0].text));
                 if !is_mc {
                     t = self.fact_type(path.as_deref(), t); // `d.p.read()` sees `d.p` as the null test narrowed it (6.8)
+                }
+            } else if let (true, Some(C::T(it))) = (path.is_some() && !k.is_empty() && k[0].text_is("."), k.get(1).copied()) {
+                if it.kind == Kind::Int {
+                    member_toks.push(it.clone());
+                    path = Some(format!("{}.[{}]", path.unwrap(), it.text)); // a tuple's element is a place (7.2; D-1593)
+                } else {
+                    path = None;
                 }
             } else {
                 path = None;
@@ -4583,6 +5869,10 @@ impl<'a> Typer<'a> {
                         }
                         let es = node.child_nodes("constExpr");
                         if ks.iter().any(|k| k.kind == Kind::Upper) {
+                            if let Some(vm) = self.variant_map_expected(expected) {
+                                return self.variant_map_literal(node, &ks, &es, &vm, env, true);
+                            }
+                            self.variant_map_unexpected(node, expected);
                             for e in es {
                                 self.infer(Some(e), env, None);
                             }
@@ -4614,6 +5904,21 @@ impl<'a> Typer<'a> {
                             }
                         }
                     }
+                    // a field of a constant is not a constant expression (5.1; X-1317, D-2074): it was Unknown, the
+                    // interpreter read the whole value and the VM refused it
+                    let (c, field) = if self.aliases.contains_key(&first.text) {
+                        (self.dc.table.get(&format!("{}.{}", first.text, ms[0].text)).cloned(), ms.get(1).copied())
+                    } else {
+                        (self.dc.table.get(&first.text).cloned(), ms.first().copied())
+                    };
+                    if let (Some(c), Some(field)) = (c, field) {
+                        if c.kind == "const" {
+                            let path = std::iter::once(first.text.as_str()).chain(ms.iter().map(|m| m.text.as_str())).collect::<Vec<_>>().join(".");
+                            self.typ("E-TYP-040", format!("`{path}` reads a part of the constant `{}`, which is not a constant expression (5.1): a constant expression names a constant, never a field of one", c.name), field,
+                                "a constant expression", &format!("a field of {}", c.name), &path, "LANG-04-02");
+                            return unknown("not constant");
+                        }
+                    }
                     return unknown("constant path");
                 }
                 unknown("constant term")
@@ -4624,6 +5929,9 @@ impl<'a> Typer<'a> {
                     self.typ("E-TYP-040", format!("`{what}(…)` is not a constant expression (4.2): a constant, a field default or a parameter default calls only constructors, enum variants, the `fortis` package's `Type.of` constructors and a derived `Type.default()`"), &tok, "a constant expression", &format!("a call of {what}"), &what, "LANG-04-02");
                     return unknown("not constant");
                 }
+                if let Some(value) = self.assoc_const_term(node) {
+                    return value;
+                }
                 self.type_primary(node, env, expected)
             }
             _ => unknown("constant term"),
@@ -4632,6 +5940,9 @@ impl<'a> Typer<'a> {
 
     pub fn primary(&mut self, node: N<'a>, env: &Env, expected: Option<&Type>) -> Type {
         let kids = node.kids();
+        if kids.first().and_then(|c| c.tok()).is_some_and(|t| t.kind.as_str() == "BLOCK") {
+            return self.html_block(node, env, expected);
+        }
         match kids[0] {
             C::T(first) => {
                 if first.text == "self" {
@@ -4666,7 +5977,12 @@ impl<'a> Typer<'a> {
                     if let Some(want) = payload {
                         self.expect(&inner, want, inner_e.unwrap().tokens()[0], "present payload");
                     }
-                    let pt = optional(payload.map(|p| self.with_closure(p, &inner)).unwrap_or(inner));
+                    let pt = match payload {
+                        // a loan stays a loan: an owned payload is not met by erasing it (D-1840)
+                        Some(p) if self.holds_loan(&inner) && !self.holds_loan(p) => optional(inner),
+                        Some(p) => optional(self.with_closure(p, &inner)),
+                        None => optional(inner),
+                    };
                     let owned = self.has_owned_part(inner_e);
                     self.note_owned_part(node, &pt, owned); // an optional holds nothing of its own (D-369)
                     return pt;
@@ -4685,7 +6001,7 @@ impl<'a> Typer<'a> {
                     }
                     self.consume(fp, first.line, "failed");
                     if !self.in_try {
-                        let c = if self.ctx.iter().any(|c| c == "lambda") { None } else { self.insert_modifier("make the function `try`", "try", &["recovers", "func"]) };
+                        let c = if self.ctx.iter().any(|c| c == "lambda") || self.try_breaks { None } else { self.insert_modifier("make the function `try`", "try", &["recovers", "func"]) };
                         self.rec_c("E-ERR-001", "`fail` outside a `try` function".into(), "LANG-10-01", first, Json::obj([("obligation_origin", Json::str(format!("{}:{}", first.line, first.col))), ("unconsumed_path", Json::str("fail"))]), c);
                     }
                     self.expect(&ft, &named("Failure"), first, "failure");
@@ -4749,7 +6065,7 @@ impl<'a> Typer<'a> {
         let mm = self.recv_subst(ret, d);
         let params: Vec<Type> = payload.iter().map(|(_, t)| self.subst(t, &mm)).collect();
         // a variant constructor is a declared function, not a lambda: empty identity, not `dynamic` (8.4)
-        let ft = Type::Fn { deferred: crate::types::ValueEffects(Some(Box::new(Deferred { poll: Summary::default(), destroy: Summary::default() }))), failures: None, capture_origins: Vec::new(), params, ret: Box::new(ret.clone()), kind: "fn".into(), modifiers: vec!["pure".into()], origin: String::new(), dynamic: false, identity: String::new(), param_modes: vec![] };
+        let ft = Type::Fn { deferred: crate::types::ValueEffects(Some(Box::new(Deferred { pool_params: BTreeSet::new(), pool_safe: false, poll: Summary::default(), destroy: Summary::default() }))), failures: None, capture_origins: Vec::new(), params, ret: Box::new(ret.clone()), kind: "fn".into(), modifiers: vec!["pure".into()], origin: String::new(), dynamic: false, identity: String::new(), param_modes: vec![] };
         if d.type_params.iter().any(|p| !mm.contains_key(p)) || Self::tparams_of(&ft).iter().any(|p| !self.tparams_in_scope.contains(p)) {
             self.typ("E-TYP-040", format!("`{}.{vname}` needs a complete expected function type, including the enum's type arguments: annotate it or wrap the call in a lambda", d.name), tok,
                 "a complete function type", "an unresolved variant constructor", vname, "LANG-06-01");
@@ -4862,6 +6178,22 @@ impl<'a> Typer<'a> {
         }
     }
 
+    /// A decoder (`fromText`, `fromBytes`, `fromJson`) on a generic type written without its type arguments
+    /// (`List.fromText(text)`): E-TYP-160, even where the expected type would fix them (6.10; D-1651, X-1314).
+    /// checker/typer.py's `decoder_unwritten`.
+    fn decoder_unwritten(&mut self, type_name: &str, type_params: &[String], member: &Token, tok: &Token) {
+        let form = format!("{type_name}[{}].{}", type_params.join(", "), member.text);
+        self.typ(
+            "E-TYP-160",
+            format!("`{type_name}.{}` leaves the type arguments of {type_name} unwritten: a decoder decodes the type it names, so write them all, `{form}` (6.10)", member.text),
+            tok,
+            &form,
+            "unwritten type arguments",
+            type_name,
+            "LANG-06-11",
+        );
+    }
+
     pub fn type_primary(&mut self, node: N<'a>, env: &Env, expected: Option<&Type>) -> Type {
         let kids = node.kids();
         let tr = kids[0].node().unwrap();
@@ -4875,7 +6207,7 @@ impl<'a> Typer<'a> {
                 _ => {}
             }
         }
-        let t = self.dc.type_of_ref(tr);
+        let t = self.dc.receiver_type(tr);
         self.dc.check_keys(&t, ftok(tr), None, false);
         self.check_stored_type(&t, ftok(tr), false);
         let mut d = self.decl_of(&t);
@@ -4895,7 +6227,7 @@ impl<'a> Typer<'a> {
         let first = tr.direct_tokens()[0];
         let tparam = match &t {
             Type::TypeParam(p) => Some(p.clone()),
-            _ if first.kind == Kind::Upper && self.tparams_in_scope.contains(&first.text) => Some(first.text.clone()),
+            _ if first.kind == Kind::Upper && self.tparams_in_scope.contains(&first.text) && !self.mixin_hidden.contains(&first.text) => Some(first.text.clone()),
             _ => None,
         };
         if let Some(p) = &tparam {
@@ -4997,6 +6329,13 @@ impl<'a> Typer<'a> {
                     }
                 }
                 let owners = self.variant_owners(&tn.name);
+                if !owners.is_empty() {
+                    if let Some(ed) = es.as_ref().and_then(|e| self.decl_of(e)).filter(|d| d.kind == "enum") {
+                        self.typ("E-TYP-040", format!("`{}` is not a variant of {}, the expected type", tn.name, ed.name),
+                            &tr_tok, &ed.name, &tn.name, &tn.name, "LANG-06-01");
+                        return unknown("variant outside expected enum");
+                    }
+                }
                 if owners.len() > 1 {
                     // no expected type picks the enum and several in scope declare the name: the unprefixed form
                     // is ambiguous (LR 9.7 lets it out only where the expected type is that enum, or the name is
@@ -5004,7 +6343,7 @@ impl<'a> Typer<'a> {
                     let listed = if owners.len() == 2 { owners.join(" and ") } else { format!("{} and {}", owners[..owners.len() - 1].join(", "), owners[owners.len() - 1]) };
                     let forms = owners.iter().map(|o| format!("`{o}.{}`", tn.name)).collect::<Vec<_>>().join(" or ");
                     let cands = owners.iter().map(|o| format!("{o}.{}", tn.name)).collect();
-                    self.rec("E-NAM-001", format!("`{}` is ambiguous: {listed} declare it as a variant; write {forms}", tn.name), "LANG-04-05", &tr_tok, Self::nam(&tn.name, cands));
+                    self.rec("E-NAM-001", format!("`{}` is ambiguous: {listed} declare it as a variant; write {forms}", tn.name), "LANG-04-08", &tr_tok, Self::nam(&tn.name, cands));
                 } else if owners.len() == 1 && self.unresolved_args == 0 && !matches!(es, Some(Type::Unknown(_))) && !matches!(es.as_ref().map(|e| e.opt_inner().unwrap_or(e)), Some(Type::Fn { .. })) {
                     // the bare form is read only where the expected type is the enum (9.7): with no such type the value
                     // has no type, and no backend could build it (D-304, X-345). An unknown expected type is not a proof,
@@ -5033,12 +6372,21 @@ impl<'a> Typer<'a> {
             }
         };
         if let Some(mb) = &member {
-            if (mb.text == "fromText" || mb.text == "fromBytes") && called {
-                if !self.dc.implements(&t, "Decodable") {
+            let json_decoder = mb.text == "fromJson" && called && self.applies_json(&d, "JsonDeserialised");
+            if (mb.text == "fromText" || mb.text == "fromBytes" || json_decoder) && called {
+                if !self.dc.implements(&t, "Decodable") && !self.dc.model_codec_allowed(mb,&t) {
                     let displays = diagnostic_types(&[&t, &named("Decodable")]);
                     self.typ("E-TYP-090", format!("`{}` needs {} to be {expected}", mb.text, displays[0], expected = displays[1]), mb, &displays[1], &displays[0], &mb.text, "LANG-06-10");
+                } else if let Type::Named(n) = &t {
+                    if n.args.len() < d.type_params.len() {
+                        // decoding follows the written type, whose arguments every backend reads at run time: a decoder
+                        // of a generic type writes them all, as `T.fromText` names no type parameter (6.10, X-180;
+                        // D-1651, X-1314); each written argument is itself written whole (`List[List[Int]].fromText`;
+                        // X-1319)
+                        self.decoder_unwritten(&n.name, &d.type_params, mb, &tr_tok);
+                    }
                 }
-                let inp = if mb.text == "fromText" { string_view() } else { named("BytesView") };
+                let inp = if mb.text == "fromText" || mb.text == "fromJson" { string_view() } else { named("BytesView") };
                 let sig = Sig::simple(&mb.text, vec![("input".into(), inp, String::new())], t.clone(), vec!["try".into()]);
                 self.call_decl = None;
                 self.call_label = format!("codec {}", mb.text);
@@ -5103,6 +6451,9 @@ impl<'a> Typer<'a> {
                 return void();
             }
             if d.kind == "class" && called {
+                    if d.name == "Failure" && d.module == "fortis.prelude" {
+                        self.failure_constructed(node, al, &tr_tok);
+                    }
                     return self.construct(&d, &t, al, env, &tr_tok, expected);
                 }
                 if d.kind == "type" && called {
@@ -5198,7 +6549,7 @@ impl<'a> Typer<'a> {
             // may drop the prefix (9.7, X-345)
             let same = expected.map(|e| strip(e).clone()).and_then(|e| self.decl_of(&e)).map_or(false, |ed| ed.kind == "enum" && ed.name == d.name && ed.module == d.module);
             // a type parameter in scope named like the variant would read the bare name as itself (D-922)
-            if same && self.dc.table.get(&m).is_none() && !self.tparams_in_scope.contains(&m) {
+            if same && self.dc.table.get(&m).is_none() && !(self.tparams_in_scope.contains(&m) && !self.mixin_hidden.contains(&m)) {
                 let first = tr.tokens()[0];
                 self.migrations.push(crate::migrate::Edit { from: (first.line, first.col), to: (member.line, member.col), text: String::new(), rule: "R15" });
             }
@@ -5229,6 +6580,8 @@ impl<'a> Typer<'a> {
                 self.unify(&result, strip(expected), &mut mm);
                 result = self.subst(&result, &mm);
             }
+            // a constructor expression is judged where it is made, a temporary too (6.12; D-2010)
+            self.dc.check_linear_instantiation(&result, &self.linear_in_scope, &member);
             return result;
         }
         if m == "from" && called {
@@ -5267,6 +6620,14 @@ impl<'a> Typer<'a> {
             }
             let mut mm: BTreeMap<String, Type> = BTreeMap::new();
             mm.insert("Self".into(), named_of_decl(&d, vec![]));
+            // Decimal calls always need the checked operator, even for literal operands. Resolve identity before
+            // recording a formatter rewrite; labelled or marked arguments retain their call evaluation order.
+            if self.final_pass && d.module == "fortis.prelude" && d.name == "Decimal" && ["add", "sub", "mul", "div", "rem"].contains(&m.as_str()) && called {
+                let args = Self::arg_nodes(al);
+                if args.len() == 2 && args.iter().all(|x| x.direct_tokens().is_empty() && x.find("markerExpr").is_none()) {
+                    self.int_calls.insert(node.id(), true);
+                }
+            }
             if iv::CHECKED_RESULT_INTERVAL && d.module == "fortis.prelude" && is_int_type(&d.name) && ["add", "sub", "mul", "div", "rem", "shiftLeft", "shiftRight"].contains(&m.as_str()) && al.is_some() && called {
                 let args = Self::arg_nodes(al);
                 if args.len() == 2 {
@@ -5310,6 +6671,13 @@ impl<'a> Typer<'a> {
             if Self::is_host(&d) && m == "capabilities" {
                 self.capabilities_use(&member, called);
             }
+            if d.name == "Config" && d.kind == "class" && d.module == "fortis.config" && m == "load" {
+                let target = self.config_load_target(&member, called);
+                mm.insert("T".into(), target);
+            }
+            if called && super::http::is_routes_of(&d, &m) {
+                return self.http_route_group(&d, al, env);     // the kit's route group (Platform 4.1; v0.3 X-901)
+            }
             if !called {
                 mm.insert("Self".into(), t.clone());
                 return self.function_value(&sig, &mm, &d, &member);
@@ -5338,7 +6706,12 @@ impl<'a> Typer<'a> {
                 // A bare result parameter is fixed by the arguments (see seed_expected_result).
                 if !matches!(strip(&pat), Type::TypeParam(_)) {
                     let before: BTreeSet<String> = mm.keys().cloned().collect();
-                    self.unify(&pat, want, &mut mm);
+                    // present injection (6.8): an optional expected type fixes a result that is not optional (D-2011)
+                    let mut target = strip(want);
+                    if !strip(&pat).is_optional() {
+                        while let Type::Optional(inner) = target { target = strip(inner); }
+                    }
+                    self.unify(&pat, target, &mut mm);
                     mm.retain(|k, v| {
                         if before.contains(k) {
                             return true;
@@ -5373,20 +6746,23 @@ impl<'a> Typer<'a> {
             }
             self.call_decl = None;
             self.call_label = format!("derived {}.default", d.name);
+            self.dc.check_linear_instantiation(&self_t, &self.linear_in_scope, &member); // a constructor expression (6.12; D-2010)
             let sig = Sig::simple("default", vec![], self_t, vec!["pure".into()]);
             self.pending_call_expected = expected.cloned();
             return self.check_call(&sig, al, env, &mut BTreeMap::new(), &format!("{}.default", d.name), &member);
         }
-        if let Some(c) = d.constants.get(&m) {
-            return c.clone();
+        if d.constants.contains(&m) {
+            // an associated constant is typed and visibility-checked as a module constant is (4.4, 9.3; X-1317, X-1318)
+            self.check_member(&d, &m, &member, "associated constant");
+            return if d.kind == "class" || d.kind == "enum" { self.assoc_const_type(&d, &m) } else { d.constants.get(&m).cloned().unwrap() };
         }
         if d.kind == "enum" {
-            self.rec("E-NAM-001", format!("{} has no variant `{m}`", d.name), "LANG-04-05", &member, Self::nam(&m, d.variants.sorted_keys()));
+            self.rec("E-NAM-001", format!("{} has no variant `{m}`", d.name), "LANG-04-08", &member, Self::nam(&m, d.variants.sorted_keys()));
         } else {
             let mut c: Vec<String> = d.methods.iter().filter(|(_, s)| s.receiver.is_none()).map(|(k, _)| k.clone()).collect();
             c.sort();
             c.extend(d.constants.sorted_keys());
-            self.rec("E-NAM-001", format!("{} has no associated member `{m}`", d.name), "LANG-04-05", &member, Self::nam(&m, c));
+            self.rec("E-NAM-001", format!("{} has no associated member `{m}`", d.name), "LANG-04-08", &member, Self::nam(&m, c));
         }
         if let Some(al) = al {
             self.infer(Some(al), env, None);
@@ -5450,6 +6826,54 @@ impl<'a> Typer<'a> {
         result
     }
 
+    /// `Failure(…)` is E-TYP-040, as `Void()` is (10.3; D-2015): a failure is made only by an `error` declaration's
+    /// constructor, which gives it its kind, its identity and its payload; no backend builds a bare one. Where the call
+    /// is `Failure(code: "a.b")` on one line, the correction declares `error AB { code: "a.b" }` at the end of the module
+    /// and writes `AB()`, when that name is free (the Python checker's `failure_constructed`).
+    fn failure_constructed(&mut self, node: N<'a>, al: Option<N<'a>>, tok: &Token) {
+        // two calls on one line are two records, each with its own correction (D-2053)
+        let record = self.dc.rec_standing("E-TYP-040", "`Failure` has no constructor: a failure is made by an `error` declaration's constructor; declare `error Name { code: \"…\" }` and write `Name()` (10.3)".into(),
+            "LANG-06-01", Some(tok), DeclChecker::typ_fields("an error declaration's constructor", "a bare Failure", "Failure"), "violated", None, true);
+        let ts: Vec<&Token> = node.tokens().into_iter().filter(|t| t.kind != Kind::Nl).collect();
+        let args: Vec<&Token> = al.map(|a| a.tokens().into_iter().filter(|t| t.kind != Kind::Nl).collect()).unwrap_or_default();
+        let Some(last) = self.module_last_tok.clone() else { return };
+        let (Some(first), Some(close)) = (ts.first(), ts.last()) else { return };
+        if args.len() != 3 || args[0].text != "code" || args[1].text != ":" || args[2].kind != Kind::Str || first.line != close.line {
+            return;
+        }
+        let quoted = &args[2].text;
+        let code = &quoted[1..quoted.len().saturating_sub(1).max(1)];
+        let segment = |s: &str| s.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        let parts: Vec<&str> = code.split('.').collect();
+        if parts.len() < 2 || !parts.iter().all(|p| segment(p)) {
+            return;
+        }
+        let error: String = code.split(['.', '_']).filter(|w| !w.is_empty()).map(|w| {
+            let mut cs = w.chars();
+            cs.next().map(|c| c.to_ascii_uppercase().to_string() + cs.as_str()).unwrap_or_default()
+        }).collect();
+        if self.upper_uses.contains(&error) || self.dc.table.get(&error).is_some() {
+            return;
+        }
+        let f = self.dc.file.clone();
+        let end = crate::decls::tok_end(&last);
+        let c = crate::decls::correction("declare an error", vec![
+            crate::decls::edit(&f, first.line, first.col, crate::decls::tok_end(close), &format!("{error}()")),
+            crate::decls::edit(&f, last.line, end, end, &format!("\n\nerror {error} {{\n  code: \"{code}\"\n}}")),
+        ]);
+        if let Some(r) = self.dc.records.get_mut(record) {
+            r.correction = Some(c);
+        }
+    }
+
+    /// One `error` declaration per name per module (10.3; D-2053): where several `Failure(code: …)` records' corrections
+    /// declare the same name, the first in the module declares it and the others only write `Name()`, so the corrections
+    /// applied together declare it once; one whose code differs from that declaration's keeps no correction, as its
+    /// `Name()` would make a failure of the other code (the Python checker's `one_error_declaration`).
+    pub fn one_error_declaration(&mut self) {
+        one_error_declaration_in(&mut self.dc.records);
+    }
+
     pub fn construct(&mut self, d: &DeclRef<'a>, t: &Type, al: Option<N<'a>>, env: &Env, tok: &Token, expected: Option<&Type>) -> Type {
         if self.dc.implements_core_authority(d) {
             let sources = self.dc.authority_sources(d);
@@ -5470,14 +6894,17 @@ impl<'a> Typer<'a> {
                 let es = strip(ex);
                 let es = es.opt_inner().unwrap_or(es);
                 match es {
-                    Type::Named(en) if !en.args.is_empty() && self.decl_of(es).map_or(false, |ed| ed.name == d.name && ed.type_identity() == d.type_identity()) => Some(es.clone()),
+                    // an expected type still holding a type parameter that is not in scope is an outer constructor's
+                    // own, not yet inferred: it fixes nothing, and the arguments decide (D-991)
+                    Type::Named(en) if !en.args.is_empty() && self.decl_of(es).map_or(false, |ed| ed.name == d.name && ed.type_identity() == d.type_identity())
+                        && Self::tparams_of(es).iter().all(|p| self.tparams_in_scope.contains(p)) => Some(es.clone()),
                     _ => None,
                 }
             }
             _ => None,
         };
         let t = from_expected.as_ref().unwrap_or(t);
-        if self.foreign(d) {
+        if self.foreign(d) && !(tok.html_generated && d.module == "fortis.web.ssr" && d.name == "Html") {
             let hidden: Vec<String> = d.fields.iter().filter(|(_, (_, exp, _))| !exp).map(|(f, _)| f.clone()).collect();
             if !hidden.is_empty() {
                 let s = if hidden.len() > 1 { "s" } else { "" };
@@ -5541,17 +6968,27 @@ impl<'a> Typer<'a> {
                         if given.contains_key(&f) {
                             self.typ("E-TYP-130", format!("field `{f}` of {} is given by the spread and explicitly", d.name), ftok(a), "each field once", &f, &f, "LANG-09-02");
                         }
-                        let declared = self.subst(&d.fields.get(&f).unwrap().0, &mm);
+                        let field_decl = d.fields.get(&f).unwrap().0.clone();
+                        let mut declared = self.subst(&field_decl, &mm);
                         // a class field's declared type has no identity; the session pin is the lambda it holds (8.4)
                         let value_ty = if let Some(src) = &src_decl {
                             self.overlay_pins(src, &f, &self.subst(&ft, &src_mm), "")
                         } else {
                             ft.clone()
                         };
-                        if !has_free(&declared) {
-                            self.expect(&value_ty, &declared, ftok(a), &format!("field `{f}`"));
+                        let mut judge = self.judged_now(&field_decl, &mm, &declared);
+                        if infer_args {
+                            self.unify(&field_decl, &value_ty, &mut mm);
+                            if !judge {
+                                (declared, judge) = self.rejudged(&field_decl, &mm);
+                            }
                         }
-                        if infer_args { self.unify(&d.fields.get(&f).unwrap().0, &value_ty, &mut mm); }
+                        if judge {
+                            self.expect(&value_ty, &declared, ftok(a), &format!("field `{f}`"));
+                        } else {
+                            self.charge_boxing(&value_ty, &declared, ftok(a)); // D-1102
+                            self.free_dynamic_checks(&value_ty, &declared, ftok(a), &format!("field `{f}`"), false); // D-1135
+                        }
                         self.note_field_closure(d, &f, &declared, &value_ty, ftok(a));
                         given.insert(f, ftok(a).clone());
                     } else if ts[1].text == "move" && self.is_linear(&ft) {
@@ -5593,16 +7030,26 @@ impl<'a> Typer<'a> {
                 self.typ("E-TYP-130", format!("field `{f}` of {} is given twice", d.name), ts[0], "each field once", &f, &f, "LANG-09-02");
             }
             given.insert(f.clone(), ts[0].clone());
-            let ft = self.subst(&fdecl.0, &mm);
+            let mut ft = self.subst(&fdecl.0, &mm);
             let fmode = if ft.is_loan() { "loan" } else { "owned" };
             self.arg_mode = Some(fmode.into());
-            let et = self.infer(e, env, Some(&ft));
+            let inferred_against = self.expected_of(&fdecl.0, &mm);
+            let et = self.infer(e, env, Some(&inferred_against));
             self.arg_mode = None;
-            if infer_args { self.unify(&fdecl.0, &et, &mut mm); }
+            let mut judge = self.judged_now(&fdecl.0, &mm, &ft);
+            if infer_args {
+                self.unify(&fdecl.0, &et, &mut mm);
+                if !judge {
+                    (ft, judge) = self.rejudged(&fdecl.0, &mm);
+                }
+            }
             if let Some(e) = e {
                 self.check_arg_marker(e, &f, fmode, &et, ftok(e), env);
-                if !has_free(&ft) {
+                if judge {
                     self.expect(&et, &ft, ftok(e), &format!("field `{f}`"));
+                } else {
+                    self.charge_boxing(&et, &ft, ftok(e)); // D-1102
+                    self.free_dynamic_checks(&et, &ft, ftok(e), &format!("field `{f}`"), false); // D-1135
                 }
                 self.note_field_closure(d, &f, &ft, &et, ftok(e));
                 let declared = self.subst(&fdecl.0, &mm);
@@ -5639,9 +7086,11 @@ impl<'a> Typer<'a> {
             let saved = std::mem::take(&mut self.eff);
             for value in local_fields.values() { self.charge_drop(value, tok); }
             let destroy = std::mem::replace(&mut self.eff, saved);
-            result.set_deferred(Some(Box::new(Deferred { poll: Summary::default(), destroy })));
+            result.set_deferred(Some(Box::new(Deferred { pool_params: BTreeSet::new(), pool_safe: false, poll: Summary::default(), destroy })));
         }
         self.check_interface_terms(d, &result, tok);
+        // a constructor expression is judged where it is made, a temporary too (6.12; D-2010)
+        self.dc.check_linear_instantiation(&result, &self.linear_in_scope, tok);
         result
     }
 
@@ -5749,6 +7198,9 @@ impl<'a> Typer<'a> {
                 } else {
                     unknown("inferred lambda parameter")
                 };
+                if p.find("paramType").is_none() && (!known(&t) || Self::tparams_of(&t).iter().any(|p| !self.tparams_in_scope.contains(p))) {
+                    self.typ("E-TYP-040", format!("lambda parameter `{}` needs a type: no known function type gives it one here (8.2)", ts[0].text), ts[0], "an explicit type or a known function type", "uninferred lambda parameter", &ts[0].text, "LANG-08-02");
+                }
                 let expected_mode = match &exp_fn { Some(Type::Fn { param_modes, .. }) => param_modes.get(i).cloned().unwrap_or_default(), _ => String::new() };
                 let mode = p.find("paramType").map(|pt| pt.direct_tokens().into_iter().find(|t| matches!(t.text.as_str(), "editable" | "owned")).map(|t| t.text.clone()).unwrap_or_default()).unwrap_or_else(|| expected_mode.clone());
                 if exp_fn.is_some() && mode != expected_mode {
@@ -5952,6 +7404,9 @@ impl<'a> Typer<'a> {
                 for p in lp.find_all("lambdaParam") { self.closures.remove(&p.direct_tokens()[0].text); }
             }
             let saved_depth = std::mem::replace(&mut self.depth, 0);
+            // the enclosing body's guards are its own: the lambda's blocks start again at depth 0, so they keep the guard
+            // set apart rather than end the enclosing guards at their exit (12.3; D-1131)
+            let saved_guards = std::mem::take(&mut self.guards);
             let saved_arg = self.arg_mode.take();
             let saved_pending = self.pending.take();
             let saved_carried = std::mem::take(&mut self.carried);
@@ -5966,6 +7421,7 @@ impl<'a> Typer<'a> {
             // the lambda body is a separate activation: its exits and defers are its own, and the places it writes are its
             // own (its invalidations are dropped from the log when it ends, D-74)
             let saved_exits = std::mem::take(&mut self.exit_frames);
+            let saved_gives = std::mem::take(&mut self.give_captures);
             let saved_breaks = std::mem::take(&mut self.break_frames);
             let saved_linear_loops = std::mem::take(&mut self.linear_loops);
             let saved_flight = std::mem::take(&mut self.in_flight); // the body's unwinds leave the lambda only (D-881)
@@ -5997,6 +7453,7 @@ impl<'a> Typer<'a> {
                 }
             }
             self.exit_frames = saved_exits;
+            self.give_captures = saved_gives;
             self.break_frames = saved_breaks;
             self.linear_loops = saved_linear_loops;
             self.in_flight = saved_flight;
@@ -6008,20 +7465,21 @@ impl<'a> Typer<'a> {
                 // (Appendix C.1), so returning one allocates (C.3; D-34)
                 self.eff.add("alloc", "proved", Some(&ltok));
             }
-            let mut lam_eff = std::mem::replace(&mut self.eff, outer_eff);
+            let lam_eff = std::mem::replace(&mut self.eff, outer_eff);
             self.lambda_kind.pop();
             if self.final_pass {
-                // the reference mutates the one summary object the closure keeps: its callers import these authorities
-                lam_eff.authorities = self.eff.authorities.clone();
-                lam_eff.authorities.insert("enclosing".into());
-                let outer = std::mem::replace(&mut self.eff, lam_eff);
+                // Exclusions concern this body; authority_scope supplies the enclosing signature (D-1553).
+                let outer = std::mem::replace(&mut self.eff, lam_eff.clone());
                 let lam_names: Vec<String> = node.child_node("lambdaParams").map(|lp| lp.child_nodes("lambdaParam").iter().map(|p| p.direct_tokens()[0].text.clone()).collect()).unwrap_or_default();
                 let lparams: Vec<(String, Type, String)> = lam_names.into_iter().zip(params.iter().cloned()).map(|(n, t)| (n, t, String::new())).collect();
                 let mut lsig = Sig::simple("lambda", lparams, rt.clone(), modifiers.clone());
                 lsig.contracts = lam_contracts.clone();
                 lsig.failures = self.dc.failure_clause(node.child_node("failureClause"));
+                let breaks = matches!(expected.map(strip), Some(Type::Fn { modifiers, .. }) if !modifiers.iter().any(|m| m == "recovers"));
+                let saved_breaks = std::mem::replace(&mut self.lambda_recovers_breaks, breaks);
                 self.check_claims(&lsig, &ltok, "lambda");
-                lam_eff = std::mem::replace(&mut self.eff, outer);
+                self.lambda_recovers_breaks = saved_breaks;
+                self.eff = outer;
             }
             self.lambda_toks.pop(); // after the claims: a missing `recovers` is inserted before this lambda's `fn` (D-51.7)
             self.last_closure_eff = Some(lam_eff);
@@ -6035,6 +7493,7 @@ impl<'a> Typer<'a> {
             self.optional_arguments = saved_optional;
             self.optional_scopes = saved_scopes;
             self.depth = saved_depth;
+            self.guards = saved_guards;
             self.arg_mode = saved_arg;
             self.pending = saved_pending;
             self.carried = saved_carried;
@@ -6043,6 +7502,10 @@ impl<'a> Typer<'a> {
             self.part_owners = saved_parts;
         }
         let outer_effects = std::mem::take(&mut self.eff);
+        // the closure's environment proof: its captures', a captured parameter value's waiting on its argument (D-1612)
+        let capture_proof: Option<BTreeSet<String>> = if kind == "fn mut" { None } else {
+            owned_capture_types.iter().try_fold(BTreeSet::new(), |mut acc, t| { acc.extend(self.pool_proof(strip(t))?); Some(acc) })
+        };
         for capture_type in owned_capture_types { self.charge_drop(&capture_type, &ltok); }
         let destruction = std::mem::replace(&mut self.eff, outer_effects);
         let mut capture_origins: Vec<(String, String)> = cap_loans.iter().map(|l| {
@@ -6075,11 +7538,17 @@ impl<'a> Typer<'a> {
                 self.last_closure_eff = Some(effects);
             }
         }
+        if let Some(le) = &self.last_closure_eff {
+            self.eff.cancel_guards.extend(le.cancel_guards.iter().cloned()); // construction does not execute the body
+        }
         let info = ClosureInfo { kind: kind.clone(), captures, linear: linear_capture, eff: self.last_closure_eff.clone() };
         self.last_closure = Some(info.clone());
         self.closure_info.insert(node.id(), info);
         let identity = node.direct_tokens().iter().find(|t| t.text == "fn").map(|t| format!("{}:{}:{}", self.module, t.line, t.col)).unwrap_or_default();
-        Type::Fn { deferred: crate::types::ValueEffects(Some(Box::new(Deferred { poll: Summary::default(), destroy: destruction }))), failures: self.last_closure_eff.as_ref().map(|s| s.failures.clone()), capture_origins, params, ret: Box::new(rt), kind, modifiers, origin: String::new(), dynamic: false, identity, param_modes }
+        // The value's poll is the body's summary without the facts of what the body returns, as the reference's
+        // `futures.flat` gives it: a call of the closure imports its effects, not its result's (D-1581).
+        let poll = self.last_closure_eff.as_ref().map(crate::future_effects::flat).unwrap_or_else(|| Summary { cancels: true, ..Summary::default() });
+        Type::Fn { deferred: crate::types::ValueEffects(Some(Box::new(Deferred { pool_params: if capture_origins.is_empty() { capture_proof.clone().unwrap_or_default() } else { BTreeSet::new() }, pool_safe: capture_proof.is_some() && capture_origins.is_empty(), poll, destroy: destruction }))), failures: self.last_closure_eff.as_ref().map(|s| s.failures.clone()), capture_origins, params, ret: Box::new(rt), kind, modifiers, origin: String::new(), dynamic: false, identity, param_modes }
     }
 
     pub fn check_interpolation(&mut self, tk: &'a Token, env: &Env) {
@@ -6091,7 +7560,9 @@ impl<'a> Typer<'a> {
             let et = N::new(&parsed.root, &parsed.toks);
             let before = self.nrecords();
             let effects_before = self.eff.effect_set();
+            self.hole_depth += 1;
             let t0 = self.infer(Some(et), env, None);
+            self.hole_depth -= 1;
             let t = concrete(strip(&t0));
             for r in &mut self.dc.records[before..] {
                 r.line = tk.line;
@@ -6212,12 +7683,7 @@ impl<'a> Typer<'a> {
         self.eff.add("io", "proved", Some(level)); // the diagnostic plane, as `report` (10.6, 11.6)
         if crate::effects::lowering_allocates("diagnostic_log") { self.eff.add("alloc", "proved", Some(level)); }
         let args = Self::arg_nodes(al);
-        let named = args.first().map_or(false, |a| a.direct_tokens().iter().any(|t| t.text == ":" || t.text == "..."));
-        if args.len() != 1 || named {
-            self.typ("E-TYP-040", format!("`log.{}` takes one message", level.text), level, "one StringView argument", &format!("{} arguments", args.len()), &format!("log.{}", level.text), "LANG-06-01");
-            for a in args {
-                self.infer(Self::arg_expr(a), env, None);
-            }
+        if !self.log_arguments_shape(&args, level, &format!("log.{}", level.text), env) {
             return true;
         }
         let ae = Self::arg_expr(args[0]);
@@ -6225,7 +7691,66 @@ impl<'a> Typer<'a> {
         if let Some(ae) = ae {
             self.expect(&t, &string_view(), ftok(ae), &format!("the message of `log.{}`", level.text));
         }
+        self.log_fields(&args[1..], env);
         true
+    }
+
+    /// One message, then named fields (13; Q8, X-889), the one rule for the `log` statement and a `Logger`'s methods
+    /// (X-902, X-907): otherwise one `E-TYP-040` naming the callee, and every argument is still typed.
+    pub(crate) fn log_arguments_shape(&mut self, args: &[N<'a>], tok: &Token, callee: &str, env: &Env) -> bool {
+        let named_first = args.first().map_or(false, |a| a.direct_tokens().iter().any(|t| t.text == ":" || t.text == "..."));
+        if !args.is_empty() && !named_first && args[1..].iter().all(|a| a.direct_tokens().get(1).map_or(false, |t| t.text == ":")) {
+            return true;
+        }
+        self.typ("E-TYP-040", format!("`{callee}` takes one message, then named fields (`name: value`)"), tok, "one StringView argument", &format!("{} arguments", args.len()), callee, "LANG-06-01");
+        for a in args {
+            self.infer(Self::arg_expr(*a), env, None);
+        }
+        false
+    }
+
+    /// A log record's named fields, after its message (13; Q8, X-889, X-907): each typed left to right, each name
+    /// once, each type Encodable (a view judged as what it views), so a secret is never a field at any depth.
+    pub(crate) fn log_fields(&mut self, args: &[N<'a>], env: &Env) {
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        for a in args {
+            let ftok_ = a.direct_tokens()[0];
+            let ft = self.infer(Self::arg_expr(*a), env, None);
+            if seen.contains(&ftok_.text) {
+                self.typ("E-TYP-040", format!("log field `{}` is given twice", ftok_.text), ftok_, "distinct field names", &ftok_.text, &ftok_.text, "LANG-06-01");
+            }
+            seen.insert(ftok_.text.clone());
+            let ft = concrete(strip(&ft));
+            if known(&ft) && !self.dc.encodable(&Self::log_field_owned(&ft)) {
+                let shown = ft.show();
+                self.rec(
+                    "E-TYP-090",
+                    format!("log field `{}: {shown}` is not Encodable; a secret, an authority, a loan, a resource, a closure, a future or a task is never a log field (13)", ftok_.text),
+                    "LANG-13-04",
+                    ftok_,
+                    DeclChecker::typ_fields("Encodable", &shown, &ftok_.text),
+                );
+            }
+        }
+    }
+
+    /// A log field's type as the record encodes it (13, Q8): a view encodes as the value it views, so a
+    /// `StringView`, `BytesView` or `ListView[T]` field is judged as `String`, `Bytes` or `List[T]`.
+    fn log_field_owned(t: &Type) -> Type {
+        if let Type::Named(n) = t {
+            if n.package.is_empty() {
+                let owned = match n.name.as_str() {
+                    "StringView" => Some("String"),
+                    "BytesView" => Some("Bytes"),
+                    "ListView" => Some("List"),
+                    _ => None,
+                };
+                if let Some(o) = owned {
+                    return named_args(o, n.args.clone());
+                }
+            }
+        }
+        t.clone()
     }
 
     /// The statement is a direct call of a function declared `@ignorable` (5.5, the prelude's aspect): the callee's
@@ -6250,5 +7775,32 @@ impl<'a> Typer<'a> {
         };
         let actual = strip(&sig.ret).show();
         self.typ("E-TYP-150", format!("@ignorable on {label}: {what}, and a linear result can never be dropped (5.5)"), tok, "a non-linear result", &actual, "ignorable", "LANG-11-09");
+    }
+}
+
+/// The rule of `Typer::one_error_declaration` over any module's records, so the query database's unit-by-unit
+/// records get it too (D-2060).
+pub fn one_error_declaration_in(records: &mut [fortis_diag::Record]) {
+    let kind_of = |r: &fortis_diag::Record| r.correction.as_ref().and_then(|c| c.get("kind")).and_then(|k| k.as_str()).map(str::to_string);
+    let mut order: Vec<usize> = (0..records.len()).filter(|&i| kind_of(&records[i]).as_deref() == Some("declare an error")).collect();
+    order.sort_by_key(|&i| (records[i].line, records[i].column));
+    let mut declared: BTreeMap<(String, String), String> = BTreeMap::new();
+    for i in order {
+        let edits = match records[i].correction.as_ref().and_then(|c| c.get("edits")) {
+            Some(Json::Arr(e)) if e.len() == 2 => e.clone(),
+            _ => continue,
+        };
+        let text = |e: &Json, k: &str| e.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let key = (text(&edits[0], "file"), text(&edits[0], "replacement"));
+        let declaration = text(&edits[1], "replacement");
+        match declared.get(&key) {
+            None => {
+                declared.insert(key, declaration);
+            }
+            Some(first) if *first == declaration => {
+                records[i].correction = Some(crate::decls::correction("use the declared error", vec![edits[0].clone()]));
+            }
+            Some(_) => records[i].correction = None,
+        }
     }
 }

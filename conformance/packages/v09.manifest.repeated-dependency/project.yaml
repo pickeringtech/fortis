@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: v09.manifest.repeated_dependency
+version: 1.0.0
+entry: main
+dependencies:
+  fortis.runtime: "0.0.0"
+  fortis.runtime: "1.0"

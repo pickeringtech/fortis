@@ -1,0 +1,43 @@
+{
+  "exit": 0,
+  "codes": [
+    "E-TRC-002",
+    "E-TRC-003"
+  ],
+  "features": [
+    [
+      "checkout"
+    ],
+    [
+      "returns"
+    ],
+    [
+      "returns",
+      "checkout"
+    ]
+  ],
+  "views": [
+    [
+      "--spec",
+      "SHOP-CHK-02",
+      "DIR/"
+    ],
+    [
+      "--spec",
+      "SHOP-GLO-01",
+      "DIR/"
+    ],
+    [
+      "--why",
+      "DIR/src/checkout.ft:10"
+    ],
+    [
+      "--why",
+      "DIR/tests/checkout.ft:8"
+    ],
+    [
+      "--why",
+      "DIR/src/main.ft:6"
+    ]
+  ]
+}

@@ -1,0 +1,9 @@
+// After: `check` recovers instead, so nothing escapes.
+error Invalid {
+  code: "check.invalid"
+}
+
+export func check(x: Int) Int {
+  if x < 0 { return 0 }
+  return x
+}

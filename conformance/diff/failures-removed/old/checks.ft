@@ -1,0 +1,9 @@
+// Before: `check` lets Invalid escape.
+error Invalid {
+  code: "check.invalid"
+}
+
+export try func check(x: Int) Int {
+  if x < 0 { fail Invalid() }
+  return x
+}

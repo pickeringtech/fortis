@@ -1,0 +1,17 @@
+// The failure is made here, in `Day.of` (D-57.3: the origin names this module, not the first module with a
+// function called `of`).
+export error BadDay {
+  code: "origin.bad_day"
+  payload { day: Int }
+  message: "day ${day} does not exist"
+}
+
+export trivial class Day {
+  export n: Int
+  export pure try func of(n: Int) Day {
+    if n > 31 {
+      fail BadDay(day: n)
+    }
+    return Day(n)
+  }
+}

@@ -1,0 +1,67 @@
+// execute: 1|3|5|2 1|7|9|4
+// requires: runtime
+// covers: LANG-08-04, LANG-06-11
+// D-1480: a closure a generic function returns is made in the form the function's signature gives it (`fn(T) Int`
+// reads its `T` by loan); used at a type passed by value (`Int`) or as text (`String`), it is adapted to the
+// instantiated type's own form, on every backend: from a generic function, from one with two returns, from a `try`
+// one whose outcome a typed binding holds (D-1815: `or fail` consumes that binding), and from a generic class's
+// method.
+import fortis.host { Console }
+
+error Bad {
+  code: "probe.bad"
+}
+
+func make[T]() fn(T) Int { return fn(item) => 1 }
+
+func scale[T](k: Int) fn(T) Int { return fn[copy k](item) => Int.wrappingMul(k, 1) }
+
+func pick[T](first: Bool) fn(T, T) Int {
+  if first {
+    return fn(a, b) => 1
+  }
+  return fn(a, b) => 2
+}
+
+try func checked[T](ok: Bool) fn(T) Int {
+  if !ok {
+    fail Bad()
+  }
+  return fn(item) => 7
+}
+
+class Maker[T] {
+  seed: Int
+
+  func make(self) fn(T) Int {
+    let s = self.seed
+    return fn[copy s](item) => s
+  }
+}
+
+try func main(console: Console) {
+  let f: fn(Int) Int = make()
+  console.print("${f(6)}")
+  let g: fn(String) Int = scale(3)
+  console.print("${g("x")}")
+  let h: fn(Int) Int = scale(5)
+  console.print("${h(4)}")
+  let p: fn(Int, Int) Int = pick(false)
+  let q: fn(Bool, Bool) Int = pick(true)
+  console.print("${p(1, 2)} ${q(true, false)}")
+  let r: Outcome[fn(Int) Int] = checked(true)
+  let c = r or fail
+  console.print("${c(1)}")
+  let m = Maker[Int](seed: 9)
+  let k: fn(Int) Int = m.make()
+  console.print("${k(1)}")
+  let plain = mine(true) or fail
+  console.print("${plain(3)}")
+}
+
+try func mine(ok: Bool) fn(Int) Int {
+  if !ok {
+    fail Bad()
+  }
+  return fn(item) => Int.wrappingAdd(item, 1)
+}

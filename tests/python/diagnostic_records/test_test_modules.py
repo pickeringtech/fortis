@@ -11,19 +11,19 @@ REC = parser.load_grammar(str(ROOT / "reference/grammar/fortis.ebnf"))
 def check(test, data, expect):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        (root / "project.yaml").write_text("name: shop\nversion: 1.0.0\n" + data.get("manifest", ""))
+        (root / "project.yaml").write_text("name: shop\nversion: 1.0.0\n" + data.get("manifest", ""), encoding="utf-8", newline="")
         for directory in data.get("dirs", []):
             (root / directory).mkdir(parents=True, exist_ok=True)
         for file, source in data["files"].items():
             path = root / file
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(source)
+            path.write_text(source, encoding="utf-8", newline="")
         search = root / "dependencies"
         for dep, files in data.get("dependencies", {}).items():
             for file, source in files.items():
                 target = search / dep / file
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(source)
+                target.write_text(source, encoding="utf-8", newline="")
         with project.with_test_modules(not data.get("production", False)):
             try:
                 ps = resolve.PackageSet(str(root), str(search), REC)

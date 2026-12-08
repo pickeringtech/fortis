@@ -1,0 +1,5 @@
+// Before: `tick` takes a Clock.
+import fortis.host { Clock }
+
+export func tick(clock: Clock) Void {
+}

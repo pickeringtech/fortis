@@ -1,0 +1,75 @@
+// execute: no row with this key|no row with this key|1:10|2:20|no row with this key|no row with this key|1|20|1|no row with this key
+// requires: runtime
+// covers: PLAT-05-01, PLAT-05-05
+import fortis.data { Conflict }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+model KeyOnly {
+  table: "keys"
+  key id: Int
+}
+error Missing {
+  code: "test.missing"
+}
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "row-conflict.db") or fail
+  let mut db = database.connect() or fail
+  let mut other = database.connect() or fail
+  Item.createTable(editable db) or fail
+  let mut first = Item.create(editable db, id: 1, stock: 10) or fail
+  let second = Item.create(editable db, id: 2, stock: 20) or fail
+  let absent = Item(id: 9, stock: 4)
+  absent.save(editable db) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print(detail)
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+  move absent.delete(editable db) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print(detail)
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+  let rows = Item.where().all(db) or fail
+  for row in rows { console.print("${row.id}:${row.stock}") }
+  let removed = (Item.find(other, 1) or fail) or fail Missing()
+  move removed.delete(editable other) or fail
+  first.stock = 11
+  first.save(editable db) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print(detail)
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+  move first.delete(editable db) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print(detail)
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+  let count = Item.where().count(db) or fail
+  console.print("${count}")
+  let unchanged = (Item.find(db, 2) or fail) or fail Missing()
+  console.print("${unchanged.stock}")
+  // An unchanged save still affects one matching row, including a key-only model.
+  second.save(editable db) or fail
+  KeyOnly.createTable(editable db) or fail
+  let key = KeyOnly.create(editable db, id: 1) or fail
+  key.save(editable db) or fail
+  let keys = KeyOnly.where().count(db) or fail
+  console.print("${keys}")
+  move key.delete(editable db) or fail
+  let gone = KeyOnly(id: 1)
+  gone.save(editable db) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print(detail)
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+}

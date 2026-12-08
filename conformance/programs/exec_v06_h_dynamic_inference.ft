@@ -1,0 +1,12 @@
+// execute: 4
+// requires: runtime
+// covers: LANG-08-02, LANG-09-07
+// D-1493: the type parameter under `dynamic` is fixed by the argument; natively the lent `dynamic Box[T]` callback
+// parameter is `&dyn` (D-1488), so all three backends print 4.
+import fortis.host { Console }
+interface Box[T] { func code(self) Int }
+class IntBox[T] implements Box[T] { func code(self) Int => 4 }
+func apply[T](callback: fn(dynamic Box[T]) Int, value: dynamic Box[T]) Int => callback(value)
+func main(console: Console) {
+  console.print("${apply(fn(item) => item.code(), IntBox[Int]())}")
+}

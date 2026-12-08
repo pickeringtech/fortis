@@ -1,0 +1,6 @@
+schema: fortis.project/v1
+name: pricing
+version: 1.0.0
+exports: [prices]
+dependencies:
+  fortis: "1.0"

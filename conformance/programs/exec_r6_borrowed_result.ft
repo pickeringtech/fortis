@@ -1,0 +1,27 @@
+// execute: 9
+// requires: runtime
+// records: ordered
+// reports: runtime-failure:test.broken|log:message=owner,n=7|log:message=drop,n=9|log:message=drop,n=7
+import fortis.host { Console }
+observation Seen {}
+class Token {
+  n: Int
+  cleanup(editable self) {
+    log.info("drop", n: self.n)
+  }
+}
+error Broken {
+  code: "test.broken"
+}
+aspect mark() {
+  after(result: Token) { fail Broken() }
+}
+@mark
+try func visit(t: Token) Token from t { return alias t }
+recovers func main(console: Console) {
+  let owner = Token(n: 7)
+  let t = visit(alias owner) catch f { report move f
+    recover Token(n: 9) }
+  log.info("owner", n: owner.n)
+  console.print("${t.n}")
+}

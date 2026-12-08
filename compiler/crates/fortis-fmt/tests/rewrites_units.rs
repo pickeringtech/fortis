@@ -63,3 +63,11 @@ fortis_testkit::case_tests!("formatting/rewrites.json",check;
     d895_match_move_call_stays,
     d896_variant_comment_kept
 );
+
+#[test]
+fn qualified_from_derivation_keeps_its_module_qualifier() {
+    let source = "import fortis.prelude as p\nclass Source { export value: Int }\nclass Target derive p.From[Source] { export value: Int }\n";
+    let (formatted, _, _) = fortis_fmt::format_migrating(source, "qualified-derive.ft").unwrap();
+    assert!(formatted.contains("derive p.From[Source]"), "{formatted}");
+    assert!(fortis_syntax::parse_module(&formatted).is_ok());
+}

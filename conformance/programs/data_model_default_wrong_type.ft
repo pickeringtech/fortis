@@ -1,0 +1,9 @@
+// reject: E-DATA-004
+// covers: PLAT-05-01
+import fortis.data { Db }
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int = "three"
+}

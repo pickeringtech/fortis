@@ -1,0 +1,44 @@
+boxes  (conformance/trace/stray/specs/box.md)
+  BOX-01  Shapes        implemented by things.Shape            not verified
+  BOX-02  Round boxes   not implemented                        not verified
+  BOX-03  Lost boxes    implemented by things.Lost             not verified
+  BOX-04  Its size      not implemented                        not verified
+  BOX-05  Opening       implemented by things.Box, things.Box  not verified
+  BOX-06  How it opens  implemented by things.Box.open         not verified
+
+conformance/trace/stray/specs/box.md:7:1: warning E-TRC-002 [PROG-PRD-45] (Tracing, violated): item BOX-02 has no `implements` line naming it
+    features: ["boxes"]
+    item: "BOX-02"
+    subject: "conformance/trace/stray/specs/box.md"
+conformance/trace/stray/specs/box.md:15:1: warning E-TRC-002 [PROG-PRD-45] (Tracing, violated): item BOX-04 has no `implements` line naming it
+    features: ["boxes"]
+    item: "BOX-04"
+    subject: "conformance/trace/stray/specs/box.md"
+conformance/trace/stray/src/things.ft:4:6: error E-TRC-004 [PROG-PRD-45] (Tracing, violated): `implements` line documents no declaration: a link sits in the comment lines directly above a declaration, a method, a field or a constant
+    features: ["boxes"]
+    item: "BOX-02"
+    subject: ""
+conformance/trace/stray/src/things.ft:13:6: error E-TRC-004 [PROG-PRD-45] (Tracing, violated): `implements` line documents no declaration: a link sits in the comment lines directly above a declaration, a method, a field or a constant
+    features: ["boxes"]
+    item: "BOX-03"
+    subject: ""
+conformance/trace/stray/src/things.ft:17:4: error E-TRC-004 [PROG-PRD-45] (Tracing, violated): `implements` line documents no declaration: a link sits in the comment lines directly above a declaration, a method, a field or a constant
+    features: ["boxes"]
+    item: "BOX-04"
+    subject: ""
+conformance/trace/stray/src/things.ft:20:18: warning E-TRC-003 [PROG-PRD-45] (Tracing, violated): exported func things.size has no `implements` line
+    features: ["boxes"]
+    item: ""
+    subject: "things.size"
+conformance/trace/stray/src/things.ft:21:6: error E-TRC-004 [PROG-PRD-45] (Tracing, violated): `verifies` line documents no declaration: a link sits in the comment lines directly above a declaration, a method, a field or a constant
+    features: ["boxes"]
+    item: "BOX-04"
+    subject: ""
+conformance/trace/stray/src/things.ft:25:18: warning E-TRC-003 [PROG-PRD-45] (Tracing, violated): exported interface things.Opener has no `implements` line
+    features: ["boxes"]
+    item: ""
+    subject: "things.Opener"
+conformance/trace/stray/src/things.ft:41:14: warning E-TRC-003 [PROG-PRD-45] (Tracing, violated): exported const things.note has no `implements` line
+    features: ["boxes"]
+    item: ""
+    subject: "things.note"

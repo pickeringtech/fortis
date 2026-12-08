@@ -8,28 +8,28 @@
 import fortis.host { Console }
 
 class Locker {
-    m: Shared[Mutex[Int]]
-    cleanup(editable self) {
-        let g = self.m.lockBlocking() catch e {
-            report e
-            return
-        }
+  m: Shared[Mutex[Int]]
+  cleanup(editable self) {
+    let g = self.m.lockBlocking() catch e {
+      report e
+      return
     }
+  }
 }
 
 interface Getter {
-    pure func get(self) Int
+  pure func get(self) Int
 }
 
 implement Getter for Locker {
-    export pure func get(self) Int => 2
+  export pure func get(self) Int => 2
 }
 
 func lk(m: Shared[Mutex[Int]]) Locker => Locker(m: m.retain())
 
 func mkO(m: Shared[Mutex[Int]]) dynamic Getter? {
-    let d: dynamic Getter? = lk(m)                        // reject: E-EFF-020 — inside an optional
-    return move d
+  let d: dynamic Getter? = lk(m)                        // reject: E-EFF-020 — inside an optional
+  return move d
 }
 
 func mkT(m: Shared[Mutex[Int]]) (dynamic Getter, Int) => (lk(m), 1)                       // reject: E-EFF-020 — a tuple element
@@ -39,17 +39,17 @@ func mkR(m: Shared[Mutex[Int]]) { g: dynamic Getter, n: Int } => { g: lk(m), n: 
 func mkN(m: Shared[Mutex[Int]]) ((dynamic Getter)?, Int) => (lk(m), 2)                    // reject: E-EFF-020 — nested
 
 async try func dropIt(m: Shared[Mutex[Int]], out: Console) Int {
-    let g = await m.lock() or fail
-    let d = mkO(m)
-    let (t, n) = mkT(m)
-    return n
+  let g = await m.lock() or fail
+  let d = mkO(m)
+  let (t, n) = mkT(m)
+  return n
 }
 
 async func main(out: Console) {
-    let m = Shared.create(Mutex.create(1))
-    let v = await dropIt(m, out) catch e {
-        report e
-        recover -1
-    }
-    out.print("v ${v}")
+  let m = Shared.create(Mutex.create(1))
+  let v = await dropIt(m, out) catch e {
+    report e
+    recover -1
+  }
+  out.print("v ${v}")
 }

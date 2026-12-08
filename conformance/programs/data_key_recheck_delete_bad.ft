@@ -1,0 +1,109 @@
+// reject: E-DATA-007
+// covers: PLAT-05-01
+import fortis.data { Conflict }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+
+class Holder[T] {
+  value: T
+  func poke(editable self, n: Int) { self.value.id = n }
+}
+
+class Box {
+  item: Item?
+  func retarget(editable self) {
+    if self.item != null { self.item.id = 2 }
+  }
+}
+
+func poke[T](value: editable T, n: Int) { value.id = n }
+
+error Missing {
+  code: "test.missing"
+}
+
+try recovers func main(console: Console, files: FileSystem) {
+  let optDb = Sqlite.open(files, "opt.db") or fail
+  let mut opt = optDb.connect() or fail
+  Item.createTable(editable opt) or fail
+  discard Item.create(editable opt, id: 1, stock: 10) or fail
+  discard Item.create(editable opt, id: 2, stock: 20) or fail
+  let loaded = (Item.find(opt, 1) or fail) or fail Missing()
+  let mut slot: Item? = copy loaded
+  if slot != null { slot.id = 2 }
+  let mutated = move slot or fail Missing()
+  console.print("opt-id ${mutated.id}")
+  move mutated.delete(editable opt) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print("opt-delete ${detail}")
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+  let opt1 = Item.find(opt, 1) or fail
+  let opt2 = Item.find(opt, 2) or fail
+  console.print("opt-left ${opt1 == null} ${opt2 == null}")
+
+  let boxDb = Sqlite.open(files, "box.db") or fail
+  let mut boxConn = boxDb.connect() or fail
+  Item.createTable(editable boxConn) or fail
+  discard Item.create(editable boxConn, id: 1, stock: 10) or fail
+  discard Item.create(editable boxConn, id: 2, stock: 20) or fail
+  let boxed = (Item.find(boxConn, 1) or fail) or fail Missing()
+  let mut box = Box(item: copy boxed)
+  box.retarget()
+  let moved = (copy box.item) or fail Missing()
+  console.print("box-id ${moved.id}")
+  move moved.delete(editable boxConn) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print("box-delete ${detail}")
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+  let box1 = Item.find(boxConn, 1) or fail
+  let box2 = Item.find(boxConn, 2) or fail
+  console.print("box-left ${box1 == null} ${box2 == null}")
+
+  let genDb = Sqlite.open(files, "gen.db") or fail
+  let mut gen = genDb.connect() or fail
+  Item.createTable(editable gen) or fail
+  discard Item.create(editable gen, id: 1, stock: 10) or fail
+  discard Item.create(editable gen, id: 2, stock: 20) or fail
+  let mut free = (Item.find(gen, 1) or fail) or fail Missing()
+  poke(editable free, 2)
+  console.print("gen-id ${free.id}")
+  move free.delete(editable gen) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print("gen-delete ${detail}")
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+  let gen1 = Item.find(gen, 1) or fail
+  let gen2 = Item.find(gen, 2) or fail
+  console.print("gen-left ${gen1 == null} ${gen2 == null}")
+
+  let holdDb = Sqlite.open(files, "hold.db") or fail
+  let mut hold = holdDb.connect() or fail
+  Item.createTable(editable hold) or fail
+  discard Item.create(editable hold, id: 1, stock: 10) or fail
+  discard Item.create(editable hold, id: 2, stock: 20) or fail
+  let heldRow = (Item.find(hold, 1) or fail) or fail Missing()
+  let mut held = Holder[Item](value: copy heldRow)
+  held.poke(2)
+  console.print("hold-id ${held.value.id}")
+  let mut heldRow2 = copy held.value
+  move heldRow2.delete(editable hold) catch e {
+    recover match move e {
+      is Conflict(message: detail) => console.print("hold-delete ${detail}")
+      otherwise(otherFailure) => fail move otherFailure
+    }
+  }
+  let hold1 = Item.find(hold, 1) or fail
+  let hold2 = Item.find(hold, 2) or fail
+  console.print("hold-left ${hold1 == null} ${hold2 == null}")
+}

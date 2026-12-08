@@ -1,5 +1,10 @@
 // reject: E-REF-001
 // covers: LANG-06-02
 // D-706: rc.1 regression.
-func f() { let mut xs: List[Int<0..3>?] = List.of(1)
-  xs[0] = 9 }
+// D-1674: an index write is proved below the count, as an index read is (6.7), here by the `0 < xs.count()` test.
+func f() {
+  let mut xs: List[Int<0..3>?] = List.of(1)
+  if 0 < xs.count() {
+    xs[0] = 9
+  }
+}

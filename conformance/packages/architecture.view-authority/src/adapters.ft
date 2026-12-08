@@ -1,0 +1,8 @@
+// accept
+import fortis.host { Console }
+import shop.domain { Port }
+export class Edge implements Port {
+  export func value(self) Int => 7
+  export func access(self, console: Console) {}
+}
+export func local() { let console: Console? = null }

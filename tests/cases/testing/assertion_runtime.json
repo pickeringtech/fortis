@@ -156,5 +156,89 @@
       "line": 5,
       "column": 34
     }
+  },
+  {
+    "name": "unexpected_int_operator",
+    "input": {
+      "source": "func big() Int => 9223372036854775807\ntest \"int\" {\n let x = big() + 1\n expect x == 0\n}\n"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "failure numeric.overflow",
+      "expected": "success",
+      "line": 3,
+      "column": 16
+    }
+  },
+  {
+    "name": "unexpected_decimal_operator",
+    "input": {
+      "source": "func price() Decimal => 79228162514264337593543950335d\ntest \"decimal\" {\n let t = price() * 2d\n expect t == 0d\n}\n"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "failure numeric.overflow",
+      "expected": "success",
+      "line": 3,
+      "column": 18
+    }
+  },
+  {
+    "name": "unexpected_unary_operator",
+    "input": {
+      "source": "test \"unary\" {\n let m = -9223372036854775807 - 1\n let n = -m\n expect n == 0\n}\n"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "failure numeric.overflow",
+      "expected": "success",
+      "line": 3,
+      "column": 10
+    }
+  },
+  {
+    "name": "unexpected_operator_under_expect",
+    "input": {
+      "source": "func big() Int => 9223372036854775807\ntest \"under\" {\n expect (big() + 0) * 2 == 0\n}\n"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "failure numeric.overflow",
+      "expected": "success",
+      "line": 3,
+      "column": 21
+    }
+  },
+  {
+    "name": "unexpected_int_compound_operator",
+    "input": {
+      "source": "func big() Int => 9223372036854775807\ntest \"compound\" {\n let mut n = big()\n n += 1\n expect n == 0\n}\n"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "failure numeric.overflow",
+      "expected": "success",
+      "line": 4,
+      "column": 4
+    }
+  },
+  {
+    "name": "unexpected_decimal_compound_operator",
+    "input": {
+      "source": "test \"compound\" {\n let mut x = 79228162514264337593543950335d\n x *= 2d\n expect x == 0d\n}\n"
+    },
+    "expect": {
+      "passed": 0,
+      "failed": 1,
+      "actual": "failure numeric.overflow",
+      "expected": "success",
+      "line": 3,
+      "column": 4
+    }
   }
 ]

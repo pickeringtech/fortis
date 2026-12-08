@@ -44,7 +44,7 @@ pub fn join(a: &Option<Box<Deferred>>, b: &Option<Box<Deferred>>) -> Option<Box<
         for ((parameter, operation), claims) in &b.terms { out.term(parameter, operation, claims); }
         out
     }
-    Some(Box::new(Deferred { poll: merge(&a.poll, &b.poll), destroy: merge(&a.destroy, &b.destroy) }))
+    Some(Box::new(Deferred { pool_params: a.pool_params.union(&b.pool_params).cloned().collect(), pool_safe: a.pool_safe && b.pool_safe, poll: merge(&a.poll, &b.poll), destroy: merge(&a.destroy, &b.destroy) }))
 }
 
 /// Visit owned value positions, never a callable's parameter or result signature.
@@ -86,7 +86,7 @@ pub fn facts(t: Option<&Type>) -> BTreeMap<String, &Deferred> {
 
 pub fn same_returned(a: Option<&Type>, b: Option<&Type>) -> bool {
     let (a, b) = (facts(a), facts(b));
-    a.len() == b.len() && a.iter().all(|(path, x)| b.get(path).is_some_and(|y| x.poll.same_facts(&y.poll) && x.destroy.same_facts(&y.destroy)))
+    a.len() == b.len() && a.iter().all(|(path, x)| b.get(path).is_some_and(|y| x.pool_safe == y.pool_safe && x.pool_params == y.pool_params && x.poll.same_facts(&y.poll) && x.destroy.same_facts(&y.destroy)))
 }
 
 pub fn parameter_type(t: &Type, parameter: &str) -> Type {
@@ -94,9 +94,10 @@ pub fn parameter_type(t: &Type, parameter: &str) -> Type {
         let (mut poll, mut destroy) = (Summary::default(), Summary::default());
         let prefix = if matches!(n, Type::Fn { .. }) { "$callable:" } else { "$future:" };
         let key = format!("{prefix}{parameter}{path}");
-        if is_future(&n) { poll.term(&key, "poll", &BTreeMap::new()); }
+        if is_future(&n) { poll.term(&key, "poll", &BTreeMap::new()); } else { poll.cancel_params.insert(key.clone()); }
         destroy.term(&key, "destroy", &BTreeMap::new());
-        n.set_deferred(Some(Box::new(Deferred { poll, destroy }))); n
+        // a parameter's value is as pool-safe as the argument the call binds to it (12.5; D-1612)
+        n.set_deferred(Some(Box::new(Deferred { pool_params: [key].into_iter().collect(), pool_safe: true, poll, destroy }))); n
     })
 }
 

@@ -1,0 +1,37 @@
+// reject: E-OBL-003 (at the marked line)
+// covers: LANG-10-02
+// DQ4 (X-894; D-1006): a value moved into a read parameter of a `dynamic` type is converted, not lent, so every check
+// of the conversion applies, and a linear value never becomes `dynamic`.
+import fortis.host { Console }
+
+export error A {
+  code: "rv.a"
+}
+
+pure try func riskyA(x: Int) Int {
+  if x > 0 {
+    fail A()
+  }
+  return x
+}
+
+interface Getter {
+  pure func get(self) Int
+}
+
+class LinG {
+  o: Outcome[Int]
+  n: Int
+}
+
+implement Getter for LinG {
+  export pure func get(self) Int => self.n
+}
+
+func useG(g: dynamic Getter) Int => g.get()
+
+func main(console: Console) {
+  let l = LinG(o: riskyA(1), n: 5)
+  let v = useG(move l)                                                                // reject: E-OBL-003 — not lent but converted
+  console.print("v ${v}")
+}

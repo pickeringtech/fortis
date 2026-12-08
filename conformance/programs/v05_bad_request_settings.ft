@@ -1,0 +1,18 @@
+// accept
+// covers: PLAT-02-07, PLAT-04-01
+import fortis.host { Network }
+import fortis.http.server { HttpLimits, Rate, operations }
+class State {}
+application Probe {
+  state: State
+  routes: [operations]
+}
+test "invalid proxy fails before binding" (network: Network) {
+  expect Probe.start(network, state: State(), trustedProxies: List.of("127.0.0.1/33")) fails
+  expect Probe.start(network, state: State(), trustedProxies: List.of("::1/129")) fails
+}
+test "non-positive runtime durations fail before binding" (network: Network) {
+  expect Probe.start(network, state: State(), limits: HttpLimits(timeout: 0s)) fails
+  let negative = Duration.sub(0s, 1s) or fail
+  expect Probe.start(network, state: State(), limits: HttpLimits(rate: Rate(requests: 3, per: negative))) fails
+}

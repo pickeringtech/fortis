@@ -31,8 +31,8 @@ class Canonical(unittest.TestCase):
             seen.append(label)
             if label.endswith("#shop"):
                 root = Path(path)
-                self.assertEqual((root / "project.yaml").read_text(), "package: shop\n")
-                self.assertEqual((root / "src/model.ft").read_text(), "// model\n")
+                self.assertEqual((root / "project.yaml").read_text(encoding="utf-8"), "package: shop\n")
+                self.assertEqual((root / "src/model.ft").read_text(encoding="utf-8"), "// model\n")
             return dict(path=label, ok=True, detail="")
         with patch.object(docset_check, "doc_pages", return_value=["README.md", "docs/guide/a.md", "docs/agent/a.md"]), \
                 patch.object(docset_check, "collect", return_value=(fixtures, [])) as collect, \

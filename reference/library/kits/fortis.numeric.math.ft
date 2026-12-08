@@ -1,0 +1,52 @@
+// Core maths signature module (LR 6.5, 15; X-1170, X-1171).
+
+/// Sine in radians. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func sin(x: Float) Float
+
+/// Cosine in radians. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func cos(x: Float) Float
+
+/// Tangent in radians. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func tan(x: Float) Float
+
+/// Inverse sine in radians; NaN outside [-1, 1]. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func asin(x: Float) Float
+
+/// Inverse cosine in radians; NaN outside [-1, 1]. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func acos(x: Float) Float
+
+/// Inverse tangent in radians. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func atan(x: Float) Float
+
+/// Quadrant-aware inverse tangent of y / x in radians, including signed zeros. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func atan2(y: Float, x: Float) Float
+
+/// Hyperbolic sine; signed infinity on overflow. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func sinh(x: Float) Float
+
+/// Hyperbolic cosine; positive infinity on overflow. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func cosh(x: Float) Float
+
+/// Hyperbolic tangent. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func tanh(x: Float) Float
+
+/// Natural exponential; positive infinity on overflow. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func exp(x: Float) Float
+
+/// Natural logarithm; NaN for negative x, negative infinity at either zero. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func ln(x: Float) Float
+
+/// Base-two logarithm; NaN for negative x, negative infinity at either zero. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func log2(x: Float) Float
+
+/// Base-ten logarithm; NaN for negative x, negative infinity at either zero. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func log10(x: Float) Float
+
+/// x raised to y; negative finite x and non-integral finite y give NaN; zero to a negative power gives infinity, negative only for negative zero and odd integral y. Zero exponents and unit bases give 1 even with NaN. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func pow(x: Float, y: Float) Float
+
+/// Euclidean length without intermediate overflow; infinity takes precedence over NaN. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func hypot(x: Float, y: Float) Float
+
+/// Real cube root, including negative x and signed zero. Pure and total; canonical NaN. Finite tolerance: 4 ULP from the correctly rounded value, 8 ULP between backends.
+export trusted pure func cbrt(x: Float) Float

@@ -1,0 +1,61 @@
+[
+ {
+  "name": "pin_root_disagreement",
+  "input": {
+   "lock": "schema: fortis.lock/v1\nroot: other@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+  },
+  "expect": [
+   [
+    "E-NAM-020",
+    1,
+    true
+   ]
+  ]
+ },
+ {
+  "name": "not_pin_repeated_root",
+  "input": {
+   "lock": "schema: fortis.lock/v1\nroot: app@1\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+  },
+  "expect": [
+   [
+    "E-NAM-020",
+    3,
+    false
+   ]
+  ]
+ },
+ {
+  "name": "not_pin_control_character",
+  "input": {
+   "lock": "schema: fortis.lock/v1\nroot: app@1\n# \u001f\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+  },
+  "expect": [
+   [
+    "E-NAM-020",
+    3,
+    false
+   ]
+  ]
+ },
+ {
+  "name": "not_pin_wrong_schema",
+  "input": {
+   "lock": "schema: fortis.lock/v0\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+  },
+  "expect": [
+   [
+    "E-NAM-020",
+    1,
+    false
+   ]
+  ]
+ },
+ {
+  "name": "fresh_lock_has_no_records",
+  "input": {
+   "lock": "schema: fortis.lock/v1\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+  },
+  "expect": []
+ }
+]

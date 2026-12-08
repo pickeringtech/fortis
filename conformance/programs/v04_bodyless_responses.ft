@@ -1,0 +1,62 @@
+// accept
+// covers: PLAT-04-06
+// D-1295: bodyless statuses, ordinary JSON and HEAD pages on all three backends.
+import fortis.host { Network }
+import fortis.http.client { Header }
+import fortis.http.server { PublicApi, HttpMethod, get, http }
+import fortis.web.ssr { Flow, Html }
+
+@get("/empty", status: 204)
+PublicApi func empty() String => "meta"
+
+@http(method: HttpMethod.HEAD, path: "/empty", status: 204)
+PublicApi func headEmpty() String => "meta"
+
+@get("/api")
+PublicApi func api() String => "api"
+
+@get("/page", status: 201)
+PublicApi func page() Html[Flow] => ```html <p>GET</p>```
+
+class State {}
+application Shop {
+  state: State
+  routes: [empty, headEmpty, api, page]
+}
+
+test "get and head 204 discard returned values" (network: Network) {
+  let server = Shop.start(network, state: State())
+  let client = server.client().withMaxRedirects(0)
+  let none: List[Header] = List.default()
+  let methods: List[String] = List.of("GET", "HEAD")
+  for method in methods {
+    let response = client.send(method, "/empty", none, "")
+    expect response.status == 204
+    expect response.header("content-type") == "application/json"
+    expect response.header("content-length") == null
+    expect response.body == ""
+  }
+}
+
+test "ordinary 200 keeps its body and length" (network: Network) {
+  let server = Shop.start(network, state: State())
+  let response = server.client().get("/api")
+  expect response.status == 200
+  expect response.header("content-type") == "application/json"
+  expect response.header("content-length") == "5"
+  expect response.body == "\"api\""
+}
+
+test "head page keeps the get representation length" (network: Network) {
+  let server = Shop.start(network, state: State())
+  let client = server.client().withMaxRedirects(0)
+  let getPage = client.get("/page")
+  let headPage = client.send("HEAD", "/page", List.of(), "")
+  expect getPage.status == 201
+  expect headPage.status == 201
+  expect headPage.header("content-type") == "text/html; charset=utf-8"
+  expect headPage.header("content-length") == "183"
+  expect headPage.header("content-length") == getPage.header("content-length")
+  expect getPage.body.contains("<p>GET</p>")
+  expect headPage.body == ""
+}

@@ -1,0 +1,960 @@
+[
+  {
+    "name": "column_int",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_int8",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Int8\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_int16",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Int16\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_int32",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Int32\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_int64",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Int64\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_uint8",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: UInt8\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_uint16",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: UInt16\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_uint32",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: UInt32\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_uint64",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: UInt64\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_float",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Float\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_bool",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Bool\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_string",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_int",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Int?\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_float",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Float?\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_bool",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Bool?\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_string",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: String?\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nominal_generated_key",
+    "input": {
+      "source": "import fortis.data { Db }\nexport type ItemId = Int<1..>\n\nexport model Item {\n  table: \"items\"\n  key id: ItemId\n  name: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nested_nominal_scalar",
+    "input": {
+      "source": "import fortis.data { Db }\ntype Label = String\ntype DisplayName = Label\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: DisplayName\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nominal_string_key",
+    "input": {
+      "source": "import fortis.data { Db }\ntype ItemId = String<scalars: 1..40>\n\nexport model Item {\n  table: \"items\"\n  key id: ItemId\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refined_columns",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int<1..>\n  count: Int<0..100>\n  name: String<scalars: 1..80>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "enum_column",
+    "input": {
+      "source": "import fortis.data { Db }\nexport enum State derive Equatable, Codec {\n  Draft\n  Live\n}\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  state: State\n  oldState: State?\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "scalar_defaults",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  number: Int = -3\n  fraction: Float = 1.5\n  enabled: Bool = true\n  name: String = \"tea\"\n  note: String? = null\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "refined_defaults",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  number: Int<0..10> = 3\n  name: String<scalars: 1..5> = \"tea\"\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "enum_default",
+    "input": {
+      "source": "import fortis.data { Db }\nenum State derive Equatable, Codec {\n  Draft\n  Live\n}\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  state: State = State.Draft\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "quoted_keyword_table",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"select\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "underscore_table",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"_items2\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "ordinary_method",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n  export pure func inStock(self) Bool => self.stock > 0\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "missing_table",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "duplicate_table",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  table: \"other\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "empty_table",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "table_digit",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"1items\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "table_space",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"item rows\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "table_quote",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\\\"\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "table_unicode",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"caf\u00e9\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "table_reserved_prefix",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"sqlite_items\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "table_reserved_prefix_case",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"SQLITE_Items\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "missing_key",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  name: String\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-002"
+      ]
+    }
+  },
+  {
+    "name": "duplicate_key",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  key name: String\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-002"
+      ]
+    }
+  },
+  {
+    "name": "optional_key",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int?\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-002"
+      ]
+    }
+  },
+  {
+    "name": "nominal_optional_key",
+    "input": {
+      "source": "import fortis.data { Db }\ntype Id = Int?\n\nexport model Item {\n  table: \"items\"\n  key id: Id\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-002"
+      ]
+    }
+  },
+  {
+    "name": "unsupported_list",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: List[Int]\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "unsupported_bytes",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Bytes\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "unsupported_decimal",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Decimal\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "unsupported_duration",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Duration\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "unsupported_nested_optional",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: (Int?)?\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "unsupported_unknown",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Missing\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "class_column",
+    "input": {
+      "source": "import fortis.data { Db }\nclass Value { export n: Int }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Value\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "payload_enum",
+    "input": {
+      "source": "import fortis.data { Db }\nenum State {\n  Draft\n  Live(value: Int)\n}\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  state: State\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "default_wrong_type",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int = \"three\"\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "default_null_required",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String = null\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "default_nonconstant",
+    "input": {
+      "source": "import fortis.data { Db }\nclass Initial { export pure func make() Int => 3 }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int = Initial.make()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "default_refinement_range",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int<0..10> = 11\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "default_refinement_scalars",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String<scalars: 1..2> = \"tea\"\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "default_sized_range",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: UInt8 = 256\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "column_storage_collision",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  unitPrice: Int\n  unit_price: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-005"
+      ]
+    }
+  },
+  {
+    "name": "column_acronym_conversion",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  httpURL: String\n  httpUrl: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "member_collision_find",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  func find() {}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-005"
+      ]
+    }
+  },
+  {
+    "name": "member_collision_where",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  func where() {}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-005"
+      ]
+    }
+  },
+  {
+    "name": "member_collision_create",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  func create() {}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-005"
+      ]
+    }
+  },
+  {
+    "name": "member_collision_createtable",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  func createTable() {}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-005"
+      ]
+    }
+  },
+  {
+    "name": "member_collision_save",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  func save() {}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-005"
+      ]
+    }
+  },
+  {
+    "name": "member_collision_delete",
+    "input": {
+      "source": "import fortis.data { Db }\n\nexport model Item {\n  table: \"items\"\n  key id: Int\n  func delete() {}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-005"
+      ]
+    }
+  },
+  {
+    "name": "enum_default_wrong_identity",
+    "input": {
+      "source": "import fortis.data { Db }\nenum State derive Equatable, Codec { Draft }\nenum Other derive Equatable, Codec { Draft }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  state: State = Other.Draft\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "default_unknown_constructor",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int = Missing(3)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "default_wrong_nominal_constructor",
+    "input": {
+      "source": "import fortis.data { Db }\ntype Stock = Int\ntype Price = Int\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Stock = Price(3)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "default_nominal_constructor",
+    "input": {
+      "source": "import fortis.data { Db }\ntype Stock = Int\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Stock = Stock(3)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nominal_integer_refinement",
+    "input": {
+      "source": "import fortis.data\ntype Id = Int\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Id<1..10> = Id(7)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "nominal_integer_refinement_default_range",
+    "input": {
+      "source": "import fortis.data\ntype Id = Int\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Id<1..10> = Id(11)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "nominal_string_refinement",
+    "input": {
+      "source": "import fortis.data\ntype Name = String\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Name<scalars: 1..4> = Name(\"tea\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "constant_refinement_bounds",
+    "input": {
+      "source": "import fortis.data\nconst low = 1\nconst high = 2 * 5\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int<low..high> = 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "constant_refinement_default_range",
+    "input": {
+      "source": "import fortis.data\nconst low = 1\nconst high = 2 * 5\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int<low..high> = 11\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "generic_enum_column",
+    "input": {
+      "source": "import fortis.data\nenum Kind[T] { Tea\nCoffee }\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Kind[Int]\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "uninstantiated_generic_enum_column",
+    "input": {
+      "source": "import fortis.data\nenum Kind[T] { Tea\nCoffee }\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Kind\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "uint_scalar_alias",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: UInt\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "byte_scalar_alias",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Byte\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "escaped_table_name",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"item\\s\"\nkey id: Int\nvalue: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "table_escaped",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"item\\s\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "table_interpolated",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"items${1}\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-001"
+      ]
+    }
+  },
+  {
+    "name": "exclusive_integer_refinement",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int<0..<10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "out_of_range_refinement",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: UInt8<0..300>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "negative_scalar_bound",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: String<scalars: -1..5>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "string_without_measure",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: String<1..5>\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-003"
+      ]
+    }
+  },
+  {
+    "name": "annotated_float_default_to_int",
+    "input": {
+      "source": "import fortis.data\nconst initial: Float = 3\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int = initial\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "annotated_int_default_to_float",
+    "input": {
+      "source": "import fortis.data\nconst initial: Int = 3\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Float = initial\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "annotated_optional_default_to_required",
+    "input": {
+      "source": "import fortis.data\nconst initial: Int? = 3\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int = initial\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "annotated_scalar_optional_default",
+    "input": {
+      "source": "import fortis.data\nconst initial: Int = 3\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int? = initial\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "annotated_nominal_default",
+    "input": {
+      "source": "import fortis.data\ntype Count = Int\nconst initial: Count = Count(3)\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Count = initial\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "annotated_wrong_nominal_default",
+    "input": {
+      "source": "import fortis.data\ntype Count = Int\ntype Other = Int\nconst initial: Other = Other(3)\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Count = initial\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "raw_nominal_default",
+    "input": {
+      "source": "import fortis.data\ntype Count = Int\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Count = 3\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "annotated_enum_default",
+    "input": {
+      "source": "import fortis.data\nenum Kind { Tea\nCoffee }\nconst initial: Kind = Kind.Tea\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Kind = initial\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "annotated_wrong_enum_default",
+    "input": {
+      "source": "import fortis.data\nenum Kind { Tea\nCoffee }\nenum Other { Tea\nCoffee }\nconst initial: Other = Other.Tea\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Kind = initial\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "nominal_optional_representation_null",
+    "input": {
+      "source": "import fortis.data\ntype Maybe = Int?\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Maybe = null\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ]
+    }
+  },
+  {
+    "name": "nominal_optional_representation_constructor",
+    "input": {
+      "source": "import fortis.data\ntype Maybe = Int?\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Maybe = Maybe(null)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_nominal_null",
+    "input": {
+      "source": "import fortis.data\ntype Maybe = Int\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Maybe? = null\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

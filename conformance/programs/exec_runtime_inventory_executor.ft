@@ -1,0 +1,22 @@
+// execute: 42 7 3
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// LR 15: one root executor, scoped cooperative work and both worker pools.
+import fortis.host { Console, Clock }
+async func cooperative(clock: Clock) Int {
+  await clock.sleep(Duration.milliseconds(1))
+  return 42
+}
+async func parallel() Int { checkpoint()
+  return 7 }
+async func main(console: Console, clock: Clock) {
+  scope tasks {
+    let a = tasks.launch(cooperative(clock))
+    let b = tasks.launchParallel(parallel())
+    let c = tasks.launchBlocking(fn once() Int { return 3 })
+    let x = await a
+    let y = await b
+    let z = await c
+    console.print("${x} ${y} ${z}")
+  }
+}

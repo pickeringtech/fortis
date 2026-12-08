@@ -1,0 +1,9 @@
+// accept
+// execute: 1
+// requires: runtime
+// covers: LANG-11-06
+import fortis.host { RawSql, Console }
+contract Quiet { excludes capability RawSql }
+func holder(sql: RawSql) Int { let gate = Quiet fn() Int => 1
+  return gate() }
+func main(sql: RawSql, console: Console) { console.print("${holder(sql)}") }

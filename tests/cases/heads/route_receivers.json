@@ -1,0 +1,72 @@
+[
+  {
+    "name": "dq7_read_self_route",
+    "input": "import fortis.http.server { PublicApi, Routes, post }\nclass Tally {\n  n: Mutex[Int]\n  @post(\"/hits\")\n  export PublicApi func hit(self) Int => 0\n}\napplication Counter {\n  state: Tally\n  routes: [Tally.hit]\n}\n",
+    "expect": []
+  },
+  {
+    "name": "dq7_editable_route",
+    "input": "import fortis.http.server { PublicApi, Routes, post }\nclass Tally {\n  n: Int\n  @post(\"/hits\")\n  export PublicApi func hit(editable self) Int => self.n\n}\napplication Counter {\n  state: Tally\n  routes: [Tally.hit]\n}\n",
+    "expect": [
+      [
+        "E-APP-002",
+        9,
+        12
+      ]
+    ]
+  },
+  {
+    "name": "dq7_owned_route_without_aspect",
+    "input": "import fortis.http.server { PublicApi, Routes, post }\nclass Tally {\n  n: Int\n  export func take(owned self) Int => self.n\n}\napplication Counter {\n  state: Tally\n  routes: [Tally.take]\n}\n",
+    "expect": [
+      [
+        "E-APP-002",
+        8,
+        12
+      ]
+    ]
+  },
+  {
+    "name": "dq7_editable_endpoint_in_group",
+    "input": "import fortis.http.server { PublicApi, Routes, post }\nclass Tally {\n  n: Int\n  @post(\"/hits\")\n  export PublicApi func hit(editable self) Int => self.n\n}\nconst counting: Routes = Routes.of(Tally.hit)\napplication Counter {\n  state: Tally\n  routes: [counting]\n}\n",
+    "expect": [
+      [
+        "E-APP-002",
+        5,
+        25
+      ]
+    ]
+  },
+  {
+    "name": "dq7_editable_helper_is_no_endpoint",
+    "input": "import fortis.http.server { PublicApi, Routes, post }\nclass Tally {\n  n: Int\n  export func reset(editable self) {\n    self.n = 0\n  }\n  @post(\"/hits\")\n  export PublicApi func hit(self) Int => self.n\n}\napplication Counter {\n  state: Tally\n  routes: [Tally.hit]\n}\n",
+    "expect": []
+  },
+  {
+    "name": "d1136_function_without_aspect",
+    "input": "import fortis.http.server { PublicApi, get }\nclass Tally {\n  n: Int\n  @get(\"/n\")\n  export PublicApi func peek(self) Int => self.n\n}\nfunc hit() Int => 1\napplication Counter {\n  state: Tally\n  routes: [Tally.peek, hit]\n}\n",
+    "expect": [
+      [
+        "E-APP-002",
+        10,
+        24
+      ]
+    ]
+  },
+  {
+    "name": "d1136_method_without_aspect",
+    "input": "import fortis.http.server { PublicApi, get }\nclass Tally {\n  n: Int\n  @get(\"/n\")\n  export PublicApi func peek(self) Int => self.n\n  export func count(self) Int => self.n\n}\napplication Counter {\n  state: Tally\n  routes: [Tally.peek, Tally.count]\n}\n",
+    "expect": [
+      [
+        "E-APP-002",
+        10,
+        24
+      ]
+    ]
+  },
+  {
+    "name": "d1136_kit_endpoints_listed",
+    "input": "import fortis.http.server { health, metrics, ready }\nclass Tally {\n  n: Int\n}\napplication Counter {\n  state: Tally\n  routes: [health, ready, metrics]\n}\n",
+    "expect": []
+  }
+]

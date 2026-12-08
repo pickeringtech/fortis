@@ -1,0 +1,20 @@
+// accept
+// covers: LANG-12-05
+// A `launchBlocking` task may be detached where it is launched, its lambda written there (12.5; X-956): the pool rule
+// already refuses a capture that is a loan or is not `Shareable`, so what it holds is seen. Natively, detaching one
+// fails at run time (D-182), so this program is checked, not run.
+import fortis.host { Supervisor }
+
+async func run(supervisor: Supervisor) {
+  scope tasks {
+    let text = "abc" as String
+    tasks.detach(tasks.launchBlocking(fn once[move text]() Int => text.scalarCount()), supervisor)
+    let more = "de" as String
+    let b = tasks.launchBlocking(fn once[move more]() Int => more.scalarCount())
+    tasks.detach(move b, supervisor)
+  }
+}
+
+async func main(supervisor: Supervisor) {
+  await run(supervisor)
+}

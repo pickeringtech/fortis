@@ -1,5 +1,7 @@
-// accept — src/transfers.ft in package acme.bank
-// Deciding-cycle program 3: an async try handler that opens a transaction, awaits finds on it,
+// reject: E-DATA-007 — src/transfers.ft in package acme.bank
+// This standalone fragment has no resolved Account fields. Field mutation needs the concrete declaration;
+// accounts.ft is separately refused because Money is not a v0.3.1 model column (X-973).
+// Deciding-cycle program 3: a synchronous try handler that opens a transaction, reads rows on it,
 // writes through the generated model API, and either commits by moving the transaction or leaves
 // the Abandonable transaction to roll back on `or fail` (Platform 5.1, 5.4).
 import fortis.data { Db, Tx }
@@ -19,13 +21,13 @@ export error AccountMissing {
   message: "No account ${id}"
 }
 
-export async try func transfer(db: Db, clock: Clock, source: AccountId, target: AccountId, amount: Money) Receipt {
-  let mut tx = db.transaction()                                      // returns the linear Tx (Platform 5.4)
-  let mut debit = await Account.find(tx, source) or fail            // a read: no marker (LR 7.5)
+export try func transfer(db: Db, clock: Clock, source: AccountId, target: AccountId, amount: Money) Receipt {
+  let mut tx = db.transaction() or fail                                      // returns the linear Tx (Platform 5.4)
+  let mut debit = Account.find(tx, source) or fail            // a read: no marker (LR 7.5)
   if debit == null {
     fail AccountMissing(id: source)                                 // tx is abandoned on unwind: rollback
   }
-  let mut credit = await Account.find(tx, target) or fail
+  let mut credit = Account.find(tx, target) or fail
   if credit == null {
     fail AccountMissing(id: target)
   }
@@ -34,8 +36,8 @@ export async try func transfer(db: Db, clock: Clock, source: AccountId, target: 
   }
   debit.balance = Money.subtract(debit.balance, amount) or fail
   credit.balance = Money.add(credit.balance, amount) or fail
-  await editable debit.save(editable tx) or fail
-  await editable credit.save(editable tx) or fail
-  await move tx.commit() or fail                                    // consumes the linear handle
+  editable debit.save(editable tx) or fail
+  editable credit.save(editable tx) or fail
+  move tx.commit() or fail                                    // consumes the linear handle
   return Receipt(source: source, target: target, amount: amount, postedAt: clock.now())
 }

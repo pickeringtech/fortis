@@ -22,6 +22,10 @@ fn modules() -> &'static Vec<(&'static str, Arc<Parsed>)> {
                 include_str!("../../library/fortis/collections.ft"),
             ),
             ("numeric", include_str!("../../library/fortis/numeric.ft")),
+            (
+                "numeric.math",
+                include_str!("../../reference/library/kits/fortis.numeric.math.ft"),
+            ),
             ("time", include_str!("../../library/fortis/time.ft")),
             ("money", include_str!("../../library/fortis/money.ft")),
             ("host", include_str!("../../library/fortis/host.ft")),

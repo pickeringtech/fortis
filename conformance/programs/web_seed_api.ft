@@ -1,0 +1,56 @@
+// accept
+// v0.4 B1: signatures only; these functions are not invoked before the runtime streams land.
+import fortis.host { FileSystem, Secret }
+import fortis.data { Database, Db, MigrationMismatch }
+import fortis.http.server { LocalPath, Session, CsrfToken, RequestContext }
+import fortis.security { Passwords, PasswordHash, Authenticator, Identity }
+import fortis.security.sessions { Sessions }
+import fortis.web.ssr { Html, HtmlCategory, Flow, Phrasing, Items, Rows, Body, SafeUrl, Page }
+import fortis.web.forms { Form, Shown }
+
+class Entry derive Codec implements Identity { export name: String }
+func category[C](value: Html[C]) where C implements HtmlCategory {}
+func categories(flow: Html[Flow], phrasing: Html[Phrasing], items: Html[Items], rows: Html[Rows], body: Html[Body]) {
+  category(flow)
+  category(phrasing)
+  category(items)
+  category(rows)
+  category(body)
+  discard Page.html(body)
+}
+try func paths() {
+  let local: LocalPath = LocalPath.parse("/login") or fail
+  let url: SafeUrl = SafeUrl.parse("/help") or fail
+  discard Page.redirect(local)
+}
+func forms(entry: owned Entry, form: Form[Entry]) {
+  let shown: Shown[Entry] = Shown[Entry].blank()
+  discard shown.text("name")
+  discard shown.error("name")
+  discard shown.input("name", label: "Name")
+  let valid: Form[Entry] = Form[Entry].Valid(value: move entry)
+  let invalid: Form[Entry] = Form[Entry].Invalid(shown: move shown)
+  match form {
+    Valid(value) => { discard value.name }
+    Invalid(value) => { discard value.error("name") }
+  }
+}
+func passwords(password: Secret[String], hash: PasswordHash) {
+  discard Passwords.hash(password)
+  discard hash.matches(password)
+  discard Passwords.dummyMatch(password)
+}
+try func sessions(database: Database, conn: editable Db, key: Secret[String], path: LocalPath, caller: Entry, session: Session, request: RequestContext) {
+  let auth: Authenticator[Entry] = Sessions.cookie(database, key: key, sessionLifetime: 60s, loginPage: path)
+  Sessions.createTable(editable conn) or fail
+  session.start(caller) or fail
+  session.end() or fail
+  request.session.start(caller) or fail
+  request.session.end() or fail
+  let csrf: CsrfToken = copy request.csrf
+  discard csrf.markup()
+}
+try func migrations(database: Database, files: FileSystem) Int {
+  return database.migrate(files, "migrations") or fail
+}
+try func mismatch() { fail MigrationMismatch() }

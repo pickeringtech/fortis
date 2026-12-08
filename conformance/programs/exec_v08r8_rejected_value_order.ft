@@ -1,0 +1,69 @@
+// execute: d2|h-full collection.full|d3|h-index collection.index|d12|k13|h-map collection.full|d5|h-list collection.index|d21|d23|h-collect test.bad|collected 0|after|k11|d10|d1
+// requires: runtime
+// covers: LANG-07-07, LANG-06-07
+// 7.9 (D-1681, D-1682): a `try` intrinsic that rejects an owned value it was given (a full `FixedList.push`, a
+// `FixedList.set` or `List.set` outside the list, a new key in a full `FixedMap`) destroys that value in the call,
+// the value before the key, so its cleanup runs before the handler that catches the failure, on every backend; a
+// failing `Outcome.collect` destroys the elements it does not return in the call, in index order.
+import fortis.host { Console }
+
+class Token {
+  n: Int
+  out: Shared[Console]
+  cleanup(editable self) { self.out.print("d${self.n}") }
+}
+
+error Bad {
+  code: "test.bad"
+}
+
+class Key implements Equatable {
+  n: Int
+  out: Shared[Console]
+  export pure func equals(self, other: Key) Bool => self.n == other.n
+  cleanup(editable self) { self.out.print("k${self.n}") }
+}
+
+recovers func main(console: Console) {
+  let out = Shared.create(move console)
+  let mut fl: FixedList[Token, 1] = FixedList.default()
+  fl.push(Token(n: 1, out: out.retain())) catch f {
+    out.print("h-first ${f.code}")
+    report f
+    recover Void
+  }
+  fl.push(Token(n: 2, out: out.retain())) catch f {
+    out.print("h-full ${f.code}")
+    report f
+    recover Void
+  }
+  fl.set(4, Token(n: 3, out: out.retain())) catch f {
+    out.print("h-index ${f.code}")
+    report f
+    recover Void
+  }
+  let mut fm: FixedMap[Key, Token, 1] = FixedMap.default()
+  fm.set(Key(n: 11, out: out.retain()), Token(n: 10, out: out.retain())) catch f {
+    out.print("h-first ${f.code}")
+    report f
+    recover Void
+  }
+  fm.set(Key(n: 13, out: out.retain()), Token(n: 12, out: out.retain())) catch f {
+    out.print("h-map ${f.code}")
+    report f
+    recover Void
+  }
+  let mut xs: List[Token] = List.default()
+  xs.set(0, Token(n: 5, out: out.retain())) catch f {
+    out.print("h-list ${f.code}")
+    report f
+    recover Void
+  }
+  let parts: List[Outcome[Token]] = List.of(Outcome.success(Token(n: 21, out: out.retain())), Outcome.failure(Bad()), Outcome.success(Token(n: 23, out: out.retain())))
+  let got = Outcome.collect(move parts) catch f {
+    out.print("h-collect ${f.code}")
+    recover List.default()
+  }
+  out.print("collected ${got.count()}")
+  out.print("after")
+}

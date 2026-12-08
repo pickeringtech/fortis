@@ -3,6 +3,8 @@
 //! returning exactly to where they were. The counters are exact only while one thread allocates, so the checks run
 //! in order inside one test.
 
+#![cfg(target_os = "linux")]
+
 use std::alloc::{GlobalAlloc, Layout};
 
 use fortis_query_db::alloc::{stats, Classes};

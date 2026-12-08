@@ -1,0 +1,20 @@
+// execute: |null|7|bad
+// requires: runtime
+// v0.4 P1 replaces the seed's unavailable Shown call with implemented behaviour.
+import fortis.host { Console }
+import fortis.web.forms { Form, Shown }
+
+class Fields { value: String }
+enum Verdict {
+  Valid(value: Int)
+  Invalid(line: Int, detail: String)
+}
+func verdict() Verdict { return Invalid(7, detail: "bad") }
+func main(console: Console) {
+  let shown = Shown[Fields].blank()
+  console.print("${shown.text("value")}|${shown.error("value")}")
+  match verdict() {
+    Valid(value) => { console.print("valid") }
+    Invalid(line: line, detail: detail) => { console.print("${line}|${detail}") }
+  }
+}

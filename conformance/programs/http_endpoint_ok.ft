@@ -1,0 +1,49 @@
+// accept
+// covers: PLAT-04-01, PLAT-04-06, PLAT-04-08, PLAT-04-09
+// v0.3 R5, R10, R11, R20: endpoints are methods of the state's type or functions; a handler returns its body type,
+// `status:` sets its success status and `failures:` gives declared errors theirs; `auth:` names a rule implementing
+// `Authorisation[Caller]`, so the handler takes `who: Caller`; `request: RequestContext` gives the request's logger;
+// `Routes.of` groups endpoints and groups, the kit's `operations` among them (Platform 4.1).
+import fortis.http.server { PublicApi, RequestContext, Routes, get, operations, post }
+import fortis.security { Authorisation, Identity }
+export error NoSuchOrder {
+  code: "orders.no_such_order"
+  payload { id: Int }
+}
+export error TooMany {
+  code: "orders.too_many"
+}
+export class Caller implements Identity {
+  export account: Int<1..>
+  export writes: Bool
+}
+export enum OrderAccess implements Authorisation[Caller] {
+  Read
+  Write
+  export pure func grantedTo(self, who: Caller) Bool => match self {
+    Read => true
+    Write => who.writes
+  }
+}
+export class OrderBook {
+  limit: Int
+  @get("/orders/{id}", auth: OrderAccess.Read, failures: { NoSuchOrder: 404 })
+  export PublicApi try func getOrder(self, who: Caller, id: Int<1..>) Int {
+    if id > self.limit {
+      fail NoSuchOrder(id: id)
+    }
+    return id + who.account or fail
+  }
+  @post("/orders", status: 201, auth: OrderAccess.Write, failures: { TooMany: 422 })
+  export PublicApi try func placeOrder(self, who: Caller, request: RequestContext, quantity: Int<1..>) Int {
+    if quantity > self.limit {
+      fail TooMany()
+    }
+    request.log.info("order placed")
+    return quantity
+  }
+}
+@get("/release")
+export PublicApi func release() String => "1.4.0"
+const orderRoutes: Routes = Routes.of(OrderBook.getOrder, OrderBook.placeOrder)
+const allRoutes: Routes = Routes.of(orderRoutes, release, operations)

@@ -1,0 +1,8 @@
+{
+ "env": {"APP__PORT": "987654"},
+ "args": [],
+ "stdout": [],
+ "exit": 1,
+ "stderr_contains": ["config.invalid", "port", "environment", "is outside 1..65535"],
+ "absent": ["987654"]
+}

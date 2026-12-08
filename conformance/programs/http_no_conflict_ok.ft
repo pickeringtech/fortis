@@ -1,0 +1,24 @@
+// accept
+// covers: PLAT-04-09
+// Platform 4.1: a parameter segment matches only text that parses as its type, so `/customers/{id}` with an
+// integer and `/customers/new` do not conflict, nor do two disjoint integer ranges, nor two methods.
+import fortis.http.server { PublicApi, Routes, get, post }
+export enum Shelf {
+  Top
+  Bottom
+}
+@get("/customers/{id}")
+export PublicApi func customer(id: Int<1..>) Int => id
+@get("/customers/new")
+export PublicApi func newCustomer() String => "form"
+@get("/small/{a}")
+export PublicApi func small(a: Int<1..9>) Int => a
+@get("/small/{b}")
+export PublicApi func large(b: Int<10..20>) Int => b
+@post("/customers/{id}")
+export PublicApi func saveCustomer(id: Int<1..>) Int => id
+@get("/shelves/{shelf}")
+export PublicApi func shelf(shelf: Shelf) Int => 1
+@get("/shelves/all")
+export PublicApi func shelves() Int => 2
+const routes: Routes = Routes.of(customer, newCustomer, small, large, saveCustomer, shelf, shelves)

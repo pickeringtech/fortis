@@ -1,0 +1,34 @@
+// accept
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): a `Mutex` below a field of a field of the state (`self.book.counts`).
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+export class Book {
+  counts: Mutex[Map[String, Int]]
+}
+
+export class Shop {
+  book: Book
+
+  export func create() Shop => Shop(book: Book(counts: Mutex.create(Map.default())))
+
+  @post("/items/{name}")
+  export PublicApi try func add(self, name: String<scalars: 1..40>) Int {
+    let guard = self.book.counts.lockBlocking() or fail
+    let mut counts = guard.get()
+    let next = Int.wrappingAdd(counts.get(name) ?? 0, 1)
+    counts.set(copy name, next)
+    guard.set(move counts)
+    return next
+  }
+}
+
+application Store {
+  state: Shop
+  routes: [Shop.add]
+}
+
+try func main(network: Network) {
+  Store.run(network, state: Shop.create()) or fail
+}

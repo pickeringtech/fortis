@@ -1,0 +1,82 @@
+[
+ {
+  "name": "pool_keeps_public_api",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get }\nimport fortis.http.client { Client, Response }\nclass State {\n client: Client\n @get(\"/call\")\n export PublicApi async try func call(self) Int {\n  let client = copy self.client\n  scope tasks {\n   let work = tasks.launchBlocking(fn once[copy client]() Outcome[Response] => client.get(\"http://127.0.0.1:1/\"))\n   let answer = await work or fail\n   return answer.status\n  }\n }\n}\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "pool_keeps_network_authority",
+  "input": {
+   "source": "import fortis.host { Network }\nimport fortis.http.server { PublicApi, get }\nimport fortis.http.client { Client, Response }\ncontract Offline { excludes capability Network }\nclass State {\n client: Client\n @get(\"/call\")\n export PublicApi Offline async try func call(self) Int {\n  let client = copy self.client\n  scope tasks {\n   let work = tasks.launchBlocking(fn once[copy client]() Outcome[Response] => client.get(\"http://127.0.0.1:1/\"))\n   let answer = await work or fail\n   return answer.status\n  }\n }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ]
+  }
+ },
+ {
+  "name": "async_route_forms",
+  "input": {
+   "source": "// accept\n// covers: PLAT-04-01, LANG-12-03, LANG-13-01\n// v0.7: every route aspect, function/state method and plain/try form has a synchronous twin.\nimport fortis.host { Network }\nimport fortis.http.server { PublicApi, PublicProblem, HttpMethod, get, post, put, patch, delete, http }\nobservation Answered {\n value: Int\n}\nerror Missing {\n code: \"test.missing\"\n}\nexport enum Reply {\n Found(value: Int)\n Unavailable(problem: PublicProblem)\n}\nasync func value() Int => 1\n@get(\"/functionPlainGet\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async func functionPlainGet() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@post(\"/functionPlainPost\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async func functionPlainPost() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@put(\"/functionPlainPut\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async func functionPlainPut() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@patch(\"/functionPlainPatch\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async func functionPlainPatch() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@delete(\"/functionPlainDelete\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async func functionPlainDelete() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@http(method: HttpMethod.HEAD, path: \"/functionPlainHttp\", observe: Answered)\nexport PublicApi async func functionPlainHttp() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@get(\"/functionTryGet\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async try func functionTryGet() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@post(\"/functionTryPost\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async try func functionTryPost() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@put(\"/functionTryPut\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async try func functionTryPut() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@patch(\"/functionTryPatch\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async try func functionTryPatch() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@delete(\"/functionTryDelete\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async try func functionTryDelete() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@http(method: HttpMethod.HEAD, path: \"/functionTryHttp\", observe: Answered)\nexport PublicApi async try func functionTryHttp() Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\nclass State {\n@get(\"/methodPlainGet\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async func methodPlainGet(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@post(\"/methodPlainPost\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async func methodPlainPost(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@put(\"/methodPlainPut\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async func methodPlainPut(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@patch(\"/methodPlainPatch\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async func methodPlainPatch(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@delete(\"/methodPlainDelete\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async func methodPlainDelete(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@http(method: HttpMethod.HEAD, path: \"/methodPlainHttp\", observe: Answered)\nexport PublicApi async func methodPlainHttp(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@get(\"/methodTryGet\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async try func methodTryGet(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@post(\"/methodTryPost\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async try func methodTryPost(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@put(\"/methodTryPut\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async try func methodTryPut(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@patch(\"/methodTryPatch\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async try func methodTryPatch(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@delete(\"/methodTryDelete\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi async try func methodTryDelete(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n\n@http(method: HttpMethod.HEAD, path: \"/methodTryHttp\", observe: Answered)\nexport PublicApi async try func methodTryHttp(self) Int {\n    capture value = 1\n    let n = await value()\n    return n\n}\n}\n@get(\"/fallback\", responses: { Found: 200, Unavailable: 503 }, fallback: Unavailable)\nexport PublicApi async try func fallback() Reply { fail Missing() }\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "sync_route_forms",
+  "input": {
+   "source": "// accept\n// covers: PLAT-04-01, LANG-12-03, LANG-13-01\n// v0.7: every route aspect, function/state method and plain/try form has a synchronous twin.\nimport fortis.host { Network }\nimport fortis.http.server { PublicApi, PublicProblem, HttpMethod, get, post, put, patch, delete, http }\nobservation Answered {\n value: Int\n}\nerror Missing {\n code: \"test.missing\"\n}\nexport enum Reply {\n Found(value: Int)\n Unavailable(problem: PublicProblem)\n}\n@get(\"/functionPlainGet\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi func functionPlainGet() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@post(\"/functionPlainPost\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi func functionPlainPost() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@put(\"/functionPlainPut\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi func functionPlainPut() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@patch(\"/functionPlainPatch\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi func functionPlainPatch() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@delete(\"/functionPlainDelete\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi func functionPlainDelete() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@http(method: HttpMethod.HEAD, path: \"/functionPlainHttp\", observe: Answered)\nexport PublicApi func functionPlainHttp() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@get(\"/functionTryGet\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi try func functionTryGet() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@post(\"/functionTryPost\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi try func functionTryPost() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@put(\"/functionTryPut\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi try func functionTryPut() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@patch(\"/functionTryPatch\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi try func functionTryPatch() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@delete(\"/functionTryDelete\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi try func functionTryDelete() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@http(method: HttpMethod.HEAD, path: \"/functionTryHttp\", observe: Answered)\nexport PublicApi try func functionTryHttp() Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\nclass State {\n@get(\"/methodPlainGet\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi func methodPlainGet(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@post(\"/methodPlainPost\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi func methodPlainPost(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@put(\"/methodPlainPut\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi func methodPlainPut(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@patch(\"/methodPlainPatch\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi func methodPlainPatch(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@delete(\"/methodPlainDelete\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi func methodPlainDelete(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@http(method: HttpMethod.HEAD, path: \"/methodPlainHttp\", observe: Answered)\nexport PublicApi func methodPlainHttp(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@get(\"/methodTryGet\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi try func methodTryGet(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@post(\"/methodTryPost\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi try func methodTryPost(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@put(\"/methodTryPut\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi try func methodTryPut(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@patch(\"/methodTryPatch\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi try func methodTryPatch(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@delete(\"/methodTryDelete\", observe: Answered, limits: { timeout: 1s })\nexport PublicApi try func methodTryDelete(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n\n@http(method: HttpMethod.HEAD, path: \"/methodTryHttp\", observe: Answered)\nexport PublicApi try func methodTryHttp(self) Int {\n    capture value = 1\n    let n = 1\n    return n\n}\n}\n@get(\"/fallback\", responses: { Found: 200, Unavailable: 503 }, fallback: Unavailable)\nexport PublicApi try func fallback() Reply { fail Missing() }\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "async_database_stays_blocking",
+  "input": {
+   "source": "import fortis.data { Database }\nasync try func connection(database: Database) {\n let db = database.connect() or fail\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-020"
+   ]
+  }
+ },
+ {
+  "name": "async_observe_invalid_schema",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get }\n@get(\"/\", observe: 7)\nexport PublicApi async func answer() Int => 1\n"
+  },
+  "expect": {
+   "codes": [
+    "E-TYP-150"
+   ]
+  }
+ },
+ {
+  "name": "async_observe_optional",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get }\n@get(\"/\", observe: null)\nexport PublicApi async func answer() Int => 1\n"
+  },
+  "expect": {
+   "codes": []
+  }
+ },
+ {
+  "name": "async_observe_capture_before_await",
+  "input": {
+   "source": "import fortis.http.server { PublicApi, get }\nobservation Seen {\n value: Int\n}\nasync func one() Int => 1\n@get(\"/\", observe: Seen)\nexport PublicApi async func answer() Int {\n let n = await one()\n capture value = n\n return n\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-OBS-001"
+   ]
+  }
+ }
+]

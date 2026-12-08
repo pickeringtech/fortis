@@ -81,17 +81,28 @@ pub struct Frame {
     pub live: Vec<LocalId>,
 }
 
-const MAX_DEPTH: usize = 2000;
+/// The live activations a task may have, `main`'s (or a test's body) included, before a call is the stack_exhaustion
+/// defect: the depth LR 10.8 guarantees on every backend, each counting the same activations (X-1285, X-1299; D-1918,
+/// D-1976). The parts of an aspect's weave run inside the activation they wrap and are not counted
+/// (`Function::is_activation`).
+pub const MAX_DEPTH: usize = fortis_mir::depth::CALL_DEPTH;
+
+/// A record the reporter's bound never drops (LR 15; D-1871, X-1274): a defect's, and the report of a failure escaping
+/// `main` (4.6, 10.8), each of which ends the run or its task and gives the exit status. The interpreter's
+/// `records.never_dropped`, fortis-native's `records::never_dropped`.
+pub fn never_dropped(rec: &Record) -> bool {
+    let value = |key: &str| rec.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
+    value("kind") == Some("defect") || (value("kind") == Some("runtime-failure") && value("reported_by") == Some("main"))
+}
 
 /// The stderr line the interpreter writes when the reporter's buffer overflows (PROG-NFR-13).
 fn overflow_line(dropped: usize) -> String {
-    fortis_diag::Json::obj([
+    fortis_runtime::records::json_line(&fortis_diag::Json::obj([
         ("bound", fortis_diag::Json::Int(OBSERVATION_BOUND as i64)),
         ("dropped", fortis_diag::Json::Int(dropped as i64)),
         ("kind", fortis_diag::Json::str("buffer-overflow")),
         ("rule", fortis_diag::Json::str("PROG-NFR-13")),
-    ])
-    .to_line()
+    ]))
 }
 
 pub struct Vm<'p> {
@@ -118,6 +129,7 @@ pub struct Vm<'p> {
     pub cleanup_depth: usize,
     pub consts: HashMap<String, Value>,
     pub file: String,
+    pub intrinsic_at: String,
     depth: usize,
     /// the run's scheduler, created when the first task is launched or awaited
     pub sched: Option<std::sync::Arc<crate::executor::Sched>>,
@@ -140,6 +152,9 @@ pub struct Vm<'p> {
     pub implicit_left: u64,
     pub cleanup_left: u64,
     pub abandoned: bool,
+    /// the mutexes whose guards hold a lock, oldest first: a request's task that stops on a defect poisons the ones
+    /// it locked (12.7, 10.8; X-952, D-1124)
+    pub held_guards: Vec<crate::value::Shared<crate::value::MutexVal>>,
     /// in a development session, the generation this VM runs (SP-07 design 5): code values made here carry its
     /// identities, and code values of other generations resolve through it
     pub gen: Option<std::sync::Arc<crate::generation::Generation>>,
@@ -155,6 +170,11 @@ pub struct Vm<'p> {
     /// whether the last call that ran gave a loan (a `from` result, an intrinsic's) or a value of its own, which the
     /// binding that receives the result then owns (7.9; D-373)
     ret_lent: bool,
+    /// where the run's console lines and records go: kept for the harness, or written as they happen (X-1296); a
+    /// task's VM and a server's evaluator take the run's
+    pub host: crate::Host,
+    /// whether the live host has written the record held at the bound (`flush_failures`), so it is written once
+    live_flushed: bool,
 }
 
 impl<'p> Vm<'p> {
@@ -180,6 +200,7 @@ impl<'p> Vm<'p> {
             cleanup_depth: 0,
             consts: HashMap::new(),
             file: file.to_string(),
+            intrinsic_at: format!("{file}:0"),
             depth: 0,
             sched: None,
             task: 0,
@@ -191,11 +212,14 @@ impl<'p> Vm<'p> {
             implicit_left: 0,
             cleanup_left: 0,
             abandoned: false,
+            held_guards: vec![],
             gen: None,
             root: 0,
             caps_made: Default::default(),
             gave_lent: false,
             ret_lent: true,
+            host: crate::Host::Kept,
+            live_flushed: false,
         }
     }
 
@@ -349,7 +373,9 @@ impl<'p> Vm<'p> {
         let f = &self.prog.functions[fi];
         if f.has("async") && f.body.is_some() {
             let code = self.code_of(fi);
-            return Ok(Value::Future(Rc::new(crate::value::FutureVal::new(&Self::source_name(f), crate::executor::Work::Call { func: fi, frame, code }))));
+            // an async lambda's future is `lambda` in lifecycle records, as on the interpreter and natively (12.3)
+            let name = if f.closure.is_some() { "lambda".to_string() } else { Self::source_name(f) };
+            return Ok(Value::Future(Rc::new(crate::value::FutureVal::new(&name, crate::executor::Work::Call { func: fi, frame, code }))));
         }
         self.run_frame(fi, frame)
     }
@@ -360,7 +386,8 @@ impl<'p> Vm<'p> {
         if f.body.is_none() {
             return dynamic(format!("call to the trusted function `{}`, which has no body", f.name));
         }
-        if self.depth >= MAX_DEPTH {
+        // an async call only makes its future: its activation starts, and counts, when the future runs (LR 10.8)
+        if self.depth >= MAX_DEPTH && f.is_activation() && !f.has("async") {
             return defect("stack_exhaustion");
         }
         let mut frame = Frame { locals: vec![Value::Void; f.locals.len()], func: fi, consumed: None, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true, live: Vec::new() };
@@ -410,12 +437,27 @@ impl<'p> Vm<'p> {
             Some(b) => b,
             None => return dynamic(format!("call to the trusted function `{}`, which has no body", f.name)),
         };
-        if self.depth >= MAX_DEPTH {
+        // an activation counts towards the task's depth; a weave's part runs inside the one it wraps (LR 10.8, 11.8)
+        let activation = f.is_activation();
+        if activation && self.depth >= MAX_DEPTH {
             return defect("stack_exhaustion");
         }
-        self.depth += 1;
+        self.depth += usize::from(activation);
         self.stack.push(Self::source_name(f));
-        self.obs.push(f.observe.as_ref().map(|_| vec![]));
+        let owns_observation = !f.borrows_observation();
+        let schema = f.observe.as_ref().filter(|_| owns_observation);
+        let span = schema.filter(|_| fortis_runtime::tracing::enabled()).and_then(|schema| {
+            let version = self.prog.types.iter().find_map(|t| match &t.kind {
+                TypeKind::Observation { version, .. } if t.name == *schema => Some(*version),
+                _ => None,
+            }).unwrap_or(1);
+            fortis_runtime::tracing::start(&format!("{}.{}", f.lexical_module(), f.label.strip_prefix("function ").or_else(|| f.label.strip_prefix("method ")).unwrap_or(&f.label).split('#').next().unwrap_or("")), 1,
+                vec![("fortis.schema".into(), fortis_runtime::tracing::Attribute::String(format!("{schema}.v{version}")))], None)
+        });
+        let activation_clock = schema.map(|_| fortis_runtime::timing::Clock::start());
+        if owns_observation {
+            self.obs.push(schema.map(|_| vec![]));
+        }
         let mut r = self.block(&mut frame, body);
         // the owned parameters are the function's oldest values: destroyed last, unless moved (7.9); a defect runs
         // no cleanup (10.8)
@@ -449,8 +491,13 @@ impl<'p> Vm<'p> {
             }
         }
         self.stack.pop();
-        let frame_rec = self.obs.pop().flatten();
-        self.depth -= 1;
+        let frame_rec = if owns_observation { self.obs.pop().flatten() } else { None };
+        self.depth -= usize::from(activation);
+        // A sibling stopped by another task's defect has no completed activation. In particular,
+        // do not write an observation to the global telemetry sink while its thread retires.
+        if matches!(r, Err(Exit::Halt(Halt::Shutdown))) {
+            return Err(Exit::Halt(Halt::Shutdown));
+        }
         let (result, outcome) = match r {
             Ok(()) => (Ok(Value::Void), "success"),
             Err(Exit::Flow(Flow::Return(v))) => (Ok(if f.is_try() { v.success() } else { v }), "success"),
@@ -489,7 +536,7 @@ impl<'p> Vm<'p> {
                 })
                 .collect();
             let truncated = telemetry::bound_fields(&mut shown, &bounds);
-            self.observation_truncated(schema, Some(&Self::source_name(f)), &shown, Some(outcome), &truncated);
+            self.observation_truncated(schema, Some(&Self::source_name(f)), &shown, Some(outcome), &truncated, activation_clock.map(|c| c.finish()), span);
         }
         if let (Some(c), Ok(Value::Failure(value))) = (&self.test_coverage, &result) {
             let value = value.borrow();
@@ -504,10 +551,10 @@ impl<'p> Vm<'p> {
     /// canonical permitted record (Platform 6.3), and the diagnostic plane's record, which carries captured values
     /// only under `permit-all` (Language Reference 15).
     pub fn observation(&mut self, schema: &str, function: Option<&str>, fields: &[(String, String)], outcome: Option<&str>) {
-        self.observation_truncated(schema, function, fields, outcome, &[])
+        self.observation_truncated(schema, function, fields, outcome, &[], function.map(|_| (0, 0)), None)
     }
 
-    fn observation_truncated(&mut self, schema: &str, function: Option<&str>, fields: &[(String, String)], outcome: Option<&str>, truncated: &[String]) {
+    fn observation_truncated(&mut self, schema: &str, function: Option<&str>, fields: &[(String, String)], outcome: Option<&str>, truncated: &[String], timing: Option<(u128, u128)>, span: Option<fortis_runtime::tracing::Span>) {
         let version = self
             .prog
             .types
@@ -519,16 +566,28 @@ impl<'p> Vm<'p> {
             .unwrap_or(1);
         let fs: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         let cut: Vec<&str> = truncated.iter().map(|s| s.as_str()).collect();
-        telemetry::observe(&telemetry::Observation { schema, version, function, outcome, fields: &fs, truncated: &cut });
+        let permitted = telemetry::observe(&telemetry::Observation { schema, version, function, outcome, start: timing.map(|t| t.0), duration: timing.map(|t| t.1), fields: &fs, truncated: &cut });
+        if let Some(mut span) = span {
+            if outcome == Some("failure") { span.error("failure"); }
+            for (field, value) in permitted {
+                span.attribute(&format!("observation.{field}"), fortis_runtime::tracing::Attribute::String(value));
+            }
+            span.finish();
+        }
         let shown = if telemetry::diagnostic_values() { fields.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(",") } else { String::new() };
         let mut rec: Record = vec![("kind".into(), if function.is_some() { "observation-frame" } else { "observation-event" }.into()), ("schema".into(), schema.into())];
         if let Some(f) = function {
             rec.push(("function".into(), f.into()));
+            let (start, duration) = timing.unwrap_or((0, 0));
+            rec.push(("start".into(), start.to_string()));
+            rec.push(("duration".into(), duration.to_string()));
         }
         rec.push(("fields".into(), shown));
         if let Some(o) = outcome {
             rec.push(("outcome".into(), o.into()));
         }
+        // Keep structured fields even on task and HTTP evaluator VMs, whose records join the runner later.
+        rec.push(("__test_json".into(), crate::testing::observation_json(schema, function, fields, outcome, truncated, timing).to_line()));
         self.emit(rec);
     }
 
@@ -582,7 +641,9 @@ impl<'p> Vm<'p> {
         let f = &self.prog.functions[fi];
         if f.has("async") && f.body.is_some() {
             let code = self.code_of(fi);
-            return Ok(Value::Future(Rc::new(crate::value::FutureVal::new(&Self::source_name(f), crate::executor::Work::Call { func: fi, frame, code }))));
+            // an async lambda's future is `lambda` in lifecycle records, as on the interpreter and natively (12.3)
+            let name = if f.closure.is_some() { "lambda".to_string() } else { Self::source_name(f) };
+            return Ok(Value::Future(Rc::new(crate::value::FutureVal::new(&name, crate::executor::Work::Call { func: fi, frame, code }))));
         }
         self.run_frame(fi, frame)
     }
@@ -647,7 +708,7 @@ impl<'p> Vm<'p> {
                 }
                 format!("{}({})", e.variant, parts.join(", "))
             }
-            Value::List(items) | Value::Array(items) => {
+            Value::List(items) | Value::Array(items) | Value::FixedList(items, _) => {
                 let xs: Vec<Value> = items.borrow().clone();
                 let mut parts = Vec::new();
                 for x in xs {
@@ -729,6 +790,9 @@ impl<'p> Vm<'p> {
         let unwinding = matches!(r, Err(Exit::Flow(Flow::Fail(_))) | Err(Exit::Halt(Halt::Cancel)));
         let ex = self.exit_block(fr, b, unwinding, scope, &registered);
         match (r, ex) {
+            // Cleanup and child joins can defect while cancellation is already unwinding. A defect
+            // supersedes every ordinary exit, including that cancellation (10.8, 12.5; D-1452).
+            (_, Err(e @ Exit::Halt(Halt::Defect(_) | Halt::Shutdown))) => Err(e),
             // the ended case's remaining cleanups are abandoned (X-873): a block already leaving by a `return`, `break`,
             // `continue` or failure keeps that flow, as the interpreter and native do; the next step abandons again (X-874)
             (Err(f @ Exit::Flow(_)), Err(Exit::Halt(Halt::Dynamic(m)))) if m == ABANDONED => Err(f),
@@ -801,6 +865,105 @@ impl<'p> Vm<'p> {
         exit
     }
 
+    /// The temporaries a directly launched call made, newest first (7.9, X-251; D-150.3). The task destroys them as
+    /// the interpreter's and native code's tasks do, with no scheduler event: the trace is the executor's.
+    pub(crate) fn destroy_temporaries(&mut self, temps: Vec<(Value, fortis_types::types::Type, String)>) -> R<()> {
+        for (v, ty, _) in temps.into_iter().rev() {
+            self.destroy_typed(v, &ty)?;
+        }
+        Ok(())
+    }
+
+    /// A launched task cancelled before it started: everything its call took or made goes through the owned-result
+    /// consumer, newest first: its owned arguments and the temporaries it lent, in reverse parameter order, the
+    /// receiver last, then a closure it consumed (7.9, 12.3, 12.5; X-1152, D-1603, D-1605).
+    pub(crate) fn destroy_unstarted(&mut self, work: crate::executor::Work, temps: Vec<(Value, fortis_types::types::Type, String)>, reported_by: &str, task: Option<&str>) -> R<()> {
+        let consumer = Some((reported_by, task));
+        let crate::executor::Work::Call { func, frame, code } = work else {
+            self.destroy_work_consuming(work, consumer)?;
+            for (v, ty, _) in temps.into_iter().rev() {
+                self.destroy_typed_consuming(v, &ty, consumer)?;
+            }
+            return Ok(());
+        };
+        let consumed = frame.consumed.clone();
+        let mut temps: Vec<Option<(Value, fortis_types::types::Type, String)>> = temps.into_iter().map(Some).collect();
+        if let Ok(fi) = self.resolve(func, code.as_deref()) {
+            let other = matches!((&self.gen, code.as_deref()), (Some(g), Some(c)) if c.gen != g.id);
+            let params: Vec<(usize, String, Mode, LocalId)> = self.prog.functions[fi].params.iter().enumerate().map(|(k, p)| (k, p.name.clone(), p.mode, p.local)).collect();
+            let mut locals = frame.locals;
+            for (k, name, mode, local) in params.into_iter().rev() {
+                if mode == Mode::Owned {
+                    let slot = if other { code.as_ref().and_then(|c| c.slots.get(k).copied()) } else { Some(local) };
+                    if let Some(sl) = slot {
+                        let v = std::mem::replace(&mut locals[sl as usize], Value::Moved);
+                        let v = match v {
+                            Value::Cell(c) => std::mem::replace(&mut *c.borrow_mut(), Value::Moved),
+                            v => v,
+                        };
+                        if !matches!(v, Value::Moved | Value::Void) {
+                            let ty = self.prog.functions[fi].locals[local as usize].ty.clone();
+                            self.destroy_typed_consuming(v, &ty, consumer)?;
+                        }
+                    }
+                } else if let Some(t) = temps.iter_mut().rev().find(|t| t.as_ref().is_some_and(|(_, _, n)| *n == name)) {
+                    let (v, ty, _) = t.take().unwrap();
+                    self.destroy_typed_consuming(v, &ty, consumer)?;
+                }
+            }
+        }
+        for (v, ty, _) in temps.into_iter().flatten().rev() {
+            self.destroy_typed_consuming(v, &ty, consumer)?;
+        }
+        if let Some(c) = consumed {
+            self.destroy_consuming(c, consumer)?;
+        }
+        Ok(())
+    }
+
+    /// The statement temporaries that are a launched call's arguments or receiver (`f(Tag(…))`, `make().f()`): the
+    /// locals of the call's direct `Temp` arguments, a present injection's included (12.3, X-251). A temporary made
+    /// inside an argument and not passed itself (`f(make().n)`) is not among them.
+    fn argument_temporaries(future: &Expr) -> Vec<(LocalId, String)> {
+        let call = match &future.kind {
+            ExprKind::Temp { value, .. } => value.as_ref(),
+            _ => future,
+        };
+        let ExprKind::Call { args, .. } = &call.kind else { return vec![] };
+        args.iter()
+            .filter_map(|a| {
+                let v = match &a.value.kind {
+                    ExprKind::Present(x) => x.as_ref(),
+                    _ => &a.value,
+                };
+                match &v.kind {
+                    ExprKind::Temp { local, .. } => Some((*local, a.param.clone())),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    /// The statement temporaries `locals`, taken out of their locals for a launched task to own, in creation order:
+    /// a loan is not the frame's to give, and a moved value is gone (7.9, X-251; D-150.3).
+    fn take_temporaries(&mut self, fr: &mut Frame, locals: &[(LocalId, String)]) -> Vec<(Value, fortis_types::types::Type, String)> {
+        let mut out = vec![];
+        let live: Vec<(LocalId, String)> = fr.live.iter().filter_map(|t| locals.iter().find(|(l, _)| l == t).cloned()).collect();
+        for (t, param) in live {
+            let v = std::mem::replace(&mut fr.locals[t as usize], Value::Moved);
+            let v = match v {
+                Value::Cell(c) => std::mem::replace(&mut *c.borrow_mut(), Value::Moved),
+                v => v,
+            };
+            let lent = fr.lent.remove(&t);
+            if lent || matches!(v, Value::Moved | Value::Void) {
+                continue;
+            }
+            out.push((v, self.local_ty(fr, t).clone(), param));
+        }
+        out
+    }
+
     /// Destroy one statement temporary now: the value its local holds, unless that is a loan or was moved on.
     /// A destroyed class value is announced as `drop C` (5.7, 7.9; D-451).
     fn drop_temp(&mut self, fr: &mut Frame, t: LocalId) -> R<()> {
@@ -822,6 +985,8 @@ impl<'p> Vm<'p> {
 
     /// A live local whose class implements `Abandonable`: abandoned when its block unwinds (12.4).
     fn abandonable(&self, v: &Value) -> bool {
+        #[cfg(feature = "data")]
+        if matches!(v.deref(), Value::Tx(_)) { return true; }
         if let Value::Obj(o) = v.deref() {
             let ty = o.borrow().ty.clone();
             return self.types.get(&*ty).map_or(false, |t| t.implements.iter().any(|i| i == "Abandonable"));
@@ -1243,32 +1408,40 @@ impl<'p> Vm<'p> {
     /// decided that the value itself is owned: a local whose type is a loan can own what a `??` fallback or an `if`
     /// moved into it.
     fn destroy_typed(&mut self, v: Value, ty: &fortis_types::types::Type) -> R<()> {
+        self.destroy_typed_consuming(v, ty, None)
+    }
+
+    fn destroy_typed_consuming(&mut self, v: Value, ty: &fortis_types::types::Type, consumer: Option<(&str, Option<&str>)>) -> R<()> {
         if Self::loan_ty(ty) {
-            return self.destroy(v);
+            return self.destroy_consuming(v, consumer);
         }
-        self.destroy_part(v, ty)
+        self.destroy_part_consuming(v, ty, consumer)
     }
 
     /// A part of an owned value: a loan part destroys nothing.
     fn destroy_part(&mut self, v: Value, ty: &fortis_types::types::Type) -> R<()> {
+        self.destroy_part_consuming(v, ty, None)
+    }
+
+    fn destroy_part_consuming(&mut self, v: Value, ty: &fortis_types::types::Type, consumer: Option<(&str, Option<&str>)>) -> R<()> {
         use fortis_types::types::Type;
         if !Self::holds_loan_ty(ty) {
-            return self.destroy(v);
+            return self.destroy_consuming(v, consumer);
         }
         match (ty, v) {
             (Type::Loan { .. }, _) => Ok(()),
             (_, Value::Moved | Value::Null | Value::Void) => Ok(()),
             (_, Value::Cell(c)) => {
                 let inner = std::mem::replace(&mut *c.borrow_mut(), Value::Moved);
-                self.destroy_part(inner, ty)
+                self.destroy_part_consuming(inner, ty, consumer)
             }
-            (Type::Optional(i), v) => self.destroy_part(v, i),
+            (Type::Optional(i), v) => self.destroy_part_consuming(v, i, consumer),
             (Type::Tuple(ts), Value::Tuple(items)) => {
                 if let Ok(t) = Rc::try_unwrap(items) {
                     let TupleVal { items, lent } = t;
                     let mut first = Ok(());
                     for (i, (x, t)) in items.into_iter().zip(ts.iter()).enumerate() {
-                        let r = self.destroy_element(x, t, lent_part(&lent, i));
+                        let r = self.destroy_element_consuming(x, t, lent_part(&lent, i), consumer);
                         self.keep_going(&mut first, r)?;
                     }
                     return first;
@@ -1281,9 +1454,9 @@ impl<'p> Vm<'p> {
                     let mut first = Ok(());
                     for (i, (n, x)) in fields.into_iter().enumerate() {
                         let r = match ts.iter().find(|(k, _)| k.as_str() == &*n) {
-                            Some((_, t)) => self.destroy_element(x, t, lent_part(&lent, i)),
+                            Some((_, t)) => self.destroy_element_consuming(x, t, lent_part(&lent, i), consumer),
                             None if lent_part(&lent, i) == Some(true) => Ok(()),
-                            None => self.destroy(x),
+                            None => self.destroy_consuming(x, consumer),
                         };
                         self.keep_going(&mut first, r)?;
                     }
@@ -1291,7 +1464,7 @@ impl<'p> Vm<'p> {
                 }
                 Ok(())
             }
-            (_, v) => self.destroy(v),
+            (_, v) => self.destroy_consuming(v, consumer),
         }
     }
 
@@ -1299,10 +1472,14 @@ impl<'p> Vm<'p> {
     /// nothing, and a value of its own is destroyed even where its type is a loan (a `??` whose fallback is owned).
     /// Where nothing was recorded, its type decides (7.9; D-349, D-366).
     fn destroy_element(&mut self, x: Value, ty: &fortis_types::types::Type, lent: Option<bool>) -> R<()> {
+        self.destroy_element_consuming(x, ty, lent, None)
+    }
+
+    fn destroy_element_consuming(&mut self, x: Value, ty: &fortis_types::types::Type, lent: Option<bool>, consumer: Option<(&str, Option<&str>)>) -> R<()> {
         match lent {
             Some(true) => Ok(()),
-            Some(false) => self.destroy_typed(x, ty),
-            None => self.destroy_part(x, ty),
+            Some(false) => self.destroy_typed_consuming(x, ty, consumer),
+            None => self.destroy_part_consuming(x, ty, consumer),
         }
     }
 
@@ -1337,6 +1514,12 @@ impl<'p> Vm<'p> {
         let deferred_ended = first.is_err();
         for l in abandon.iter().rev().filter(|_| !deferred_ended) {
             let v = std::mem::replace(&mut fr.locals[*l as usize], Value::Moved).deref();
+            #[cfg(feature = "data")]
+            if matches!(v, Value::Tx(_)) {
+                self.trace.push("abandon Tx".into());
+                crate::data::call(self, "Tx.abandon", &[v])?;
+                continue;
+            }
             let ty = match &v {
                 Value::Obj(o) => o.borrow().ty.to_string(),
                 _ => continue,
@@ -1408,17 +1591,85 @@ impl<'p> Vm<'p> {
         }
     }
 
+    /// A task that locked the mutexes of `held_guards[mark..]` stopped on a defect or a dynamic check, so its frames
+    /// never drop their guards: each mutex is unlocked and poisoned, and a later lock fails `concurrency.poisoned`
+    /// (12.7, 10.8; X-952, D-1124).
+    pub fn poison_guards(&mut self, mark: usize) {
+        for m in self.held_guards.drain(mark.min(self.held_guards.len())..) {
+            let mut m = m.borrow_mut();
+            m.held = false;
+            m.poisoned = true;
+        }
+    }
+
+    /// Whether `p` is a block local (not a parameter) that holds a guard of its own, which `return p` hands on (D-1140).
+    fn returns_guard_local(&self, fr: &Frame, p: &Place) -> bool {
+        p.proj.is_empty()
+            && !fr.lent.contains(&p.local)
+            && !self.prog.functions[fr.func].params.iter().any(|q| q.local == p.local)
+            && matches!(fr.locals.get(p.local as usize).map(Value::deref), Some(Value::Guard(_)))
+    }
+
     /// Destroy a value (7.9): a class value with `cleanup` runs it, then its fields are destroyed; the last strong
     /// `Shared` handle destroys its value; a list destroys its items; a guard unlocks; a file closes.
     pub fn destroy(&mut self, v: Value) -> R<()> {
+        self.destroy_consuming(v, None)
+    }
+
+    /// Dispose an unobserved task result, preserving the ordinary ownership and cleanup traversal.
+    pub fn consume_task_result(&mut self, v: Value, reported_by: &str, task: Option<&str>) -> R<()> {
+        self.destroy_consuming(v, Some((reported_by, task)))
+    }
+
+    fn destroy_consuming(&mut self, v: Value, consumer: Option<(&str, Option<&str>)>) -> R<()> {
+        if consumer.is_some() && self.abandonable(&v) {
+            #[cfg(feature = "data")]
+            if matches!(v, Value::Tx(_)) {
+                self.trace.push("abandon Tx".into());
+                crate::data::call(self, "Tx.abandon", &[v])?;
+                return Ok(());
+            }
+            if let Value::Obj(o) = &v {
+                self.trace.push(format!("abandon {}", o.borrow().ty));
+            }
+            if let Value::Func(fi) = self.dispatch(&v, "abandon")? {
+                self.call(fi, vec![("self".into(), v)], &[])?;
+            }
+            return Ok(());
+        }
         match v {
+            Value::Failure(_) if consumer.is_some() => {
+                let (reported_by, task) = consumer.unwrap();
+                self.emit_report_attributed(&v, reported_by, task);
+            }
+            Value::Success(value) | Value::Present(value) if consumer.is_some() => {
+                self.destroy_consuming(Rc::try_unwrap(value).unwrap_or_else(|v| (*v).clone()), consumer)?;
+            }
+            Value::Task(task) if consumer.is_some() => {
+                self.cancel(task.id);
+                self.join_task(task.id)?;
+            }
+            Value::Join(futures) => {
+                if let Ok(futures) = Rc::try_unwrap(futures) {
+                    for future in futures { self.destroy_consuming(future, consumer)?; }
+                }
+            }
             Value::Guard(m) => {
                 m.borrow_mut().held = false;
+                if let Some(i) = self.held_guards.iter().rposition(|h| Rc::ptr_eq(h, &m)) {
+                    self.held_guards.remove(i);
+                }
             }
+            #[cfg(feature = "data")]
+            Value::Tx(tx) => { crate::data::call(self, "Tx.abandon", &[Value::Tx(tx)])?; }
             Value::File(f) => {
-                f.borrow_mut().closed = true;
+                f.borrow_mut().handle = None;
             }
             Value::Obj(o) => {
+                // a running server stops when it is destroyed (Platform 2.3, R13)
+                if &*o.borrow().ty == "RunningServer" {
+                    crate::http::stop_running(self, &o.borrow());
+                }
                 // a class value: its own cleanup if declared, then its fields in declaration order (7.9), whether
                 // or not the class declares a cleanup. Only an owner destroys: a loan, an alias or a view (a `get`,
                 // an `alias` binding, a `from` result, a borrowed element of a tuple) never reaches here, whoever
@@ -1437,7 +1688,7 @@ impl<'p> Vm<'p> {
                 if Rc::strong_count(&o) == 1 {
                     let fields = std::mem::take(&mut o.borrow_mut().fields);
                     for (_, f) in fields {
-                        let r = self.destroy(f);
+                        let r = self.destroy_consuming(f, consumer);
                         self.keep_going(&mut first, r)?;
                     }
                 }
@@ -1447,7 +1698,7 @@ impl<'p> Vm<'p> {
                 b.strong.set(b.strong.get() - 1);
                 if b.strong.get() == 0 {
                     let inner = std::mem::replace(&mut *b.value.borrow_mut(), Value::Moved);
-                    self.destroy(inner)?;
+                    self.destroy_consuming(inner, consumer)?;
                 }
             }
             Value::Enum(e) => {
@@ -1455,7 +1706,7 @@ impl<'p> Vm<'p> {
                 if let Ok(em) = Rc::try_unwrap(e) {
                     let mut first = Ok(());
                     for (_, f) in em.fields {
-                        let r = self.destroy(f);
+                        let r = self.destroy_consuming(f, consumer);
                         self.keep_going(&mut first, r)?;
                     }
                     first?;
@@ -1469,16 +1720,16 @@ impl<'p> Vm<'p> {
                 if f.task.get().is_none() && !crate::session::fault("future-args-kept") {
                     let work = f.work.borrow_mut().take();
                     if let Some(w) = work {
-                        self.destroy_work(w)?;
+                        self.destroy_work_consuming(w, consumer)?;
                     }
                 }
             }
-            Value::List(items) => {
+            Value::List(items) | Value::FixedList(items, _) => {
                 if Rc::strong_count(&items) == 1 {
                     let xs = std::mem::take(&mut *items.borrow_mut());
                     let mut first = Ok(());
                     for x in xs {
-                        let r = self.destroy(x);
+                        let r = self.destroy_consuming(x, consumer);
                         self.keep_going(&mut first, r)?;
                     }
                     first?;
@@ -1488,7 +1739,7 @@ impl<'p> Vm<'p> {
                 if Rc::strong_count(&items) == 1 {
                     let xs = std::mem::take(&mut *items.borrow_mut());
                     for x in xs {
-                        self.destroy(x)?;
+                        self.destroy_consuming(x, consumer)?;
                     }
                 }
             }
@@ -1500,7 +1751,7 @@ impl<'p> Vm<'p> {
                     let mut first = Ok(());
                     for (i, x) in items.into_iter().enumerate() {
                         if lent_part(&lent, i) != Some(true) {
-                            let r = self.destroy(x);
+                            let r = self.destroy_consuming(x, consumer);
                             self.keep_going(&mut first, r)?;
                         }
                     }
@@ -1514,7 +1765,7 @@ impl<'p> Vm<'p> {
                     let mut first = Ok(());
                     for (i, (_, x)) in fields.into_iter().enumerate() {
                         if lent_part(&lent, i) != Some(true) {
-                            let r = self.destroy(x);
+                            let r = self.destroy_consuming(x, consumer);
                             self.keep_going(&mut first, r)?;
                         }
                     }
@@ -1526,9 +1777,9 @@ impl<'p> Vm<'p> {
                     let taken = std::mem::take(&mut *m.borrow_mut());
                     let mut first = Ok(());
                     for (k, x) in taken.entries {
-                        let r = self.destroy(k);
+                        let r = self.destroy_consuming(k, consumer);
                         self.keep_going(&mut first, r)?;
-                        let r = self.destroy(x);
+                        let r = self.destroy_consuming(x, consumer);
                         self.keep_going(&mut first, r)?;
                     }
                     first?;
@@ -1549,8 +1800,8 @@ impl<'p> Vm<'p> {
                         let inner = std::mem::replace(&mut *cell.borrow_mut(), Value::Moved);
                         if !matches!(inner, Value::Moved) {
                             let r = match tys.get(i).copied().flatten() {
-                                Some(ty) => self.destroy_typed(inner, ty),
-                                None => self.destroy(inner),
+                                Some(ty) => self.destroy_typed_consuming(inner, ty, consumer),
+                                None => self.destroy_consuming(inner, consumer),
                             };
                             self.keep_going(&mut first, r)?;
                         }
@@ -1562,7 +1813,7 @@ impl<'p> Vm<'p> {
                 // a Mutex owns its value (7.9, X-250; D-30)
                 let inner = std::mem::replace(&mut m.borrow_mut().value, Value::Moved);
                 if !matches!(inner, Value::Moved) {
-                    self.destroy(inner)?;
+                    self.destroy_consuming(inner, consumer)?;
                 }
             }
             _ => {}
@@ -1573,9 +1824,15 @@ impl<'p> Vm<'p> {
     /// Work that never ran (a future destroyed unpolled, or a task cancelled before it started): an async call's
     /// owned arguments go with it, and so does a closure it consumed; launched work is a closure (7.9, 12.3; D-30).
     pub fn destroy_work(&mut self, work: crate::executor::Work) -> R<()> {
+        self.destroy_work_consuming(work, None)
+    }
+
+    fn destroy_work_consuming(&mut self, work: crate::executor::Work, consumer: Option<(&str, Option<&str>)>) -> R<()> {
         if let crate::executor::Work::Closure(c) = work {
             // launched work: the closure goes with it (7.9, X-250; D-30)
-            self.destroy(c)?;
+            self.destroy_consuming(c, consumer)?;
+        } else if let crate::executor::Work::Join(value) = work {
+            self.destroy_consuming(value, consumer)?;
         } else if let crate::executor::Work::Call { func, frame, code } = work {
             let consumed = frame.consumed;
             if let Ok(fi) = self.resolve(func, code.as_deref()) {
@@ -1591,14 +1848,15 @@ impl<'p> Vm<'p> {
                             v => v,
                         };
                         if !matches!(v, Value::Moved | Value::Void) {
-                            self.destroy(v)?;
+                            let ty = self.prog.functions[fi].locals[self.prog.functions[fi].params[k].local as usize].ty.clone();
+                            self.destroy_typed_consuming(v, &ty, consumer)?;
                         }
                     }
                 }
             }
             // the closure a consuming call of an async closure handed to it (7.9, X-250; D-30)
             if let Some(c) = consumed {
-                self.destroy(c)?;
+                self.destroy_consuming(c, consumer)?;
             }
         }
         Ok(())
@@ -1611,7 +1869,7 @@ impl<'p> Vm<'p> {
         match v.deref() {
             Value::Obj(o) => Rc::as_ptr(&o) as usize,
             Value::Enum(e) => Rc::as_ptr(&e) as usize,
-            Value::List(x) | Value::Array(x) => Rc::as_ptr(&x) as usize,
+            Value::List(x) | Value::Array(x) | Value::FixedList(x, _) => Rc::as_ptr(&x) as usize,
             Value::Tuple(t) => Rc::as_ptr(&t) as usize,
             Value::Record(r) => Rc::as_ptr(&r) as usize,
             Value::Map(m) | Value::Set(m) => Rc::as_ptr(&m) as usize,
@@ -1753,7 +2011,7 @@ impl<'p> Vm<'p> {
                 }
                 Ok(())
             }
-            Value::List(items) | Value::Array(items) => {
+            Value::List(items) | Value::Array(items) | Value::FixedList(items, _) => {
                 if Rc::strong_count(&items) == 1 {
                     let xs = std::mem::take(&mut *items.borrow_mut());
                     for x in xs {
@@ -1841,7 +2099,7 @@ impl<'p> Vm<'p> {
                     }
                 }
             }
-            Value::List(xs) | Value::Array(xs) => {
+            Value::List(xs) | Value::Array(xs) | Value::FixedList(xs, _) => {
                 let mut xs = xs.borrow_mut();
                 for x in xs.iter_mut() {
                     self.excise(x, bound);
@@ -2156,6 +2414,17 @@ impl<'p> Vm<'p> {
             StmtKind::Return(e) => {
                 let v = match e {
                     Some(e) => {
+                        // a guard returned from the block local that holds it (`return g`) is the guard itself handed
+                        // on, as `return x` of a local moves it (X-345): the local gives it up, so the frame's end
+                        // does not unlock what the caller now holds (12.7; D-1140)
+                        let moved;
+                        let e = match &e.kind {
+                            ExprKind::Place(p, Use::Read) if self.returns_guard_local(fr, p) => {
+                                moved = Expr { kind: ExprKind::Place(p.clone(), Use::Move), ..e.clone() };
+                                &moved
+                            }
+                            _ => e,
+                        };
                         // whether the value returned is a loan or the function's own travels to the caller, which
                         // binds a `from` result as the value says (D-373)
                         let (v, lent) = self.ret_held(fr, e)?;
@@ -2251,6 +2520,11 @@ impl<'p> Vm<'p> {
                     shown.push((k.clone(), display(&deep_copy(&v))));
                 }
                 self.observation(schema, None, &shown, None);
+                // a counted schema's event is counted under its labels, in declaration order (R12, X-908)
+                if let Some(labels) = fortis_mir::metrics::counted_labels(&self.prog, schema) {
+                    let fs: Vec<(&str, &str)> = labels.iter().map(|l| (l.as_str(), shown.iter().find(|(k, _)| k == l).map_or("", |(_, v)| v.as_str()))).collect();
+                    fortis_runtime::metrics::registry().count(schema, &fs);
+                }
                 Ok(())
             }
             StmtKind::Report { value, bind } => {
@@ -2342,7 +2616,7 @@ impl<'p> Vm<'p> {
     /// Move a collection's elements out, so the collection's later destruction cannot reach them (7.9).
     fn take_for_items(&mut self, c: Value) -> R<Vec<Value>> {
         match c.deref() {
-            Value::List(xs) | Value::Array(xs) => Ok(std::mem::take(&mut *xs.borrow_mut())),
+            Value::List(xs) | Value::Array(xs) | Value::FixedList(xs, _) => Ok(std::mem::take(&mut *xs.borrow_mut())),
             Value::Set(m) => {
                 let taken = std::mem::take(&mut *m.borrow_mut());
                 Ok(taken.entries.into_iter().map(|(k, _)| k).collect())
@@ -2410,7 +2684,7 @@ impl<'p> Vm<'p> {
                             let cur = cur.borrow();
                             cur.0[cur.1.min(cur.0.len())..].to_vec()
                         }
-                        Value::List(xs) | Value::Array(xs) => xs.borrow().clone(),
+                        Value::List(xs) | Value::Array(xs) | Value::FixedList(xs, _) => xs.borrow().clone(),
                         Value::Set(m) => m.borrow().entries.iter().map(|(k, _)| k.clone()).collect(),
                         Value::Map(m) => m.borrow().entries.iter().map(|(k, v)| Value::Tuple(Rc::new(TupleVal::from(vec![k.clone(), v.clone()])))).collect(),
                         other => return dynamic(format!("for over a non-collection value ({})", other.type_name())),
@@ -2493,12 +2767,23 @@ impl<'p> Vm<'p> {
         outcome
     }
 
-    /// Emit a record: past the buffer bound the last record becomes one `buffer-overflow` record whose count grows.
+    /// Emit a record: past the buffer bound the record held at the bound becomes one `buffer-overflow` record whose
+    /// count grows, except a record that is never dropped (`never_dropped`).
     /// The same replacement is the stderr line: a later record of any kind must not leave the held failure JSON.
     pub fn emit(&mut self, rec: Record) {
+        if self.reports.len() >= OBSERVATION_BOUND && never_dropped(&rec) {
+            // a defect's record and the report of a failure escaping `main` are never dropped (LR 15; D-1871, X-1274):
+            // past the bound each is written when it happens and is not counted; the record held at the bound, or the
+            // overflow record, is still written when the run ends
+            self.reports.push(rec);
+            if let crate::Host::Live(live) = &self.host {
+                live.record(self.reports.last().expect("the record just kept"));
+            }
+            return;
+        }
         if self.reports.len() >= OBSERVATION_BOUND {
             let dropped = {
-                let last = self.reports.last_mut().unwrap();
+                let last = &mut self.reports[OBSERVATION_BOUND - 1];
                 if last.first().map_or(true, |(_, k)| k != "buffer-overflow") {
                     *last = vec![("kind".into(), "buffer-overflow".into()), ("bound".into(), OBSERVATION_BOUND.to_string()), ("dropped".into(), "1".into())];
                 }
@@ -2512,16 +2797,34 @@ impl<'p> Vm<'p> {
             return;
         }
         self.reports.push(rec);
+        // the live host writes every record below the bound when it happens, in program order, as the interpreter
+        // does; the record at the bound is held until the run ends, or is replaced by the overflow record (X-1296)
+        if let crate::Host::Live(live) = &self.host {
+            if self.reports.len() < OBSERVATION_BOUND {
+                live.record(self.reports.last().expect("the record just kept"));
+            }
+        }
     }
 
-    /// The end of a run: the held failure line, or the overflow line that replaced it (PROG-NFR-13).
+    /// The end of a run: the held failure line, or the overflow line that replaced it (PROG-NFR-13). The live host
+    /// writes the record held at the bound, or the overflow record with its final count, once.
     pub fn flush_failures(&mut self) {
         if let Some(line) = self.held_failure.take() {
             self.failure_lines.push(line);
         }
+        if let crate::Host::Live(live) = &self.host {
+            if self.reports.len() >= OBSERVATION_BOUND && !self.live_flushed {
+                self.live_flushed = true;
+                live.record(&self.reports[OBSERVATION_BOUND - 1]);
+            }
+        }
     }
 
     pub fn emit_report(&mut self, f: &Value, where_: &str) {
+        self.emit_report_attributed(f, where_, None);
+    }
+
+    fn emit_report_attributed(&mut self, f: &Value, where_: &str, task: Option<&str>) {
         if let Value::Failure(fv) = f {
             let fv = fv.borrow();
             let mut chain = Vec::new();
@@ -2532,28 +2835,35 @@ impl<'p> Vm<'p> {
             }
             let payload: Vec<(String, String)> = fv.payload.iter().map(|(k, v)| (k.to_string(), display(v))).collect();
             let origin = if fv.origin.is_empty() { where_.to_string() } else { fv.origin.to_string() };
-            // the declaring module, when this run loaded one; the entry module and a standalone file use `file`
-            let file = self.decl_files.get(&origin).cloned().unwrap_or_else(|| self.file.clone());
+            // a failure placed in the program names its module's file; any other, the function that reports it (D-57.3)
+            let file = if fv.line > 0 {
+                self.decl_files.get(&format!("{}::", fv.module)).cloned().unwrap_or_else(|| self.file.clone())
+            } else {
+                self.decl_files.get(&origin).cloned().unwrap_or_else(|| self.file.clone())
+            };
             let annotations: Vec<String> = fv.annotations.iter().map(display).collect();
             let reported = if self.cleanup_depth > 0 { "cleanup".to_string() } else { where_.to_string() };
             // the message template rendered with the payload as the record shows it (10.3; D-340)
             let message = fortis_runtime::failure::render_message(&fv.message, &payload);
             // the same record the interpreter writes (json.dumps sort_keys). The harness keeps the flat
             // `record:` line; this line is what a failing `main` reports on stderr (LR 4.6, D-325).
-            let line = fortis_diag::Json::obj([
+            let mut fields = vec![
                 ("annotations", fortis_diag::Json::Arr(annotations.iter().map(|a| fortis_diag::Json::str(a.as_str())).collect())),
                 ("cause", fortis_diag::Json::Arr(chain.iter().map(|c| fortis_diag::Json::str(c.as_str())).collect())),
                 ("code", fortis_diag::Json::str(&*fv.code)),
                 ("kind", fortis_diag::Json::str("runtime-failure")),
                 ("message", fortis_diag::Json::str(&message)),
-                ("origin", fortis_diag::Json::obj([("file", fortis_diag::Json::str(&file)), ("function", fortis_diag::Json::str(&origin))])),
+                ("origin", fortis_diag::Json::obj([("file", fortis_diag::Json::str(&file)), ("function", fortis_diag::Json::str(&origin)),
+                    ("line", fortis_diag::Json::Int(fv.line as i64)), ("module", fortis_diag::Json::str(&*fv.module))])),
                 ("payload", fortis_diag::Json::obj(payload.iter().map(|(k, v)| (k.as_str(), fortis_diag::Json::str(v.as_str()))))),
                 ("reported_by", fortis_diag::Json::str(&reported)),
-                ("rule", fortis_diag::Json::str("LANG-10-06")),
-            ])
-            .to_line();
+                ("rule", fortis_diag::Json::str(fortis_runtime::failure::FAILURE_RULE)),
+            ];
+            if let Some(task) = task { fields.push(("task", fortis_diag::Json::str(task))); }
+            // written as every runtime record is (X-1295): one line, the interpreter's bytes
+            let line = fortis_runtime::records::json_line(&fortis_diag::Json::obj(fields));
             let before = self.reports.len();
-            self.emit(vec![
+            let mut record = vec![
                 ("kind".into(), "runtime-failure".into()),
                 ("code".into(), fv.code.to_string()),
                 ("message".into(), message.clone()),
@@ -2562,9 +2872,17 @@ impl<'p> Vm<'p> {
                 ("cause".into(), chain.join(",")),
                 ("annotations".into(), annotations.join(",")),
                 ("reported_by".into(), reported),
-            ]);
-            // records 1..=999 go out; the 1000th is held; past the bound `emit` already stored the overflow line
-            if self.reports.len() > before {
+            ];
+            if let Some(task) = task { record.push(("task".into(), task.into())); }
+            // the record carries its JSON, so it is written whole when it happens (`fortis_vm::record_json`)
+            record.push(("__json".into(), line.clone()));
+            let kept = before >= OBSERVATION_BOUND && never_dropped(&record);
+            self.emit(record);
+            // records 1..=999 go out; the 1000th is held; past the bound `emit` already stored the overflow line, and
+            // `main`'s report, never dropped, goes out after the lines before it (D-1871)
+            if kept {
+                self.failure_lines.push(line);
+            } else if self.reports.len() > before {
                 if self.reports.len() < OBSERVATION_BOUND {
                     self.failure_lines.push(line);
                 } else {
@@ -2589,7 +2907,7 @@ impl<'p> Vm<'p> {
             Proj::Field(f) => self.field(&v, f),
             Proj::Tuple(i) | Proj::Index(i) => match &v {
                 Value::Tuple(items) => items.get(*i as usize).cloned().ok_or(Exit::Halt(Halt::Dynamic("tuple index".into()))),
-                Value::List(items) | Value::Array(items) => {
+                Value::List(items) | Value::Array(items) | Value::FixedList(items, _) => {
                     let b = items.borrow();
                     match b.get(*i as usize) {
                         Some(x) => Ok(x.clone()),
@@ -2605,6 +2923,10 @@ impl<'p> Vm<'p> {
         match v {
             Value::Obj(o) => match o.borrow().get(f) {
                 Some(x) => Ok(x.clone()),
+                None if o.borrow().ty.as_ref() == "RequestContext" && matches!(f, "session" | "csrf") => {
+                    let owner = if f == "session" { "Session" } else { "CsrfToken" };
+                    dynamic(format!("kit not available: `{owner}` comes from fortis.http.server, which this kernel does not implement"))
+                }
                 None => dynamic(format!("no field `{f}`")),
             },
             Value::Record(fs) => fs.borrow().iter().find(|(k, _)| &**k == f).map(|(_, v)| v.clone()).ok_or(Exit::Halt(Halt::Dynamic(format!("no field `{f}`")))),
@@ -2707,7 +3029,7 @@ impl<'p> Vm<'p> {
                 Value::Obj(o) => Ok(o.borrow_mut().set(f, v)),
                 _ => dynamic("assignment into a non-object"),
             },
-            (Proj::Index(i), Value::List(items)) | (Proj::Index(i), Value::Array(items)) => {
+            (Proj::Index(i), Value::List(items)) | (Proj::Index(i), Value::Array(items)) | (Proj::Index(i), Value::FixedList(items, _)) => {
                 let mut items = items.borrow_mut();
                 match items.get_mut(*i as usize) {
                     Some(slot) => Ok(Some(std::mem::replace(slot, v))),
@@ -2822,6 +3144,32 @@ impl<'p> Vm<'p> {
     // ---- expressions ------------------------------------------------------------------------------------------
 
     pub fn eval(&mut self, fr: &mut Frame, e: &Expr) -> R<Value> {
+        let v = self.eval_kind(fr, e)?;
+        if let Value::Failure(f) = &v {
+            if f.borrow().line == 0 {
+                self.place_failure(fr, f, e.line);
+            }
+        }
+        Ok(v)
+    }
+
+    /// A failure takes its origin where it first appears as the value of an expression written in the program
+    /// (LR 10.3; D-57.3, X-1218): that expression's line, and the module and function whose body holds it. A failure
+    /// the standard library makes, or that a library body passes on, is placed at the program's expression that
+    /// received it; one already placed keeps its place. The interpreter and native code place it at the same expression.
+    fn place_failure(&self, fr: &Frame, f: &Shared<FailureVal>, line: u32) {
+        let func = &self.prog.functions[fr.func];
+        // the host kit's generated `run` and `start` are not the program's: their caller's call places the failure
+        if line == 0 || !func.written_in_program() || self.prog.is_lifecycle_wrapper(&func.name) {
+            return;
+        }
+        let mut f = f.borrow_mut();
+        f.origin = Rc::from(self.stack.last().map(String::as_str).unwrap_or("main"));
+        f.module = Rc::from(func.lexical_module());
+        f.line = line;
+    }
+
+    fn eval_kind(&mut self, fr: &mut Frame, e: &Expr) -> R<Value> {
         if let Some(c) = &self.test_coverage { c.points(&e.source); }
         match &e.kind {
             ExprKind::Const(c) => Ok(konst(c)),
@@ -2863,7 +3211,8 @@ impl<'p> Vm<'p> {
                     (UnOp::Neg, Value::Float(x)) => Ok(Value::Float(-x)),
                     (UnOp::Neg, Value::F32(x)) => Ok(Value::F32(-x)),
                     (UnOp::Neg, Value::Dec(d)) => Ok(Value::Dec(d.negate())),
-                    (UnOp::Neg, Value::Dur(ns)) => ns.checked_neg().map(Value::Dur).ok_or(Exit::Halt(Halt::Dynamic("duration overflow".into()))),
+                    // total: negating the minimum count is a defect, as natively and on the interpreter (10.8; D-1687)
+                    (UnOp::Neg, Value::Dur(ns)) => ns.checked_neg().map_or_else(|| defect("numeric.overflow"), |n| Ok(Value::Dur(n))),
                     (_, v) => dynamic(format!("unary operator on a {}", v.type_name())),
                 }
             }
@@ -2887,7 +3236,15 @@ impl<'p> Vm<'p> {
                 let y = self.eval(fr, b)?;
                 Ok(Value::Bool(self.truth(&y)?))
             }
-            ExprKind::Call { callee, args } => self.call_expr(fr, callee, args),
+            ExprKind::Call { callee: Callee::Intrinsic(n), .. } if n == "Shown.blank" => crate::web::blank(self.prog, &e.ty),
+            // `Config.load` reads its type argument from the call's type, `Outcome[T]` (Platform 10.1, X-905)
+            ExprKind::Call { callee: callee @ Callee::Intrinsic(n), args } if n == "Config.load" => {
+                let depth = crate::config::enter(&e.ty);
+                let r = self.call_expr(fr, callee, args, e.line);
+                crate::config::leave(depth);
+                r
+            }
+            ExprKind::Call { callee, args } => self.call_expr(fr, callee, args, e.line),
             ExprKind::Construct { ty, fields } => {
                 let mut vs = Vec::with_capacity(fields.len());
                 let mut marks = Vec::with_capacity(fields.len());
@@ -2938,11 +3295,17 @@ impl<'p> Vm<'p> {
                     vs.push((Rc::from(n.as_str()), self.eval(fr, fe)?));
                 }
                 let (code, message) = match self.types.get(ty.as_str()).map(|t| &t.kind) {
-                    Some(TypeKind::Error { code, message, .. }) => (code.clone(), message.clone()),
+                    Some(TypeKind::Error { code, message, payload }) => {
+                        // the payload holds its fields in the order the error declares them, however the call orders
+                        // its arguments (evaluated as written, above), as in the interpreter (LR 10.3; X-1227, D-1755)
+                        let at = |n: &str| payload.iter().position(|f| f.name == n).unwrap_or(usize::MAX);
+                        vs.sort_by_key(|(n, _)| at(n));
+                        (code.clone(), message.clone())
+                    }
                     _ => (ty.clone(), String::new()),
                 };
                 let origin = self.stack.last().cloned().unwrap_or_else(|| "main".into());
-                Ok(Value::Failure(shared(FailureVal { identity: Rc::from(self.prog.failure_identity(ty)), code: Rc::from(code), payload: vs, origin: Rc::from(origin), message: Rc::from(message), cause: None, annotations: vec![] })))
+                Ok(Value::Failure(shared(FailureVal { identity: Rc::from(self.prog.failure_identity(ty)), code: Rc::from(code), payload: vs, origin: Rc::from(origin), module: Rc::from(""), line: 0, message: Rc::from(message), cause: None, annotations: vec![] })))
             }
             // a tuple or record literal records which of its parts are loans, decided as a `let` decides what its
             // local holds: by the value each part's expression gave, so a part whose type is a loan but whose value
@@ -3038,7 +3401,7 @@ impl<'p> Vm<'p> {
                 let v = self.eval(fr, a)?.deref();
                 let i = self.eval(fr, i)?.as_int().ok_or(Exit::Halt(Halt::Dynamic("index is not an integer".into())))?;
                 match &v {
-                    Value::List(items) | Value::Array(items) => {
+                    Value::List(items) | Value::Array(items) | Value::FixedList(items, _) => {
                         let b = items.borrow();
                         if i < 0 || i as usize >= b.len() {
                             return dynamic(format!("index {i} out of range 0..{} (proof-required)", b.len()));
@@ -3184,7 +3547,7 @@ impl<'p> Vm<'p> {
                     // bytes (6.3), as native code measures them; a list was once returned unchecked (D-200)
                     match v.deref() {
                         Value::Str(s) => s.chars().count() as i128,
-                        Value::List(l) | Value::Array(l) => l.borrow().len() as i128,
+                        Value::List(l) | Value::Array(l) | Value::FixedList(l, _) => l.borrow().len() as i128,
                         Value::Bytes(b) => b.len() as i128,
                         _ => return dynamic("validate of a length refinement on a value without a length"),
                     }
@@ -3210,6 +3573,8 @@ impl<'p> Vm<'p> {
                         code: Rc::from("refinement.out_of_range"),
                         payload: vec![(Rc::from("value"), Value::Int(n)), (Rc::from("low"), b(lo)), (Rc::from("high"), b(hi))],
                         origin: Rc::from(origin),
+                        module: Rc::from(""),
+                        line: 0,
                         message: Rc::from(""),
                         cause: None,
                         annotations: vec![],
@@ -3237,6 +3602,8 @@ impl<'p> Vm<'p> {
                     CodecOp::ToBytes => Ok(Value::Bytes(Rc::new(crate::codec::to_bytes(self.prog, &v)?))),
                     CodecOp::FromText => self.decode(true, target, &v),
                     CodecOp::FromBytes => self.decode(false, target, &v),
+                    CodecOp::ToJson => Ok(Value::str(&crate::codec::to_json(self.prog, &v)?)),
+                    CodecOp::FromJson => self.decode_json(target, &v),
                 }
             }
             ExprKind::Await(x) => {
@@ -3262,8 +3629,10 @@ impl<'p> Vm<'p> {
             Some(gen) => format!("{}#{g}", gen.id).into(),
             None => g.into(),
         };
+        // each read of a constant is its own value, as native code builds it, so `copy` of a constant copies and no
+        // code changes what a later read gives (4.2, 9.3; X-1333)
         if let Some(v) = self.consts.get(key.as_ref()) {
-            return Ok(v.clone());
+            return Ok(deep_copy(v));
         }
         let (module, name) = g.split_once("::").unwrap_or(("", g));
         let c = self.prog.consts.iter().find(|c| c.module == module && c.name == name);
@@ -3273,11 +3642,11 @@ impl<'p> Vm<'p> {
         };
         let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: HashSet::new(), owned: HashSet::new(), ret_lent: true, live: Vec::new() };
         let v = self.eval(&mut fr, &c.value)?;
-        self.consts.insert(key.into_owned(), v.clone());
+        self.consts.insert(key.into_owned(), deep_copy(&v));
         Ok(v)
     }
 
-    fn call_expr(&mut self, fr: &mut Frame, callee: &Callee, args: &[Arg]) -> R<Value> {
+    fn call_expr(&mut self, fr: &mut Frame, callee: &Callee, args: &[Arg], line: u32) -> R<Value> {
         let mut vals: Vec<(String, Value)> = Vec::with_capacity(args.len());
         // a closure value is evaluated before its arguments, as the interpreter's postfix chain does
         let fval = match callee {
@@ -3295,10 +3664,35 @@ impl<'p> Vm<'p> {
                 }
             }
         }
+        if !self.prog.functions[fr.func].label.contains("intrinsic reveal.") {
+            let function = &self.prog.functions[fr.func];
+            let module = function.lexical_module();
+            let key = format!("{module}::{}", function.label);
+            let file = self.decl_files.get(&key)
+                // A closure and other generated bodies keep the lexical module of their containing declaration.
+                .or_else(|| self.decl_files.get(&format!("{module}::")))
+                .or_else(|| self.stack.last().and_then(|n| {
+                    let declaration = n.strip_prefix("aspect ").and_then(|s| s.split_whitespace().next()).unwrap_or(n);
+                    self.decl_files.get(declaration)
+                })).unwrap_or(&self.file);
+            self.intrinsic_at = format!("{file}:{line}");
+        }
         match callee {
             Callee::Func(name) => {
                 let fi = self.func_index(name)?;
                 self.call(fi, vals, &[])
+            }
+            // a log statement keeps its named fields' names (13, Q8; X-889)
+            Callee::Intrinsic(name) if matches!(name.as_str(), "log.info" | "log.warn" | "log.error") => {
+                let r = crate::intrinsics::log(self, name, vals);
+                self.ret_lent = true;
+                r
+            }
+            // and so does a request's `Logger` (R11, MM-RID; X-923)
+            Callee::Intrinsic(name) if matches!(name.as_str(), "Logger.info" | "Logger.warn" | "Logger.error") => {
+                let r = crate::http::logger_record(self, name, vals);
+                self.ret_lent = true;
+                r
             }
             Callee::Intrinsic(name) => {
                 let mut vals = vals;
@@ -3309,9 +3703,21 @@ impl<'p> Vm<'p> {
                         vals[0].1 = inner;
                     }
                 }
+                // a directly launched call: its task owns the temporaries its argument made (X-251; D-150.3)
+                let launched = matches!(name.as_str(), "Scope.launch" | "Scope.launchParallel" | "Scope.launchBlocking")
+                    && matches!(vals.get(1).map(|(_, v)| v.deref()), Some(Value::Future(_)));
                 let pos = crate::intrinsics::gather(vals);
                 let r = crate::intrinsics::call(self, name, pos);
-                self.ret_lent = true; // an intrinsic that lends (`get`, a cursor's `next`) lends (D-373)
+                // an intrinsic that lends (`get`, a cursor's `next`) lends (D-373); one that makes a value the caller
+                // owns does not: a running server, a client and what it answers (R13, X-932)
+                self.ret_lent = !crate::intrinsics::owned_result(name);
+                if let (true, Ok(Value::Task(t)), Some(future)) = (launched, &r, args.get(1)) {
+                    let locals = Self::argument_temporaries(&future.value);
+                    let temps = self.take_temporaries(fr, &locals);
+                    if !temps.is_empty() {
+                        self.own_temporaries(t.id, temps);
+                    }
+                }
                 r
             }
             Callee::Virtual { method } => {
@@ -3379,6 +3785,12 @@ impl<'p> Vm<'p> {
     pub fn equal(&mut self, a: &Value, b: &Value) -> R<bool> {
         let (a, b) = (a.deref(), b.deref());
         Ok(match (&a, &b) {
+            #[cfg(feature = "data")]
+            (Value::Database(x), Value::Database(y)) => x == y,
+            #[cfg(feature = "data")]
+            (Value::Db(x), Value::Db(y)) => Rc::ptr_eq(x, y),
+            #[cfg(feature = "data")]
+            (Value::Tx(x), Value::Tx(y)) => Rc::ptr_eq(x, y),
             (Value::Present(x), Value::Present(y)) => self.equal(x, y)?,
             (Value::Enum(x), Value::Enum(y)) => {
                 if let Some(t) = self.types.get(&*x.ty) {
@@ -3422,7 +3834,7 @@ impl<'p> Vm<'p> {
                 }
                 true
             }
-            (Value::List(x), Value::List(y)) | (Value::Array(x), Value::Array(y)) => {
+            (Value::List(x), Value::List(y)) | (Value::Array(x), Value::Array(y)) | (Value::FixedList(x, _), Value::FixedList(y, _)) => {
                 let (xs, ys) = (x.borrow().clone(), y.borrow().clone());
                 if xs.len() != ys.len() {
                     return Ok(false);
@@ -3462,6 +3874,21 @@ impl<'p> Vm<'p> {
             // two maps are equal when they hold as many entries and each key of one finds, by the containers' own
             // lookup, an equal value in the other; two sets when each item of one is in the other. Insertion order
             // does not count (6.7, X-851; D-946)
+            // an ordered map's own lookup finds a key by `compare` (6.7; X-1174)
+            (Value::Map(x), Value::Map(y)) if x.borrow().sorted && y.borrow().sorted => {
+                let xs = x.borrow().entries.clone();
+                if xs.len() != y.borrow().entries.len() {
+                    return Ok(false);
+                }
+                for (k, v) in &xs {
+                    let Ok(i) = crate::intrinsics::ordered_find(self, y, k)? else { return Ok(false) };
+                    let w = y.borrow().entries[i].1.clone();
+                    if !self.equal(v, &w)? {
+                        return Ok(false);
+                    }
+                }
+                true
+            }
             (Value::Map(x), Value::Map(y)) | (Value::Set(x), Value::Set(y)) => {
                 let (xs, ys) = (x.borrow().entries.clone(), y.borrow().entries.clone());
                 if xs.len() != ys.len() {
@@ -3469,7 +3896,7 @@ impl<'p> Vm<'p> {
                 }
                 let is_set = matches!(a, Value::Set(_));
                 for (k, v) in &xs {
-                    let other = if self.custom_equality(k) {
+                    let other = if y.borrow().capacity.is_some() || self.custom_equality(k) {
                         let mut hit = None;
                         for (k2, v2) in &ys {
                             if self.equal(k2, k)? {
@@ -3621,7 +4048,7 @@ impl<'p> Vm<'p> {
                 writes(&o.ty) || o.fields.iter().any(|(_, x)| self.custom_equality(x))
             }
             Value::Enum(e) => writes(&e.ty) || e.fields.iter().any(|(_, x)| self.custom_equality(x)),
-            Value::List(items) | Value::Array(items) => items.borrow().iter().any(|x| self.custom_equality(x)),
+            Value::List(items) | Value::Array(items) | Value::FixedList(items, _) => items.borrow().iter().any(|x| self.custom_equality(x)),
             Value::Tuple(items) => items.iter().any(|x| self.custom_equality(x)),
             Value::Cell(c) => self.custom_equality(&c.borrow()),
             _ => false,
@@ -3636,15 +4063,13 @@ impl<'p> Vm<'p> {
         }
         if op.is_comparison() {
             let ord = match (&a, &b) {
-                (Value::Int(x), Value::Int(y)) => x.partial_cmp(y),
+                // IEEE: every comparison with NaN is false
                 (Value::Float(x), Value::Float(y)) => x.partial_cmp(y),
                 (Value::F32(x), Value::F32(y)) => x.partial_cmp(y),
-                (Value::Str(x), Value::Str(y)) => x.partial_cmp(y),
-                (Value::Dec(x), Value::Dec(y)) => Some(x.cmp(y)),
-                (Value::Dur(x), Value::Dur(y)) | (Value::Time(x), Value::Time(y)) => x.partial_cmp(y),
-                // a derived Comparable's, or a type's own `compare` (X-516; D-54.1, D-84)
-                (Value::Obj(_), Value::Obj(_)) | (Value::Enum(_), Value::Enum(_)) => Some(self.compare(&a, &b)?),
-                _ => return dynamic(format!("`{}` on non-comparable values", op.symbol())),
+                // every other pair is the order `compare` gives (a derived Comparable's, a type's own `compare`, or a
+                // built-in's), so `<` agrees with a sorted container's order for every type the checkers call
+                // Comparable: `Bool` false first, `Scalar` by code point (6.10, X-516; D-54.1, D-84, D-1670)
+                _ => Some(self.compare(&a, &b)?),
             };
             let r = match ord {
                 None => false,
@@ -3764,7 +4189,14 @@ impl<'p> Vm<'p> {
                     return Ok(false);
                 }
                 for (n, sp) in fields {
-                    let fv = self.field(&v, n)?;
+                    // An error pattern binds declared payload, even for names such as `message`
+                    // which also name a general Failure property.
+                    let fv = match &v {
+                        Value::Failure(f) => f.borrow().payload.iter().find(|(k, _)| &**k == n)
+                            .map(|(_, v)| v.clone())
+                            .ok_or(Exit::Halt(Halt::Dynamic(format!("no payload field `{n}`"))))?,
+                        _ => self.field(&v, n)?,
+                    };
                     if !self.pattern(fr, sp, &fv)? {
                         return Ok(false);
                     }

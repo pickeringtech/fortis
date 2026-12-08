@@ -1,0 +1,52 @@
+[
+  {
+    "name": "method_statements",
+    "input": {
+      "source": "model Item {\n  table: \"items\"\n  key id: Int\n  export func change(editable self) {\n    self.id = 2\n  }\n  export func missing(self) Int {\n    return self.unknown\n  }\n}\nfunc main() {}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-DATA-007",
+          5
+        ],
+        [
+          "E-NAM-001",
+          8
+        ]
+      ]
+    }
+  },
+  {
+    "name": "multiple_models",
+    "input": {
+      "source": "// caf\u00e9 \ud83c\udf75 keeps byte and scalar offsets distinct\nmodel First {\n  table: \"first\"\n  key id: Int\n  export func change(editable self) {\n    // authored comments and blank lines stay mapped\n\n    self.id = 2\n  }\n}\n\nmodel Second {\n  table: \"second\"\n  key id: Int\n  export func missing(self) Int => self.unknown\n}\nfunc main() {}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-DATA-007",
+          8
+        ],
+        [
+          "E-NAM-001",
+          15
+        ]
+      ]
+    }
+  },
+  {
+    "name": "outside_method",
+    "input": {
+      "source": "model Item {\n  table: \"items\"\n  key id: Int\n}\nfunc change(item: editable Item) {\n  item.id = 2\n}\nfunc main() {}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-DATA-007",
+          6
+        ]
+      ]
+    }
+  }
+]

@@ -1,0 +1,52 @@
+// execute: 1 passed, 2 failed
+// tests: run
+// reports: runtime-failure:code=t.oops,reported_by=cleanup|test-result:fail|runtime-failure:code=t.oops,reported_by=cleanup|runtime-failure:code=t.oops,reported_by=cleanup|test-result:fail|runtime-failure:code=t.oops,reported_by=report|test-result:pass
+// requires: runtime
+// covers: LANG-12-01, LANG-12-02, LANG-14-02
+// D-1103: a test case that ends by unwinding runs the deferred blocks of the functions it unwinds through, on every
+// backend: a lambda's failed `expect` inside a function that called it and registered a deferred block (that
+// function's), and inside two such functions (the inner one's, then the outer one's). Each deferred block reports,
+// reported by its cleanup; the verdicts are the same everywhere. A budget that runs out in a called function unwinds
+// the same way; it is left out here because 5,000,000 steps take the interpreter minutes.
+export error Oops {
+    code: "t.oops"
+}
+
+func tell(n: Int) Int {
+    report Oops()
+    return n
+}
+
+func work(g: fn(Int) Int) Int {
+    defer {
+        discard tell(2)
+    }
+    return g(3)
+}
+
+func outer(g: fn(Int) Int) Int {
+    defer {
+        discard tell(4)
+    }
+    return work(g)
+}
+
+test "a called function's defer, a closure fails" {
+    let g = fn(n: Int) Int {
+        expect n == 0
+        return n
+    }
+    expect work(g) == 3
+}
+
+test "two callers' defers, a closure fails" {
+    let g = fn(n: Int) Int {
+        expect n == 1
+        return n
+    }
+    expect outer(g) == 3
+}
+
+test "after" {
+    expect tell(10) == 10
+}

@@ -1,0 +1,51 @@
+// accept
+// requires: runtime
+// execute: -1
+// reports-last: observation-frame:function=visit,outcome=failure,fields={'value': '42'}
+// covers: LANG-11-09, LANG-13-02
+// D-1393: function, refailing_handler.
+import fortis.host { Console }
+observation Seen { value: Int required: none }
+observation Hook { phase: Int }
+error Broken {
+  code: "test.broken"
+}
+aspect rescue() {
+  on failure(f: Failure) Int {
+    record Hook(phase: 3)
+    report move f
+    return 7
+  }
+}
+aspect passThrough() {
+  before { record Hook(phase: 1) }
+  after(result: Int) { record Hook(phase: 2) }
+}
+aspect stop() {
+  before {
+    record Hook(phase: 1)
+    fail Broken()
+  }
+}
+aspect stopAfter() {
+  after(result: Int) {
+    record Hook(phase: 2)
+    fail Broken()
+  }
+}
+aspect again() {
+  on failure(f: Failure) Int {
+    record Hook(phase: 3)
+    fail move f
+  }
+}
+@observe(Seen)
+@again
+try func visit() Int {
+  capture value = 42
+  fail Broken()
+}
+recovers func main(console: Console) {
+  let value = visit() or recover -1
+  console.print("${value}")
+}

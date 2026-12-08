@@ -12,6 +12,7 @@
 //! keep its inferred effects, and each claim must now be written. If the claims together do not pass, they are
 //! tried one function at a time, in source order, and only those that pass are kept.
 
+use fortis_diag::paths::shown;
 use fortis_diag::Record;
 use fortis_types::check::{check_unit_with, Unit};
 use fortis_types::effect_report::{self, Row};
@@ -28,14 +29,15 @@ pub fn eligible(row: &Row, all: bool) -> bool {
 fn file_of(unit: Unit) -> String {
     match unit {
         Unit::Alone(file) => file.to_string(),
-        Unit::Package { file, .. } => file.display().to_string(),
+        Unit::Package { file, .. } => shown(&file),
     }
 }
 
 /// The module's records, its rows and its plan records, checked as `unit` says.
 fn report(src: &str, unit: Unit) -> Result<(Vec<Record>, Vec<Row>, Vec<Record>), FormatError> {
-    let parsed = fortis_syntax::parse_module(src).map_err(|e| FormatError::Syntax(format!("{e:?}")))?;
+    // the reading `check` gives a file (X-1226, X-1297): a source it refuses receives no claims
     let file = file_of(unit);
+    let parsed = crate::read(src, unit)?;
     let (records, value) = check_unit_with(&parsed, src, unit, |ty| (effect_report::rows(ty, &file), fortis_types::plans::plan_records(ty)));
     let (rows, plans) = value.unwrap_or_default();
     Ok((records, rows, plans))

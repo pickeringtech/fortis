@@ -38,7 +38,8 @@ def blocked_pipe(command, root, seconds=30, *, stream="stdout", expected=EXPECTE
                 time.sleep(0.01)
             if not progress:
                 size = os.fstat(err.fileno()).st_size
-                tail = os.pread(err.fileno(), 1000, max(0, size - 1000))
+                err.seek(max(0, size - 1000))          # os.pread is POSIX's (D-2211)
+                tail = err.read()
                 raise AssertionError(f'marker absent: pid={process.pid}, alive={process.poll() is None}, exit={process.poll()}, other_bytes={size}, other_tail={tail!r}')
             stdout, stderr = process.communicate(timeout=seconds)
             out = stdout if stream == "stdout" else stderr
@@ -61,8 +62,14 @@ def check(root=ROOT, binary=None):
     with tempfile.TemporaryDirectory(prefix='fortis-output-') as temporary:
         tmp = Path(temporary)
         for variant in ('progress', 'diagnostics', 'telemetry', 'cancellation'):
+            if variant in ('telemetry', 'cancellation') and os.name == 'nt':
+                # their telemetry policies' channel is the process's own stream by its POSIX device name (D-2211)
+                print(f'output {variant}: left out on this host: its telemetry channel names /dev/stdout or '
+                      '/dev/stderr, which Windows does not have', flush=True)
+                continue
             source = SOURCE.with_name(variant + '.ft')
-            native = tmp / variant
+            # by the host's executable name: Windows runs no name without .exe (D-2218)
+            native = tmp / (variant + ('.exe' if os.name == 'nt' else ''))
             built = subprocess.run([binary, 'build', str(source), '--out', str(native)],
                                    cwd=root, capture_output=True, timeout=180)
             if built.returncode:
@@ -84,7 +91,7 @@ def check(root=ROOT, binary=None):
                 elif variant == 'telemetry':
                     policy = state / 'policy'
                     policy.write_text('fortis-telemetry-policy 1\nchannel /dev/stdout\nkey k1 ' + '00' * 32 +
-                                      '\nproducer ' + 'ab' * 16 + '\nfield Event 1 text permit String\n')
+                                      '\nproducer ' + 'ab' * 16 + '\nfield Event 1 text permit String\n', encoding='utf-8', newline='')
                     environment['FORTIS_TELEMETRY'] = str(policy)
                     expected = b''.join((json.dumps(dict(fields=dict(text='x' * 512),
                         id=dict(producer='ab' * 16, seq=n), kind='observation-event', schema='Event',
@@ -92,14 +99,17 @@ def check(root=ROOT, binary=None):
                 elif variant == 'cancellation':
                     policy = state / 'policy'
                     policy.write_text('fortis-telemetry-policy 1\nchannel /dev/stderr\nkey k1 ' + '00' * 32 +
-                                      '\nproducer ' + 'ab' * 16 + '\n')
+                                      '\nproducer ' + 'ab' * 16 + '\n', encoding='utf-8', newline='')
                     environment['FORTIS_TELEMETRY'] = str(policy)
                 evidence = blocked_pipe(command, state, stream=stream, expected=expected, environment=environment)
-                rows.append({'path': str(source.relative_to(ROOT)), 'kind': f'output-{backend}-{variant}',
+                rows.append({'path': source.relative_to(ROOT).as_posix(), 'kind': f'output-{backend}-{variant}',
                              'agree': True, 'problems': [], 'audit': '', **evidence})
                 print(f'output {backend} {variant}: marker before drain; {evidence["bytes"]} bytes intact', flush=True)
     return rows
 
 
 if __name__ == '__main__':
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     check()

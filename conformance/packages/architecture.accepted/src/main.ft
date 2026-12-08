@@ -1,0 +1,11 @@
+// accept
+// covers: LANG-04-07
+import fortis.host { Console, FileSystem }
+import fortis.data.sqlite { Sqlite }
+import shop.application { checkout }
+import shop.adapters { DatabaseOrders }
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "orders.db") or fail
+  let store = DatabaseOrders(database: Shared.create(move database))
+  console.print("${checkout(store)}")
+}

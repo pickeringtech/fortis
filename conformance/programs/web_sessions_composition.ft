@@ -1,0 +1,13 @@
+// reject: E-TYP-040
+// Platform 8.2: the cookie-session checks (X-1003).
+import fortis.host { Secret }
+import fortis.data { Database }
+import fortis.http.server { Session, LocalPath, health }
+import fortis.security { Identity, Authenticator, Authenticators, ApiKeys }
+import fortis.security.sessions { Sessions }
+class User derive Codec implements Identity {}
+func compose(db: Database, key: Secret[String], path: LocalPath, user: owned User) {
+  let session: Authenticator[User] = Sessions.cookie(db, key, sessionLifetime: 60s, loginPage: path)
+  let api = ApiKeys.header("x-key", key, caller: move user)
+  discard Authenticators.of(first: move session, then: move api)
+}

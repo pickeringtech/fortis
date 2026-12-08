@@ -1,0 +1,26 @@
+// execute: closure 3|optional 4|editable 3
+// execute-trace: launch lambda#1|suspend main|start lambda#1|complete lambda#1|resume main|join lambda#1|launch lambda#2|suspend main|start lambda#2|complete lambda#2|resume main|join lambda#2|launch lambda#3|suspend main|start lambda#3|complete lambda#3|resume main|join lambda#3|loans-end
+// requires: runtime
+// covers: LANG-12-03
+import fortis.host { Console }
+
+async func main(console: Console) {
+  let measure = async fn(s: String) Int => s.scalarCount()
+  scope tasks {
+    let m = tasks.launch(measure("abc"))
+    let mn = await m
+    console.print("closure ${mn}")
+    let optional = async fn(s: String?) Int => (s ?? "").scalarCount()
+    let o = tasks.launch(optional("abcd"))
+    let ol = await o
+    console.print("optional ${ol}")
+    let counter = 0
+    let mut tally = async fn mut[move counter](s: String) Int {
+      counter = Int.wrappingAdd(counter, s.scalarCount())
+      return counter
+    }
+    let te = tasks.launch(tally("abc"))
+    let tn = await te
+    console.print("editable ${tn}")
+  }
+}

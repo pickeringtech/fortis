@@ -171,14 +171,14 @@ class Runner:
                 v, edits = op["_version"]
                 fname = generate.name(v, edits)
                 # always written: a version is a function of the template and the catalogue, which may have changed
-                with open(os.path.join(d, fname), "w", encoding="utf-8") as f:
+                with open(os.path.join(d, fname), "w", encoding="utf-8", newline="") as f:
                     f.write(generate.text(v, edits))
                 op["source"] = fname
             if "_bytes" in op:
                 op["bytes"] = int(op["_bytes"] * CAP_UNIT[0])
             real.append({k: v for k, v in op.items() if not k.startswith("_")})
         script = os.path.join(d, "script.json")
-        with open(script, "w", encoding="utf-8") as f:
+        with open(script, "w", encoding="utf-8", newline="") as f:
             json.dump(real, f, indent=1, ensure_ascii=False)
         return script, real
 
@@ -192,7 +192,7 @@ class Runner:
             env["FORTIS_RELOAD_FAULT"] = self.fault
         if not os.path.exists(self.fortisc):
             raise FileNotFoundError(f"no fortisc at {self.fortisc}")
-        p = subprocess.run([self.fortisc, "dev", "--script", script, "--events", ev, "--metrics", me, "--frames", fr], capture_output=True, text=True, timeout=1800, env=env)
+        p = subprocess.run([self.fortisc, "dev", "--script", script, "--events", ev, "--metrics", me, "--frames", fr], capture_output=True, text=True, timeout=1800, env=env, encoding="utf-8")
         if p.returncode == 2:
             # an invocation or host failure (the script, the event log, a file): not the system under test's failing
             raise RuntimeError(f"fortisc dev could not run the session (exit 2): {p.stderr[-2000:]}")
@@ -218,10 +218,10 @@ class Runner:
         files = []
         for v, edits in versions:
             p = os.path.join(d, generate.name(v, edits))
-            with open(p, "w", encoding="utf-8") as f:
+            with open(p, "w", encoding="utf-8", newline="") as f:
                 f.write(generate.text(v, edits))
             files.append(p)
-        out = subprocess.run([self.fortisc, "dev", "--ir-size"] + files, capture_output=True, text=True, timeout=600).stdout
+        out = subprocess.run([self.fortisc, "dev", "--ir-size"] + files, capture_output=True, text=True, timeout=600, encoding="utf-8").stdout
         sizes = {}
         for line in out.splitlines():
             n, f = line.split(" ", 1)
@@ -911,7 +911,7 @@ def main():
     complete = not exceptions and all(not c["name"].endswith(".incomplete") for c in res.checks)
     passed = sum(c["pass"] for c in res.checks)
     out = {"schema": "fortis.reload-check/v1", "complete": complete, "seed": a.seed, "soak": a.soak, "fault": a.fault, "passed": passed, "total": len(res.checks), "seconds": round(time.time() - t0, 1), "exceptions": exceptions, "checks": res.checks}
-    with open(a.json, "w", encoding="utf-8") as f:
+    with open(a.json, "w", encoding="utf-8", newline="") as f:
         json.dump(out, f, indent=1, ensure_ascii=False)
         f.write("\n")
     for c in res.checks:
@@ -946,4 +946,6 @@ def check_soak(res, events, metrics, oracle, bound_kb):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main())

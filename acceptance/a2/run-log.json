@@ -8,7 +8,7 @@
   "algorithm": "sha256",
   "inputs": {
    "acceptance/a2/project.yaml": "6e6f3efdf407ba1d843b9ab4ab253e3b1b58466e0451abf32072fa4bd1dfca19",
-   "acceptance/a2/spec.json": "c6cd2eda77e28516fdd721925c4a4c253bdf3615f55091982293479bfadcdf2e",
+   "acceptance/a2/spec.json": "67aba0d065326ebbf0a0752b2b830107671b5ca8bd8a06ca0add4b38e6f1b704",
    "acceptance/a2/src/count.ft": "6492c6c9b263f3e6092f9f7c29c9ee14e6b45105e4b7d9a3bfea70ff12892da4",
    "acceptance/a2/src/main.ft": "009b0375fc701868bc2c16cb2b8c79cd42f2cdcd0283c383b9cc1f9760673943",
    "acceptance/a2/data/alpha.txt": "1153a4080f1fcb04425aa0b841c2b14606fe6df25d9076d2a1face2d5af57129",
@@ -19,16 +19,21 @@
    "acceptance/a2/expected/run.out": "c76f501a742ec8159b1c6facc8157e28adf0197a2c807fa15105a2a644ead32b"
   },
   "toolchain": {
-   "bin/fortis": "ec93e97a25a2e10d11378d863d01b3a51df3b8665e9ba5e5cc08f62d2dc8e34f",
-   "reference/grammar/fortis.ebnf": "690e39fe67dca91ac6ac3dfbfc3d96a2bcd7726353592e2181fc4ce8f5ba41b5",
+   "bin/fortis": "2b1895b3be768e2cd40da77e15a48eb36209d86b07c3e0f921762b1462e60599",
+   "reference/grammar/fortis.ebnf": "fee24ac693c22595072307080d5beab35ac899998402cc7dc552488c1837fd49",
    "reference/library/collections.ft": "8bce157dc358eb89b07f83b9fbf4c67bfa657be6f6a53891de30d80badb26a91",
-   "reference/library/host.ft": "3676551fca222347641813f3e23167b03d6a6639832f9a30cc56ca994f6ea71a",
+   "reference/library/host.ft": "04cd95ed367905108804be1fbd5af43c3764319671626a8b4c4cdc67d21530bc",
+   "reference/library/intrinsic-audit.json": "12089a13a4a81d9e9ce807f52ac1a12078b81adc35802bf9b43699e636630c34",
+   "reference/library/intrinsic-terms.json": "ddf90307d84ad3a2afbf83006e9e2ee4afd50d5168c92755f7718ba2ce3f1c7e",
+   "reference/library/lowering-effects.json": "bdb8d733e5256c7c95f09ca35818f10c0d120cdcdd2ac118c707646bd6df7e43",
    "reference/library/money.ft": "298a4d676d3aea3c9aa19bcd765a1435c9155a9a76b2a07e05d5deb5112d7c32",
    "reference/library/numeric.ft": "bb10b04dd00f13577c6b040821dc33c2d1182935e0dd7a1140c433aa6b0cd006",
-   "reference/library/prelude.ft": "c3de1e6cc55496675cc50055371b3f955f78bcb557470e6b19057e92a0302fd1",
+   "reference/library/optional-actions.json": "8df0f42c6911caa5efc62655452eb0d5ecf1ca67cba2dc019e1d94222742c5e5",
+   "reference/library/parametric-effects.json": "ff1f945685dd69f143b60b753f36b13470a4c7c4ef627617bee9ed633ceccdee",
+   "reference/library/prelude.ft": "633f1e5d0ac4c552d264fd633d3032aaa905be27cd5154935d4934a730aeb6dc",
    "reference/library/text.ft": "b1d99c33f212a87c9dd519cfd9366dc5b96181c60edfcdd0d00999138537c057",
    "reference/library/time.ft": "92a71fe2a9cc17a65e977ec8e222ddf53807402c9136cce4fd0ab51e8d1f806f",
-   "reference/library/effects/fortis.json": "2005cb1a51201df644c977cafa305357d3987ed40df4b1dacb07a5157259c485",
+   "reference/library/effects/fortis.json": "1cd29f8927e53b74ba465e7980a56aa9fc5a504a13494f0af7ae9eb745b00617",
    "reference/library/examples/acme.accounts.ft": "aa55e7d9ccf0cf87d5ae2cca744d268e259f0af46b2f9bf0940127f96ba39a54",
    "reference/library/examples/acme.orders.ft": "6c784fd1d3a15f0e08ff03438a5d6e52457f4c2ab08ef51dc935030a58a74127",
    "reference/library/kits/fortis.codec.json.ft": "1b0ea3399ed0aa11b9cb077d3266c8c30414f710d637beebfc74efe236650612",
@@ -42,62 +47,81 @@
    "reference/library/kits/fortis.web.components.ft": "134fae6980df7b88110ee9073b0c40306a4387c0f31af00dac09686830eaf3a0",
    "reference/library/kits/fortis.web.ssr.ft": "134fae6980df7b88110ee9073b0c40306a4387c0f31af00dac09686830eaf3a0",
    "checker/__init__.py": "900fbe73a08a67a16307be6b0e9b1b9a1d2e5c267573781c87b4ef997753cb0b",
+   "checker/api.py": "30bc6627959a63bc2911f3dae0a11899e38eb43c1a9ff1a20f26108485ccc8ec",
    "checker/cfg.py": "7ab30dbf9cad3dd432904e383bbd09ac40ada7678a83aa12c4a8dcaf291fba7b",
-   "checker/check.py": "dd1b8feb19ece83ffce75e005abe749ab5ea9a2de9ffdbc13eb3ba3e020e1e87",
+   "checker/check.py": "709db8bba7b68e9064b3a3842ac888c8343b57a681ce939378a348720aebf378",
    "checker/conversions.py": "d1d97212225c448a9f47db5e63331cf7dfc1e1cd13e548813b2d5368ee8724a9",
    "checker/decl_ir.py": "6d71211838b837084d892bbc290d28a50dbee1e2402b104e6a5c9acfde81af11",
-   "checker/decls.py": "b59f8ca4af0e25395cf05fdf6ce065ea770f0c08b550ef0cbb412d7e21cfa78b",
-   "checker/effects.py": "cb64f1f5c5709196d023f3ca964e1e644762bcdc8a4b12b518e19e0e891bc3f5",
-   "checker/intervals.py": "f3a28b514c2845158ae369ecdbddc6aba0dfecd81c9001257e983e1023023f81",
-   "checker/literals.py": "dbad00385c1dce154492d5830cce28a252691d2966982a918f0a97d95fc84c5d",
-   "checker/owners.py": "757c54afd47d0c3c80b63f4e13df0b949693bb1c0c5316522a435af7a88f37c4",
-   "checker/plans.py": "bf8dd2c9193e9b572821bcba87ecd722727f17f28855cf30582e79a876b3893e",
+   "checker/decls.py": "dcfb3cc05050804d1e763d0a9099cdba74c7f79fb46ba3265704d7de9f117f85",
+   "checker/effect_report.py": "91d98be9eeba449fb271c613cf6930d502d746b40733c53d534fe88374aad95e",
+   "checker/effect_worklist.py": "6ef154bcf037ad8f77b7bd07485d8e9a845aa47d5363d23654e27e262000d6ee",
+   "checker/effects.py": "69d6f78bd91574cab33a565d1617d904c841aa8b87d8fba1a3d55dcbb7edea08",
+   "checker/futures.py": "e0e09f00f1ccf809ed430709100a48cdf1952746dfdd01a85fe0dd2b18934beb",
+   "checker/intervals.py": "16570a516edd2566926c3a7cf594c65d09743145ad3777f49bd92267a435a90e",
+   "checker/intrinsic_audit.py": "0b9d578aec1d2ec0a98defc74ce63674fda394c8c8de9cda9bc8341a6562ccb8",
+   "checker/literals.py": "e8183078fe7f0ecb965359510d04fc5179b3d58f797e92393ac4fb9822ea6c5d",
+   "checker/owners.py": "adbcf390952e51371b71d7fb608099434132988b5c66a2cb410b44581550847d",
+   "checker/parametric.py": "8ff6ff1c936640fc29a5845bc5e373d102a0c66572cef17a7cc602fef091e18e",
+   "checker/plans.py": "f1172513545c1846c716fd71f23057ed34363102df39f6367805a0bbe31b91f0",
    "checker/sets_report.py": "bb44cb770881fc3f806d83931875d18949fad2333a1aaa556bffde4163d87c78",
-   "checker/typer.py": "0909fa236ea25d93437055fd720c89063c1d92c7b20453ea6d92bb08ee7ea6f0",
-   "checker/types.py": "90646e8f4d532966749f272bf5880a05b04b4ff771f1991f821887b9a1ad30f4",
+   "checker/snapshots.py": "0d76e32f4dd618362b049a2a43759ef512e10e3a510f41faf5f0e77a072dc7d4",
+   "checker/testing.py": "4eddd31a8ffe7ae65cda15648c0301937bda0c9a971b5a379236afb9ba805181",
+   "checker/typer.py": "b89b0ad43a3b4d614f2fa6ec3c9408232c43313847cb1c936fb4b9a9103e3c64",
+   "checker/types.py": "e75e27fe834529c8a7e443cb23e93cbe89bd89f8d7018cb539b3d5e8477b22f3",
    "interpreter/ARCHITECTURE.md": "c6e079cbfd9171a93e30db1cb89425d7d7092fbe17ee3c6b3eb0a122f938c5a9",
    "interpreter/INTRINSICS.md": "5129221f72ce36869b320d12934f468d5d7ed7661d46b8673646a6367a3c8d9d",
    "interpreter/__init__.py": "f7e8c21ebc20a380e124902d33257569293f3d564d237417fc3ecc79d1559881",
    "interpreter/codec.py": "8ab907a5f405fa4477bc4c23f1e7c41ff8605ed96b4724997b9440fa69983272",
    "interpreter/convert.py": "c5cf3efd731461a4db7b48001e2753ffc2fdf2dce32a89dae104c9490bb6049d",
-   "interpreter/eval.py": "3c13bb3c909d43d4178176222b79d1ef311c410ba31577228a6ca01668d4fce2",
-   "interpreter/executor.py": "1d79465e09c91fb069ce604dcd7273f6e0c982d1127fd0879291794e358d8370",
-   "interpreter/intrinsics.py": "f9674de89283990b5d2e06ffdf2deaf5e4ad525b2e78a0496865311bd81a707a",
-   "interpreter/link.py": "b161143976d23596e031c92673808f972701cac466ff8f2b7bd5f3978fbf1888",
+   "interpreter/coverage.py": "9b4d5fa41bcf689550d3aa9dba1abc97d29dafbd51fd0f1c733b8a7df5d33e55",
+   "interpreter/eval.py": "6e5158a081adea30609d928b2711b514ffec03d61b4962b0b99288c0acf91de0",
+   "interpreter/executor.py": "096c39b43657fd8c99e02abe2d2b6e70ccfa224fb6904bd3dfada537308845f4",
+   "interpreter/grapheme_data.py": "54c279186741b45e73147c451e2bdd1bb8f8669dd8ca8516589559449dccbfa6",
+   "interpreter/graphemes.py": "22433c6525115362eaf52ed7af8b29f201622400d5118e8a644c0be6e5554689",
+   "interpreter/intrinsics.py": "9c2c45eefe60a823847c0380bcdb017f920c4d12d0922e988eedb99d24639af0",
+   "interpreter/library_facts.py": "7ae23ded231db4f0b5d685a14c846f0795ddfa1cda9f214ea1767e4d796547d4",
+   "interpreter/link.py": "ee7dc82b5f4943da857ca406c6f2cf4826452c638df2d18e20799b4e29853beb",
+   "interpreter/mutants.py": "ee734ce47bb866afa3daa8d8f1c02eb29b3154fa1de4ed2d8c27f505f439b004",
    "interpreter/numeric.py": "ffe884bb3a712855385f95f58103bcbba3e85a11399b25fd70d0a7d41fbfebcf",
+   "interpreter/output.py": "2a46cfefa3e48b06e2fbf191437631793acfb247c56cf3043398de89df9e3ec4",
    "interpreter/probe_threads.py": "d61da049ba465e78ee629a107bbb7a08ba9ff7343e20e6cc1a5c365df90d472c",
-   "interpreter/records.py": "745b275682bd50df326fc6bae1856cbf1b4432cb945064b25e57830b4d5f4a24",
+   "interpreter/records.py": "1ba9206e67e25df99b9c20caa9621d0628bec3e4fb3b39169cc89269c8c2d2df",
    "interpreter/run.py": "dae938daf032e54d6b77734f1a3625e979592667786e70d691b273dcab0db4e8",
-   "interpreter/telemetry.py": "e869bd34033a4a24519a02adb318ca33ee29a6e25389997d755807b3958e3fb2",
-   "interpreter/values.py": "008cdbd7c02e2f54b8a103e2d1748102c45302aac2d29b0e919677385a986328",
+   "interpreter/snapshots.py": "c3d028ff826907e36abd950aeb9b984309227755e3067114ccaa76ac0a7af8fb",
+   "interpreter/telemetry.py": "21ccd0e1a19e235439cf3a18eec2e83388b12e5adc51f9fe05b6620d3cb573fe",
+   "interpreter/test_capabilities.py": "ae9805e26db17a6999296a23e448894a31f07b781e4d8aecf6eb388d4afc9cef",
+   "interpreter/testing.py": "43c3f88aed51faa7d0cddf9585fb730e9de5e2225e137c89d214f025a026f9e6",
+   "interpreter/testing_protocol.py": "5240f8371201fd68d6ae7cf565e5fe6ab85d39e0a4e063e928e8abde6d04e198",
+   "interpreter/type_facts.py": "1cf52ac9bdb85261b21b67d03ec2156a9a54896f6ae8f346349d1f9257069d27",
+   "interpreter/values.py": "69612913fc479eb104499eb6b83a3b876d556eb88ad78411f564db258807ec1b",
    "library/fortis/collections.ft": "893616c575430ce6a6b0d6afa00aa34e06d70d1fadea7267d3867bbb66fcd5ea",
    "library/fortis/compatibility.yaml": "01f0777bc5a36559b9cad1444a90e4aa4eccf09db9a190c199ccd96f60487adf",
-   "library/fortis/host.ft": "5f459dd3e6b1475e3ee969b352f34790dcdeaea9041646b28596b8ca9ebf104a",
+   "library/fortis/host.ft": "c09e6856f080989c83fae18406b156a06344f82ee9130f3672db2278a1f1fef0",
    "library/fortis/money.ft": "3bab6fac383123cc718f182b5edcd7562893d4bd6bd7ad4688a34c1835f6925b",
    "library/fortis/numeric.ft": "424551b3caa9c9f8af3d23a268b95596575bb56f0794a7ac8cedaafb000e9bcc",
-   "library/fortis/prelude.ft": "7f8374b1338bcdecade75a8ed06c9adbd660f79ea6022986310bbbea411cf4d8",
+   "library/fortis/prelude.ft": "c06cacf27b89485508b31fd0c13cf8c790c1bd9322cbfb1dd12c0997d4151f14",
    "library/fortis/text.ft": "a1f38fd99aba693c89e2be786dba12bbdce3ecf6724f8030a52d682baa9017c5",
    "library/fortis/time.ft": "1b3b31179ea033326ac0d2a5e3d71517e235d686ad89b9e77868ba45c50b4024",
-   "conformance/tools/names.py": "5ae5f46c9eb7e285cbfeb21a5a37b26e12ff8f2e5edeec25c4449e48278c9197",
+   "conformance/tools/names.py": "c8418c08dccd630467cb93a5a0bba63b220d7800e4b031ed0bff0d6493633499",
    "conformance/tools/parser.py": "534c046d465202d42c4d91364bd8bbcd8dc1e6fe4c400c8c72fbbc6d1288321f",
    "conformance/tools/lexer.py": "baa321c0be1e9381294192d4bef63a58812e3ed5afe3af91e73aabf2727864fc",
-   "conformance/tools/resolve.py": "2ea9df79cc57de9a35927bd5f42a172c54ccce660a45d233cec1b6e736be36e5",
-   "conformance/tools/project.py": "81c1dedbec42b425cad620050f1f88aff75643d69b5a3b5d318a2743dedf63cc",
-   "conformance/tools/tree.py": "9dc8e97d86e748450818a2b929f25f21d40187679e126d063eca2d8a4fa08de8",
-   "conformance/tools/diagnostics.py": "d22044ec6118620dc492bc03d94e4fc4f13fd823bb73e129c4a862a449a057b6",
-   "acceptance/run.py": "6a5169260baaf8fe6703b1e109ac4188e92e65623f08fa69a7cf053d0d28ffc3"
+   "conformance/tools/resolve.py": "b5cd7ea141beca1fb73d06c3c125e210395b7dfa85d7b36cfc027d7715a8178d",
+   "conformance/tools/project.py": "f19cbc60bc30702804d0c5c32a7fb11e2d7bd4377e75a83d0f62f2abbdda4943",
+   "conformance/tools/tree.py": "10e5c5c59fa432cc42c346264c931974f3317f82fa8eef71573bd0a136d94397",
+   "conformance/tools/diagnostics.py": "b885b8e9bb9344fd19cdf01ba46d468a6ab8740ee419c565a601d1241a6aa08f",
+   "acceptance/run.py": "557fca5ac1bed149c17a91b3bb9bf7fdbf4d50ab3fafdf47a27a5439c186965e"
   },
   "outputs": {
    "check.stdout": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
    "run.stdout": "c76f501a742ec8159b1c6facc8157e28adf0197a2c807fa15105a2a644ead32b",
    "run.stderr": "188289ceacbd75e3fef95d968e69cf32fc4236262dfab2f333597e39a43bb404",
-   "test.stdout": "dadcf1ab1e1076d6cde5d50d202d4c1a8fbb907b45babd457cff3f18c65c0ff2",
-   "test.stderr": "60da922d0fd20f7aa3ddd9e5718cecd9697ccd6f13803719d1a3ac2afa52a448"
+   "test.stdout": "f3e693403e3dd13fca820edb33dbe3f350905c4e37bee32b85fa214d23695ad7",
+   "test.stderr": "a10aa9a02b0c1d36be141aa1aa35fdea1ce2525f59f4af5cb6241c632619c202"
   },
-  "digest": "1ae1cf5dc2d1228677205d453c14647906da86eddd1abaab415fb69a6f847157"
+  "digest": "63cad61fca1a51a41b88c258024e0e4f45dd2919e2c062519753f06ca7b9cf55"
  },
  "execution_attestation": {
-  "commit": "1f5e39cec5fa944575568558c802b5a878a70844",
+  "commit": "2ed77efac869057669dc3ccdc042806e5999e5cc",
   "worktree_clean": true,
   "platform": "Linux-7.2.5-3-omarchy-x86_64-with-glibc2.44",
   "python": "3.12.12",
@@ -116,8 +140,8 @@
     ],
     "cwd": ".",
     "env": {},
-    "started": "2026-10-30T19:01:55.939+00:00",
-    "duration_ms": 638,
+    "started": "2026-11-04T11:00:27.179+00:00",
+    "duration_ms": 751,
     "exit": 0
    },
    {
@@ -136,8 +160,8 @@
     "env": {
      "FORTIS_DEV_ROOT": "<fresh copy of acceptance/a2/data>"
     },
-    "started": "2026-10-30T19:01:56.578+00:00",
-    "duration_ms": 2720,
+    "started": "2026-11-04T11:00:27.931+00:00",
+    "duration_ms": 2146,
     "exit": 0
    },
    {
@@ -148,13 +172,13 @@
      "--format",
      "json",
      "--out",
-     "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-bin-unxsp6__/a2",
+     "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-bin-8nynnr1j/a2",
      "acceptance/a2"
     ],
     "cwd": ".",
     "env": {},
-    "started": "2026-10-30T19:01:59.299+00:00",
-    "duration_ms": 325,
+    "started": "2026-11-04T11:00:30.077+00:00",
+    "duration_ms": 1065,
     "exit": 0
    },
    {
@@ -170,11 +194,11 @@
     ],
     "cwd": ".",
     "env": {
-     "FORTIS_DEV_ROOT": "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-interpreter-ibm7y99q",
+     "FORTIS_DEV_ROOT": "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-interpreter-qmx4y71f",
      "TALLY_MIN": "4"
     },
-    "started": "2026-10-30T19:01:59.626+00:00",
-    "duration_ms": 2717,
+    "started": "2026-11-04T11:00:31.144+00:00",
+    "duration_ms": 2114,
     "exit": 0
    },
    {
@@ -190,10 +214,10 @@
     ],
     "cwd": ".",
     "env": {
-     "FORTIS_DEV_ROOT": "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-interpreter-7ur5e30l"
+     "FORTIS_DEV_ROOT": "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-interpreter-5de4_bzd"
     },
-    "started": "2026-10-30T19:02:02.344+00:00",
-    "duration_ms": 2690,
+    "started": "2026-11-04T11:00:33.259+00:00",
+    "duration_ms": 2111,
     "exit": 1
    },
    {
@@ -205,11 +229,11 @@
     ],
     "cwd": ".",
     "env": {
-     "FORTIS_DEV_ROOT": "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-vm-rx9yrfgy",
+     "FORTIS_DEV_ROOT": "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-vm-sdh2zaun",
      "TALLY_MIN": "4"
     },
-    "started": "2026-10-30T19:02:05.035+00:00",
-    "duration_ms": 211,
+    "started": "2026-11-04T11:00:35.372+00:00",
+    "duration_ms": 331,
     "exit": 0
    },
    {
@@ -221,38 +245,38 @@
     ],
     "cwd": ".",
     "env": {
-     "FORTIS_DEV_ROOT": "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-vm-2r0mlg13"
+     "FORTIS_DEV_ROOT": "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-vm-cwepanaf"
     },
-    "started": "2026-10-30T19:02:05.247+00:00",
-    "duration_ms": 208,
+    "started": "2026-11-04T11:00:35.704+00:00",
+    "duration_ms": 336,
     "exit": 1
    },
    {
     "step": "main natively",
     "argv": [
-     "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-bin-unxsp6__/a2"
+     "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-bin-8nynnr1j/a2"
     ],
     "cwd": ".",
     "env": {
-     "FORTIS_DEV_ROOT": "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-native-b7e9vvhg",
+     "FORTIS_DEV_ROOT": "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-native-u6tys_3o",
      "TALLY_MIN": "4",
      "FORTIS_TRACE": "1"
     },
-    "started": "2026-10-30T19:02:05.456+00:00",
+    "started": "2026-11-04T11:00:36.041+00:00",
     "duration_ms": 1,
     "exit": 0
    },
    {
     "step": "missing input natively",
     "argv": [
-     "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-bin-unxsp6__/a2"
+     "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-bin-8nynnr1j/a2"
     ],
     "cwd": ".",
     "env": {
-     "FORTIS_DEV_ROOT": "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-native-3w8vbclv",
+     "FORTIS_DEV_ROOT": "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-native-m3gee933",
      "FORTIS_TRACE": "1"
     },
-    "started": "2026-10-30T19:02:05.458+00:00",
+    "started": "2026-11-04T11:00:36.043+00:00",
     "duration_ms": 0,
     "exit": 1
    },
@@ -269,8 +293,8 @@
     ],
     "cwd": ".",
     "env": {},
-    "started": "2026-10-30T19:02:05.459+00:00",
-    "duration_ms": 2810,
+    "started": "2026-11-04T11:00:36.045+00:00",
+    "duration_ms": 2311,
     "exit": 0
    },
    {
@@ -284,8 +308,8 @@
     ],
     "cwd": ".",
     "env": {},
-    "started": "2026-10-30T19:02:08.270+00:00",
-    "duration_ms": 222,
+    "started": "2026-11-04T11:00:38.357+00:00",
+    "duration_ms": 405,
     "exit": 0
    },
    {
@@ -295,14 +319,14 @@
      "-I",
      "bin/fortis",
      "check",
-     "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-variant-zfv9ll5h/acme.tally",
+     "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-variant-ob6ca5r9/acme.tally",
      "--format",
      "json"
     ],
     "cwd": ".",
     "env": {},
-    "started": "2026-10-30T19:02:08.494+00:00",
-    "duration_ms": 639,
+    "started": "2026-11-04T11:00:38.765+00:00",
+    "duration_ms": 758,
     "exit": 0
    },
    {
@@ -312,14 +336,14 @@
      "-I",
      "bin/fortis",
      "test",
-     "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-variant-zfv9ll5h/acme.tally",
+     "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-variant-ob6ca5r9/acme.tally",
      "--format",
      "json"
     ],
     "cwd": ".",
     "env": {},
-    "started": "2026-10-30T19:02:09.133+00:00",
-    "duration_ms": 2823,
+    "started": "2026-11-04T11:00:39.524+00:00",
+    "duration_ms": 2237,
     "exit": 1
    },
    {
@@ -329,14 +353,14 @@
      "-I",
      "bin/fortis",
      "check",
-     "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-variant-_jw62628/acme.tally",
+     "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-variant-sto1tw4b/acme.tally",
      "--format",
      "json"
     ],
     "cwd": ".",
     "env": {},
-    "started": "2026-10-30T19:02:11.958+00:00",
-    "duration_ms": 655,
+    "started": "2026-11-04T11:00:41.763+00:00",
+    "duration_ms": 768,
     "exit": 0
    },
    {
@@ -346,14 +370,14 @@
      "-I",
      "bin/fortis",
      "test",
-     "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-variant-_jw62628/acme.tally",
+     "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-variant-sto1tw4b/acme.tally",
      "--format",
      "json"
     ],
     "cwd": ".",
     "env": {},
-    "started": "2026-10-30T19:02:12.613+00:00",
-    "duration_ms": 2823,
+    "started": "2026-11-04T11:00:42.532+00:00",
+    "duration_ms": 2297,
     "exit": 1
    },
    {
@@ -363,14 +387,14 @@
      "-I",
      "bin/fortis",
      "check",
-     "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-variant-u4cjcp6q/acme.tally",
+     "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-variant-kukfdoid/acme.tally",
      "--format",
      "json"
     ],
     "cwd": ".",
     "env": {},
-    "started": "2026-10-30T19:02:15.438+00:00",
-    "duration_ms": 642,
+    "started": "2026-11-04T11:00:44.830+00:00",
+    "duration_ms": 878,
     "exit": 0
    },
    {
@@ -380,7 +404,7 @@
      "-I",
      "bin/fortis",
      "run",
-     "build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-variant-u4cjcp6q/acme.tally",
+     "build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-variant-kukfdoid/acme.tally",
      "--format",
      "json"
     ],
@@ -388,8 +412,8 @@
     "env": {
      "FORTIS_DEV_ROOT": "<fresh copy of acceptance/a2/data>"
     },
-    "started": "2026-10-30T19:02:16.081+00:00",
-    "duration_ms": 2727,
+    "started": "2026-11-04T11:00:45.709+00:00",
+    "duration_ms": 3078,
     "exit": 0
    }
   ]
@@ -398,9 +422,10 @@
   "passed": true,
   "checks": [
    {
-    "check": "package checks with 0 findings",
+    "check": "package checks with 0 errors",
     "passed": true,
     "detail": {
+     "errors": 0,
      "findings": 0,
      "codes": []
     }
@@ -471,7 +496,7 @@
     "passed": true,
     "detail": {
      "exit": 0,
-     "tail": "OSS/lang/.claude/worktrees/v01-mopup/build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-bin-unxsp6__/a2\", \"kind\": \"build\", \"manifest\": \"build/tmp/gate-nbfch0ec/acceptance-a2-lb26e1vy/acceptance-a2-bin-unxsp6__/a2.build.json\"}\n"
+     "tail": "gent-a65689182d9cc44dd/build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-bin-8nynnr1j/a2\", \"kind\": \"build\", \"manifest\": \"build/tmp/gate-of184pm5/acceptance-a2-tqyh8af5/acceptance-a2-bin-8nynnr1j/a2.build.json\"}\n"
     }
    },
    {
@@ -480,7 +505,7 @@
     "detail": {
      "exit": 0,
      "failures": {},
-     "seconds": 2.717,
+     "seconds": 2.114,
      "diff": []
     }
    },
@@ -492,7 +517,7 @@
      "failures": {
       "fs.not_found": 1
      },
-     "seconds": 2.69,
+     "seconds": 2.111,
      "diff": []
     }
    },
@@ -502,7 +527,7 @@
     "detail": {
      "exit": 0,
      "failures": {},
-     "seconds": 0.211,
+     "seconds": 0.331,
      "diff": []
     }
    },
@@ -514,7 +539,7 @@
      "failures": {
       "fs.not_found": 1
      },
-     "seconds": 0.208,
+     "seconds": 0.336,
      "diff": []
     }
    },
@@ -572,7 +597,7 @@
     "check": "tests pass",
     "passed": true,
     "detail": {
-     "passed": 29,
+     "passed": 5,
      "failed": 0,
      "tests": 3
     }

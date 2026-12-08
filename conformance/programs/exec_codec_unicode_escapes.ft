@@ -1,0 +1,31 @@
+// execute: codec.invalid|ok 1|codec.invalid|codec.invalid|codec.invalid|codec.invalid|codec.invalid|codec.invalid|codec.invalid|ok 1
+// requires: runtime
+// covers: LANG-06-10
+// X-951: a `\u` escape is exactly four hexadecimal digits, and a high surrogate pairs only with a low one, so every
+// string a decoder returns is Unicode scalars; anything else is `codec.invalid`, on every backend (the interpreter
+// stopped on two of these, and the Rust decoders read a false pair as U+10400).
+import fortis.host { Console }
+
+export class Entry derive Codec {
+  export name: String
+}
+
+recovers func code(input: StringView) String {
+  let e = Entry.fromText(input) catch err {
+    return err.code as String
+  }
+  return "ok ${e.name.scalarCount()}"
+}
+
+recovers func main(console: Console) {
+  console.print(code("{\"name\":\"\\uD800\\uE000\"}"))
+  console.print(code("{\"name\":\"\\uD800\\uDC00\"}"))
+  console.print(code("{\"name\":\"\\uD800\"}"))
+  console.print(code("{\"name\":\"\\uDC00\"}"))
+  console.print(code("{\"name\":\"\\u+12a\"}"))
+  console.print(code("{\"name\":\"\\u 12a\"}"))
+  console.print(code("{\"name\":\"\\u1_2a\"}"))
+  console.print(code("{\"name\":\"\\uD800\\uZZZZ\"}"))
+  console.print(code("{\"name\":\"\\u-123\"}"))
+  console.print(code("{\"name\":\"\\u00e9\"}"))
+}

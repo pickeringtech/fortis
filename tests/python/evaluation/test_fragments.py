@@ -40,3 +40,18 @@ class Fragments(unittest.TestCase):pass
 table_tests(Fragments,'evaluation/fragments.json',check)
 
 table_tests(Fragments,'evaluation/known_limits.json',check)
+
+
+class NullControlValues(unittest.TestCase):
+    def test_match_block_gives_null_instead_of_void(self):
+        for source in ('match true {\ntrue => { give null }\nfalse => null\n}',
+                       'if true { give null } else { give null }'):
+            with self.subTest(source=source):
+                value = evaluator().eval(Syntax.parse(lexer.lex(source), 'expr'), Env())
+                self.assertIsNone(value)
+                self.assertIsNot(value, VOID)
+
+    def test_return_null_preserves_the_value(self):
+        with self.assertRaises(ReturnSignal) as returned:
+            evaluator().run_block(Syntax.parse(lexer.lex('{ return null }'), 'block'), Env())
+        self.assertIsNone(returned.exception.value)

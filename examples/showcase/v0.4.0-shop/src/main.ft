@@ -1,0 +1,248 @@
+// The v0.4 shop: accounts, checked order forms and cookie sessions.
+import fortis.config { Config }
+import fortis.data { BadRow, Busy, Conflict, Database, Unavailable }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Clock, Environment, FileSystem, Network, Path, Secret }
+import fortis.http.server { CsrfToken, PublicApi, RequestContext, get, post }
+import fortis.runtime { Tls }
+import fortis.security { Authenticator, Authorisation, Identity, PasswordHash, Passwords }
+import fortis.security.sessions { Sessions }
+import fortis.web.forms { Form, Shown }
+import fortis.web.ssr { Body, Flow, Html, Items, Page }
+
+export type AccountId = Int<1..>
+export type OrderId = Int<1..>
+
+export model Account {
+  table: "accounts"
+  key id: AccountId
+  email: String<scalars: 3..254>
+  name: String<scalars: 1..80>
+  password: PasswordHash
+}
+
+export model Order {
+  table: "orders"
+  key id: OrderId
+  owner: AccountId
+  product: Product
+  quantity: Int<1..20>
+}
+
+// Who is signed in. The session row keeps it as JSON, and an endpoint with `auth:` receives it as `who`.
+export class Customer derive Codec implements Identity {
+  export account: AccountId
+  export name: String
+}
+
+export enum Signed implements Authorisation[Customer] {
+  In
+
+  export pure func grantedTo(self, who: Customer) Bool => true
+}
+
+// The forms. A `Secret[String]` field is never kept for showing the form again.
+export class SignUp {
+  export email: String<scalars: 3..254>
+  export name: String<scalars: 1..80>
+  export password: Secret[String]
+}
+
+export class SignIn {
+  export email: String<scalars: 3..254>
+  export password: Secret[String]
+}
+
+export enum Product {
+  Tea
+  Coffee
+  Cocoa
+}
+
+export class NewOrder {
+  export product: Product
+  export quantity: Int<1..20>
+}
+
+export class ShopConfig {
+  export databasePath: String<scalars: 1..200> = "shop.db"
+  export port: Int<1..65535> = 8080
+  export sessionKey: Secret[String]
+  export tlsDirectory: String<scalars: 1..200>? = null
+}
+
+func signUpForm(shown: Shown[SignUp], csrf: CsrfToken, notice: String?) Html[Body] => ```html
+<h1>Create an account</h1>
+<p>${notice}</p>
+<form method="post" action="/signup">
+  ${csrf}
+  ${shown.input("email", label: "Email")}
+  ${shown.input("name", label: "Name")}
+  ${shown.input("password", label: "Password")}
+  <button type="submit">Create account</button>
+</form>
+<p>Already have one? <a href='/login'>Sign in</a>.</p>
+```
+
+func signInForm(shown: Shown[SignIn], csrf: CsrfToken, notice: String?) Html[Body] => ```html
+<h1>Sign in</h1>
+<p>${notice}</p>
+<form method="post" action="/login">
+  ${csrf}
+  ${shown.input("email", label: "Email")}
+  ${shown.input("password", label: "Password")}
+  <button type="submit">Sign in</button>
+</form>
+```
+
+pure func orderItem(order: Order) Html[Items] {
+  let product: String = match order.product {
+    Tea => "Tea"
+    Coffee => "Coffee"
+    Cocoa => "Cocoa"
+  }
+  return ```html <li>${product}: ${order.quantity}</li>```
+}
+
+func ordersPage(who: Customer, orders: List[Order], shown: Shown[NewOrder], csrf: CsrfToken) Page {
+  let rows: List[Html[Items]] = orders.map(orderItem)
+  let body: Html[Body] = ```html
+  <h1>${who.name}'s orders</h1>
+  <ul>${rows}</ul>
+  <form method="post" action="/orders">
+    ${csrf}
+    ${shown.input("product", label: "Product")}
+    ${shown.input("quantity", label: "Quantity")}
+    <button type="submit">Place order</button>
+  </form>
+  <form method="post" action="/logout">
+    ${csrf}
+    <button type="submit">Sign out</button>
+  </form>
+  ```
+  return Page.html(body, title: "Your orders")
+}
+
+export class Store {
+  database: Database
+
+  export func create(database: owned Database) Store => Store(database: move database)
+
+  @get("/")
+  export PublicApi func home(self) Html[Flow] => ```html
+  <h1>Fortis shop</h1>
+  <p><a href='/signup'>Create an account</a> or <a href='/login'>sign in</a>.</p>
+  ```
+
+  @get("/signup")
+  export PublicApi func signUpPage(self, request: RequestContext) Page => Page.html(signUpForm(Shown[SignUp].blank(), request.csrf, null), title: "Create an account")
+
+  @post("/signup", failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func signUp(self, request: RequestContext, form: Form[SignUp]) Page {
+    match form {
+      Invalid(shown) => {
+        return Page.html(signUpForm(shown, request.csrf, null), title: "Create an account")
+      }
+      Valid(entry) => {
+        let mut db = self.database.connect() or fail
+        let taken = Account.where(email: entry.email).count(db) or fail
+        if taken > 0 {
+          return Page.html(signUpForm(Shown[SignUp].blank(), request.csrf, "That email already has an account."), title: "Create an account")
+        }
+        let account = Account.create(editable db, email: entry.email, name: entry.name, password: Passwords.hash(entry.password)) or fail
+        request.session.start(Customer(account: account.id, name: copy account.name)) or fail
+        return Page.redirect("/orders")
+      }
+    }
+  }
+
+  @get("/login")
+  export PublicApi func signInPage(self, request: RequestContext) Page => Page.html(signInForm(Shown[SignIn].blank(), request.csrf, null), title: "Sign in")
+
+  @post("/login", failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func signIn(self, request: RequestContext, form: Form[SignIn]) Page {
+    match form {
+      Invalid(shown) => {
+        return Page.html(signInForm(shown, request.csrf, null), title: "Sign in")
+      }
+      Valid(entry) => {
+        let db = self.database.connect() or fail
+        let found = Account.where(email: entry.email).first(db) or fail
+        match found {
+          present(account) => {
+            if account.password.matches(entry.password) {
+              request.session.start(Customer(account: account.id, name: copy account.name)) or fail
+              return Page.redirect("/orders")
+            }
+          }
+          null => {
+            // spend the same scrypt work for an unknown email; both failures show the same page
+            discard Passwords.dummyMatch(entry.password)
+          }
+        }
+        return Page.html(signInForm(Shown[SignIn].blank(), request.csrf, "That email and password don't match."), title: "Sign in")
+      }
+    }
+  }
+
+  @post("/logout", auth: Signed.In, failures: { Busy: 503, Unavailable: 503 })
+  export PublicApi try func signOut(self, who: Customer, request: RequestContext) Page {
+    request.session.end() or fail
+    return Page.redirect("/")
+  }
+
+  @get("/orders", auth: Signed.In, failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func orders(self, who: Customer, request: RequestContext) Page {
+    let db = self.database.connect() or fail
+    let mine = Order.where(owner: who.account).all(db) or fail
+    return ordersPage(who, mine, Shown[NewOrder].blank(), request.csrf)
+  }
+
+  @post("/orders", auth: Signed.In, failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 })
+  export PublicApi try func addOrder(self, who: Customer, request: RequestContext, form: Form[NewOrder]) Page {
+    let mut db = self.database.connect() or fail
+    match form {
+      Invalid(shown) => {
+        let mine = Order.where(owner: who.account).all(db) or fail
+        return ordersPage(who, mine, shown, request.csrf)
+      }
+      Valid(entry) => {
+        discard Order.create(editable db, owner: who.account, product: entry.product, quantity: entry.quantity) or fail
+        return Page.redirect("/orders")
+      }
+    }
+  }
+}
+
+export application Shop {
+  state: Store
+  caller: Customer
+  routes: [Store.home, Store.signUpPage, Store.signUp, Store.signInPage, Store.signIn, Store.signOut, Store.orders, Store.addOrder]
+}
+
+export try func openDatabase(files: FileSystem, path: StringView) Database {
+  let database = Sqlite.open(files, path) or fail
+  let mut db = database.connect() or fail
+  Account.createTable(editable db) or fail
+  Order.createTable(editable db) or fail
+  Sessions.createTable(editable db) or fail
+  return database
+}
+
+export func cookieSessions(database: Database, key: Secret[String]) Authenticator[Customer] => Sessions.cookie(database, key: key, sessionLifetime: 336h, loginPage: "/login")
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: ShopConfig = Config.load(environment, files, args) or fail
+  let database = openDatabase(files, config.databasePath) or fail
+  discard database.migrate(files, "migrations") or fail
+  let sessions = cookieSessions(database, config.sessionKey)
+  let tls: Tls? = match config.tlsDirectory {
+    present(directory) => {
+      let chain = Path.parse("${directory}/server.pem") or fail
+      let key = Path.parse("${directory}/server.key") or fail
+      give Tls.load(files, chain, key) or fail
+    }
+    null => null
+  }
+  Shop.run(network, clock, port: config.port, tls: move tls, authenticate: move sessions, state: Store.create(move database)) or fail
+}

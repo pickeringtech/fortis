@@ -1,0 +1,12 @@
+// reject: E-OBL-005
+// covers: LANG-12-05, LANG-12-03, LANG-06-09
+recovers func drain[T](xs: owned List[T], use: recovers fn(owned T) Void) where T: linear {
+  for item in move xs { use(move item) }
+}
+recovers func probe() {
+  let xs = List.of(Must.create())
+  drain(move xs, recovers fn(item) { Must.discharge(move item)
+    checkpoint() })
+}
+
+func main() {}

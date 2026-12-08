@@ -1,0 +1,35 @@
+// execute: v 50
+// requires: runtime
+// covers: LANG-12-05
+// DQ6 (X-889, X-894): `dynamic I` is Shareable when I requires Shareable, so shared state holding one crosses to a
+// blocking task.
+import fortis.host { Console }
+
+interface PriceRule requires Shareable {
+  pure func apply(self, pence: Int<0..1000>) Int
+}
+
+class Discount {
+  off: Int<0..1000>
+}
+
+implement PriceRule for Discount {
+  export pure func apply(self, pence: Int<0..1000>) Int => pence - self.off
+}
+
+class Shop {
+  rule: dynamic PriceRule
+}
+
+async func price(s: owned Shared[Shop]) Int {
+  scope pool {
+    let t = pool.launchBlocking(fn once[move s]() Int => s.rule.apply(100))
+    return await t
+  }
+}
+
+async func main(console: Console) {
+  let shop = Shared.create(Shop(rule: Discount(off: 50)))
+  let v = await price(shop.retain())
+  console.print("v ${v}")
+}

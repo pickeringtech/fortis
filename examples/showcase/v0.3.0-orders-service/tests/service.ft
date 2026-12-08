@@ -1,0 +1,116 @@
+// The service's tests: each starts it on the loopback `Network` the runner gives a test, with the call `main` makes,
+// and sends it real HTTP requests through the running server's client (v0.3 R13).
+import fortis.config { Config }
+import fortis.host { Environment, FileSystem, Network, Path, Secret }
+import fortis.http.client { Header }
+import fortis.security { ApiKeys, Authenticator }
+import showcase.orders.access { Caller }
+import showcase.orders.main { OrderBook, Orders }
+
+// The key a test's requests carry. A test writes it into `.env` in its own file system, which only its owner can
+// enter, and loads it as `main` loads its configuration, so it is a `Secret` like the service's own keys.
+export class TestKeys {
+  export apiKey: Secret[String]
+}
+
+try func serviceKey(environment: Environment, files: FileSystem) Authenticator[Caller] {
+  files.writeAll(Path.parse(".env") or fail, "APP__API_KEY=test-key-0123456789\n") or fail
+  let keys: TestKeys = Config.load(environment, files, List.of()) or fail
+  return ApiKeys.header("X-Api-Key", key: keys.apiKey, caller: Caller.service())
+}
+
+test "an order is placed, read back and counted with a valid key" (network: Network, environment: Environment, files: FileSystem) {
+  let server = Orders.start(network, authenticate: serviceKey(environment, files), state: OrderBook.create(20))
+  let client = server.client()
+  let key = List.of(Header.of("X-Api-Key", "test-key-0123456789"), Header.of("Content-Type", "application/json"))
+  let placed = client.send("POST", "/orders", key, "{\"item\":\"tea\",\"quantity\":2}")
+  expect placed.status == 201
+  expect placed.body == "{\"id\":1,\"item\":\"tea\",\"quantity\":2,\"account\":1}"
+  let read = client.send("GET", "/orders/1", key, "")
+  expect read.status == 200
+  expect read.body == placed.body
+  expect client.send("GET", "/orders", key, "").body == "{\"count\":1}"
+}
+
+test "a missing order and a bad body are problems" (network: Network, environment: Environment, files: FileSystem) {
+  let server = Orders.start(network, authenticate: serviceKey(environment, files), state: OrderBook.create(20))
+  let client = server.client()
+  let key = List.of(Header.of("X-Api-Key", "test-key-0123456789"), Header.of("Content-Type", "application/json"))
+  let missing = client.send("GET", "/orders/9", key, "")
+  expect missing.status == 404
+  expect missing.header("content-type") == "application/problem+json"
+  expect missing.body.contains("\"code\":\"orders.no_such_order\"")
+  expect client.send("POST", "/orders", key, "{\"item\":\"tea\",\"quantity\":\"two\"}").status == 422
+  expect client.send("POST", "/orders", key, "{\"item\":\"tea\",\"quantity\":2,\"note\":1}").status == 422
+  expect client.send("POST", "/orders", key, "{\"item\":\"tea\",\"quantity\":50}").body.contains("\"code\":\"orders.too_many\"")
+  expect client.send("GET", "/orders", List.of(Header.of("X-Api-Key", "another-key")), "").status == 401
+}
+
+test "the operational routes answer" (network: Network) {
+  let server = Orders.start(network, state: OrderBook.create(100))
+  let client = server.client()
+  let health = client.get("/health")
+  expect health.status == 200
+  expect health.body == "\"ok\""
+  let ready = client.get("/ready")
+  expect ready.status == 200
+  expect ready.body == "\"ready\""
+}
+
+test "an endpoint with auth: refuses a request with no credential" (network: Network) {
+  let server = Orders.start(network, state: OrderBook.create(100))
+  let client = server.client()
+  let read = client.get("/orders/1")
+  expect read.status == 401
+  expect read.header("content-type") == "application/problem+json"
+  expect read.header("www-authenticate") == "Bearer"
+  expect client.post("/orders", json: "{\"item\":\"tea\",\"quantity\":2}").status == 401
+  expect client.get("/orders").status == 401
+}
+
+test "the response echoes the request ID it was sent" (network: Network) {
+  let server = Orders.start(network, state: OrderBook.create(100))
+  let client = server.client()
+  let sent = client.send("GET", "/health", List.of(Header.of("X-Request-Id", "showcase-1")), "")
+  expect sent.header("x-request-id") == "showcase-1"
+  let drawn = client.get("/health").header("x-request-id") ?? ""
+  expect drawn.scalarCount() == 32
+}
+
+test "an unknown route and an unknown method are problems" (network: Network) {
+  let server = Orders.start(network, state: OrderBook.create(100))
+  let client = server.client()
+  expect client.get("/stock").status == 404
+  expect client.delete("/orders/1").status == 405
+}
+
+// The count /metrics gives a series, or 0 before its first request. Each test starts with an empty registry (X-947);
+// comparing the counts before and after keeps the test to the requests it sends itself.
+try func counted(metrics: StringView, series: StringView) Int {
+  for line in metrics.split("\n") {
+    match line.splitOnce(" ") {
+      present((name, value)) => {
+        if name == series {
+          return value as Int or fail
+        }
+      }
+      null => {
+      }
+    }
+  }
+  return 0
+}
+
+test "/metrics counts the requests it was sent" (network: Network) {
+  let server = Orders.start(network, state: OrderBook.create(100))
+  let client = server.client()
+  let health = "http_requests_total{method=\"GET\",route=\"/health\",status=\"200\"}"
+  let refused = "http_requests_total{method=\"GET\",route=\"/orders\",status=\"401\"}"
+  let earlier = client.get("/metrics").text()
+  expect client.get("/health").status == 200
+  expect client.get("/health").status == 200
+  expect client.get("/orders").status == 401
+  let later = client.get("/metrics").text()
+  expect counted(later, health) == counted(earlier, health) + 2
+  expect counted(later, refused) == counted(earlier, refused) + 1
+}

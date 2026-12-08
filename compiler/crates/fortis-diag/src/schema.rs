@@ -92,6 +92,7 @@ fn errors(value: &Json, rule: &Json, path: &str) -> Vec<String> {
 
 pub fn validate_json(value: &Json) -> Vec<String> {
     if value.get("kind").and_then(Json::as_str) == Some("coverage") { return validate_coverage(value); }
+    if matches!(value.get("kind").and_then(Json::as_str), Some("guarantee" | "diff-summary")) { return validate_review(value); }
     let mut out = errors(value, schema(), "$");
     let class = value.get("code").and_then(Json::as_str).and_then(crate::class_of);
     if class.is_none() || value.get("class").and_then(Json::as_str) != class.map(|c| c.name) {
@@ -133,4 +134,36 @@ pub fn validate_coverage(value: &Json) -> Vec<String> {
         }
     }
     out
+}
+
+pub(crate) fn review_schema() -> &'static Json {
+    static SCHEMA: OnceLock<Json> = OnceLock::new();
+    SCHEMA.get_or_init(|| Json::parse(include_str!("../../../../reference/schemas/review.schema.json")).expect("published review schema"))
+}
+
+/// A record of the guarantee diff (`guarantee` or `diff-summary`; v0.9 R3, PROG-PRD-03) against
+/// reference/schemas/review.schema.json, the contract conformance/tools/diagnostics.py's `validate_review` reads too.
+pub fn validate_review(value: &Json) -> Vec<String> {
+    errors(value, review_schema(), "$")
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    /// The review schema keeps to the vocabulary both evaluators implement: a keyword outside it would be ignored by
+    /// one of them, or make this one panic (`errors`).
+    #[test]
+    fn review_schema_uses_the_supported_vocabulary() {
+        fn visit(rule: &Json) {
+            let Json::Obj(object) = rule else { panic!("schema object") };
+            for key in object.keys() {
+                assert!(["$schema", "$id", "title", "description", "type", "required", "properties", "enum", "minimum", "items", "allOf", "if", "then", "const"].contains(&key.as_str()), "unsupported keyword {key}");
+            }
+            if let Some(Json::Obj(properties)) = rule.get("properties") { for child in properties.values() { visit(child); } }
+            if let Some(children) = rule.get("allOf").and_then(Json::as_arr) { for child in children { visit(child); } }
+            for key in ["items", "if", "then"] { if let Some(child) = rule.get(key) { visit(child); } }
+        }
+        visit(review_schema());
+    }
 }

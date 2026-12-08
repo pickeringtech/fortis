@@ -54,7 +54,7 @@ def build(name, fortis_src, rust_src):
     exe = os.path.join(ROOT, "build", "native-prod", "target", "release", crate)
     if os.path.exists(exe):
         os.remove(exe)
-    r = subprocess.run([FORTISC, "native", fortis_src], capture_output=True, text=True, cwd=ROOT, timeout=1200).stdout
+    r = subprocess.run([FORTISC, "native", fortis_src], capture_output=True, text=True, cwd=ROOT, timeout=1200, encoding="utf-8").stdout
     if not os.path.exists(exe) or "build-error" in r or "refused" in r:
         raise SystemExit(f"{name}: the native build failed: {r[-400:]}")
     rust_exe = os.path.join(OUT, name + "_rust")
@@ -66,7 +66,7 @@ def build(name, fortis_src, rust_src):
 
 def run_once(exe, want):
     t0 = time.perf_counter()
-    r = subprocess.run([exe], capture_output=True, text=True, timeout=600)
+    r = subprocess.run([exe], capture_output=True, text=True, timeout=600, encoding="utf-8")
     t = time.perf_counter() - t0
     if r.returncode != 0:
         raise SystemExit(f"{exe} exited {r.returncode}: {r.stderr[-300:]}")
@@ -128,7 +128,7 @@ def main(argv):
                "rounds": [[round(f, 6), round(r, 6)] for f, r in rounds]}
         if "--vm" in argv and name != "baseline":
             t0 = time.perf_counter()
-            vm = subprocess.run([FORTISC, "vm", fsrc], capture_output=True, text=True, cwd=ROOT, timeout=3600).stdout
+            vm = subprocess.run([FORTISC, "vm", fsrc], capture_output=True, text=True, cwd=ROOT, timeout=3600, encoding="utf-8").stdout
             row["vm_s"] = round(time.perf_counter() - t0, 3)
             row["vm_output_equal"] = f"observed: {out}" in vm
         rows.append(row)
@@ -138,9 +138,12 @@ def main(argv):
     geo = statistics.geometric_mean([r["ratio"] for r in kernels])
     print(f"\n{sum(r['verdict'].startswith('met') for r in kernels)} of {len(kernels)} kernels within 5%; geometric mean ratio {geo:.3f} (descriptive only); {runs} rounds each")
     if "--json" in argv:
-        json.dump({"rule": "PROG-NFR-09", "rustc": RUSTC, "runs": runs, "rows": rows}, open(os.path.join(OUT, "results.json"), "w"), indent=1)
+        json.dump({"rule": "PROG-NFR-09", "rustc": RUSTC, "runs": runs, "rows": rows}, open(os.path.join(OUT, "results.json"), "w", encoding="utf-8", newline=""), indent=1)
     return 0
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "conformance", "tools"))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,3 @@
+import shop.domain { OrderStore }
+
+export func checkout(store: dynamic OrderStore) Int => store.price()

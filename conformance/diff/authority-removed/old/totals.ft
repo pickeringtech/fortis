@@ -1,0 +1,6 @@
+// Before: `summarise` prints through a Console.
+import fortis.host { Console }
+
+export func summarise(console: Console, total: Int) Void {
+  console.print("total")
+}

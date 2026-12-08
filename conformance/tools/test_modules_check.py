@@ -4,7 +4,11 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
+
+sys.path.append(str(Path(__file__).resolve().parent))
+import hostcmd  # noqa: E402  (how this host starts the toolchain and bounds a child; D-1789)
 
 ROOT = Path(__file__).resolve().parents[2]
 FORTIS = ROOT / "bin/fortis"
@@ -13,8 +17,8 @@ PACKAGE = ROOT / "conformance/packages/t3.test.modules"
 
 
 def command(binary, verb, path, *args):
-    result = subprocess.run([str(binary), verb, str(path), "--format", "json", *args],
-                            cwd=ROOT, capture_output=True, text=True, timeout=90)
+    result = subprocess.run([*hostcmd.command(binary), verb, str(path), "--format", "json", *args],
+                            cwd=ROOT, capture_output=True, text=True, timeout=90, encoding="utf-8")
     records = [json.loads(line) for line in result.stdout.splitlines() + result.stderr.splitlines()
                if line.startswith("{")]
     return result, records
@@ -56,12 +60,13 @@ def check(expect):
                 if emit is None:
                     return
                 emitted = Path(emit["crate"])
-                snapshots.append({str(p.relative_to(emitted)): p.read_bytes() for p in emitted.rglob("*") if p.is_file()})
+                # each file named with `/`, as the expected set below names them, on every host (D-2200)
+                snapshots.append({p.relative_to(emitted).as_posix(): p.read_bytes() for p in emitted.rglob("*") if p.is_file()})
             expect("T3 production crate is byte-identical with and without tests/",
                    snapshots[0] == snapshots[1] and set(snapshots[0]) == {"Cargo.toml", "src/main.rs"},
                    {name: len(data) for name, data in snapshots[0].items()})
             (root / "held-tests").rename(package / "tests")
-            (package / "tests/broken.ft").write_text("invalid test source\n")
+            (package / "tests/broken.ft").write_text("invalid test source\n", encoding="utf-8", newline="")
             for binary, verb in ((FORTIS, "run"), (FORTISC, "vm"), (FORTIS, "build")):
                 result, _ = command(binary, verb, package, *(["--emit-only"] if verb == "build" else []))
                 expect(f"T3 {binary.name} {verb} never parses test-only source", result.returncode == 0, result.stdout + result.stderr)
@@ -71,6 +76,8 @@ def check(expect):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     failures = []
     def expect(name, ok, detail=""):
         print(("PASS " if ok else "FAIL ") + name, flush=True)

@@ -15,7 +15,7 @@ def array_sizes(module, library, file, module_name="main", package="", session=N
     linker obtains them before renaming type tokens. Positions also cover expressions
     parsed from interpolation holes, which have different node identities at runtime.
     """
-    if not any(t.text == "Array" or (t.kind == "STR" and "Array" in t.text) for t in tokens(module)):
+    if not any(t.text in ("Array", "FixedList", "FixedMap") or (t.kind == "STR" and any(k in t.text for k in ("Array", "FixedList", "FixedMap"))) for t in tokens(module)):
         return {}
     dc = DeclChecker(library, file, module_name, package, session, entry)
     dc.load(module)
@@ -26,12 +26,12 @@ def array_sizes(module, library, file, module_name="main", package="", session=N
             ty = strip_loan(result)
             if isinstance(ty, FnT):
                 ty = strip_loan(ty.ret)
-            if isinstance(ty, Named) and ty.name == "Array" and not ty.package and len(ty.args) == 2 and node is not None and not isinstance(node, Token):
+            if isinstance(ty, Named) and ty.name in ("Array", "FixedList", "FixedMap") and not ty.package and len(ty.args) >= 2 and node is not None and not isinstance(node, Token):
                 # The constructor's own type reference survives a longer postfix chain.
                 ts = tokens(children(node)[0])
                 if ts:
                     try:
-                        sizes[os.path.abspath(file), ts[0].line, ts[0].col] = literal_type(Token("INT", ty.args[1].show().lstrip("#"), ts[0].line, ts[0].col)).lo
+                        sizes[os.path.abspath(file), ts[0].line, ts[0].col] = literal_type(Token("INT", ty.args[-1].show().lstrip("#"), ts[0].line, ts[0].col)).lo
                     except ValueError:
                         pass
             return result
@@ -87,18 +87,29 @@ def never_bottom(ty):
     return isinstance(ty, Named) and not ty.package and ty.name == "Never" and not ty.args
 
 
-def optional_actions(module, library, file, module_name="main", package="", session=None, entry="main", by_node=False):
+def optional_actions(module, library, file, module_name="main", package="", session=None, entry="main", by_node=False, local_paths=None, page_endpoints=None):
     """Checked injections and narrowed reads, keyed by syntax kind and source span (X-800).
 
     The evaluator has no erased generic type information. Record representation operations
     before linking renames declarations, just as array sizes retain their checked context.
     Only expression boundaries inject; grammar forwarding nodes must not inject twice.
     Effect convergence still runs in full; only the final pass records representation facts.
+    The same pass can retain proved LocalPath literal sites before linking renames their kit type.
     """
     from checker.types import strip_loan as strip
     from tree import name, find, direct_tokens
     dc = DeclChecker(library, file, module_name, package, session, entry)
     dc.load(module)
+    if page_endpoints is not None:
+        # Retain resolved result identities before linking renames type tokens.
+        from checker.http import page_result
+        typer = Typer(dc)
+        for decl in dc.table.decls.values():
+            if decl.module != module_name or decl.package != package:
+                continue
+            for sig in ([decl.sig] if decl.sig is not None else []) + list(decl.methods.values()):
+                if page_result(typer, sig.ret):
+                    page_endpoints.add(optional_site(file, sig.node))
     out = {}
     repr_depth = {}
     inferred = {}
@@ -126,6 +137,11 @@ def optional_actions(module, library, file, module_name="main", package="", sess
             if name(node) in ('expr', 'constExpr'):
                 note(node, 0)
             ty = super().infer(node, env, expected)
+            if local_paths is not None and name(node) == 'literal':
+                from checker.http import is_kit_type
+                if is_kit_type(self, strip(ty), 'fortis.http.server', ('LocalPath',)):
+                    tok = tokens(node)[0]
+                    local_paths.add((os.path.abspath(file), tok.line, tok.col))
             depth = optional_depth(ty)
             kids = children(node)
             inferred[id(node)] = (node, ty)

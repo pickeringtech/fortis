@@ -1,0 +1,7 @@
+// accept
+// a feature's spec stays inside the package (LR 4.1, X-1207)
+import fortis.host { Console }
+
+func main(console: Console) {
+  console.print("refused")
+}

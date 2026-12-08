@@ -1,0 +1,10 @@
+import fortis.host { Console }
+import exec.kc.const.exports.boxes { Box, Shape }
+import exec.kc.const.exports.boxes
+
+func main(console: Console) {
+  let n: Int<0..100> = Box.limit
+  let t: Int<80..80> = Box.twice
+  let z: Int<0..9> = Shape.size
+  console.print("${Box.label} ${n} ${t} ${z} ${Shape.name} ${boxes.Box.limit} ${Box.hiddenTwice()}")
+}

@@ -1,0 +1,83 @@
+[
+  {
+    "name": "config_keys_collide",
+    "input": "import fortis.config { Config }\nimport fortis.host { Environment, FileSystem }\nclass Settings {\n  aB: Int = 1\n  a_b: Int = 2\n}\ntry func main(environment: Environment, files: FileSystem, args: List[String]) {\n  let config: Settings = Config.load(environment, files, args) or fail\n  discard config.aB\n}\n",
+    "expect": [
+      [
+        "E-TYP-040",
+        8,
+        33
+      ]
+    ]
+  },
+  {
+    "name": "config_nested_keys_collide",
+    "input": "import fortis.config { Config }\nimport fortis.host { Environment, FileSystem }\nclass Pool {\n  maxSize: Int = 1\n  max_size: Int = 2\n}\nclass Settings {\n  pool: Pool = Pool(maxSize: 1, max_size: 2)\n}\ntry func main(environment: Environment, files: FileSystem, args: List[String]) {\n  let config: Settings = Config.load(environment, files, args) or fail\n  discard config.pool.maxSize\n}\n",
+    "expect": [
+      [
+        "E-TYP-040",
+        11,
+        33
+      ]
+    ]
+  },
+  {
+    "name": "config_keys_distinct",
+    "input": "import fortis.config { Config }\nimport fortis.host { Environment, FileSystem }\nclass Pool {\n  maxSize: Int = 1\n}\nclass Settings {\n  maxSize: Int = 1\n  pool: Pool = Pool(maxSize: 1)\n}\ntry func main(environment: Environment, files: FileSystem, args: List[String]) {\n  let config: Settings = Config.load(environment, files, args) or fail\n  discard config.pool.maxSize\n}\n",
+    "expect": []
+  },
+  {
+    "name": "record_field_twice",
+    "input": "observation Event {\n  ok: Bool\n}\nfunc main() {\n  record Event(ok: true, ok: false)\n}\n",
+    "expect": [
+      [
+        "E-TYP-130",
+        5,
+        30
+      ]
+    ]
+  },
+  {
+    "name": "record_fields_once",
+    "input": "observation Event {\n  ok: Bool\n  big: Bool\n}\nfunc main() {\n  record Event(big: false, ok: true)\n}\n",
+    "expect": []
+  },
+  {
+    "name": "metric_counters_collide",
+    "input": "import fortis.http.server { operations }\nobservation FooBar {\n  a: Bool\n}\nobservation Foo_Bar {\n  b: Bool\n}\nclass State {\n  n: Int\n}\napplication App {\n  state: State\n  routes: [operations]\n  metrics: [FooBar, Foo_Bar]\n}\nfunc main() {\n}\n",
+    "expect": [
+      [
+        "E-APP-004",
+        14,
+        21
+      ]
+    ]
+  },
+  {
+    "name": "metric_labels_collide",
+    "input": "import fortis.http.server { operations }\nobservation Twin {\n  fooBar: Bool\n  foo_bar: Bool\n}\nclass State {\n  n: Int\n}\napplication App {\n  state: State\n  routes: [operations]\n  metrics: [Twin]\n}\nfunc main() {\n}\n",
+    "expect": [
+      [
+        "E-APP-004",
+        12,
+        13
+      ]
+    ]
+  },
+  {
+    "name": "metric_in_http_family",
+    "input": "import fortis.http.server { operations }\nobservation HttpRequests {\n  ok: Bool\n}\nclass State {\n  n: Int\n}\napplication App {\n  state: State\n  routes: [operations]\n  metrics: [HttpRequests]\n}\nfunc main() {\n}\n",
+    "expect": [
+      [
+        "E-APP-004",
+        11,
+        13
+      ]
+    ]
+  },
+  {
+    "name": "metric_names_distinct",
+    "input": "import fortis.http.server { operations }\nobservation OrderPlaced {\n  large: Bool\n}\nobservation OrderShipped {\n  large: Bool\n  express: Bool\n}\nclass State {\n  n: Int\n}\napplication App {\n  state: State\n  routes: [operations]\n  metrics: [OrderPlaced, OrderShipped]\n}\nfunc main() {\n}\n",
+    "expect": []
+  }
+]

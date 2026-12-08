@@ -1,0 +1,62 @@
+[
+  {
+    "name": "field_order",
+    "input": "import fortis.data { Database }\nclass State {\n a: Database\n n: Int\n b: Database\n}\n",
+    "expect": [
+      "a",
+      "b"
+    ]
+  },
+  {
+    "name": "alias",
+    "input": "import fortis.data as data\nclass State {\n store: data.Database\n}\n",
+    "expect": [
+      "store"
+    ]
+  },
+  {
+    "name": "different_type",
+    "input": "class Database {}\nclass State {\n store: Database\n}\n",
+    "expect": []
+  },
+  {
+    "name": "optional_not_open",
+    "input": "import fortis.data { Database }\nclass State {\n store: Database?\n}\n",
+    "expect": []
+  },
+  {
+    "name": "private_and_injected",
+    "input": "import fortis.data { Database }\nclass State {\n inject store: Database\n}\n",
+    "expect": [
+      "store"
+    ]
+  },
+  {
+    "name": "module_path",
+    "input": "import fortis.data\nclass State { store: data.Database }\n",
+    "expect": [
+      "store"
+    ]
+  },
+  {
+    "name": "nominal_newtype",
+    "input": "import fortis.data { Database }\ntype Store = Database\ntype Second = Store\nclass State { store: Second }\n",
+    "expect": []
+  },
+  {
+    "name": "shadowed_alias",
+    "input": "import fortis.data { Database }\nclass Database {}\ntype Store = Database\nclass State { store: Store }\n",
+    "expect": []
+  },
+  {
+    "name": "imported_newtype",
+    "input": {
+      "source": "import readiness.storage { Store }\nclass State { store: Store }\n",
+      "files": {
+        "project.yaml": "name: readiness\nversion: 1.0.0\nentry: main\n",
+        "src/storage.ft": "import fortis.data { Database }\nexport type Store = Database\n"
+      }
+    },
+    "expect": []
+  }
+]

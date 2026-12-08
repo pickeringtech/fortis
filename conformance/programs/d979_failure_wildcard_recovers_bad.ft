@@ -7,51 +7,51 @@
 import fortis.host { Console }
 
 export error A {
-    code: "rv.a"
+  code: "rv.a"
 }
 
 pure try func riskyA(x: Int) Int {
-    if x > 0 {
-        fail A()
-    }
-    return x
+  if x > 0 {
+    fail A()
+  }
+  return x
 }
 
 enum Held {
-    Lost(f: Failure)
-    Kept(n: Int)
+  Lost(f: Failure)
+  Kept(n: Int)
 }
 
 pure func viaWildcard(x: Int) Int {
-    return match riskyA(x) {
-        success(k) => k
-        failure(_) => 0                                   // reject: E-EFF-001 — `failure(_)` discharges the failure
-    }
+  return match riskyA(x) {
+    success(k) => k
+    failure(_) => 0                                   // reject: E-EFF-001 — `failure(_)` discharges the failure
+  }
 }
 
 pure func viaOtherwise(x: Int) Int {
-    return match riskyA(x) {
-        success(k) => k
-        failure(f) => match move f {
-            otherwise => 0                                // reject: E-EFF-001 — a bare `otherwise` discharges it
-        }
+  return match riskyA(x) {
+    success(k) => k
+    failure(f) => match move f {
+      otherwise => 0                                // reject: E-EFF-001 — a bare `otherwise` discharges it
     }
+  }
 }
 
 pure func hold(x: Int) Held {
-    return match riskyA(x) {
-        success(k) => Held.Kept(n: k)
-        failure(f) => Held.Lost(f: move f)
-    }
+  return match riskyA(x) {
+    success(k) => Held.Kept(n: k)
+    failure(f) => Held.Lost(f: move f)
+  }
 }
 
 pure func viaLeftOut(x: Int) Int {
-    return match hold(x) {
-        Lost => 0                                         // reject: E-EFF-001 — the left-out `f` is matched by `_`
-        Kept(n: n) => n
-    }
+  return match hold(x) {
+    Lost => 0                                         // reject: E-EFF-001 — the left-out `f` is matched by `_`
+    Kept(n: n) => n
+  }
 }
 
 recovers func main(out: Console) {
-    out.print("v ${viaWildcard(1)} ${viaOtherwise(1)} ${viaLeftOut(1)}")
+  out.print("v ${viaWildcard(1)} ${viaOtherwise(1)} ${viaLeftOut(1)}")
 }

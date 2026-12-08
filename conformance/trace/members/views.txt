@@ -1,0 +1,22 @@
+$ fortis view --spec BOX-02 conformance/trace/members/
+conformance/trace/members/specs/box.md:7: BOX-02 Its size
+  feature boxes
+
+## BOX-02 Its size
+
+A box knows its size.
+
+implemented by
+  conformance/trace/members/src/things.ft:6:10: things.Box.size  size: Int
+verified by
+  conformance/trace/members/tests/things.ft:4:6: test "a box knows its size"  (in tests.things)
+
+$ fortis view --why conformance/trace/members/src/things.ft:5
+conformance/trace/members/src/things.ft:6:10: field things.Box.size  size: Int
+  feature boxes  (conformance/trace/members/specs/box.md)
+  implements BOX-02 Its size  (conformance/trace/members/specs/box.md:7)
+
+$ fortis view --why conformance/trace/members/src/things.ft:9
+conformance/trace/members/src/things.ft:9:16: const things.Box.limit  const limit = 10
+  feature boxes  (conformance/trace/members/specs/box.md)
+  implements BOX-03 Its limit  (conformance/trace/members/specs/box.md:11)

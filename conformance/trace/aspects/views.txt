@@ -1,0 +1,26 @@
+$ fortis view --spec BOX-02 conformance/trace/aspects/
+conformance/trace/aspects/specs/box.md:12: BOX-02 Marked counting
+  feature box
+
+## BOX-02 Marked counting
+
+A method under an aspect is linked by the line above the aspect (D-1752).
+
+implemented by
+  conformance/trace/aspects/src/main.ft:11:15: main.Box.count  func count(self) Int
+not verified
+
+$ fortis view --why conformance/trace/aspects/src/main.ft:9
+conformance/trace/aspects/src/main.ft:11:15: method main.Box.count  func count(self) Int
+  feature box  (conformance/trace/aspects/specs/box.md)
+  implements BOX-02 Marked counting  (conformance/trace/aspects/specs/box.md:12)
+
+$ fortis view --why conformance/trace/aspects/src/main.ft:10
+conformance/trace/aspects/src/main.ft:11:15: method main.Box.count  func count(self) Int
+  feature box  (conformance/trace/aspects/specs/box.md)
+  implements BOX-02 Marked counting  (conformance/trace/aspects/specs/box.md:12)
+
+$ fortis view --why conformance/trace/aspects/src/main.ft:14
+conformance/trace/aspects/src/main.ft:15:15: method main.Box.again  func again(self) Int
+  feature box  (conformance/trace/aspects/specs/box.md)
+  implements BOX-03 Between  (conformance/trace/aspects/specs/box.md:16)

@@ -1,0 +1,20 @@
+import fortis.host { Secret, SecretAccess, reveal }
+export func show(secret: Secret[String], cap: SecretAccess) {
+  discard reveal(secret, cap)
+}
+export func parse(secret: Secret[String], cap: SecretAccess) {
+  discard reveal(secret, cap)
+}
+export class Box {
+  export func open(self, secret: Secret[String], cap: SecretAccess) {
+    discard reveal(secret, cap)
+  }
+}
+export func wrapped(secret: Secret[String], cap: SecretAccess) {
+  let inner = fn[alias secret, alias cap]() { discard reveal(secret, cap) }
+  inner()
+}
+export func indirect(secret: Secret[String], cap: SecretAccess) {
+  let extract: fn(Secret[String], SecretAccess) String = reveal
+  discard extract(secret, cap)
+}

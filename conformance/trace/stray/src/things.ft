@@ -1,0 +1,43 @@
+// The shapes a box takes.
+// implements BOX-01
+export enum Shape {
+  // implements BOX-02
+  Round
+  Square
+}
+
+// A box that went missing.
+// implements BOX-03
+export error Lost {
+  code: "box.lost"
+  // implements BOX-03
+  payload { spot: Int }
+}
+
+// implements BOX-04
+
+// The size of a box.
+export pure func size() Int {
+  // verifies BOX-04
+  return 1
+}
+
+export interface Opener {
+  func open(self) Int
+}
+
+// implements BOX-05
+export class Box {
+  export n: Int
+}
+
+// implements BOX-05
+implement Opener for Box {
+  // implements BOX-06
+  func open(self) Int => self.n
+}
+
+// A note, whose text holds a line that reads as a link but is no comment.
+export const note = """
+// implements BOX-01
+"""

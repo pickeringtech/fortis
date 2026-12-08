@@ -1,0 +1,5 @@
+import fortis.host { Console }
+
+func main(console: Console) {
+  console.print("not reached")
+}

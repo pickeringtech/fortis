@@ -13,7 +13,7 @@ ships nothing stale.
 The site publishes user-facing documentation only: the repository README, every page of the human guide
 (`docs/guide`) and the agent mode (`docs/agent`, with the `fortis-code` skill the agent documentation points
 to), the three specifications (`docs/Fortis_Specification.md`, `docs/Fortis_Language_Reference.md`,
-`docs/Fortis_Platform_Specification.md`) and the release notes (`docs/releases/v0.0.1.md`, `docs/releases/v0.0.2.md`, `docs/releases/v0.1.0.md`, `docs/releases/v0.2.0.md`), each rendered
+`docs/Fortis_Platform_Specification.md`) and the release notes (`docs/releases/v0.0.1.md` to `docs/releases/v1.0.0.md`, EXTRA_RENDER), each rendered
 to HTML with its raw Markdown beside it. The maintainers' planning documents (the Delivery Programme, the decision
 register, the delivery plan and the review records) and `AGENTS.md` are never published. A link from a published
 page to an excluded document does not dangle: it is rewritten in the generated HTML and Markdown to the closest
@@ -40,6 +40,7 @@ import html
 import importlib.util
 import json
 import os
+import posixpath
 import re
 import shutil
 import sys
@@ -69,7 +70,11 @@ from docset_check import fences  # noqa: E402
 PUBLISHED_SPECS = ["docs/Fortis_Specification.md", "docs/Fortis_Language_Reference.md",
                    "docs/Fortis_Platform_Specification.md"]
 # documentation pages published beside the documentation set, rendered with the documentation site's renderer
-EXTRA_RENDER = ["docs/releases/v0.0.1.md", "docs/releases/v0.0.2.md", "docs/releases/v0.1.0.md", "docs/releases/v0.2.0.md"]
+# v1.0.0 is the first public release since v0.2.0, and its notes summarise and link v0.3.0 to v0.9.0, so all are published
+EXTRA_RENDER = ["docs/releases/v0.0.1.md", "docs/releases/v0.0.2.md", "docs/releases/v0.1.0.md", "docs/releases/v0.2.0.md",
+                "docs/releases/v0.3.0.md", "docs/releases/v0.3.1.md", "docs/releases/v0.4.0.md", "docs/releases/v0.5.0.md",
+                "docs/releases/v0.6.0.md", "docs/releases/v0.7.0.md", "docs/releases/v0.8.0.md", "docs/releases/v0.9.0.md",
+                "docs/releases/v1.0.0.md"]
 EXTERNAL_OK = ("https://fonts.googleapis.com/",)
 
 # repository paths the site never publishes: the planning and internal documents, and the .html forms the
@@ -82,10 +87,21 @@ EXCLUDED_PREFIXES = ("docs/delivery/", "docs/reviews/")
 # target becomes plain text, keeping the link's words
 LINK_REWRITES = {
     # the delivery status board is published as the current release notes (the landing page's Status agrees)
-    "docs/delivery/status.md": "docs/releases/v0.2.0.md",
+    "docs/delivery/status.md": "docs/releases/v1.0.0.md",
 }
 # the href a link to an excluded document gets when no published page replaces it: WebsitePage.render replaces
 # the whole anchor with its label, so the words stay and no link dangles
+# the stability promise in the words of LR 4.8 (X-1247), which the README and the guide also give; index.md states it
+STABILITY = ("A package that states edition 1 and checks with Fortis 1.0 keeps checking, and keeps computing the same "
+             "results on the interpreter, the VM and native code, with every later 1.x toolchain. There are three "
+             "exceptions. A soundness fix may refuse a program the Language Reference always rejected, with a diagnostic "
+             "and a correction. What the Language Reference leaves unspecified may change: the timing of interleavings "
+             "(LR 12.7), performance and the wording of messages. Anything marked as a preview may change. Incompatible "
+             "changes come only in a new edition, which `fortis migrate` reaches mechanically, and every 1.x and 2.x "
+             "toolchain builds edition 1 packages together with packages of later editions. Diagnostic codes, the record "
+             "schemas and `fortis.project/v1` keep their meaning: fields may be added, never removed or changed. The "
+             "core modules (LR 15) only grow within 1.x. Kits (`fortis.http`, `fortis.data`, `fortis.security` and the "
+             "rest) follow semantic versioning within published compatibility sets (Platform Specification 1.3).")
 PLAIN_HREF = "\x02plain\x02"
 REWRITES = []       # the build log of link rewrites: (where, page, link, action)
 
@@ -178,7 +194,8 @@ class WebsiteLinker(docsite.Linker):
         path, _, anchor = target.partition("#")
         if not path:
             return f"#{anchor}"
-        full = os.path.normpath(os.path.join(os.path.dirname(page), path))
+        # a page and its link are `/` paths, kept so on every host: excluded_path and LINK_REWRITES read them (D-2200)
+        full = posixpath.normpath(posixpath.join(posixpath.dirname(page), path))
         if not excluded_path(full):
             return super().href(page, target)
         repl = LINK_REWRITES.get(full)
@@ -284,7 +301,7 @@ def rewrite_markdown_links(page, text):
     """The Markdown of a published page as published beside its HTML: every link to an excluded document is
     rewritten exactly as in the HTML (to the closest published page's Markdown, or to plain text keeping the
     words); the source in the repository is never edited."""
-    base = os.path.dirname(page)
+    base = posixpath.dirname(page)
 
     def link(m):
         label, target = m.group(1), m.group(2)
@@ -293,7 +310,7 @@ def rewrite_markdown_links(page, text):
         path, _, anchor = target.partition("#")
         if not path:
             return m.group(0)
-        full = os.path.normpath(os.path.join(base, path))
+        full = posixpath.normpath(posixpath.join(base, path))
         if not excluded_path(full):
             return m.group(0)
         repl = LINK_REWRITES.get(full)
@@ -336,7 +353,7 @@ def rewrite_log():
     os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
     json.dump([{"where": w, "page": p, "link": l, "action": a, "count": n}
                for (w, p, l, a), n in sorted(counts.items())],
-              open(os.path.join(ROOT, "build", "website-rewrites.json"), "w", encoding="utf-8"), indent=1)
+              open(os.path.join(ROOT, "build", "website-rewrites.json"), "w", encoding="utf-8", newline=""), indent=1)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -383,7 +400,7 @@ def landing_html(examples):
         fail("the landing page's #src script was not found")
 
     ld = {"@context": "https://schema.org", "@type": "ComputerLanguage", "name": "Fortis", "url": SITE + "/",
-          "description": DESCRIPTION, "version": "0.2.0", "license": "https://spdx.org/licenses/MIT.html",
+          "description": DESCRIPTION, "version": "1.0.0", "license": "https://spdx.org/licenses/MIT.html",
           "publisher": {"@type": "Organization", "name": "Pickering Technologies Ltd"},
           "codeRepository": "https://github.com/pickeringtech/fortis"}
     head = f"""<!doctype html>
@@ -443,6 +460,12 @@ DESCRIPTIONS = {
                                "reviewed, and what happens next.",
     "docs/releases/v0.1.0.md": "The v0.1.0 release: domain modelling, conversions, collections and text.",
     "docs/releases/v0.2.0.md": "The v0.2.0 release: checked effects and capabilities, property, snapshot and mutation tests.",
+    "docs/releases/v0.3.0.md": "The v0.3.0 release: a JSON web service with configuration, secrets, authentication, "
+                               "logs and metrics, served on all three backends.",
+    "docs/releases/v0.3.1.md": "The v0.3.1 release: SQLite models, typed queries, linear transactions and database "
+                               "readiness.",
+    "docs/releases/v1.0.0.md": "The v1.0.0 release: edition 1 and the stability promise, fortis migrate, blocking "
+                               "work on OS threads natively, and v0.3 to v0.9 summarised.",
     "docs/releases/v0.0.2.md": "The v0.0.2 release notes: the reading release's seventeen changes, the decisions "
                                "for review, the defects fixed and how to migrate with fortis fmt.",
 }
@@ -530,7 +553,7 @@ def llms_txt(examples):
     para = re.sub(r"\s*\n\s*", " ", para)
     para = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", para)
     out = ["# Fortis", "", "> " + para.strip(), ""]
-    out += ["Latest: Trust effects and test properly (v0.2.0). Developed by Pickering Technologies Ltd. MIT licence.",
+    out += ["Latest: Rely on it (v1.0.0). Developed by Pickering Technologies Ltd. MIT licence.",
             "Markdown of every page is published beside its HTML; the full agent-mode documentation is "
             "concatenated in /llms-full.txt.", ""]
     out.append("## Agent documentation")
@@ -541,7 +564,12 @@ def llms_txt(examples):
     out += [entry(docsite.title_of(p), page_url(p, markdown=True), first_sentence(p))
             for p in ["README.md"] + human]
     out += ["", "## Release"]
-    out += [entry("Latest: Trust effects and test properly (v0.2.0)", page_url("docs/releases/v0.2.0.md", markdown=True),
+    out += [entry("Latest: Rely on it (v1.0.0)", page_url("docs/releases/v1.0.0.md", markdown=True),
+                  first_sentence("docs/releases/v1.0.0.md"))]
+    out += [entry(f"{v} release notes", page_url(f"docs/releases/{v}.md", markdown=True),
+                  first_sentence(f"docs/releases/{v}.md"))
+            for v in ("v0.9.0", "v0.8.0", "v0.7.0", "v0.6.0", "v0.5.0", "v0.4.0", "v0.3.1", "v0.3.0")]
+    out += [entry("v0.2.0 release notes", page_url("docs/releases/v0.2.0.md", markdown=True),
                   first_sentence("docs/releases/v0.2.0.md")),
             entry("v0.0.2 release notes", page_url("docs/releases/v0.0.2.md", markdown=True),
                   first_sentence("docs/releases/v0.0.2.md")),
@@ -617,7 +645,9 @@ def index_md(examples):
            "Fortis is a statically checked, compiled language for software written mostly by AI agents. "
            "**People can read, review and trust it because every decision is written in the source.** Ownership, "
            "changes, failures and effects are explicit.", "",
-           "Latest: Trust effects and test properly (v0.2.0). Language 1.0 is still being built and is not released.", "",
+           "Latest: Rely on it (v1.0.0).", "",
+           "## Stability", "",
+           STABILITY, "",
            "## Examples", ""]
     for entry, program in examples:
         out += [f"### {entry['title']} (`{entry['file']}`)", "",
@@ -641,14 +671,17 @@ def index_md(examples):
             "- **v0.0.2**: code that says only what matters. Fewer markers, capabilities as parameters and "
             "built-in logging.",
             "- **v0.1.0**: model a domain. Refinements, newtypes, conversions, interfaces, generics, contracts, text and collections.",
-            "- **v0.2.0 (latest)**: trust effects and test properly. Checked effects and capabilities, and property tests.",
-            "- **v0.3**: build a web service. An HTTP server with health, readiness and metrics built in, SQLite "
-            "and typed queries.",
-            "- **v0.4**: build web apps. HTML, forms, sessions, authentication, Postgres and migrations.",
-            "- **v0.5**: run it in production. Telemetry, connection pools, timeouts, rate limits and containers.",
-            "- **v0.6**: organise and extend code. Packages with dependencies, checked architecture and extensions.",
-            "- **v0.7–0.9**: async in your own code, a complete standard library, and tooling for large code bases.",
-            "- **v1.0**: stability. Editions, migration and a stability promise. Performance judged against Rust.",
+            "- **v0.2.0**: trust effects and test properly. Checked effects and capabilities, and property tests.",
+            "- **v0.3.0**: build a web service. An HTTP server with health, readiness and metrics built in, "
+            "typed configuration and secrets, authentication and authorisation.",
+            "- **v0.3.1**: keep a web service's data. SQLite and typed queries.",
+            "- **v0.4.0**: build web apps. Checked HTML, typed forms, cookie sessions with CSRF protection, and migrations.",
+            "- **v0.5.0**: run it in production. OpenTelemetry traces, timeouts, rate limits and readiness.",
+            "- **v0.6.0**: organise code. Packages with dependencies and lockfiles, and checked architecture.",
+            "- **v0.7.0 to v0.9.0**: async in your own code, a complete standard library, and the review, editor and "
+            "agent tools for large code bases.",
+            "- **v1.0.0 (latest)**: rely on it. Edition 1 and the stability promise, `fortis migrate`, and blocking "
+            "work on OS threads in native code.",
             "", "## Licence", "",
             "Developed by Pickering Technologies Ltd. Released under the MIT License.", ""]
     return "\n".join(out)
@@ -676,7 +709,7 @@ def write(out, examples):
 
     render_docs(out)
 
-    open(os.path.join(out, "index.html"), "w", encoding="utf-8").write(landing_html(examples))
+    open(os.path.join(out, "index.html"), "w", encoding="utf-8", newline="").write(landing_html(examples))
 
     shutil.copytree(ASSETS, os.path.join(out, "assets"))
     make_og(os.path.join(out, "assets", "og.png"))
@@ -686,26 +719,26 @@ def write(out, examples):
         dest = os.path.join(out, "docs", page)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         text = open(os.path.join(ROOT, page), encoding="utf-8").read()
-        open(dest, "w", encoding="utf-8").write(rewrite_markdown_links(page, text))
+        open(dest, "w", encoding="utf-8", newline="").write(rewrite_markdown_links(page, text))
 
     os.makedirs(os.path.join(out, "examples"))
     for entry, program in examples:
-        open(os.path.join(out, "examples", f"{entry['id']}.md"), "w", encoding="utf-8").write(example_md(entry, program))
+        open(os.path.join(out, "examples", f"{entry['id']}.md"), "w", encoding="utf-8", newline="").write(example_md(entry, program))
     pub = [{"id": e["id"], "title": e["title"], "file": e["file"], "source": e["source"], "program": p,
             "output": e["output"], "notes": e["notes"], "sha256": e["sha256"]} for e, p in examples]
-    open(os.path.join(out, "examples.json"), "w", encoding="utf-8").write(json.dumps(pub, indent=1) + "\n")
+    open(os.path.join(out, "examples.json"), "w", encoding="utf-8", newline="").write(json.dumps(pub, indent=1) + "\n")
 
-    open(os.path.join(out, "llms.txt"), "w", encoding="utf-8").write(llms_txt(examples))
-    open(os.path.join(out, "llms-full.txt"), "w", encoding="utf-8").write(llms_full_txt())
-    open(os.path.join(out, "index.md"), "w", encoding="utf-8").write(index_md(examples))
+    open(os.path.join(out, "llms.txt"), "w", encoding="utf-8", newline="").write(llms_txt(examples))
+    open(os.path.join(out, "llms-full.txt"), "w", encoding="utf-8", newline="").write(llms_full_txt())
+    open(os.path.join(out, "index.md"), "w", encoding="utf-8", newline="").write(index_md(examples))
 
     manifest = {"name": "Fortis", "short_name": "Fortis", "description": DESCRIPTION, "start_url": "/", "scope": "/",
                 "display": "standalone", "background_color": "#142941", "theme_color": "#142941",
                 "icons": [{"src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png"},
                           {"src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png"}]}
-    open(os.path.join(out, "manifest.webmanifest"), "w", encoding="utf-8").write(json.dumps(manifest, indent=1) + "\n")
+    open(os.path.join(out, "manifest.webmanifest"), "w", encoding="utf-8", newline="").write(json.dumps(manifest, indent=1) + "\n")
 
-    open(os.path.join(out, "robots.txt"), "w", encoding="utf-8").write(
+    open(os.path.join(out, "robots.txt"), "w", encoding="utf-8", newline="").write(
         "# Reading agents: a map of this site in Markdown is at /llms.txt, the full documentation at /llms-full.txt.\n"
         "User-agent: *\nAllow: /\n\n"
         f"Sitemap: {SITE}/sitemap.xml\n")
@@ -717,7 +750,7 @@ def write(out, examples):
                 rel = os.path.relpath(os.path.join(root, f), out).replace(os.sep, "/")
                 if rel != "index.html":
                     urls.append(f"{SITE}/{rel}")
-    open(os.path.join(out, "sitemap.xml"), "w", encoding="utf-8").write(
+    open(os.path.join(out, "sitemap.xml"), "w", encoding="utf-8", newline="").write(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "".join(f"<url><loc>{html.escape(u)}</loc></url>\n" for u in urls)
@@ -752,10 +785,10 @@ def check(out):
         full = os.path.normpath(os.path.join(base, target.lstrip("/"))) if target.startswith("/") else \
             os.path.normpath(os.path.join(base, target))
         if not os.path.exists(full):
-            problems.append(f"{os.path.relpath(base, out) if base != out else 'index.html'}: {href}: missing target")
+            problems.append(f"{os.path.relpath(base, out).replace(os.sep, '/') if base != out else 'index.html'}: {href}: missing target")
             return None
         if anchor and full.endswith(".html") and anchor not in anchors_of(full):
-            problems.append(f"{href}: missing anchor in {os.path.relpath(full, out)}")
+            problems.append(f"{href}: missing anchor in {os.path.relpath(full, out).replace(os.sep, '/')}")
         return full
 
     landing = open(os.path.join(out, "index.html"), encoding="utf-8").read()
@@ -866,4 +899,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

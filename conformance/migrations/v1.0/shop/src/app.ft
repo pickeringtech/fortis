@@ -1,0 +1,9 @@
+// A v0.x entry, kept in its old form: `export` on main, and the capabilities from Host.capabilities() (4.6).
+import fortis.host { Host }
+import shop.prices { half }
+
+export try func main() Void {
+  let caps = Host.capabilities()
+  let h = half(10) or fail
+  caps.console.print("half ${h}")
+}

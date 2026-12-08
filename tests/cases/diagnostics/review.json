@@ -1,0 +1,408 @@
+[
+  {
+    "name": "guarantee",
+    "input": {
+      "kind": "guarantee",
+      "group": "authority",
+      "change": "added",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2,
+        "column": 17
+      },
+      "before": [],
+      "after": [
+        "Console"
+      ],
+      "exported": true,
+      "compatibility": "breaking"
+    },
+    "expect": true
+  },
+  {
+    "name": "diff_summary",
+    "input": {
+      "kind": "diff-summary",
+      "old": "old",
+      "new": "new",
+      "changed": 4,
+      "breaking": 1,
+      "groups": {
+        "authority": 1,
+        "effects": 1,
+        "failures": 1,
+        "claims": 1
+      }
+    },
+    "expect": true
+  },
+  {
+    "name": "guarantee_explained",
+    "input": {
+      "kind": "guarantee",
+      "group": "authority",
+      "change": "added",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2,
+        "column": 17
+      },
+      "before": [],
+      "after": [
+        "Console"
+      ],
+      "exported": true,
+      "compatibility": "breaking",
+      "explain": [
+        {
+          "file": "new/prices.ft",
+          "line": 8,
+          "column": 27,
+          "reason": "the parameter `console: Console`"
+        }
+      ]
+    },
+    "expect": true
+  },
+  {
+    "name": "added_declaration_has_no_old",
+    "input": {
+      "kind": "guarantee",
+      "group": "api",
+      "change": "added",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "before": [],
+      "after": [
+        "export func linePrice(pence: Int) Int"
+      ],
+      "exported": true,
+      "compatibility": "breaking"
+    },
+    "expect": true
+  },
+  {
+    "name": "removed_claim",
+    "input": {
+      "kind": "guarantee",
+      "group": "claims",
+      "change": "removed",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2,
+        "column": 17
+      },
+      "before": [
+        "pure"
+      ],
+      "after": [],
+      "exported": true,
+      "compatibility": "breaking"
+    },
+    "expect": true
+  },
+  {
+    "name": "summary_without_changes",
+    "input": {
+      "kind": "diff-summary",
+      "old": "old",
+      "new": "new",
+      "changed": 0,
+      "breaking": 0,
+      "groups": {}
+    },
+    "expect": true
+  },
+  {
+    "name": "unknown_group",
+    "input": {
+      "kind": "guarantee",
+      "group": "performance",
+      "change": "added",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2,
+        "column": 17
+      },
+      "before": [],
+      "after": [
+        "Console"
+      ],
+      "exported": true,
+      "compatibility": "breaking"
+    },
+    "expect": false
+  },
+  {
+    "name": "unknown_change",
+    "input": {
+      "kind": "guarantee",
+      "group": "authority",
+      "change": "moved",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2,
+        "column": 17
+      },
+      "before": [],
+      "after": [
+        "Console"
+      ],
+      "exported": true,
+      "compatibility": "breaking"
+    },
+    "expect": false
+  },
+  {
+    "name": "unknown_compatibility",
+    "input": {
+      "kind": "guarantee",
+      "group": "authority",
+      "change": "added",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2,
+        "column": 17
+      },
+      "before": [],
+      "after": [
+        "Console"
+      ],
+      "exported": true,
+      "compatibility": "maybe"
+    },
+    "expect": false
+  },
+  {
+    "name": "zero_line",
+    "input": {
+      "kind": "guarantee",
+      "group": "authority",
+      "change": "added",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 0,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2,
+        "column": 17
+      },
+      "before": [],
+      "after": [
+        "Console"
+      ],
+      "exported": true,
+      "compatibility": "breaking"
+    },
+    "expect": false
+  },
+  {
+    "name": "old_without_column",
+    "input": {
+      "kind": "guarantee",
+      "group": "authority",
+      "change": "added",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2
+      },
+      "before": [],
+      "after": [
+        "Console"
+      ],
+      "exported": true,
+      "compatibility": "breaking"
+    },
+    "expect": false
+  },
+  {
+    "name": "facts_not_text",
+    "input": {
+      "kind": "guarantee",
+      "group": "authority",
+      "change": "added",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2,
+        "column": 17
+      },
+      "before": [],
+      "after": [
+        1
+      ],
+      "exported": true,
+      "compatibility": "breaking"
+    },
+    "expect": false
+  },
+  {
+    "name": "missing_after",
+    "input": {
+      "kind": "guarantee",
+      "group": "authority",
+      "change": "added",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2,
+        "column": 17
+      },
+      "before": [],
+      "exported": true,
+      "compatibility": "breaking"
+    },
+    "expect": false
+  },
+  {
+    "name": "exported_not_boolean",
+    "input": {
+      "kind": "guarantee",
+      "group": "authority",
+      "change": "added",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2,
+        "column": 17
+      },
+      "before": [],
+      "after": [
+        "Console"
+      ],
+      "exported": "yes",
+      "compatibility": "breaking"
+    },
+    "expect": false
+  },
+  {
+    "name": "explain_without_reason",
+    "input": {
+      "kind": "guarantee",
+      "group": "authority",
+      "change": "added",
+      "declaration": "prices.linePrice",
+      "file": "new/prices.ft",
+      "line": 8,
+      "column": 12,
+      "old": {
+        "file": "old/prices.ft",
+        "line": 2,
+        "column": 17
+      },
+      "before": [],
+      "after": [
+        "Console"
+      ],
+      "exported": true,
+      "compatibility": "breaking",
+      "explain": [
+        {
+          "file": "new/prices.ft",
+          "line": 8,
+          "column": 27
+        }
+      ]
+    },
+    "expect": false
+  },
+  {
+    "name": "summary_negative_count",
+    "input": {
+      "kind": "diff-summary",
+      "old": "old",
+      "new": "new",
+      "changed": 4,
+      "breaking": -1,
+      "groups": {
+        "authority": 1,
+        "effects": 1,
+        "failures": 1,
+        "claims": 1
+      }
+    },
+    "expect": false
+  },
+  {
+    "name": "summary_group_not_a_count",
+    "input": {
+      "kind": "diff-summary",
+      "old": "old",
+      "new": "new",
+      "changed": 4,
+      "breaking": 1,
+      "groups": {
+        "authority": "1"
+      }
+    },
+    "expect": false
+  },
+  {
+    "name": "summary_without_groups",
+    "input": {
+      "kind": "diff-summary",
+      "old": "old",
+      "new": "new",
+      "changed": 4,
+      "breaking": 1
+    },
+    "expect": false
+  },
+  {
+    "name": "unknown_kind",
+    "input": {
+      "kind": "diff",
+      "old": "old",
+      "new": "new",
+      "changed": 4,
+      "breaking": 1,
+      "groups": {
+        "authority": 1,
+        "effects": 1,
+        "failures": 1,
+        "claims": 1
+      }
+    },
+    "expect": false
+  }
+]

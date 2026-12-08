@@ -1,0 +1,9 @@
+// reject: E-TYP-150
+class Token { n: Int }
+aspect mark() { needs tok: Token
+  after(result: Int) { discard tok.n }
+}
+class State {
+  @mark
+  try func visit(self, t: owned Token) Int { return 7 }
+}

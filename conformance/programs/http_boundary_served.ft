@@ -1,0 +1,60 @@
+// accept
+// covers: PLAT-04-01, PLAT-08-04
+// v0.3 R5 and the release check's item 7 (X-945): the reference service of the HTTP boundary corpus. A path
+// parameter of a refined integer, a whole-body class with refined fields, query-bound parameters, a failure mapped to
+// 404, and shared state behind a `Mutex`. tests/cases/http/boundary.json sends it malformed requests over loopback
+// on every backend (compiler/crates/fortisc/tests/http_backends.rs, tests/python/http_kit/test_boundary_corpus.py):
+// each gets its 4xx problem and its access record, and the service goes on serving.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, operations, post }
+
+export error NoSuchItem {
+  code: "items.no_such_item"
+  payload { id: Int }
+}
+
+export class Item derive Codec {
+  export name: String<scalars: 1..40>
+  export quantity: Int<1..100>
+}
+
+export class Shelf {
+  count: Mutex[Int]
+
+  @get("/items/{id}", failures: { NoSuchItem: 404 })
+  export PublicApi try func item(self, id: Int<1..>) Int {
+    let guard = self.count.lockBlocking() or fail
+    if id > guard.get() {
+      fail NoSuchItem(id: id)
+    }
+    return id
+  }
+
+  @post("/items", status: 201)
+  export PublicApi try func add(self, item: Item) Int {
+    let guard = self.count.lockBlocking() or fail
+    let next = guard.get() + 1 or fail
+    guard.set(next)
+    return item.quantity
+  }
+
+  @get("/search")
+  export PublicApi func search(self, name: String<scalars: 1..20>, limit: Int<1..10>?) String {
+    let n = limit ?? 1
+    return "${n} of ${name}"
+  }
+
+  export func loaded(self) Bool => true
+}
+
+application Boundary {
+  state: Shelf
+  routes: [Shelf.item, Shelf.add, Shelf.search, operations]
+  readiness: [Shelf.loaded]
+}
+
+func fresh() Shelf => Shelf(count: Mutex.create(3))
+
+try func main(network: Network) {
+  Boundary.run(network, state: fresh()) or fail
+}

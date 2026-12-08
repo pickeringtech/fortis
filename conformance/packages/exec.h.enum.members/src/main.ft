@@ -1,0 +1,14 @@
+// execute: 1|4|7|1
+// requires: runtime
+// covers: LANG-04-09
+import fortis.host { Console }
+import exec.h.enum.members.shape { Shape }
+
+func main(console: Console) {
+  let dot: Shape = Dot
+  let line = Shape.line(4)
+  console.print("${dot.label()}")
+  console.print("${line.label()}")
+  console.print("${line.shown()}")
+  console.print("${Shape.unit}")
+}

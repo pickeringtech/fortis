@@ -1,0 +1,8 @@
+name: shop
+version: 1.0.0
+entry: main
+dependencies:
+  architecture.transitive_kit.first: "1.0.0"
+architecture:
+  style: hexagonal
+  domain: [shop.domain, architecture.transitive_kit.first.api]

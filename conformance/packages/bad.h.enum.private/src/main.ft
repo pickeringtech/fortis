@@ -1,0 +1,9 @@
+// A member of an exported enum without `export` stays private to its module (4.4): the D-2028 fix reads the
+// member's own `export`, and does not export every member.
+import fortis.host { Console }
+import bad.h.enum.private.shape { Shape }
+
+func main(console: Console) {
+  let dot: Shape = Dot
+  console.print("${dot.hidden()}")
+}

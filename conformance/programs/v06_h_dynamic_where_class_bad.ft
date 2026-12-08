@@ -1,0 +1,5 @@
+// reject: E-TYP-172
+// covers: LANG-09-07
+class Bad {}
+interface Hold[T] {}
+func use[T](value: T) where T implements Hold[dynamic Bad] {}

@@ -1,0 +1,4 @@
+// accept
+// a manifest that repeats a key inside its dependencies section is refused at the repeated line, before compatibility and resolution, on both checkers (LR 4.1; X-1229, D-1765)
+func main() {
+}

@@ -1,0 +1,37 @@
+// execute: 3|8
+// requires: runtime
+// reports: observation-frame:function=pick,outcome=success,value=1|observation-frame:function=choose,outcome=success,value=8
+// covers: LANG-13-02
+// D-1447, D-1823: a `return` is judged after its expression, so a field captured in every branch of a returned
+// `match` or `if` is captured at the return; each branch starts from the frame before it.
+import fortis.host { Console }
+observation Seen {
+  value: Int      required: all
+}
+@observe(Seen)
+func pick(v: Bool) Int {
+  return match v {
+    true => {
+      capture value = 1
+      give 3
+    }
+    false => {
+      capture value = 2
+      give 4
+    }
+  }
+}
+@observe(Seen)
+func choose(v: Bool) Int {
+  return if v {
+    capture value = 7
+    give 7
+  } else {
+    capture value = 8
+    give 8
+  }
+}
+func main(console: Console) {
+  console.print("${pick(true)}")
+  console.print("${choose(false)}")
+}

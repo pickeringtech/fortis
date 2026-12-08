@@ -1,0 +1,3 @@
+// accept
+import architecture.transitive_safe.first.api { price }
+export func ask() Int => price()

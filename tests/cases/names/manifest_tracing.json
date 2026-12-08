@@ -1,0 +1,381 @@
+[
+  {
+    "name": "no_tracing_keys",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": [],
+      "features": []
+    }
+  },
+  {
+    "name": "specs_list_and_features",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspecs: [specs, docs/specs]\nfeatures:\n  checkout: { spec: specs/checkout.md, modules: [checkout, domain.orders] }\n  returns: {spec: specs/returns.md, modules: [returns]}\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": [
+        "specs",
+        "docs/specs"
+      ],
+      "features": [
+        {
+          "name": "checkout",
+          "spec": "specs/checkout.md",
+          "modules": [
+            "checkout",
+            "domain.orders"
+          ]
+        },
+        {
+          "name": "returns",
+          "spec": "specs/returns.md",
+          "modules": [
+            "returns"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "specs_one_directory",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspecs: specs\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": [
+        "specs"
+      ],
+      "features": []
+    }
+  },
+  {
+    "name": "specs_empty_list",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspecs: []\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": [],
+      "features": []
+    }
+  },
+  {
+    "name": "empty_features_section",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": [],
+      "features": []
+    }
+  },
+  {
+    "name": "quoted_values_and_keys",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { \"spec\": \"specs/checkout.md\", 'modules': ['checkout', \"tests.checkout\"] }\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": [],
+      "features": [
+        {
+          "name": "checkout",
+          "spec": "specs/checkout.md",
+          "modules": [
+            "checkout",
+            "tests.checkout"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "keys_in_any_order_with_comment",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  order-history_2: { modules: [_history], spec: specs/history.md }  # the history\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": [],
+      "features": [
+        {
+          "name": "order-history_2",
+          "spec": "specs/history.md",
+          "modules": [
+            "_history"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "specs_as_section",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspecs:\n  a: b\n"
+    },
+    "expect": {
+      "error": "`specs` must be a directory or a list of directories",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "specs_absolute",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspecs: [/srv/specs]\n"
+    },
+    "expect": {
+      "error": "`specs` entry `/srv/specs` must be a relative path inside the package",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "specs_outside_the_package",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspecs: [specs, ../shared]\n"
+    },
+    "expect": {
+      "error": "`specs` entry `../shared` must be a relative path inside the package",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "specs_empty_name",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspecs: \"\"\n"
+    },
+    "expect": {
+      "error": "`specs` entry `` must be a relative path inside the package",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "features_inline",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures: { checkout: { spec: specs/c.md, modules: [c] } }\n"
+    },
+    "expect": {
+      "error": "`features` must be a section with one line per feature",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "features_list",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures: [checkout]\n"
+    },
+    "expect": {
+      "error": "`features` must be a section with one line per feature",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_name_upper_case",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  Checkout: { spec: specs/c.md, modules: [c] }\n"
+    },
+    "expect": {
+      "error": "feature name `Checkout` must start with a lower-case letter",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_name_dotted",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  shop.checkout: { spec: specs/c.md, modules: [c] }\n"
+    },
+    "expect": {
+      "error": "feature name `shop.checkout` must start with a lower-case letter",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "duplicate_feature",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: specs/a.md, modules: [a] }\n  checkout: { spec: specs/b.md, modules: [b] }\n"
+    },
+    "expect": {
+      "error": "duplicate features key `checkout`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_not_a_flow_map",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: specs/checkout.md\n"
+    },
+    "expect": {
+      "error": "malformed feature `checkout`: write `checkout: { spec: FILE.md, modules: [MODULE, ...] }`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_unbalanced",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: specs/c.md, modules: [c }\n"
+    },
+    "expect": {
+      "error": "malformed feature `checkout`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_two_level_block",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout:\n    spec: specs/c.md\n"
+    },
+    "expect": {
+      "error": "malformed feature `checkout`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_unknown_key",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: specs/c.md, modules: [c], owner: shop }\n"
+    },
+    "expect": {
+      "error": "feature `checkout`: `owner` is not a key of a feature, which has `spec` and `modules`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_duplicate_key",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: specs/c.md, spec: specs/d.md, modules: [c] }\n"
+    },
+    "expect": {
+      "error": "feature `checkout`: duplicate key `spec`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_lacks_spec",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { modules: [c] }\n"
+    },
+    "expect": {
+      "error": "feature `checkout` lacks `spec`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_lacks_modules",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: specs/c.md }\n"
+    },
+    "expect": {
+      "error": "feature `checkout` lacks `modules`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_spec_not_markdown",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: specs/c.txt, modules: [c] }\n"
+    },
+    "expect": {
+      "error": "feature `checkout`: spec `specs/c.txt` must be a Markdown file (`.md`) inside the package",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_spec_outside",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: ../c.md, modules: [c] }\n"
+    },
+    "expect": {
+      "error": "feature `checkout`: spec `../c.md` must be a Markdown file (`.md`) inside the package",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_modules_not_a_list",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: specs/c.md, modules: c }\n"
+    },
+    "expect": {
+      "error": "malformed feature `checkout`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_no_modules",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: specs/c.md, modules: [] }\n"
+    },
+    "expect": {
+      "error": "feature `checkout` names no modules",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_bad_module_path",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: specs/c.md, modules: [shop/checkout] }\n"
+    },
+    "expect": {
+      "error": "feature `checkout`: `shop/checkout` is not a module path",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_empty_segment",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: specs/c.md, modules: [domain..orders] }\n"
+    },
+    "expect": {
+      "error": "feature `checkout`: `domain..orders` is not a module path",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "feature_module_twice",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: { spec: specs/c.md, modules: [c, d, c] }\n"
+    },
+    "expect": {
+      "error": "feature `checkout` names module `c` twice",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "first_error_wins_specs_before_features",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  Checkout: { spec: specs/c.md, modules: [c] }\nspecs: [/abs]\n"
+    },
+    "expect": {
+      "error": "`specs` entry `/abs` must be a relative path inside the package",
+      "specs": null,
+      "features": null
+    }
+  }
+]

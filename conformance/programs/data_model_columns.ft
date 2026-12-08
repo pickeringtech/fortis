@@ -1,0 +1,14 @@
+// accept
+// covers: PLAT-05-01, PLAT-05-03
+import fortis.data { Db }
+export enum State derive Equatable, Codec {
+  Draft
+  Live
+}
+
+export model Item {
+  table: "items"
+  key id: Int
+  state: State
+  oldState: State?
+}

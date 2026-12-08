@@ -16,6 +16,9 @@ LIBRARY = names.Library(SYNTAX)
 
 def check(test, data, expect):
     module = SYNTAX.parse(lex(data['source']), 'module')
+    from checker.check import check_tree
+    records = check_tree(LIBRARY, module, 'rc1.ft')
+    test.assertEqual(records, [])
     entry = SimpleNamespace(tree=module, key=None,
                             array_sizes=array_sizes(module, LIBRARY, 'rc1.ft'))
     with patch('interpreter.eval.fparser.load_grammar', return_value=SYNTAX):

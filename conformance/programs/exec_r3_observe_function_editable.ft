@@ -1,0 +1,24 @@
+// accept
+// requires: runtime
+// execute: 3
+// reports-last: observation-frame:function=visit,outcome=success,fields={'value': '42'}
+// covers: LANG-11-09, LANG-13-02
+// D-1393: the native woven call lends its frame after editable arguments.
+import fortis.host { Console }
+observation Seen { value: Int required: none }
+aspect hooks() {
+  before {}
+  after(result: Int) {}
+}
+class State { value: Int }
+@observe(Seen)
+@hooks
+func visit(state: editable State, amount: Int) Int {
+  capture value = 42
+  state.value = Int.saturatingAdd(state.value, amount)
+  return state.value
+}
+func main(console: Console) {
+  let mut state = State(value: 2)
+  console.print("${visit(editable state, 1)}")
+}

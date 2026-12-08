@@ -23,7 +23,7 @@ fortis_testkit::case_tests!("testing/capabilities.json", check;
     random,
     filesystem,
     environment,
-    refuse_network,
+    network,
     refuse_process,
     refuse_rawsql,
     refuse_secretaccess,

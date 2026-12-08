@@ -1,0 +1,22 @@
+// execute: 3|tea|true
+// requires: runtime
+// covers: PLAT-05-01, PLAT-05-03, LANG-06-10
+// D-1207: imported scalar identity precedes refinement validation.
+import fortis.prelude as p
+import fortis.host { Console }
+
+model Item {
+  table: "items"
+  key id: Int
+  amount: p.Int<0..10>
+  label: p.String<scalars: 1..8>
+  small: p.UInt8<0..10>?
+}
+
+try func main(console: Console) {
+  let item = Item(id: 1, amount: 3, label: "tea", small: null)
+  let decoded = Item.fromText(item.toText()) or fail
+  console.print("${decoded.amount}")
+  console.print(decoded.label)
+  console.print("${item == decoded}")
+}

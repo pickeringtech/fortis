@@ -169,11 +169,16 @@ pub struct FnGen<'p> {
     /// set while lowering the closure handed to `launchBlocking`: it becomes an `async move` block (its body may
     /// reach `checkpoint()`, a cancellation point)
     pub closure_as_future: bool,
+    /// set with `closure_as_future` for work on the blocking pool's threads: the block is made by a `move ||`
+    /// closure that owns the captures, so the future is made on the pool thread and never crosses threads (D-1526)
+    pub closure_as_constructor: bool,
     /// a closure whose result is a function type: Rust closures cannot return `impl Fn…`, so its result type is
     /// `Box<dyn Fn…>` and every value it returns is boxed (D-34: a lambda that returns a lambda)
     pub box_result: bool,
     /// Numbered alternatives of a callable result, represented inline (X-791).
     callable_choice: Option<usize>,
+    /// A future returned by several `return`s: the next one's position and how many there are (D-1617).
+    future_choice: Option<(usize, usize)>,
     /// the next block is a loop's body: each pass spends a step of a test case's budget (X-870)
     step_block: bool,
     pub test: bool,
@@ -251,6 +256,25 @@ pub struct FnGen<'p> {
     /// The `moved` set is flow-insensitive and would suppress that drop on every path. `Option` rather than
     /// `ManuallyDrop`: `take` on `ManuallyDrop` is unsafe, and the generated crate forbids unsafe code.
     manual: HashSet<LocalId>,
+    /// `let mut` bindings of a plain function given another function later, each with the function pointer type it
+    /// is declared with (see `reassigned_fns`; D-965)
+    reassigned: HashMap<LocalId, String>,
+    /// `let mut` bindings of a function given a closure that captures (D-1101): each holds an inline choice of the
+    /// functions it is given (`chosen_fns`), and the statement that gives each its variant
+    chosen: HashMap<LocalId, usize>,
+    chosen_at: HashMap<usize, usize>,
+    /// the type a call whose own type the IR leaves unknown (a `try` call bound to a typed `Outcome`) is used as,
+    /// by the call expression's address: its callable result is adapted to it (X-1254)
+    call_target: Option<(usize, Type)>,
+    /// the depth of deferred blocks being lowered: a call inside one is not guarded (`unwind_guard`)
+    in_defer: usize,
+    /// bindings of an optional loan that may own the value they hold, decided as the program runs: an `if` that gives
+    /// a loan on one branch and a value of its own on another, or a `let mut` given a value of its own later. Each is
+    /// an `Option<rt::MaybeOwned<T>>`, read as the `Option<&T>` it lends and destroying only a value it owns
+    /// (see `held_optionals`; D-361)
+    held_opt: HashSet<LocalId>,
+    /// the depth of `give` labels whose gives are held (`held_value` of an `if`)
+    held_give_depth: Vec<usize>,
     /// initialisers of statement temporaries emitted while lowering the current statement, creation order (5.7).
     /// `hoist_owners` is the temporary each line declares. A nested statement leaves a temporary it does not own
     /// on this vec, so the statement that drops it declares it in that scope (7.9).
@@ -343,7 +367,10 @@ impl<'p> FnGen<'p> {
             }
         }
         let manual = manual_locals(prog, f);
-        FnGen { prog, f, names, forms, is_try: f.is_try(), is_async: f.has("async"), scopes: vec![None], quiet: vec![false], pending_scope: None, deferred_lets: vec![], deferred_binds: vec![], future_fns: HashMap::new(), deferred_decls: vec![], detachable: detached_tasks(f), launch_detachable: false, closure_as_future: false, box_result: false, callable_choice: None, step_block: false, test: f.label.starts_with("test "), labels: 0, await_lets: vec![], await_depth: 0, give: vec![], recover: vec![], arm_prelude: vec![], arm_guards: vec![], boxed_locals: vec![], last_box: None, guard_prelude: vec![], pat_guards: vec![], pat_ref: false, in_guard: false, guard_as_ref: vec![], closure_refs: None, closure_generic: None, give_ty: vec![], recover_ty: vec![], recover_held: vec![], abandonable: vec![vec![]], cleanups: vec![owned_cleanup_params(prog, f)], discards: vec![vec![]], arm_discards: vec![], discard_ord: vec![], defers: vec![vec![]], loops: vec![], give_depth: vec![], recover_depth: vec![], moved: Default::default(), partial: HashSet::new(), manual, hoist: vec![], hoist_owners: vec![], emitted_temps: vec![], temp_inits: HashMap::new(), mo_temps: HashSet::new(), held: HashMap::new(), split_hoisted: HashSet::new(), transfer_drops: vec![], in_transfer: false, open: vec![], preset: HashMap::new(), binding_operands: HashSet::new(), preset_hits: HashSet::new(), audit, fn_names, errors: vec![] }
+        let reassigned = reassigned_fns(prog, f);
+        let (chosen, chosen_at) = chosen_fns(prog, f, &reassigned);
+        let held_opt = held_optionals(prog, f);
+        FnGen { prog, f, names, forms, is_try: f.is_try(), is_async: crate::cancellation::function(f), scopes: vec![None], quiet: vec![false], pending_scope: None, deferred_lets: vec![], deferred_binds: vec![], future_fns: HashMap::new(), deferred_decls: vec![], detachable: detached_tasks(f), launch_detachable: false, closure_as_future: false, box_result: false, callable_choice: None, step_block: false, test: f.label.starts_with("test "), labels: 0, await_lets: vec![], await_depth: 0, give: vec![], recover: vec![], arm_prelude: vec![], arm_guards: vec![], boxed_locals: vec![], last_box: None, guard_prelude: vec![], pat_guards: vec![], pat_ref: false, in_guard: false, guard_as_ref: vec![], closure_refs: None, closure_generic: None, give_ty: vec![], recover_ty: vec![], recover_held: vec![], abandonable: vec![vec![]], cleanups: vec![owned_cleanup_params(prog, f)], discards: vec![vec![]], arm_discards: vec![], discard_ord: vec![], defers: vec![vec![]], loops: vec![], give_depth: vec![], recover_depth: vec![], moved: Default::default(), partial: HashSet::new(), manual, reassigned, chosen, chosen_at, call_target: None, in_defer: 0, held_opt, held_give_depth: vec![], hoist: vec![], hoist_owners: vec![], emitted_temps: vec![], temp_inits: HashMap::new(), mo_temps: HashSet::new(), held: HashMap::new(), split_hoisted: HashSet::new(), transfer_drops: vec![], in_transfer: false, open: vec![], preset: HashMap::new(), binding_operands: HashSet::new(), preset_hits: HashSet::new(), audit, fn_names, errors: vec![], closure_as_constructor: false, future_choice: None }
     }
 
     pub fn err_pub(&mut self, line: u32, m: impl Into<String>) -> String {
@@ -396,9 +423,18 @@ impl<'p> FnGen<'p> {
         }
         match self.prog.type_def(n).map(|d| &d.kind) {
             Some(TypeKind::Class { fields }) => fields.iter().find(|x| x.name == f).map(|x| x.ty.clone()).unwrap_or_else(|| fortis_types::types::unknown("")),
+            // a newtype of a class has its representation's fields, and is that class in Rust (D-1141)
+            Some(TypeKind::Newtype { repr }) => self.member_ty(repr, f),
             _ => fortis_types::types::unknown(""),
         }
     }
+
+    /// Runtime failure metadata is stored as static str, unlike a Fortis owned text value.
+    fn failure_static_text(&self, ty: &Type, field: &str) -> bool {
+        matches!(field, "code" | "identity" | "origin") && rust_ty(strip(ty), self.prog) == "rt::Failure"
+    }
+
+    fn seed_context_field(&self, _ty: &Type, _field: &str) -> Option<String> { None }
 
     /// The Rust path of a place (auto-deref reaches through references; a Shared value is read through).
     pub fn place(&self, p: &Place) -> String {
@@ -406,7 +442,10 @@ impl<'p> FnGen<'p> {
     }
 
     fn place_rw(&self, p: &Place, write: bool) -> String {
-        let mut s = if self.manual.contains(&p.local) {
+        let mut s = if self.held_opt.contains(&p.local) && !write {
+            // a binding that may own its value lends it as the optional loan its type says (D-361)
+            format!("{}.as_deref()", self.names[p.local as usize])
+        } else if self.manual.contains(&p.local) {
             let n = &self.names[p.local as usize];
             if write { format!("{n}.as_mut().unwrap()") } else { format!("{n}.as_ref().unwrap()") }
         } else {
@@ -424,15 +463,21 @@ impl<'p> FnGen<'p> {
                     if name_of(&t) == Some("Shared") {
                         s = format!("{s}.{}()", if write { "write" } else { "read" });
                     }
-                    s.push('.');
-                    s.push_str(&ident(f));
+                    if let Some(refusal) = self.seed_context_field(&t, f) {
+                        s = refusal;
+                    } else {
+                        s.push('.');
+                        s.push_str(&ident(f));
+                        if name_of(&t).is_some_and(|n| crate::completed_fields(self.prog, n)) { s = format!("(*{s})"); }
+                    }
                     t = self.member_ty(&t, f);
                 }
                 Proj::Tuple(i) => {
                     s.push_str(&format!(".{i}"));
                     t = self.member_ty(&t, &i.to_string());
                 }
-                Proj::Index(i) => s.push_str(&format!("[{i}]")),
+                // checked, as on the interpreter and the VM (D-1880)
+                Proj::Index(i) => s.push_str(&format!("[rt::collections::Slot({i})]")),
             }
         }
         s
@@ -602,6 +647,15 @@ impl<'p> FnGen<'p> {
     }
 
     fn place_expr(&mut self, p: &Place, u: Use, ty: &Type, want: Want, line: u32) -> String {
+        if want == Want::Value {
+            if let Some(Proj::Field(field)) = p.proj.last() {
+                let mut receiver = p.clone();
+                receiver.proj.pop();
+                if self.failure_static_text(&self.place_ty(&receiver), field) {
+                    return format!("{}.to_string()", self.place(p));
+                }
+            }
+        }
         // a read of an optional the checker narrowed to present (`if v != null`): its value
         let declared = self.place_ty(p);
         if p.proj.is_empty() && self.forms[p.local as usize] == Form::OptRef {
@@ -626,6 +680,16 @@ impl<'p> FnGen<'p> {
         // stashes every part and the statement drops what remains, after the consumer. Moving `.0` out of the
         // slot's shared borrow is rejected by rustc (E0507); the stash takes the owned tuple once.
         if self.temp_inits.contains_key(&p.local) {
+            // the whole temporary read through a loan (`make()?.get(k)` matches on it, D-2055): it stays in its slot,
+            // and the statement drops it after the consumer (7.9)
+            if p.proj.is_empty() && matches!(u, Use::Read | Use::Alias) && !self.mo_temps.contains(&p.local) {
+                let n = self.names[p.local as usize].clone();
+                return match want {
+                    Want::Value if trivial(ty, self.prog) => format!("(*{n}.as_ref().unwrap())"),
+                    Want::RefMut => format!("{n}.as_mut().unwrap()"),
+                    _ => format!("{n}.as_ref().unwrap()"),
+                };
+            }
             if p.proj.len() == 1 {
                 if let Proj::Field(f) = &p.proj[0] {
                     return self.temp_field_use(p.local, f, u, ty, want, line);
@@ -719,6 +783,10 @@ impl<'p> FnGen<'p> {
                     }
                     if triv && whole && form != Form::Owned {
                         format!("(*{code})")
+                    } else if u == Use::Read && whole && name_of(strip(ty)) == Some("MutexGuard") && !crate::types::user_type("MutexGuard", self.prog) {
+                        // a guard read as a value (`recover g`) is another loan of the locked value: the guard that
+                        // took the lock keeps it, and the program goes on using it (12.7; D-1067)
+                        format!("{code}.alias()")
                     } else if u == Use::Read && (!whole || form != Form::Owned) && matches!(strip(ty), Type::TypeParam(_)) && !self.f.has("noalloc") {
                         // a generic value read through a loan where a value is wanted (`return b` for `b: T`, which
                         // the checker admits since `T` may be any type): its clone, the value a read loan shows (D-82)
@@ -879,7 +947,21 @@ impl<'p> FnGen<'p> {
         if let Some(code) = self.in_flight_operands(e, &mut |g| g.expr_as(e, ty)) {
             return code;
         }
+        if matches!(e.kind, ExprKind::Call { callee: Callee::Func(_), .. }) && !fortis_types::types::known(&e.ty) {
+            self.call_target = Some((e as *const Expr as usize, ty.clone()));
+        }
         if let Some(adapted) = self.callable_conversion(e, ty, Want::Value) { return adapted; }
+        // a `VariantMap` literal where an optional one is expected is the map, present (D-1882)
+        if let Type::Optional(inner) = strip(ty) {
+            let literal = match &e.kind {
+                ExprKind::Present(payload) if matches!(payload.kind, ExprKind::Record(_)) => Some(&**payload),
+                ExprKind::Record(_) => Some(e),
+                _ => None,
+            };
+            if let (Some(literal), Some("VariantMap")) = (literal, name_of(inner)) {
+                return format!("Some({})", self.expr_as(literal, inner));
+            }
+        }
         if optional_bottom_conversion(&e.ty, ty, "__value", self.prog).is_some() {
             if matches!(e.kind, ExprKind::Const(Const::Null)) {
                 return "None".into();
@@ -904,11 +986,40 @@ impl<'p> FnGen<'p> {
             return format!("({} {{ {} }})", record_name(shape), parts.join(", "));
         }
         if let (ExprKind::Record(fs), Some("VariantMap")) = (&e.kind, name_of(ty)) {
-            let k = args_of(ty).first().map(|k| self.ty(k)).unwrap_or_default();
-            let items: Vec<String> = fs.iter().map(|(n, v)| format!("({k}::{}, {})", ident(n), self.expr(v, Want::Value))).collect();
+            // each entry keyed by its variant's name, in the order written (6.9; X-1173)
+            let vt = args_of(ty).get(1).cloned();
+            // function values are boxed to the map's one `Box<dyn Fn…>` type (D-1882)
+            let boxed = vt.as_ref().filter(|t| matches!(strip(t), Type::Fn { dynamic: false, .. })).map(|t| crate::types::boxed_callable_ty(t, self.prog));
+            let items: Vec<String> = fs.iter().map(|(n, v)| {
+                let value = match &vt { Some(t) => self.expr_as(v, t), None => self.expr(v, Want::Value) };
+                let value = match &boxed { Some(b) => format!("(::std::boxed::Box::new({value}) as {b})"), None => value };
+                format!("({n:?}, {value})")
+            }).collect();
             return format!("vec![{}]", items.join(", "));
         }
         self.expr(e, Want::Value)
+    }
+
+    /// N4 (D-1607): a generic function whose result is `fn(…) T` gives T's own value when it is called. Where T is a
+    /// function type, every other `fn(…) fn(…)` value gives its result boxed (D-34, Appendix C.1), so the result
+    /// is adapted to give it boxed too; the boxing is a boxed closure result, as for a closure that returns one.
+    fn boxed_generic_result(&mut self, n: &str, ty: &Type, call: String, line: u32) -> String {
+        let Some(g) = self.prog.function(n) else { return call };
+        let Type::Fn { ret: declared, .. } = strip(&g.ret) else { return call };
+        if !crate::types::mentions_tparam(declared) || matches!(strip(declared), Type::Fn { .. }) { return call; }
+        let Type::Fn { params, param_modes, ret, kind, modifiers, dynamic: false, .. } = strip(ty) else { return call };
+        if !matches!(strip(ret), Type::Fn { .. }) || modifiers.iter().any(|m| m == "async" || m == "try" || m == crate::cancellation::MARKER) {
+            return call;
+        }
+        if modifiers.iter().any(|m| m == "noalloc") {
+            return self.err(line, format!("a `noalloc` function value whose result is a closure, made by the generic `{}`, would box that result (D-1607)", g.label));
+        }
+        let ps = params.iter().enumerate().map(|(i, t)| format!("__a{i}: {}", param_ty_in_fn(t, fn_param_mode(param_modes, i), self.prog))).collect::<Vec<_>>();
+        let args = (0..params.len()).map(|i| format!("__a{i}")).collect::<Vec<_>>().join(", ");
+        let result = callable_result(ret, modifiers, self.prog);
+        let held = if kind == "fn" { "" } else { "mut " };
+        self.audit.boxed_results += 1;
+        format!("{{ let {held}__g = {call}; move |{}| -> {result} {{ ::std::boxed::Box::new(__g({args})) }} }}", ps.join(", "))
     }
 
     /// Widening a non-failing callable to `try fn` wraps its result exactly once.
@@ -916,6 +1027,15 @@ impl<'p> FnGen<'p> {
     fn callable_conversion(&mut self, e: &Expr, target: &Type, want: Want) -> Option<String> {
         let Type::Fn { modifiers: have, .. } = strip(&e.ty) else { return None };
         let Type::Fn { params, param_modes, ret, modifiers, .. } = strip(target) else { return None };
+        if crate::cancellation::callable(target) && !crate::cancellation::value(self.prog, self.f, e) {
+            let ps = params.iter().enumerate().map(|(i, t)| format!("__a{i}: {}", param_ty_in_fn(t, fn_param_mode(param_modes, i), self.prog))).collect::<Vec<_>>();
+            let args = (0..params.len()).map(|i| format!("__a{i}")).collect::<Vec<_>>().join(", ");
+            let source = self.expr(e, Want::Value);
+            let result = callable_result(ret, modifiers, self.prog);
+            let call = if modifiers.iter().any(|m| m == "try") && !have.iter().any(|m| m == "try") { format!("Ok(__f({args}))") } else { format!("__f({args})") };
+            let adapted = format!("{{ let mut __f = {source}; async move |{}| -> rt::task::Async<{result}> {{ Ok({call}) }} }}", ps.join(", "));
+            return Some(if want == Want::Ref { format!("&{adapted}") } else { adapted });
+        }
         if have.iter().any(|m| m == "try") || !modifiers.iter().any(|m| m == "try") { return None; }
         let asynchronous = modifiers.iter().any(|m| m == "async");
         let ps = params.iter().enumerate().map(|(i, t)| format!("__a{i}: {}", param_ty_in_fn(t, fn_param_mode(param_modes, i), self.prog))).collect::<Vec<_>>();
@@ -937,16 +1057,49 @@ impl<'p> FnGen<'p> {
         }
     }
 
+    /// Operands (a call's callee value and arguments, a constructor's, a variant's or an error's fields) one of which
+    /// diverges: its type is `Never` (an expression-position `fail`, a `return`). The call or construction is never
+    /// made: the operands before that one are evaluated in source order, then that one, which leaves the function, as
+    /// on the interpreter and the VM (LR 10.1; D-1919, a variant of D-1761). Lowering the call around a `!` operand does
+    /// not build where the callee's parameter is generic (`print(&T)` with `T: AsRef<str>`, `Show::show(&T)`) or
+    /// unsized (`&str`), so the whole expression is this block, of the expression's own type. `None` when no operand
+    /// diverges, or when that type is not one Rust can name here (an opaque future's, one inferred from the diverging
+    /// operand such as `List[Never]`, an unknown one): the expression is then lowered as before, each argument
+    /// converted to its parameter's type (`arg`).
+    fn diverging_operands(&mut self, operands: &[&Expr], ty: &Type) -> Option<String> {
+        let prog = self.prog;
+        let never = |t: &Type| name_of(t) == Some("Never") && !user_type("Never", prog);
+        let at = operands.iter().position(|o| never(&o.ty))?;
+        let mentions_never = ty.show().split(|c: char| !c.is_alphanumeric()).any(|w| w == "Never");
+        let rust = rust_ty(ty, prog);
+        if mentions_never || matches!(strip(ty), Type::Unknown(_)) || rust.contains("impl ") || name_of(ty) == Some("Future") {
+            return None;
+        }
+        let mut parts: Vec<String> = Vec::with_capacity(at + 2);
+        for (i, o) in operands[..at].iter().enumerate() {
+            // evaluated for what it does, and held by reference: the call that would have taken it never happens
+            let code = self.expr(o, Want::Any);
+            parts.push(format!("let __operand{i} = &({code});"));
+        }
+        let diverges = self.expr(operands[at], Want::Value);
+        parts.push(format!("let _ = {diverges};"));
+        parts.push(format!("let __never: {rust} = unreachable!(\"Never has no value\"); __never"));
+        Some(format!("{{ {} }}", parts.join(" ")))
+    }
+
     pub fn expr(&mut self, e: &Expr, want: Want) -> String {
         let code = self.expr_raw(e, want);
+        let code = self.placed_failure(e, code);
         // a temporary where a reference is wanted is borrowed. A statement temporary and a field of one
         // already have the form `want` asked for: adding `&` would make the block's expected type the
         // owned value (`see(&{ &handle })` wants the block to be `Handle`).
         let is_place = matches!(e.kind, ExprKind::Place(..));
-        let formed = matches!(e.kind, ExprKind::Temp { .. });
+        // an `or fail` of a statement temporary is the reference to its slot's success already (the `OrFail` arm),
+        // so it is formed too (D-1884)
+        let formed = matches!(e.kind, ExprKind::Temp { .. }) || matches!(&e.kind, ExprKind::OrFail(a) if matches!(a.kind, ExprKind::Temp { .. }) && !matches!(want, Want::Value));
         let field_ref = matches!(&e.kind, ExprKind::Field(a, _) if matches!(a.kind, ExprKind::Temp { .. }) && !trivial(&e.ty, self.prog));
         match want {
-            Want::Ref | Want::Str if !is_place && !formed && !field_ref => match &e.kind {
+            Want::Ref | Want::Str if !is_place && !formed && !field_ref && !lent_element(e, want, self.prog) => match &e.kind {
                 ExprKind::Const(Const::Str(_)) => code,
                 // a loan-typed code is the reference already, except a field read: that is the place of the
                 // field behind its receiver's reference, and a reference wanted of it is the borrow of that
@@ -969,6 +1122,44 @@ impl<'p> FnGen<'p> {
         }
     }
 
+    /// D-57.3 (failure origins, X-1218): a failure takes its origin where it first appears as the value of an
+    /// expression written in the program, as the interpreter and the VM place it: that expression's line, and the
+    /// module and function whose body holds it. The expressions that can yield a failure not yet placed are the ones
+    /// that make one or receive it from the runtime or a library body: an error's constructor, an intrinsic or
+    /// library call, an operator, a codec, a validation and an `await`. Their code is wrapped; `placed` leaves a
+    /// failure already placed where it is.
+    fn placed_failure(&self, e: &Expr, code: String) -> String {
+        // the host kit's generated `run` and `start` are not the program's: their caller's call places the failure
+        if e.line == 0 || !self.f.written_in_program() || self.prog.is_lifecycle_wrapper(&self.f.name) {
+            return code;
+        }
+        let function = source_name(self.f);
+        let module = self.f.lexical_module();
+        // an owned outcome (not a loan of one): its code is a `Result` value
+        let is_outcome = |t: &Type| matches!(t, Type::Named(n) if n.name == "Outcome" && n.package.is_empty());
+        // an owned failure value (`Failures.aggregate(…)`, `annotate(…)`)
+        let is_failure = |t: &Type| matches!(t, Type::Named(n) if n.name == "Failure" && n.package.is_empty());
+        let from_library = |callee: &Callee| match callee {
+            Callee::Func(name) => !self.prog.function(name).map_or(false, |f| f.written_in_program()) || self.prog.is_lifecycle_wrapper(name),
+            _ => true,
+        };
+        match &e.kind {
+            ExprKind::MakeFailure { .. } => format!("({code}).placed({function:?}, {module:?}, {})", e.line),
+            ExprKind::Call { callee, .. } if is_failure(&e.ty) && from_library(callee) => {
+                format!("({code}).placed({function:?}, {module:?}, {})", e.line)
+            }
+            ExprKind::Call { callee, .. } if is_outcome(&e.ty) && from_library(callee) => {
+                format!("rt::failure::placed({code}, {function:?}, {module:?}, {})", e.line)
+            }
+            ExprKind::Binary(..) | ExprKind::Unary(..) | ExprKind::Codec { .. } | ExprKind::Validate { .. } | ExprKind::Await(_)
+                if is_outcome(&e.ty) =>
+            {
+                format!("rt::failure::placed({code}, {function:?}, {module:?}, {})", e.line)
+            }
+            _ => code,
+        }
+    }
+
     fn expr_raw(&mut self, e: &Expr, want: Want) -> String {
         let line = e.line;
         if let Some(name) = self.preset.get(&(e as *const Expr as usize)).cloned() {
@@ -980,7 +1171,15 @@ impl<'p> FnGen<'p> {
         }
         match &e.kind {
             ExprKind::Const(c) => self.konst(c, &e.ty, want),
-            ExprKind::Place(p, u) => self.place_expr(p, *u, &e.ty, want, line),
+            ExprKind::Place(p, u) => {
+                if let Some(code) = self.generic_field_read(p, *u, &e.ty, want, line) {
+                    return code;
+                }
+                if let Some(code) = self.chosen_read(p, *u, &e.ty, want, line) {
+                    return code;
+                }
+                self.place_expr(p, *u, &e.ty, want, line)
+            }
             ExprKind::Global(g) => {
                 let (m, n) = g.split_once("::").unwrap_or(("", g));
                 format!("{}()", global_fn(m, n))
@@ -1002,12 +1201,106 @@ impl<'p> FnGen<'p> {
             }
             ExprKind::And(a, b) => format!("({} && {})", self.expr(a, Want::Value), self.expr(b, Want::Value)),
             ExprKind::Or(a, b) => format!("({} || {})", self.expr(a, Want::Value), self.expr(b, Want::Value)),
-            ExprKind::Call { callee, args } => self.call(callee, args, &e.ty, line, &e.owner_args),
+            ExprKind::Call { callee, args } => {
+                // an argument that diverges: the call is never made (D-1919); a function value is evaluated first. A
+                // call that makes a future keeps its form, its arguments converted to its parameters' types (`arg`)
+                let makes_future = self.future_name(callee, &e.ty).is_some() || crate::cancellation::call(self.prog, self.f, callee);
+                let callee_value = match callee { Callee::Value(v) => Some(&**v), _ => None };
+                let operands: Vec<&Expr> = callee_value.into_iter().chain(args.iter().map(|a| &a.value)).collect();
+                if !makes_future {
+                    if let Some(code) = self.diverging_operands(&operands, &e.ty) {
+                        return code;
+                    }
+                }
+                let mut native_callee = callee.clone();
+                if let Callee::Value(v) = &mut native_callee {
+                    if let ExprKind::Place(p, _) = &v.kind {
+                        if p.proj.is_empty() && crate::cancellation::callable(&self.f.locals[p.local as usize].ty) {
+                            v.ty = self.f.locals[p.local as usize].ty.clone();
+                        }
+                    }
+                }
+                let target = match self.call_target.take() {
+                    Some((at, t)) if at == e as *const Expr as usize => Some(t),
+                    other => {
+                        self.call_target = other;
+                        None
+                    }
+                };
+                let call = self.call_with_target(&native_callee, args, &e.ty, line, &e.owner_args, target.as_ref());
+                let cancelling = crate::cancellation::call(self.prog, self.f, callee);
+                let call = match callee {
+                    Callee::Func(n) if !cancelling => self.boxed_generic_result(n, &e.ty, call, line),
+                    _ => call,
+                };
+                if cancelling {
+                    let boxed = match callee {
+                        Callee::Func(n) => self.prog.function(n).is_some_and(|f| f.has(crate::cancellation::BOXED)),
+                        // Function values can carry a recursive frame too; boxing the call retains its concrete type.
+                        Callee::Value(_) => self.f.has(crate::cancellation::BOXED),
+                        _ => false,
+                    };
+                    let call = if boxed {
+                        if self.f.has("noalloc") {
+                            return self.err(line, format!("noalloc function `{}` requires boxing a recursive cancellable call", self.f.name));
+                        }
+                        format!("Box::pin({call})")
+                    } else { call };
+                    if self.test && !self.is_async {
+                        return format!("rt::task::block_on({call}).unwrap_or_else(|_| rt::dynamic(\"test task cancelled\"))");
+                    }
+                    let unwind = self.exit_code(0, true);
+                    return format!("(match {call}.await {{ Ok(__value) => __value, Err(__cancelled) => {{ {unwind} return Err(__cancelled); }} }})");
+                }
+                // an async call from one member of a cycle of async calls to another boxes its future, which would
+                // otherwise hold itself (LR 10.8; D-1977)
+                let cyclic = match callee {
+                    Callee::Func(n) => self.prog.function(n).and_then(crate::async_cycle).is_some_and(|c| crate::async_cycle(self.f) == Some(c)),
+                    _ => false,
+                };
+                if cyclic && self.f.has("noalloc") {
+                    return self.err(line, format!("noalloc function `{}` requires boxing a recursive async call", self.f.name));
+                }
+                let call = if cyclic { format!("::std::boxed::Box::pin({call})") } else { call };
+                let call = match self.future_name(callee, &e.ty) {
+                    Some(fname) => format!("rt::task::FutureValue::new({fname:?}, {call})"),
+                    None => call,
+                };
+                // The generated head wrapper is transparent to a startup failure's origin.
+                let lifecycle = match callee {
+                    Callee::Func(name) => self.prog.is_lifecycle_wrapper(name),
+                    _ => false,
+                };
+                let call = if lifecycle {
+                    format!("{call}.map_err(|mut failure| {{ failure.origin = {:?}; failure }})", source_name(self.f))
+                } else { call };
+                let call = if matches!(callee, Callee::Value(_)) {
+                    format!("{{ let __call_site = rt::records::CallSite::enter({:?}, {line}); {call} }}", format!("{}::{}", self.f.lexical_module(), self.f.label))
+                } else { call };
+                if self.async_program_call(callee, &e.ty) {
+                    // an async call written in the program takes its step where the future is made, as on the
+                    // interpreter and the VM, so a future dropped unpolled has taken it too (14.3, X-870; D-989)
+                    format!("{{ #[cfg(feature = \"fortis_testing\")] rt::testing::step(); {call} }}")
+                } else {
+                    call
+                }
+            }
             ExprKind::Construct { ty, fields } => {
+                if let Some(code) = self.diverging_operands(&fields.iter().map(|(_, v)| v).collect::<Vec<_>>(), &e.ty) {
+                    return code;
+                }
                 let mut fs: Vec<String> = fields.iter().map(|(n, v)| {
                     let ft = self.member_ty(&e.ty, n);
-                    format!("{}: {}", ident(n), self.expr_as(v, &ft))
+                    // a callable field over the class's type parameters takes the form the class declares it in
+                    // (`f: fn(T) T` is `Fn(&T) -> T`), whatever the value's own (X-1254; D-1100)
+                    if let Some(adapted) = self.field_callable_in(ty, &e.ty, n, v) {
+                        return format!("{}: {adapted}", ident(n));
+                    }
+                    let value = self.expr_as(v, &ft);
+                    let value = if crate::completed_fields(self.prog, ty) { format!("rt::task::CompletedField::new({value})") } else { value };
+                    format!("{}: {value}", ident(n))
                 }).collect();
+                if crate::completed_fields(self.prog, ty) { fs.push("__cleanup_done: false".into()); }
                 if self.prog.type_def(ty).map_or(false, |d| crate::phantom_ty(self.prog, d).is_some()) {
                     fs.push("__phantom: std::marker::PhantomData".into());
                 }
@@ -1019,6 +1312,9 @@ impl<'p> FnGen<'p> {
                 format!("({} {{ {} }})", ident(ty), fs.join(", "))
             }
             ExprKind::Variant { ty, variant, fields } => {
+                if let Some(code) = self.diverging_operands(&fields.iter().map(|(_, v)| v).collect::<Vec<_>>(), &e.ty) {
+                    return code;
+                }
                 if name_of(&e.ty).map_or(false, |n| n != ty) && self.prog.type_def(ty).is_none() {
                     return self.err(line, format!("variant of an unknown enum `{ty}`"));
                 }
@@ -1037,7 +1333,9 @@ impl<'p> FnGen<'p> {
                         .iter()
                         .map(|(n, v)| {
                             let ft = self.variant_field(ty, variant, n, &v.ty);
-                            let code = self.expr(v, Want::Value);
+                            // a payload is lowered where its field's type is expected, as a class field is: a
+                            // `VariantMap` literal is the map, not a record (6.9; D-2005)
+                            let code = self.expr_as(v, &ft);
                             if crate::boxes_field(self.prog, ty, &ft) {
                                 format!("{}: Box::new({})", ident(n), code)
                             } else {
@@ -1049,6 +1347,9 @@ impl<'p> FnGen<'p> {
                 }
             }
             ExprKind::MakeFailure { ty, fields } => {
+                if let Some(code) = self.diverging_operands(&fields.iter().map(|(_, v)| v).collect::<Vec<_>>(), &e.ty) {
+                    return code;
+                }
                 let (code, message) = match self.prog.type_def(ty).map(|d| &d.kind) {
                     Some(TypeKind::Error { code, message, .. }) => (code.clone(), message.clone()),
                     _ => (ty.clone(), String::new()),
@@ -1089,6 +1390,12 @@ impl<'p> FnGen<'p> {
                 }).collect();
                 format!("({}{})", parts.join(", "), if parts.len() == 1 { "," } else { "" })
             }
+            // a `VariantMap` literal is the map in every position, typed as the checker typed it: an argument, an
+            // assignment's source, an element, a map's value, a `??` fallback (6.9; D-2005, D-2058)
+            ExprKind::Record(_) if name_of(&e.ty) == Some("VariantMap") => {
+                let ty = e.ty.clone();
+                self.expr_as(e, &ty)
+            }
             ExprKind::Record(fs) => {
                 let shape: Vec<(String, Type)> = match strip(&e.ty) {
                     Type::Record(fields) => fields.clone(),
@@ -1116,6 +1423,14 @@ impl<'p> FnGen<'p> {
             // a field of a value behind a `Shared` handle is read through it (7.8), as a place's is
             ExprKind::Field(a, n) if name_of(&a.ty) == Some("Shared") => format!("{}.read().{}", self.expr(a, Want::Any), ident(n)),
             ExprKind::Field(a, n) => {
+                if name_of(&a.ty).is_some_and(|ty| crate::completed_fields(self.prog, ty)) {
+                    let base = self.expr(a, Want::Any);
+                    return format!("(*({base}).{})", ident(n));
+                }
+                if want == Want::Value && self.failure_static_text(&a.ty, n) {
+                    return format!("({}).{}.to_string()", self.expr(a, Want::Any), ident(n));
+                }
+                if let Some(refusal) = self.seed_context_field(&a.ty, n) { return refusal; }
                 if let ExprKind::Temp { .. } = &a.kind {
                     // the slot keeps the parent until the statement drops it. The field is read through that
                     // borrow, so the reference outlives this expression (a `let` inside a block would not).
@@ -1127,7 +1442,10 @@ impl<'p> FnGen<'p> {
                         format!("&({base}).{}", ident(n))
                     }
                 } else {
-                    format!("{}.{}", self.expr(a, Want::Any), ident(n))
+                    // a receiver that is itself a borrow, a field of a statement temporary (`&(slot).tag`), is
+                    // parenthesised: `&(slot).tag.n` would borrow the field read rather than read it (D-1026)
+                    let r = self.expr(a, Want::Any);
+                    if r.starts_with('&') { format!("({r}).{}", ident(n)) } else { format!("{r}.{}", ident(n)) }
                 }
             }
             ExprKind::TupleField(a, i) => {
@@ -1145,7 +1463,19 @@ impl<'p> FnGen<'p> {
                     format!("{}.{i}", self.expr(a, Want::Any))
                 }
             }
-            ExprKind::Index(a, i) => format!("rt::collections::index(&{}, {})", self.expr(a, Want::Any), self.expr(i, Want::Value)),
+            ExprKind::Index(a, i) => {
+                // a view or a fixed list reads its own slots, which are not a slice (X-1176)
+                let fixed = matches!(crate::types::name_of(&a.ty), Some("ListView" | "FixedList"));
+                // an element read where a loan is wanted (a read parameter, an element called) is a loan of its place,
+                // never a copy that no source `copy` asks for (X-1323; D-2098); `expr` leaves it unborrowed
+                let helper = match (lent_element(e, want, self.prog), fixed) {
+                    (true, true) => "rt::fixed::element",
+                    (true, false) => "rt::collections::element",
+                    (false, true) => "rt::fixed::index",
+                    (false, false) => "rt::collections::index",
+                };
+                format!("{helper}(&{}, {})", self.expr(a, Want::Any), self.expr(i, Want::Value))
+            }
             ExprKind::OptField(a, n) => {
                 let inner = match strip(&a.ty) {
                     Type::Optional(i) => (**i).clone(),
@@ -1191,14 +1521,46 @@ impl<'p> FnGen<'p> {
                 let bytes = matches!(name_of(&arg.ty), Some("Bytes") | Some("BytesView"));
                 match op {
                     CodecOp::ToText | CodecOp::ToBytes => {
-                        let v = self.expr(arg, Want::Any);
+                        // Request one borrow of the value, including an already borrowed class or newtype.
+                        // A String loan is &str; the codec's owned text implementation is String.
+                        let v = if is_string(&arg.ty, self.prog) {
+                            let value = self.expr(arg, Want::Any);
+                            format!("&rt::show::s(&{value}).to_string()")
+                        } else { self.expr(arg, Want::Ref) };
                         let f = match (op, bytes) {
                             (CodecOp::ToText, true) => "bytes_to_text",
                             (CodecOp::ToText, false) => "to_text",
                             (_, true) => "bytes_to_bytes",
                             (_, false) => "to_bytes",
                         };
-                        format!("rt::codec::{f}(&{v})")
+                        // a value holding a `Bytes` below a list, an optional, a map, a set or a tuple writes it by its
+                        // shape, through `BytesCodec` (D-2001)
+                        match crate::codec::shape(&arg.ty, self.prog) {
+                            Some(s) if !bytes => format!("rt::codec::{f}_as::<{s}, _>({v})"),
+                            _ => format!("rt::codec::{f}({v})"),
+                        }
+                    }
+                    CodecOp::ToJson => {
+                        let v = if is_string(&arg.ty, self.prog) {
+                            let value = self.expr(arg, Want::Any);
+                            format!("&rt::show::s(&{value}).to_string()")
+                        } else { self.expr(arg, Want::Ref) };
+                        let f = if bytes { "bytes_to_json" } else { "to_json" };
+                        match crate::codec::shape(&arg.ty, self.prog) {
+                            Some(s) if !bytes => format!("rt::codec::to_json_as::<{s}, _>({v})"),
+                            _ => format!("rt::codec::{f}({v})"),
+                        }
+                    }
+                    CodecOp::FromJson => {
+                        if !crate::codec::codec_able(target, self.prog, &mut vec![]) {
+                            return self.err(e.line, format!("`{}` is not Decodable natively", target.show()));
+                        }
+                        let v = self.expr(arg, Want::Any);
+                        // a target holding a `Bytes`, `Bytes` itself included, reads it by its shape (D-2001)
+                        match crate::codec::shape(target, self.prog) {
+                            Some(s) => format!("rt::codec::from_json_as::<{s}, {}>(&{v}, &{}, {:?})", self.ty(target), crate::codec::refine(target, self.prog), source_name(self.f)),
+                            None => format!("rt::codec::from_json::<{}>(&{v}, &{}, {:?})", self.ty(target), crate::codec::refine(target, self.prog), source_name(self.f)),
+                        }
                     }
                     CodecOp::FromText | CodecOp::FromBytes => {
                         if !crate::codec::codec_able(target, self.prog, &mut vec![]) {
@@ -1206,7 +1568,10 @@ impl<'p> FnGen<'p> {
                         }
                         let v = self.expr(arg, Want::Any);
                         let f = if matches!(op, CodecOp::FromText) { "from_text" } else { "from_bytes" };
-                        format!("rt::codec::{f}::<{}>(&{v}, &{}, {:?})", self.ty(target), crate::codec::refine(target, self.prog), source_name(self.f))
+                        match crate::codec::shape(target, self.prog) {
+                            Some(s) => format!("rt::codec::{f}_as::<{s}, {}>(&{v}, &{}, {:?})", self.ty(target), crate::codec::refine(target, self.prog), source_name(self.f)),
+                            None => format!("rt::codec::{f}::<{}>(&{v}, &{}, {:?})", self.ty(target), crate::codec::refine(target, self.prog), source_name(self.f)),
+                        }
                     }
                 }
             }
@@ -1300,7 +1665,7 @@ impl<'p> FnGen<'p> {
                 if (matches!(strip(&a.ty), Type::Optional(i) if matches!(&**i, Type::Loan { inner, .. } if !trivial(inner, self.prog)))
                     && !matches!(&e.ty, Type::Loan { .. }))
                     || (matches!(&a.ty, Type::Unknown(_))
-                        && matches!(&a.kind, ExprKind::Call { callee: Callee::Intrinsic(n), .. } if matches!(n.as_str(), "List.get" | "ListView.get" | "Map.get"))
+                        && matches!(&a.kind, ExprKind::Call { callee: Callee::Intrinsic(n), .. } if matches!(n.as_str(), "List.get" | "ListView.get" | "Map.get" | "OrderedMap.get"))
                         && !matches!(&b.kind, ExprKind::Place(_, u) if *u != Use::Copy)) =>
             {
                 let l = self.expr(a, Want::Value);
@@ -1356,8 +1721,10 @@ impl<'p> FnGen<'p> {
                 if let ExprKind::Temp { local, .. } = &a.kind {
                     if !matches!(want, Want::Value) {
                         let local = *local;
-                        let ab = self.abandon_live();
+                        // the operand first, so a local it moves (`Outcome.collect(move parts) or fail`) is not
+                        // dropped again on the failure exit, as the owned path below orders them (D-1884)
                         let probe = self.expr(a, Want::RefMut);
+                        let ab = self.abandon_live();
                         let name = self.names[local as usize].clone();
                         let fail = if ab.is_empty() && !self.is_async {
                             self.fail_ret(&failure("e"))
@@ -1373,6 +1740,13 @@ impl<'p> FnGen<'p> {
                     }
                 }
                 let v = self.expr(a, Want::Value);
+                // `place or fail` consumes the outcome the place holds (it is linear, 10.2): the exit below must not
+                // destroy the place again, as it would an owned function value it still held (E0382)
+                if let ExprKind::Place(p, _) = &a.kind {
+                    if p.proj.is_empty() && self.forms[p.local as usize] == Form::Owned && !self.manual.contains(&p.local) && name_of(&a.ty) == Some("Outcome") {
+                        self.moved.insert(p.local);
+                    }
+                }
                 let ab = self.abandon_live();
                 if ab.is_empty() && !self.is_async {
                     if e.test_fail_site.is_some() {
@@ -1400,7 +1774,7 @@ impl<'p> FnGen<'p> {
                 let fb = match &b.kind {
                     ExprKind::Const(Const::Str(s)) if matches!(&e.ty, Type::Loan { inner, origin, .. } if is_string(inner, self.prog) && !origin.is_empty() && origin != "static") => format!("{s:?}"),
                     ExprKind::Const(Const::Str(s)) if opt_loan_text(&e.ty, self.prog) => format!("Some({s:?})"),
-                    _ => self.expr(b, Want::Value),
+                    _ => self.expr_as(b, &e.ty),
                 };
                 // the success value takes the present layers the expression's deeper optional type adds (D-952)
                 let ok = success_injected(&e.ty, &a.ty);
@@ -1475,9 +1849,9 @@ impl<'p> FnGen<'p> {
                     return format!("(::std::boxed::Box::new({}) as {})", self.expr(value, Want::Value), rust_ty(&e.ty, self.prog));
                 }
                 let tr = match strip(&e.ty) {
-                    Type::Dynamic(n) => dyn_name(n, self.prog),
+                    Type::Dynamic(n) => dyn_name(&self.dyn_target(n, &value.ty), self.prog),
                     Type::Loan { inner, .. } => match &**inner {
-                        Type::Dynamic(n) => dyn_name(n, self.prog),
+                        Type::Dynamic(n) => dyn_name(&self.dyn_target(n, &value.ty), self.prog),
                         _ => ident(iface),
                     },
                     _ => ident(iface),
@@ -2044,6 +2418,12 @@ impl<'p> FnGen<'p> {
             if let Some(code) = self.callable_conversion(&a.value, t, mode) {
                 return if a.mode == Mode::Read && fn_read_borrowed(t) { format!("&({code})") } else { code };
             }
+            // a callable passed for a generic callback whose parameters, at this instantiation, take another form
+            // than the callable's own (`fn(T?) Int` takes `Option<&i64>`, a lambda over `Int?` an `Option<i64>`): the
+            // callable keeps its own form and an adapter takes the callback's (X-1254)
+            if let Some(code) = self.adapted_callable_arg(a, t) {
+                return code;
+            }
             // a closure value (not a literal) passed where `fn(T) U` takes generic parameters by reference: adapt it
             if !matches!(a.value.kind, ExprKind::Closure { .. }) {
                 if let Type::Fn { params: have, .. } = strip(&a.value.ty) {
@@ -2107,7 +2487,8 @@ impl<'p> FnGen<'p> {
                 if matches!(&a.value.kind, ExprKind::Place(p, _) if p.proj.is_empty() && self.forms[p.local as usize] == Form::OptRef) {
                     // the `Option<&T>` itself, lent (D-2)
                     format!("&{}", self.expr(&a.value, Want::Any))
-                } else if matches!(a.value.kind, ExprKind::Place(..)) {
+                } else if matches!(a.value.kind, ExprKind::Place(..)) || lent_element(&a.value, Want::Ref, self.prog) {
+                    // a place, or an element's place (X-1323; D-2098): lent
                     self.expr(&a.value, Want::Ref)
                 } else {
                     // a temporary (a literal, a call): its owned value, lent for the call
@@ -2119,7 +2500,8 @@ impl<'p> FnGen<'p> {
             Mode::Read if matches!(strip(t), Type::Dynamic(_)) && matches!(a.value.kind, ExprKind::ToDynamic { .. }) => {
                 let ExprKind::ToDynamic { value, .. } = &a.value.kind else { unreachable!() };
                 let Type::Dynamic(n) = strip(t) else { unreachable!() };
-                format!("({} as &dyn {})", self.expr(value, Want::Ref), dyn_name(n, self.prog))
+                let n = self.dyn_target(n, &value.ty);
+                format!("({} as &dyn {})", self.expr(value, Want::Ref), dyn_name(&n, self.prog))
             }
             // a `dynamic I` value (a box, a lent `&dyn I`, an element of a list of them) lent where `&dyn I` is read:
             // borrowed as the trait object, whichever it is (D-148)
@@ -2148,7 +2530,310 @@ impl<'p> FnGen<'p> {
         }
     }
 
-    fn call(&mut self, callee: &Callee, args: &[Arg], ty: &Type, line: u32, owner_args: &[Type]) -> String {
+    /// The interface a class value is converted to, with the type arguments the class implements it at: a generic
+    /// callee's parameter `dynamic Box[T]` names its own `T`, which the caller instantiates by the value's class
+    /// (`Both implements Box[Int]` is `dyn Box<i64>`; D-1550). Any other target is kept as written.
+    fn dyn_target(&self, target: &fortis_types::types::NamedT, value: &Type) -> fortis_types::types::NamedT {
+        let Some(class) = name_of(value).and_then(|c| self.prog.type_def(c)) else { return target.clone() };
+        let Some((_, args)) = class.iface_args.iter().find(|(i, _)| *i == target.name) else { return target.clone() };
+        let subst = class.type_params.iter().cloned().zip(args_of(value)).collect();
+        let mut out = target.clone();
+        out.args = args.iter().map(|a| crate::subst_tparams(a, &subst)).collect();
+        out
+    }
+
+    /// A class's callable field declared over its type parameters, with the class's instantiation `owner`: the
+    /// declared type and the substitution, when the field's form at that instantiation is not its type's own.
+    fn generic_callable_field(&self, class: &str, owner: &Type, field: &str) -> Option<(Type, crate::callable::Subst)> {
+        let d = self.prog.type_def(class)?;
+        if d.type_params.is_empty() || !is_user_module(&d.module) {
+            return None;
+        }
+        let TypeKind::Class { fields } = &d.kind else { return None };
+        let decl = fields.iter().find(|f| f.name == field)?.ty.clone();
+        if !matches!(strip(&decl), Type::Fn { dynamic: false, .. }) {
+            return None;
+        }
+        let s: crate::callable::Subst = d.type_params.iter().cloned().zip(args_of(owner)).collect();
+        let inst = crate::subst_tparams(&decl, &s.clone().into_iter().collect());
+        crate::callable::differs(&decl, &s, &inst, &Default::default(), self.prog).then_some((decl, s))
+    }
+
+    /// A statement that gives a chosen function binding a function (`chosen_fns`): its initialiser declares the
+    /// binding's choice enum and makes the first variant; an assignment makes another (X-1255; D-1101).
+    fn chosen_give(&mut self, s: &Stmt, local: LocalId, value: &Expr) -> Option<String> {
+        let count = *self.chosen.get(&local)?;
+        let i = *self.chosen_at.get(&(s as *const Stmt as usize))?;
+        if self.deferred_lets.contains(&local) {
+            return None;
+        }
+        let v = self.expr(value, Want::Value);
+        let name = self.names[local as usize].clone();
+        let choice = format!("__Choice{local}");
+        if let StmtKind::Let { .. } = s.kind {
+            self.forms[local as usize] = Form::Owned;
+            let ps = (0..count).map(|k| format!("__F{k}")).collect::<Vec<_>>().join(", ");
+            let vs = (0..count).map(|k| format!("V{k}(__F{k})")).collect::<Vec<_>>().join(", ");
+            // each variant is called through a generic function, so a call made before a later statement gives the
+            // binding another variant does not need that variant's type yet
+            let Type::Fn { params, param_modes, ret, kind, modifiers, .. } = strip(&self.f.locals[local as usize].ty).clone() else { return None };
+            let fps: Vec<String> = params.iter().enumerate().map(|(i, t)| param_ty_in_fn(t, fn_param_mode(&param_modes, i), self.prog)).collect();
+            let result = callable_result(&ret, &modifiers, self.prog);
+            let r = if result == "()" { String::new() } else { format!(" -> {result}") };
+            let (tr, borrow) = if kind == "fn mut" { ("FnMut", "&mut ") } else { ("Fn", "&") };
+            let args: Vec<String> = (0..params.len()).map(|i| format!("__a{i}")).collect();
+            let typed: Vec<String> = fps.iter().enumerate().map(|(i, t)| format!("__a{i}: {t}")).collect();
+            let call = format!(
+                "#[allow(dead_code)] fn __call{choice}<__F: {tr}({}){r}>(__f: {borrow}__F{}{}){r} {{ __f({}) }}",
+                fps.join(", "), if typed.is_empty() { "" } else { ", " }, typed.join(", "), args.join(", ")
+            );
+            return Some(format!("enum {choice}<{ps}> {{ {vs} }}\n{call}\nlet mut {name} = {choice}::V{i}({v});"));
+        }
+        Some(format!("{name} = {choice}::V{i}({v});"))
+    }
+
+    /// A use of a chosen function binding as a function: a closure of its type that calls the variant the binding
+    /// holds, lending the binding (moving it, for a move). A call through the binding calls that closure.
+    fn chosen_read(&mut self, p: &Place, u: Use, ty: &Type, want: Want, line: u32) -> Option<String> {
+        if !p.proj.is_empty() {
+            return None;
+        }
+        let count = *self.chosen.get(&p.local)?;
+        let Type::Fn { params, param_modes, ret, kind, modifiers, .. } = strip(&self.f.locals[p.local as usize].ty).clone() else { return None };
+        let ps: Vec<String> = params.iter().enumerate().map(|(i, t)| format!("__a{i}: {}", param_ty_in_fn(t, fn_param_mode(&param_modes, i), self.prog))).collect();
+        let args = (0..params.len()).map(|i| format!("__a{i}")).collect::<Vec<_>>().join(", ");
+        let result = callable_result(&ret, &modifiers, self.prog);
+        let r = if result == "()" { String::new() } else { format!(" -> {result}") };
+        let choice = format!("__Choice{}", p.local);
+        let comma = if args.is_empty() { "" } else { ", " };
+        let arms = (0..count).map(|k| format!("{choice}::V{k}(__g) => __call{choice}(__g{comma}{args})")).collect::<Vec<_>>().join(", ");
+        let mutable = kind == "fn mut";
+        let code = if u == Use::Move {
+            let v = self.place_expr(p, u, ty, Want::Value, line);
+            let borrow = if mutable { "&mut " } else { "&" };
+            format!("{{ let {}__c = {v}; move |{}|{r} {{ match {borrow}__c {{ {arms} }} }} }}", if mutable { "mut " } else { "" }, ps.join(", "))
+        } else {
+            let v = self.place_expr(p, u, ty, if mutable { Want::RefMut } else { Want::Ref }, line);
+            format!("{{ let __c = {v}; move |{}|{r} {{ match __c {{ {arms} }} }} }}", ps.join(", "))
+        };
+        Some(match want {
+            Want::Ref => format!("&({code})"),
+            Want::RefMut => format!("&mut ({code})"),
+            _ => code,
+        })
+    }
+
+    /// A read of a generic class's callable field whose declared form differs from its instantiated type's: the field
+    /// lent (moved, for a move) to an adapter of the type's form (X-1254; D-1100).
+    fn generic_field_read(&mut self, p: &Place, u: Use, ty: &Type, want: Want, line: u32) -> Option<String> {
+        let Some(Proj::Field(field)) = p.proj.last() else { return None };
+        let owner = self.place_ty(&Place { local: p.local, proj: p.proj[..p.proj.len() - 1].to_vec() });
+        if matches!(strip(&owner), Type::Optional(_)) {
+            return None;
+        }
+        let class = name_of(&owner)?.to_string();
+        let (decl, s) = self.generic_callable_field(&class, &owner, field)?;
+        let inst = crate::subst_tparams(&decl, &s.clone().into_iter().collect());
+        let empty = crate::callable::Subst::new();
+        if !self.adapts(&decl, &s, &inst, &empty, line) {
+            return None;
+        }
+        let code = self.place_expr(p, u, ty, if u == Use::Move { Want::Value } else { Want::Ref }, line);
+        let adapted = self.adapted(&code, &decl, &s, &inst, &empty);
+        Some(match want {
+            Want::Ref => format!("&({adapted})"),
+            Want::RefMut => format!("&mut ({adapted})"),
+            _ => adapted,
+        })
+    }
+
+    /// The value of a generic class's callable field, adapted from its own form to the one the class declares.
+    fn field_callable_in(&mut self, class: &str, owner: &Type, field: &str, v: &Expr) -> Option<String> {
+        let (decl, s) = self.generic_callable_field(class, owner, field)?;
+        let empty = crate::callable::Subst::new();
+        if !self.adapts(&v.ty, &empty, &decl, &s, v.line) {
+            return None;
+        }
+        let code = self.expr(v, Want::Value);
+        Some(self.adapted(&code, &v.ty, &empty, &decl, &s))
+    }
+
+    /// Whether a function value of type `have` (under `hs`), used where `want` (under `ws`) is expected, gets the
+    /// adapter of X-1254. The one place its allocation is judged: an adapter that would copy text where `noalloc`
+    /// holds, in this function or for the function type the value is called through, is refused here with
+    /// `E-INT-001`, and counts as made, so no other form is tried (X-1323; D-2097). A generic function's callable
+    /// never reaches this: it is instantiated at the call instead (`specialise`). `false` when the forms agree or
+    /// no adapter exists.
+    fn adapts(&mut self, have: &Type, hs: &crate::callable::Subst, want: &Type, ws: &crate::callable::Subst, line: u32) -> bool {
+        if crate::callable::adapter("__probe", have, hs, want, ws, self.prog, !self.f.has("noalloc"), 0).is_some() {
+            return true;
+        }
+        if crate::callable::copies_text(have, hs, want, ws, self.prog) {
+            let _ = self.err(line, format!(
+                "`{}` uses a function value of type `{}` as `{}` where `noalloc` holds: native code would copy the text each call passes it, since the value takes a `String` lent where the call lends a `&str` (D-2101); declare the generic class's callable field or method over `String` itself, or call the value outside `noalloc`",
+                self.f.label, have.show(), want.show()));
+            return true;
+        }
+        false
+    }
+
+    /// The adapter `adapts` accepted, around `code`; `todo!()` where it refused it (the build stops on the refusal).
+    fn adapted(&self, code: &str, have: &Type, hs: &crate::callable::Subst, want: &Type, ws: &crate::callable::Subst) -> String {
+        crate::callable::adapter(code, have, hs, want, ws, self.prog, !self.f.has("noalloc"), 0).unwrap_or_else(|| "todo!()".to_string())
+    }
+
+    /// The forms a lambda literal's parameters take when it is passed for the callback `t`: a parameter read at a
+    /// type parameter is lent (`&i64`), as is one of a type that is not trivial; any other its own form.
+    fn lambda_arg_forms(&self, lam: &Function, t: &Type) -> Option<Vec<String>> {
+        let Type::Fn { params, param_modes, .. } = strip(t) else { return None };
+        if params.len() != lam.params.len() {
+            return None;
+        }
+        Some(lam.params.iter().enumerate().map(|(i, p)| {
+            let ty = &lam.locals[p.local as usize].ty;
+            let read = fn_param_mode(param_modes, i) == Mode::Read;
+            match p.mode {
+                Mode::Owned => rust_ty(ty, self.prog),
+                Mode::Editable => format!("&mut {}", rust_ty(ty, self.prog)),
+                Mode::Read if read && matches!(strip(&params[i]), Type::TypeParam(_)) && !trivial(ty, self.prog) => format!("&{}", rust_ty(ty, self.prog)),
+                Mode::Read if read && !trivial(&params[i], self.prog) && trivial(ty, self.prog) => format!("&{}", rust_ty(ty, self.prog)),
+                Mode::Read => param_ty_in_fn(ty, Mode::Read, self.prog),
+            }
+        }).collect())
+    }
+
+    /// A callable argument adapted to a generic callback parameter `t` whose forms at this instantiation differ from
+    /// the callable's own (X-1254). A lambda literal is made in its own form; a closure value is lent to the adapter
+    /// when it is a place, and moved into it otherwise.
+    fn adapted_callable_arg(&mut self, a: &Arg, t: &Type) -> Option<String> {
+        let Type::Fn { params, param_modes, .. } = strip(t) else { return None };
+        let Type::Fn { .. } = strip(&a.value.ty) else { return None };
+        let mut s = crate::callable::Subst::new();
+        crate::callable::bind(t, &a.value.ty, &mut s);
+        if s.is_empty() {
+            return None;
+        }
+        let empty = crate::callable::Subst::new();
+        if let ExprKind::Closure { func, .. } = &a.value.kind {
+            let lam = self.prog.function(func)?;
+            // the forms the lambda would take today, lent at a type parameter: when they are the callback's, the
+            // lambda is made in them and needs no adapter
+            let today = self.lambda_arg_forms(lam, t)?;
+            let want: Vec<String> = params.iter().enumerate().map(|(i, p)| crate::callable::param_form(p, fn_param_mode(param_modes, i), &s, self.prog)).collect();
+            if today == want {
+                return None;
+            }
+            if !self.adapts(&a.value.ty, &empty, t, &s, a.value.line) {
+                return None;
+            }
+            let code = self.expr(&a.value, Want::Value);
+            let adapted = self.adapted(&code, &a.value.ty, &empty, t, &s);
+            return Some(if a.mode == Mode::Read && fn_read_borrowed(t) { format!("&({adapted})") } else { adapted });
+        }
+        if !self.adapts(&a.value.ty, &empty, t, &s, a.value.line) {
+            return None;
+        }
+        let place = matches!(a.value.kind, ExprKind::Place(..));
+        let want = match strip(&a.value.ty) {
+            Type::Fn { kind, .. } if place && kind == "fn" => Want::Ref,
+            Type::Fn { kind, .. } if place && kind == "fn mut" => Want::RefMut,
+            _ => Want::Value,
+        };
+        let code = self.expr(&a.value, want);
+        let adapted = self.adapted(&code, &a.value.ty, &empty, t, &s);
+        Some(if a.mode == Mode::Read && fn_read_borrowed(t) { format!("&({adapted})") } else { adapted })
+    }
+
+    /// Is this a call of an async function, method or closure the program wrote: one whose step is charged at the call
+    /// (D-989)? Its body then takes none at its entry.
+    fn async_program_call(&self, callee: &Callee, ty: &Type) -> bool {
+        match callee {
+            Callee::Intrinsic(_) => false,
+            Callee::Func(name) => self.prog.function(name).is_some_and(|g| g.has("async") && g.call_is_step()),
+            Callee::Virtual { .. } => name_of(ty) == Some("Future"),
+            Callee::Value(f) => matches!(strip(&f.ty), Type::Fn { modifiers, .. } if modifiers.iter().any(|m| m == "async")),
+        }
+    }
+
+    /// The name a lifecycle record gives the future this async call makes: the function's or method's own name, and
+    /// `lambda` for a closure, as on the interpreter and the VM; None for a call that makes no program future.
+    fn future_name(&self, callee: &Callee, ty: &Type) -> Option<String> {
+        let asynchronous = match callee {
+            Callee::Func(name) => self.prog.function(name).is_some_and(|f| f.has("async")),
+            Callee::Value(f) => matches!(strip(&f.ty), Type::Fn { modifiers, .. } if modifiers.iter().any(|m| m == "async")),
+            Callee::Virtual { .. } => name_of(ty) == Some("Future"),
+            _ => false,
+        };
+        if !asynchronous { return None; }
+        match callee {
+            Callee::Func(name) => self.prog.function(name).map(source_name),
+            Callee::Virtual { method } => Some(method.clone()),
+            Callee::Value(_) => Some("lambda".to_string()),
+            Callee::Intrinsic(_) => None,
+        }
+    }
+
+    fn call_with_target(&mut self, callee: &Callee, args: &[Arg], ty: &Type, line: u32, owner_args: &[Type], target: Option<&Type>) -> String {
+        let code = self.adapted_call(callee, args, ty, line, owner_args, target);
+        self.unwind_guard(callee, ty, code)
+    }
+
+    /// In a test build, a call made while a deferred block of this function is registered runs the open deferred
+    /// blocks when the case unwinds out of it (a budget that runs out in the callee, a failed `expect` in a closure
+    /// it calls), and then lets the unwinding go on: the generated code inlines a deferred block at each exit of its
+    /// block, which unwinding passes by (LR 13.3, 14.3; D-1103). The call alone is guarded, so no borrow overlaps
+    /// the blocks, and a failure inside them is the case's cleanup's, which never replaces the first (X-873). Other
+    /// builds abort on a defect and keep the plain call. Left out: async code, a call inside a deferred block (one
+    /// that ends the case leaves the remaining blocks, LR 14.3), and a call whose code leaves the function or lends
+    /// its result.
+    fn unwind_guard(&mut self, callee: &Callee, ty: &Type, code: String) -> String {
+        let registered = self.defers.iter().any(|d| d.iter().any(|(_, b)| b.is_some()));
+        if !registered || self.in_defer > 0 || self.is_async || matches!(callee, Callee::Intrinsic(_)) || may_hold_loan(ty) || matches!(ty, Type::Loan { .. })
+            || matches!(strip(ty), Type::Fn { .. }) || ["return", "?", ".await", "break", "continue", "async "].iter().any(|t| code.contains(t)) {
+            return code;
+        }
+        let blocks = self.exit_code(0, true);
+        if blocks.trim().is_empty() {
+            return code;
+        }
+        format!(
+            "{{ #[cfg(feature = \"fortis_testing\")] let __guarded = match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {code})) {{ Ok(__value) => __value, Err(__unwinding) => {{ let _ = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {{ {blocks} }})); ::std::panic::resume_unwind(__unwinding) }} }}; #[cfg(not(feature = \"fortis_testing\"))] let __guarded = {code}; __guarded }}"
+        )
+    }
+
+    fn adapted_call(&mut self, callee: &Callee, args: &[Arg], ty: &Type, line: u32, owner_args: &[Type], target: Option<&Type>) -> String {
+        let code = self.call_parts(callee, args, ty, line, owner_args);
+        let ty = match target {
+            Some(t) if !fortis_types::types::known(ty) => t,
+            _ => ty,
+        };
+        // a generic function's (or a generic class's method's) callable result keeps the form its declaration
+        // gives it (`Fn(&T)`); at an instantiation passed by value it is adapted to the call's own type (X-1254)
+        if let Callee::Func(name) = callee {
+            if let Some(g) = self.prog.function(name) {
+                if !g.has("async") && matches!(strip(&g.ret), Type::Fn { dynamic: false, .. }) {
+                    let mut s = crate::callable::Subst::new();
+                    let (decl, inst) = if g.is_try() {
+                        (g.ret.clone(), args_of(ty).first().cloned().unwrap_or_else(|| ty.clone()))
+                    } else {
+                        (g.ret.clone(), ty.clone())
+                    };
+                    crate::callable::bind(&decl, &inst, &mut s);
+                    let empty = crate::callable::Subst::new();
+                    if !s.is_empty() && (!g.is_try() || name_of(ty) == Some("Outcome")) && self.adapts(&decl, &s, &inst, &empty, line) {
+                        return if g.is_try() {
+                            format!("{code}.map(|__value| {})", self.adapted("__value", &decl, &s, &inst, &empty))
+                        } else {
+                            self.adapted(&code, &decl, &s, &inst, &empty)
+                        };
+                    }
+                }
+            }
+        }
+        code
+    }
+
+    fn call_parts(&mut self, callee: &Callee, args: &[Arg], ty: &Type, line: u32, owner_args: &[Type]) -> String {
         match callee {
             Callee::Intrinsic(name) => intrinsics::call(self, name, args, ty, line),
             Callee::Func(name) => {
@@ -2160,14 +2845,29 @@ impl<'p> FnGen<'p> {
                     Some(n) => n.clone(),
                     None => return self.err(line, format!("no Rust name for `{name}`")),
                 };
+                // a call that still needs an instantiation the lowering does not make (X-1323; D-2100)
+                if let Some(m) = crate::specialise::refusal(self.f, g, args, ty, self.prog) {
+                    return self.err(line, m);
+                }
                 let rust = if owner_args.is_empty() {
                     rust
                 } else if let Some((owner, method)) = rust.rsplit_once("::") {
                     format!("{owner}::<{}>::{method}", owner_args.iter().map(|t| rust_ty(t, self.prog)).collect::<Vec<_>>().join(", "))
                 } else { rust };
+                // N4 (D-1596): a tuple that holds a loan, where the parameter is a tuple of values, would need a copy
+                // of what it borrows natively (`(&T, …)` is not `&(T, …)`), which no source `copy` asks for
+                for (i, a) in args.iter().enumerate() {
+                    let Some(p) = g.params.iter().find(|p| p.name == a.param).or_else(|| g.params.get(i)) else { continue };
+                    if loan_in_tuple(&a.value.ty, self.prog) && !loan_in_tuple(&g.locals[p.local as usize].ty, self.prog)
+                        && matches!(strip(&g.locals[p.local as usize].ty), Type::Tuple(_)) {
+                        return self.err(line, format!("`{}` passes `{}` a tuple that holds a loan, where its parameter `{}` is a tuple of values: native code would have to copy what the tuple borrows (D-1596); pass the tuple's elements as separate arguments", self.f.label, g.label, p.name));
+                    }
+                }
                 // arguments in parameter order; when one is an exclusive loan, the others are evaluated first into
                 // temporaries (the reservation of 5.7: taking a loan has no effect, so source order is kept)
-                let ordered = self.ordered_args(g, args, line);
+                let mut ordered = self.ordered_args(g, args, line);
+                ordered.extend(self.completed_arguments(g, args, Some(ty)));
+                if g.borrows_observation() { ordered.push("__frame".into()); }
                 // A generic structural result has the callee's record family in Rust. Rebuild
                 // its concrete family by moving each field once, in source order (X-792).
                 let result_target = if g.has("async") { args_of(ty).first().cloned().unwrap_or_else(|| ty.clone()) } else { ty.clone() };
@@ -2191,6 +2891,14 @@ impl<'p> FnGen<'p> {
                 if adapt == "__deref" {
                     return format!("(*{rust}({}))", ordered.join(", "));
                 }
+                if g.has("async") && g.params.iter().any(|p| p.mode == Mode::Owned) {
+                    let owned: Vec<_> = g.params.iter().enumerate().filter(|(_, p)| p.mode == Mode::Owned).map(|(i, p)| {
+                        let ty = args.iter().find(|a| a.param == p.name).map(|a| a.value.ty.clone())
+                            .unwrap_or_else(|| g.locals[p.local as usize].ty.clone());
+                        (i, ty)
+                    }).collect();
+                    return finish(self.cold_call(&rust, &ordered, &owned));
+                }
                 let editable = g.params.iter().any(|p| p.mode == Mode::Editable);
                 if editable && ordered.len() > 1 {
                     let mut pre = Vec::new();
@@ -2213,6 +2921,7 @@ impl<'p> FnGen<'p> {
                             final_args.push(format!("__a{i}"));
                         }
                     }
+                    final_args.extend(ordered.iter().skip(g.params.len()).cloned());
                     if pre.is_empty() {
                         return finish(format!("{rust}({})", final_args.join(", ")));
                     }
@@ -2247,6 +2956,10 @@ impl<'p> FnGen<'p> {
                     Some(Type::Dynamic(n)) => self.declared_sig(&n.name, method),
                     _ => None,
                 };
+                if declared.as_ref().is_some_and(|ms| ms.modifiers.iter().any(|m| m == "async"))
+                    && args.first().is_some_and(|a| a.mode == Mode::Owned) {
+                    return self.err(line, format!("cold future of async dynamic method `{method}` with owned receiver (D-1583)"));
+                }
                 let rest = match &declared {
                     Some(ms) => self.declared_args(ms, &args[1..]),
                     None => args[1..].iter().map(|a| self.arg(a, None)).collect(),
@@ -2255,12 +2968,24 @@ impl<'p> FnGen<'p> {
                     Some(ms) if ms.modifiers.iter().any(|m| m == "async") => format!("{}__dyn", ident(method)),
                     _ => ident(method),
                 };
+                if declared.as_ref().is_some_and(|ms| ms.modifiers.iter().any(|m| m == "async"))
+                    && args.iter().any(|a| a.mode == Mode::Owned) {
+                    let mut ordered = vec![self.arg(&args[0], None)];
+                    ordered.extend(rest);
+                    let owned: Vec<_> = args.iter().enumerate().filter(|(_, a)| a.mode == Mode::Owned).map(|(i, a)| (i, a.value.ty.clone())).collect();
+                    let code = self.cold_call("__invoke", &ordered, &owned);
+                    let passed = (0..ordered.len()).map(|i| format!("__cold{i}")).collect::<Vec<_>>().join(", ");
+                    let rest = (1..ordered.len()).map(|i| format!("__cold{i}")).collect::<Vec<_>>().join(", ");
+                    return code.replace(&format!("__invoke({passed})"), &format!("__cold0.{name}({rest})"));
+                }
                 format!("{recv}.{name}({})", rest.join(", "))
             }
             Callee::Value(f) => {
                 // `move f(…)` of an async closure: the future owns the closure and its temporary arguments (X-250, X-251)
                 let consuming_async = matches!(f.kind, ExprKind::Place(_, Use::Move)) && matches!(strip(&f.ty), Type::Fn { modifiers, .. } if modifiers.iter().any(|m| m == "async"));
-                if consuming_async {
+                let owns_async_argument = args.iter().any(|a| a.mode == Mode::Owned)
+                    && matches!(strip(&f.ty), Type::Fn { modifiers, .. } if modifiers.iter().any(|m| m == "async"));
+                if consuming_async || owns_async_argument {
                     // `owning_launch` moves the closure into the future. Record that before it returns, so a
                     // block-exit drop does not move the same local again (E0382). `expr` below uses `Want::Any`,
                     // which does not record a move.
@@ -2273,7 +2998,10 @@ impl<'p> FnGen<'p> {
                         return code;
                     }
                 }
-                let fc = self.expr(f, Want::Any);
+                // an element called (`fs[i](x)`) is lent from its place, as a read parameter takes it, never copied:
+                // a closure has no copy (X-1323; D-2098). A `fn mut` element would need an exclusive loan.
+                let lent = lent_element(f, Want::Ref, self.prog) && matches!(strip(&f.ty), Type::Fn { kind, .. } if kind == "fn");
+                let fc = self.expr(f, if lent { Want::Ref } else { Want::Any });
                 // a closure call's arguments are not coerced to its parameters: the function type gives their forms
                 let ptys: Vec<Type> = match strip(&f.ty) {
                     Type::Fn { params, .. } if params.len() == args.len() => params.clone(),
@@ -2309,6 +3037,16 @@ impl<'p> FnGen<'p> {
                 format!("({fc})({})", rest.join(", "))
             }
         }
+    }
+
+    /// Hold owned async arguments outside the unpolled Rust body, in a typed environment.
+    fn cold_call(&self, callee: &str, ordered: &[String], owned: &[(usize, Type)]) -> String {
+        let mut binds: Vec<_> = ordered.iter().enumerate().map(|(i, value)| format!("let __cold{i} = {value};")).collect();
+        let names = owned.iter().rev().map(|(i, _)| format!("__cold{i}")).collect::<Vec<_>>().join(", ");
+        let consume: String = owned.iter().rev().map(|(i, ty)| self.completed_value(ty, &format!("__cold{i}"), "__reported_by")).collect();
+        binds.push(format!("let __cold = rt::task::OwnedEnvironment::new(({names},), move |__values, __reported_by| {{ let ({names},) = __values; {consume} }});"));
+        let pass = (0..ordered.len()).map(|i| format!("__cold{i}")).collect::<Vec<_>>().join(", ");
+        format!("{{ {} async move {{ let ({names},) = __cold.take(); {callee}({pass}).await }} }}", binds.join(" "))
     }
 
     /// The declared signature of an interface method (the program's interfaces, D-82): `Self` and the interface's
@@ -2360,7 +3098,12 @@ impl<'p> FnGen<'p> {
                 let r = recv(self);
                 let mut all = vec![r];
                 all.extend(self.declared_args(&ms, &args[1..]));
-                return Some(format!("{}::{}({})", ident(&x), ident(method), all.join(", ")));
+                let callee = format!("{}::{}", ident(&x), ident(method));
+                if ms.modifiers.iter().any(|m| m == "async") && args.iter().any(|a| a.mode == Mode::Owned) {
+                    let owned: Vec<_> = args.iter().enumerate().filter(|(_, a)| a.mode == Mode::Owned).map(|(i, a)| (i, a.value.ty.clone())).collect();
+                    return Some(self.cold_call(&callee, &all, &owned));
+                }
+                return Some(format!("{callee}({})", all.join(", ")));
             }
         }
         let tp = Type::TypeParam(p.to_string());
@@ -2371,18 +3114,22 @@ impl<'p> FnGen<'p> {
                 let into = self.expr(&args[1].value, Want::RefMut);
                 Some(format!("({into}).append({r})"))
             }
+            // a call written on a type parameter takes its steps, as the program's own `equals` or `compare` it reaches
+            // through `PartialEq` or `PartialOrd` would not if reached implicitly (14.3; D-993)
             ("equals", 2) => {
                 let r = recv(self);
                 let o = self.arg(&args[1], Some(&tp));
-                Some(format!("::std::cmp::PartialEq::eq({r}, {o})"))
+                let t = rust_ty(&tp, self.prog);
+                Some(format!("{{ #[cfg(feature = \"fortis_testing\")] let _written = rt::testing::Written::of::<{t}>(); ::std::cmp::PartialEq::eq({r}, {o}) }}"))
             }
             ("compare", 2) => {
                 let r = recv(self);
                 let o = self.arg(&args[1], Some(&tp));
                 let ord = rust_ty(ty, self.prog);
+                let t = rust_ty(&tp, self.prog);
                 let (less, equal, greater) = (ident("Less"), ident("Equal"), ident("Greater"));
                 Some(format!(
-                    "(match ::std::cmp::PartialOrd::partial_cmp({r}, {o}) {{ Some(::std::cmp::Ordering::Less) => {ord}::{less}, Some(::std::cmp::Ordering::Greater) => {ord}::{greater}, _ => {ord}::{equal} }})"
+                    "{{ #[cfg(feature = \"fortis_testing\")] let _written = rt::testing::Written::of::<{t}>(); match ::std::cmp::PartialOrd::partial_cmp({r}, {o}) {{ Some(::std::cmp::Ordering::Less) => {ord}::{less}, Some(::std::cmp::Ordering::Greater) => {ord}::{greater}, _ => {ord}::{equal} }} }}"
                 ))
             }
             _ => None,
@@ -2509,6 +3256,7 @@ impl<'p> FnGen<'p> {
         self.labels += 1;
         let env = format!("__env{}", self.labels);
         let mut owned: Vec<String> = Vec::new();
+        let mut owned_types = Vec::new();
         let mut plan: Vec<(LocalId, String, Form)> = Vec::new();
         // `move t` of a binding that owns its `??` fallback (`let t = empty.get(0) ?? move d`): the closure takes the
         // binding's holder as a field of the env tuple, so it owns that value and destroys it when the consuming
@@ -2541,19 +3289,29 @@ impl<'p> FnGen<'p> {
                     self.moved.insert(p.local);
                     held_caps.push((cd.local, owned.len()));
                     owned.push(self.held[&p.local].clone());
+                    owned_types.push((v.ty.clone(), true));
                 }
                 _ => {
                     plan.push((cd.local, format!("{env}.{}", owned.len()), Form::Owned));
                     owned.push(self.expr(v, Want::Value));
+                    owned_types.push((v.ty.clone(), false));
                 }
             }
         }
         if !owned.is_empty() {
-            pre.push(format!("let mut {env} = ({},);", owned.join(", ")));
+            let parts: Vec<_> = (0..owned.len()).map(|i| format!("__capture{i}")).collect();
+            let consume: String = owned_types.iter().zip(&parts).map(|((ty, held), part)| {
+                if *held {
+                    let consume = self.completed_value(strip(ty), "__owned", "__reported_by");
+                    format!("match {part} {{ rt::MaybeOwned::Owned(__owned) => {{ {consume} }}, rt::MaybeOwned::Borrowed(_) => {{}} }}")
+                } else { self.completed_value(ty, part, "__reported_by") }
+            }).collect();
+            pre.push(format!("let mut {env} = rt::task::OwnedEnvironment::new(({},), move |__values, __reported_by| {{ let ({},) = __values; {consume} }});", owned.join(", "), parts.join(", ")));
         }
         let start_label = self.labels + 1000;
         let as_future = std::mem::take(&mut self.closure_as_future);
-        let async_lambda = lam.has("async");
+        let constructor = std::mem::take(&mut self.closure_as_constructor);
+        let async_lambda = crate::cancellation::function(lam);
         let mut sub = FnGen::new(self.prog, lam, self.audit, self.fn_names);
         sub.labels = start_label;
         sub.box_result = matches!(strip(&lam.ret), Type::Fn { .. });
@@ -2613,7 +3371,13 @@ impl<'p> FnGen<'p> {
             Some(b) => sub.fn_body(b),
             None => "todo!()".into(),
         };
-        let body = if owned.is_empty() { body } else { format!("let _ = &{env};\n{}{body}", held_binds.iter().map(|b| format!("{b}\n")).collect::<String>()) };
+        // a closure's call is an activation of its task (LR 10.8; X-1299): an async one's count belongs to the task
+        // that polls it
+        let body = format!("let __depth = rt::stack::{}();\n{body}", if as_future || async_lambda { "enter_async" } else { "enter" });
+        let body = if owned.is_empty() { body } else {
+            let take = if cdef.kind.contains("once") || as_future { format!("let mut {env} = {env}.take();\n") } else { String::new() };
+            format!("{take}let _ = &{env};\n{}{body}", held_binds.iter().map(|b| format!("{b}\n")).collect::<String>())
+        };
         let (sub_labels, sub_errors) = (sub.labels, std::mem::take(&mut sub.errors));
         drop(sub);
         self.labels = sub_labels;
@@ -2622,8 +3386,10 @@ impl<'p> FnGen<'p> {
         let all_trivial = cdef.captures.iter().all(|c| trivial(&lam.locals[c.local as usize].ty, self.prog));
         let mv = if explicit || (cdef.kind == "fn" && all_trivial) { "move " } else { "" };
         let closure = if as_future {
-            // blocking work as a future: the closure's body runs when the scheduler reaches the task
-            format!("async move {{\n{}\n}}", indent(&body, 1))
+            // blocking work as a future: the closure's body runs when the scheduler reaches the task; pooled work's
+            // future is made where it runs (D-1526)
+            let block = format!("async move {{\n{}\n}}", indent(&body, 1));
+            if constructor { format!("move || {block}") } else { block }
         } else if async_lambda {
             format!("async {mv}|{}| -> rt::task::Async<{ret}> {{\n{}\n}}", params.join(", "), indent(&body, 1))
         } else {
@@ -2645,6 +3411,18 @@ impl<'p> FnGen<'p> {
             let body = self.fn_body_inner(b);
             let count = self.callable_choice.take().unwrap();
             if count > 0 { return self.callable_choice_body(body, count); }
+            return body;
+        }
+        // D-1617: each `return` of a future is its own state machine; with more than one, every return gives its
+        // place in a nest of choices (`rt::task::first`/`rest`), so the function has one result type
+        let returns = future_returns(self.prog, b);
+        if name_of(strip(&self.f.ret)) == Some("Future") && returns > 1 {
+            self.future_choice = Some((0, returns));
+            let body = self.fn_body_inner(b);
+            let (lowered, _) = self.future_choice.take().unwrap();
+            if lowered != returns {
+                return self.err(self.f.line, format!("a function that returns a future from {returns} `return`s lowered {lowered} of them"));
+            }
             return body;
         }
         self.fn_body_inner(b)
@@ -2682,8 +3460,9 @@ impl<'p> FnGen<'p> {
             s = format!("{}\n{s}", heads.join("\n"));
         }
         // a call of a function, method, closure or cleanup written in the program is one step of a test case's
-        // budget (14.3, X-870); the test's own body is not a call
-        if self.f.call_is_step() {
+        // budget (14.3, X-870); the test's own body is not a call. An async one takes it at the call, where its future
+        // is made, so the body does not (D-989)
+        if self.f.call_is_step() && !self.f.has("async") {
             s = format!("{}\n{s}", self.step_code());
         }
         let falls = !crate::terminates(b);
@@ -2791,7 +3570,11 @@ impl<'p> FnGen<'p> {
         let decls_at = self.deferred_decls.len();
         for s in &b.stmts {
             if let StmtKind::Defer(i) = &s.kind {
+                // a deferred block that ends the case leaves the block's remaining deferred blocks (LR 14.3): its
+                // calls are not guarded (`unwind_guard`)
+                self.in_defer += 1;
                 let body = self.block(&b.defers[*i]);
+                self.in_defer -= 1;
                 let depth = self.defers.len() - 1;
                 self.defers[depth][*i].1 = Some(body);
                 out.push(format!("{} = true;", flags[*i]));
@@ -2814,6 +3597,13 @@ impl<'p> FnGen<'p> {
                     // Dropping the closure in its initialisation slot destroys that capture before an earlier local
                     // (7.9); leaving it to Rust's scope end runs it after those explicit drops.
                     self.note_closure_cleanup(local, init);
+                    // a binding that may own its value is destroyed with its block, when it owns it (D-361)
+                    if self.held_opt.contains(&local) && !self.manual.contains(&local) {
+                        let ls = self.cleanups.last_mut().unwrap();
+                        if !ls.contains(&local) {
+                            ls.push(local);
+                        }
+                    }
                     // a binding that holds its `??` fallback is destroyed with its block too, when it owns it (D-380)
                     if self.held.contains_key(&local) {
                         let ls = self.cleanups.last_mut().unwrap();
@@ -2865,44 +3655,68 @@ impl<'p> FnGen<'p> {
         open.iter().rev().fold(fut, |f, sv| format!("{sv}.waiting({f})"))
     }
 
-    fn awaited_future(&mut self, x: &Expr) -> String {
-        if let ExprKind::Call { callee: Callee::Intrinsic(n), args } = &x.kind {
-            match n.as_str() {
-                "join" => {
-                    // each future is traced under its function's name, as a launched task is (12.5)
-                    let a: Vec<String> = args
-                        .iter()
-                        .map(|a| {
-                            let fname = match &a.value.kind {
-                                ExprKind::Call { callee: Callee::Func(f), .. } => self.prog.function(f).map_or("work".to_string(), source_name),
-                                _ => "work".to_string(),
-                            };
-                            format!("{fname:?}, {}", self.expr(&a.value, Want::Value))
-                        })
-                        .collect();
-                    return format!("rt::task::join2({})", a.join(", "));
-                }
-                "Clock.sleep" => {
-                    let d = args.get(1).map(|a| self.expr(&a.value, Want::Value)).unwrap_or_default();
-                    // a `Shared[Clock]` receiver is read through its handle (7.8); the copied clock's future holds no guard (D-902)
-                    let clock = match args.first() {
-                        Some(a) if name_of(&a.value.ty) == Some("Shared") => format!("{{ let __clock = *{}.read(); __clock }}", self.expr(&a.value, Want::Any)),
-                        Some(a) => self.expr(&a.value, Want::Value),
-                        None => String::new(),
-                    };
-                    return format!("({clock}).sleep({d})");
-                }
-                "Mutex.lock" => {
-                    let m = args.first().map(|a| self.expr(&a.value, Want::Any)).unwrap_or_default();
-                    return format!("std::future::ready(Ok::<_, rt::task::Cancelled>({m}.lock_blocking()))");
-                }
-                _ => {}
+    /// Consume every owned part in destruction order. The owner supplies the report
+    /// label, so joins, scopes, abandonment and supervisors share this operation.
+    pub(crate) fn completed_value(&self, ty: &Type, value: &str, reported_by: &str) -> String {
+        completed_value_for(self.prog, ty, value, reported_by, crate::completed::parameters(self.f))
+    }
+
+    pub(crate) fn completed_arguments(&self, f: &Function, args: &[Arg], result: Option<&Type>) -> Vec<String> {
+        let types = crate::completed::arguments(f, args, result);
+        crate::completed::parameters(f).iter().map(|name| {
+            let ty = types.get(name).cloned().unwrap_or_else(|| Type::TypeParam(name.clone()));
+            if let Type::TypeParam(parameter) = strip(&ty) {
+                if crate::completed::parameters(self.f).contains(parameter) { return crate::completed::parameter(parameter); }
             }
-        }
+            let consume = self.completed_value(&ty, "__value", "__reported_by");
+            // the label is lent for any lifetime the callee's `Fn(T, &str)` bound names, also when the argument is
+            // bound before the call (a cold call's environment; D-1555)
+            format!("move |__value, __reported_by: &str| {{ {consume} }}")
+        }).collect()
+    }
+
+    fn abandoned_join_value(&self, ty: &Type, value: &str) -> String {
+        self.completed_value(ty, value, "\"abandoned\"")
+    }
+
+    pub(crate) fn joined_future(&mut self, args: &[Arg]) -> String {
+        let a = self.expr(&args[0].value, Want::Value);
+        let b = self.expr(&args[1].value, Want::Value);
+        let ta = args_of(&args[0].value.ty);
+        let tb = args_of(&args[1].value.ty);
+        let da = self.abandoned_join_value(&ta[0], "__value");
+        let db = self.abandoned_join_value(&tb[0], "__value");
+        format!("{{ let __left = {a}; let __right = {b}; rt::task::join_values(__left, __right, move |__value| {{ {da} }}, move |__value| {{ {db} }}) }}")
+    }
+
+    pub(crate) fn intrinsic_future(&mut self, name: &str, args: &[Arg]) -> String {
+        let future = match name {
+            "Clock.sleep" => {
+                let clock = match &args[0].value {
+                    e if name_of(&e.ty) == Some("Shared") => format!("{{ let __clock = *{}.read(); __clock }}", self.expr(e, Want::Any)),
+                    e => self.expr(e, Want::Value),
+                };
+                let duration = self.expr(&args[1].value, Want::Value);
+                format!("({clock}).sleep({duration})")
+            }
+            "Mutex.lock" => {
+                // cold until polled (X-1135); it suspends while another task holds the lock (12.7; D-1614)
+                let receiver = self.expr(&args[0].value, Want::Ref);
+                let lock = if name_of(&args[0].value.ty) == Some("Shared") { "__mutex.read().lock()" } else { "__mutex.lock()" };
+                format!("{{ let __mutex = {receiver}; {lock} }}")
+            }
+            _ => unreachable!(),
+        };
+        format!("rt::task::FutureValue::new({name:?}, {future})")
+    }
+
+    fn awaited_future(&mut self, x: &Expr) -> String {
         if name_of(&x.ty) == Some("Task") {
             return format!("{}.join()", self.expr(x, Want::Value));
         }
-        format!("rt::task::awaited({})", self.expr(x, Want::Value))
+        let result = args_of(&x.ty);
+        let dispose = self.abandoned_join_value(&result[0], "__value");
+        format!("rt::task::awaited_dispose(::std::future::IntoFuture::into_future({}), |__value| {{ {dispose} }})", self.expr(x, Want::Value))
     }
 
     /// A success value as the function returns it: `Ok` for `try`, and again `Ok` for `async` (whose `Err` is the
@@ -2971,6 +3785,8 @@ impl<'p> FnGen<'p> {
                         v.iter()
                             .filter(|l| self.held.contains_key(l) && !self.moved.contains(l) && crate::declares_cleanup(self.prog, loan_inner(&self.f.locals[**l as usize].ty)))
                             .map(|l| format!("matches!({}, rt::MaybeOwned::Owned(_))", self.held[l]))
+                            .chain(v.iter().filter(|l| self.held_opt.contains(l) && !self.moved.contains(l) && crate::declares_cleanup(self.prog, &held_inner(&self.f.locals[**l as usize].ty)))
+                                .map(|l| format!("matches!({}, Some(rt::MaybeOwned::Owned(_)))", self.names[*l as usize])))
                             .collect()
                     })
                     .unwrap_or_default();
@@ -3034,15 +3850,16 @@ impl<'p> FnGen<'p> {
                 for l in self.abandonable[depth].iter().rev() {
                     let t = self.f.locals[*l as usize].ty.clone();
                     let Some(n) = name_of(&t) else { continue };
+                    let abandon_type = if rust_ty(&t, self.prog) == "rt::data::Tx" { "rt::data::Tx".to_string() } else { ident(n) };
                     if self.manual.contains(l) {
                         let name = self.names[*l as usize].clone();
-                        out.push(format!("if let Some(__held) = {name}.take() {{ rt::trace::event(\"abandon {n}\"); {}::abandon(__held); }}", ident(n)));
+                        out.push(format!("if let Some(__held) = {name}.take() {{ rt::trace::event(\"abandon {n}\"); {}::abandon(__held); }}", abandon_type));
                         continue;
                     }
                     if self.moved.contains(l) || self.partial.contains(l) {
                         continue;
                     }
-                    out.push(format!("rt::trace::event(\"abandon {n}\"); {}::abandon({});", ident(n), self.names[*l as usize]));
+                    out.push(format!("rt::trace::event(\"abandon {n}\"); {}::abandon({});", abandon_type, self.names[*l as usize]));
                 }
             }
             if let Some(sv) = &scope {
@@ -3057,6 +3874,16 @@ impl<'p> FnGen<'p> {
             // the value a second time when the scope ends.
             let ls = self.cleanups.get(depth).cloned().unwrap_or_default();
             for l in ls.iter().rev() {
+                // a binding that may own its value destroys it here, in its turn, when it owns it (D-361)
+                if self.held_opt.contains(l) {
+                    if self.moved.contains(l) || self.partial.contains(l) {
+                        continue;
+                    }
+                    let inner = held_inner(&self.f.locals[*l as usize].ty);
+                    let trace = crate::cleanup_name(self.prog, &inner).map(|n| format!("rt::trace::event(\"drop {n}\"); ")).unwrap_or_default();
+                    out.push(format!("if let Some(rt::MaybeOwned::Owned(__v)) = {}.take() {{ {trace}drop(__v); }}", self.names[*l as usize]));
+                    continue;
+                }
                 // a binding that holds its `??` fallback destroys that value here, in its turn and traced as the
                 // interpreter does, when it owns it; a loan it holds ends and destroys nothing (D-367, D-380)
                 if let Some(holder) = self.held.get(l).cloned() {
@@ -3069,6 +3896,13 @@ impl<'p> FnGen<'p> {
                     continue;
                 }
                 if self.forms[*l as usize] != Form::Owned {
+                    continue;
+                }
+                // a guard ends in its turn, releasing the lock before its mutex is destroyed (12.7; D-1683)
+                if self.mutex_guard(&self.f.locals[*l as usize].ty) && !self.manual.contains(l) {
+                    if !self.moved.contains(l) && !self.partial.contains(l) {
+                        out.push(format!("drop({});", self.names[*l as usize]));
+                    }
                     continue;
                 }
                 // Loan-typed aggregate parts can be references or owned fallbacks. End each in reverse binding order,
@@ -3178,10 +4012,14 @@ impl<'p> FnGen<'p> {
             ExprKind::Tuple(es) => es.iter().map(|x| (x, true)).collect(),
             _ => return None,
         };
-        let last = ops.iter().rposition(|(x, _)| can_leave(x))?;
         let carries = |g: &Self, x: &Expr, owned: bool| owned && !x.ty.is_loan() && !matches!(x.kind, ExprKind::Const(_)) && g.explicit_drop_ty(&x.ty);
-        (0..last).find(|i| carries(self, ops[*i].0, ops[*i].1))?;
         let inert = |x: &Expr| matches!(x.kind, ExprKind::Place(_, Use::Read | Use::Alias | Use::Editable | Use::Copy) | ExprKind::Const(_));
+        let leaves = ops.iter().rposition(|(x, _)| can_leave(x)).filter(|&l| (0..l).any(|i| carries(self, ops[i].0, ops[i].1)));
+        // a function call that names its arguments out of its parameters' order: Rust would evaluate them in
+        // parameter order, so the operands with an effect are made first, in source order, statement temporaries
+        // into their slots, and the call passes them in parameter order (5.7, 5.8; D-1145)
+        let reordered = if self.reordered_operands(e) { ops.iter().rposition(|(x, _)| !inert(x)) } else { None };
+        let last = leaves.max(reordered)?;
         let audit = self.audit.clone();
         let errors = self.errors.len();
         let mut lines = Vec::new();
@@ -3231,6 +4069,22 @@ impl<'p> FnGen<'p> {
         Some(format!("{{ {} {body} }}", lines.join(" ")))
     }
 
+    /// Whether `e` calls a function of the program with two or more arguments that have an effect, named in an
+    /// order other than its parameters', so that Rust's parameter-order evaluation would change their order
+    /// (5.7, 5.8; D-1145). fortis-mir binds most such arguments first (`ordered_call`); this covers the ones it
+    /// leaves in place, statement temporaries above all, whose slots keep their destruction at the statement's end.
+    /// A call whose result may borrow an argument (a loan, a view, a future) keeps the ordinary lowering.
+    fn reordered_operands(&self, e: &Expr) -> bool {
+        let ExprKind::Call { callee: Callee::Func(f), args } = &e.kind else { return false };
+        let effects: Vec<&Arg> = args.iter().filter(|a| !matches!(a.value.kind, ExprKind::Place(..) | ExprKind::Const(_))).collect();
+        if effects.len() < 2 || lends_result(&e.ty) {
+            return false;
+        }
+        let Some(fd) = self.prog.function(f) else { return false };
+        let order: Vec<usize> = effects.iter().map(|a| fd.params.iter().position(|p| p.name == a.param).unwrap_or(usize::MAX)).collect();
+        !order.windows(2).all(|w| w[0] <= w[1])
+    }
+
     fn block(&mut self, b: &Block) -> String {
         format!("{{\n{}\n}}", indent(&self.block_stmts(b), 1))
     }
@@ -3263,7 +4117,60 @@ impl<'p> FnGen<'p> {
         }
     }
 
+    /// A failed `expect` (LR 14): its evidence `ev` is built, the case is marked ended, so the cleanups that follow
+    /// take no step of its budget (X-871), and the deferred blocks of every open block run, after the statement's own
+    /// temporaries, as on every other exit of a block (LR 12; D-1000). Then a test function returns the evidence, and
+    /// a lambda unwinds to the runner with it (a lambda cannot return the test's result).
+    fn expect_failed(&mut self, ev: &str) -> String {
+        let drops = self.transfer_drops.last().cloned().unwrap_or_default();
+        let pre = self.exit_code(0, false);
+        let end = if self.f.closure.is_some() { "rt::expect_failed(__ev);" } else { "return Err(TestFailure::Expect(__ev));" };
+        format!("{{ let __ev = {ev}; #[cfg(feature = \"fortis_testing\")] rt::testing::end_case(&__ev); {drops} {pre} {end} }}")
+    }
+
+    /// The holder a binding that may own its value starts with (D-361): an `if`'s branches each give theirs, a loan
+    /// lent and a value of its own owned; any other initialiser is one or the other.
+    fn held_value(&mut self, init: &Expr) -> String {
+        if let ExprKind::If { cond, then, els } = &init.kind {
+            let c = self.expr(cond, Want::Value);
+            self.held_give_depth.push(self.give.len() + 1);
+            let a = self.value_block_typed(then, &init.ty);
+            let b = self.value_block_typed(els, &init.ty);
+            self.held_give_depth.pop();
+            return format!("(if {c} {{ {a} }} else {{ {b} }})");
+        }
+        let v = self.expr(init, Want::Value);
+        self.held_wrap(init, v)
+    }
+
+    /// An optional loan `v`, the code of `e`, as the holder of a binding that may own its value: a loan is lent, and a
+    /// value of its own is owned, so the binding destroys only that (7.9; D-361).
+    fn held_wrap(&self, e: &Expr, v: String) -> String {
+        let variant = if lent_value(e, self.prog) { "Borrowed" } else { "Owned" };
+        format!("({v}).map(rt::MaybeOwned::{variant})")
+    }
+
     fn ret(&mut self, v: Option<&Expr>) -> String {
+        // a guard returned from the block local that holds it (`return g`) is the guard itself handed on, as `return x`
+        // of a local moves it (X-345): it moves, where a guard read as a value elsewhere is an alias of it, so the
+        // lock travels to the caller (12.7; D-1140)
+        let moved;
+        let v = match v {
+            Some(e) => match &e.kind {
+                ExprKind::Place(p, Use::Read)
+                    if p.proj.is_empty()
+                        && self.forms[p.local as usize] == Form::Owned
+                        && !self.f.params.iter().any(|q| q.local == p.local)
+                        && name_of(strip(&e.ty)) == Some("MutexGuard")
+                        && !crate::types::user_type("MutexGuard", self.prog) =>
+                {
+                    moved = Expr { kind: ExprKind::Place(p.clone(), Use::Move), ..e.clone() };
+                    Some(&moved)
+                }
+                _ => Some(e),
+            },
+            None => None,
+        };
         let by_ref = matches!(&self.f.ret, Type::Loan { .. }) && !loan_is_value(&self.f.ret, self.prog);
         // a returned exclusive loan is the `&mut` itself, reborrowed from the editable parameter or receiver it
         // comes from (`&mut *c`): the signature is `&mut T`, which a read reference does not match (D-185)
@@ -3289,6 +4196,13 @@ impl<'p> FnGen<'p> {
         if v.is_some() {
             if let Some(index) = &mut self.callable_choice {
                 val = format!("__CallableChoice::V{}({val})", *index);
+                *index += 1;
+            }
+            let refails = v.is_some_and(|e| refail_return(self.prog, e));
+            if let Some((index, count)) = self.future_choice.as_mut().filter(|_| !refails) {
+                // the i-th of n returns: `rest` i times around `first`, the last without `first` (D-1617)
+                let inner = if *index + 1 == *count { val } else { format!("rt::task::first({val})") };
+                val = format!("{}{inner}{}", "rt::task::rest(".repeat(*index), ")".repeat(*index));
                 *index += 1;
             }
         }
@@ -3370,6 +4284,9 @@ impl<'p> FnGen<'p> {
         let line = s.line;
         match &s.kind {
             StmtKind::Let { local, init } => {
+                if let Some(code) = self.chosen_give(s, *local, init) {
+                    return code;
+                }
                 self.launch_detachable = self.detachable.contains(local);
                 let t = self.local_ty(*local).clone();
                 let editable = matches!(&t, Type::Loan { mode, .. } if mode == "editable") || matches!(&init.kind, ExprKind::Place(_, Use::Editable));
@@ -3386,6 +4303,11 @@ impl<'p> FnGen<'p> {
                 };
                 self.forms[*local as usize] = form;
                 self.held.remove(local);
+                if self.held_opt.contains(local) && form == Form::Owned && !self.manual.contains(local) && !self.deferred_lets.contains(local) {
+                    let v = self.held_value(init);
+                    self.note_future(*local, init);
+                    return format!("let mut {} = {v};", self.names[*local as usize]);
+                }
                 // a binding of a lent `??` that can give a value of its own names that value's holder beside it, so a
                 // move of the binding into a tuple moves what it owns with it (7.9; D-367). The binding is the
                 // holder's reference, as the statement's temporary was.
@@ -3428,7 +4350,18 @@ impl<'p> FnGen<'p> {
                             },
                             _ => 0,
                         };
-                        format!("({n}{})", int_suffix(&t))
+                        // a literal given to an optional binding (an aspect's `n: Int? = null` given `16`) is present
+                        // once per optional layer (D-1883)
+                        let (mut layer, mut depth) = (strip(&t), 0);
+                        while let Type::Optional(inner) = layer {
+                            layer = strip(inner);
+                            depth += 1;
+                        }
+                        let mut lit = format!("({n}{})", int_suffix(layer));
+                        for _ in 0..depth {
+                            lit = format!("Some({lit})");
+                        }
+                        lit
                     }
                     Form::Owned => self.expr_as(init, &t),
                     Form::Ref => self.expr(init, Want::Ref),
@@ -3445,6 +4378,8 @@ impl<'p> FnGen<'p> {
                 let ann_src = annotation_type(&t, &init.ty, self.prog);
                 let ann = if !manual && form == Form::Owned && annotatable(&ann_src, self.prog) && !matches!(init.kind, ExprKind::Closure { .. }) && spelled(self.prog, &ann_src) {
                     format!(": {}", self.ty(&ann_src))
+                } else if let (Some(p), Form::Owned, false) = (self.reassigned.get(local), form, manual) {
+                    format!(": {p}")
                 } else {
                     String::new()
                 };
@@ -3543,6 +4478,9 @@ impl<'p> FnGen<'p> {
             }
             StmtKind::Assign { place, value, drop_old } => {
                 if place.proj.is_empty() {
+                    if let Some(code) = self.chosen_give(s, place.local, value) {
+                        return code;
+                    }
                     self.note_future(place.local, value);
                 }
                 if place.proj.is_empty() && self.manual.contains(&place.local) && self.forms[place.local as usize] == Form::Owned {
@@ -3556,6 +4494,9 @@ impl<'p> FnGen<'p> {
                     return format!("{{ let __new = {v}; {drop_prev}{name} = Some(__new); }}");
                 }
                 let v = self.expr(value, Want::Value);
+                if place.proj.is_empty() && self.held_opt.contains(&place.local) {
+                    return format!("{} = {};", self.names[place.local as usize], self.held_wrap(value, v));
+                }
                 format!("{} = {v};", self.lvalue(place))
             }
             StmtKind::Compound { place, op, value } => {
@@ -3614,6 +4555,14 @@ impl<'p> FnGen<'p> {
                         }
                     }
                     format!("let _ = {};", self.expr(e, Want::Any))
+                } else if let ExprKind::Call { callee, .. } = &e.kind {
+                    // a future made by an async call the program wrote, discarded before it is polled: it never
+                    // starts, so it writes its `not_started` lifecycle record, as on the interpreter and the VM (12.3)
+                    let code = format!("let _ = {};", self.expr(e, Want::Any));
+                    match self.future_name(callee, &e.ty) {
+                        Some(fname) => format!("{code} rt::records::not_started({fname:?});"),
+                        None => code,
+                    }
                 } else {
                     format!("let _ = {};", self.expr(e, Want::Any))
                 }
@@ -3675,6 +4624,8 @@ impl<'p> FnGen<'p> {
                     }
                     ForSource::Items(e) => {
                         let kind = name_of(&e.ty).unwrap_or("");
+                        // an `OrderedMap` iterates as a `Map` does, in its own (key) order (6.7; X-1174)
+                        let kind = if kind == "OrderedMap" { "Map" } else { kind };
                         // a field or element of a statement temporary (`for i in make().items`) stays in the slot the
                         // statement drops at its end: the loop walks it through a borrow, as it walks a place (7.9;
                         // D-938)
@@ -3705,9 +4656,9 @@ impl<'p> FnGen<'p> {
                         match (kind, moving) {
                             ("ListCursor", _) if triv => format!("{src}.copied()"),
                             ("ListCursor", _) => src,
-                            ("Map", true) => format!("{src}.into_entries()"),
+                            ("Map" | "FixedMap", true) => format!("{src}.into_entries()"),
                             ("Set", true) => format!("{src}.into_items()"),
-                            ("Map", false) | ("Set", false) if triv => format!("{src}.iter().cloned()"),
+                            ("Map" | "FixedMap", false) | ("Set", false) if triv => format!("{src}.iter().cloned()"),
                             (_, true) => src,
                             (_, false) if triv => format!("{src}.iter().copied()"),
                             _ => format!("{src}.iter()"),
@@ -3785,6 +4736,9 @@ impl<'p> FnGen<'p> {
                         v = format!("Some({v})");
                     }
                 }
+                if self.held_give_depth.last() == Some(&self.give.len()) {
+                    v = self.held_wrap(e, v);
+                }
                 let drops = self.pull_drops();
                 let pre = self.give_depth.last().copied().map(|d| self.exit_code(d, false)).unwrap_or_default();
                 match self.give.last() {
@@ -3802,7 +4756,7 @@ impl<'p> FnGen<'p> {
                 } else {
                     match &e.kind {
                         ExprKind::Const(Const::Str(s)) if borrowed_text => format!("{s:?}"),
-                        _ => self.expr(e, Want::Value),
+                        _ => { let ty = self.recover_ty.last().cloned().unwrap_or_else(|| e.ty.clone()); self.expr_as(e, &ty) },
                     }
                 };
                 let drops = self.pull_drops();
@@ -3827,7 +4781,7 @@ impl<'p> FnGen<'p> {
             StmtKind::Match { scrutinee, arms } => format!("{};", self.match_(scrutinee, arms, false)),
             StmtKind::Capture { field, value } => {
                 let v = self.expr(value, Want::Any);
-                format!("__frame.retain(|(k, _)| *k != {field:?}); __frame.push(({field:?}, rt::Show::show(&{v})));")
+                format!("__frame.capture({field:?}, rt::Show::show(&{v}));")
             }
             StmtKind::Record { schema, fields } => {
                 // written straight to the record stream in key order: an integer, a Boolean or text without a heap
@@ -3848,7 +4802,12 @@ impl<'p> FnGen<'p> {
                     .collect();
                 fs.sort_by(|a, b| a.0.cmp(&b.0));
                 let items: Vec<String> = fs.iter().map(|(n, v)| format!("({n:?}, {v})")).collect();
-                format!("rt::records::event_with({schema:?}, {}, &[{}]);", crate::schema_version(self.prog, schema), items.join(", "))
+                // a counted schema's labels, in declaration order (R12, X-908)
+                let counted = match fortis_mir::metrics::counted_labels(self.prog, schema) {
+                    Some(labels) => format!("Some(&[{}])", labels.iter().map(|l| format!("{l:?}")).collect::<Vec<_>>().join(", ")),
+                    None => "None".to_string(),
+                };
+                format!("rt::records::event_with({schema:?}, {}, &[{}], {counted});", crate::schema_version(self.prog, schema), items.join(", "))
             }
             StmtKind::Report { value, bind } => {
                 let v = self.expr(value, Want::Value);
@@ -3872,7 +4831,7 @@ impl<'p> FnGen<'p> {
             StmtKind::Expect { cond, column, snapshot: Some(name), .. } => {
                 // the value's text (a String) against the runner's snapshot file (14, X-861)
                 let value = self.expr(cond, Want::Value);
-                let fail = if self.f.closure.is_some() { "rt::expect_failed(__m);" } else { "#[cfg(feature = \"fortis_testing\")] rt::testing::end_case(&__m); return Err(TestFailure::Expect(__m));" };
+                let fail = self.expect_failed("__m");
                 let module = &self.f.module;
                 format!("if let Some(__m) = rt::snapshot::check({module:?}, {name:?}, rt::show::s(&{value}), {}, {column}) {{ {fail} }}", cond.line)
             }
@@ -3880,7 +4839,7 @@ impl<'p> FnGen<'p> {
                 let value = self.expr(cond, Want::Value);
                 let expected = if code.is_empty() { "failure".to_string() } else { format!("failure {code}") };
                 let ev = format!("format!(\"expect:{}.{column}:actual={{}} expected={expected}\", __actual)", cond.line);
-                let fail = if self.f.closure.is_some() { format!("rt::expect_failed({ev});") } else { format!("{{ let __ev = {ev}; #[cfg(feature = \"fortis_testing\")] rt::testing::end_case(&__ev); return Err(TestFailure::Expect(__ev)); }}") };
+                let fail = self.expect_failed(&ev);
                 format!("{{ let __actual = match {value} {{ Ok(_) => Some(String::from(\"success\")), Err(__failure) => if ({code:?}.is_empty() && {failure_identity:?}.is_empty()) || __failure.matches({code:?}, {failure_identity:?}) {{ None }} else {{ Some(format!(\"failure {{}}\", __failure.code)) }} }}; if let Some(__actual) = __actual {{ {fail} }} }}")
             }
             StmtKind::Expect { cond, evidence: Some((_, sym, _)), column, .. } if matches!(cond.kind, ExprKind::Binary(..)) => {
@@ -3921,7 +4880,7 @@ impl<'p> FnGen<'p> {
                 let show = |r: &str, null: bool| if null { "\"null\".to_string()".to_string() } else { format!("rt::Show::show({r})") };
                 let ev = format!("format!(\"actual={{}} expected={sym} {{}}\", {}, {})", show(&ra, a_null), show(&rb, b_null));
                 let ev = format!("format!(\"expect:{}.{column}:{{}}\", {ev})", cond.line);
-                let fail = if self.f.closure.is_some() { format!("rt::expect_failed({ev});") } else { format!("{{ let __ev = {ev}; #[cfg(feature = \"fortis_testing\")] rt::testing::end_case(&__ev); return Err(TestFailure::Expect(__ev)); }}") };
+                let fail = self.expect_failed(&ev);
                 format!("{{\n    {la}\n    {lb}\n    if !{cmp} {{\n        {fail}\n    }}\n}}")
             }
             StmtKind::Expect { cond, evidence, column, .. } => {
@@ -3937,12 +4896,9 @@ impl<'p> FnGen<'p> {
                 // the evidence re-evaluates the operands on failure only, as the interpreter does (14); inside a closure
                 // the failure unwinds to the test runner (test builds unwind), as the interpreter's exception does
                 let ev = format!("format!(\"expect:{}.{column}:{{}}\", {ev})", cond.line);
-                if self.f.closure.is_some() {
-                    format!("if !({c}) {{\n    rt::expect_failed({ev});\n}}")
-                } else {
-                    // the evidence is built before the case ends, as in the other arms, since it re-evaluates the operands
-                    format!("if !({c}) {{\n    let __ev = {ev};\n    #[cfg(feature = \"fortis_testing\")] rt::testing::end_case(&__ev);\n    return Err(TestFailure::Expect(__ev));\n}}")
-                }
+                // the evidence is built before the case ends, as in the other arms, since it re-evaluates the operands
+                let fail = self.expect_failed(&ev);
+                format!("if !({c}) {{\n    {fail}\n}}")
             }
         }
     }
@@ -4376,6 +5332,45 @@ impl<'p> FnGen<'p> {
         saved
     }
 
+    /// The trait a `dynamic I` scrutinee is a trait object of, owned or lent.
+    fn dyn_trait_of(&self, t: &Type) -> Option<String> {
+        match strip(t) {
+            Type::Dynamic(n) => Some(dyn_name(n, self.prog)),
+            Type::Loan { inner, .. } => match &**inner {
+                Type::Dynamic(n) => Some(dyn_name(n, self.prog)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// `is Class` over a `dynamic I` (DQ1, X-894): the arm binds the trait object and tests the value behind it with
+    /// `Any`; `as p` reads it back as the class (lent in a match by reference, owned in a moving one), and field
+    /// patterns, which the checkers allow only in a moving match, take its fields.
+    fn dynamic_is(&mut self, ty: &str, bind: Option<LocalId>, fields: &[(String, Pattern)], tr: &str) -> String {
+        let path = rust_ty(&fortis_types::types::named(ty), self.prog);
+        let cls = if path.contains('<') || !path.contains("::") { ident(ty) } else { path };
+        let n = format!("__dyn{}", self.next_id());
+        if let Some(b) = bind {
+            let name = self.names[b as usize].clone();
+            if self.forms[b as usize] == Form::Owned {
+                self.arm_prelude.push(format!("let {name} = *{n}.{tr}__into_any().downcast::<{cls}>().unwrap();"));
+            } else {
+                self.arm_prelude.push(format!("let {name} = {n}.{tr}__any().downcast_ref::<{cls}>().unwrap();"));
+            }
+        } else if !fields.is_empty() {
+            let value = format!("{n}_value");
+            self.arm_prelude.push(format!("let {value} = *{n}.{tr}__into_any().downcast::<{cls}>().unwrap();"));
+            for (field, sp) in fields {
+                if let Pattern::Bind(l) = sp {
+                    self.forms[*l as usize] = Form::Owned;
+                    self.arm_prelude.push(format!("let {} = {value}.{};", self.names[*l as usize], ident(field)));
+                }
+            }
+        }
+        format!("{n} if {n}.{tr}__any().is::<{cls}>()")
+    }
+
     pub fn pattern(&mut self, p: &Pattern, t: &Type) -> String {
         match p {
             Pattern::Wildcard => self.bind_wildcard(t),
@@ -4505,6 +5500,10 @@ impl<'p> FnGen<'p> {
                 let path = if path.contains('<') || !path.contains("::") { ident(ty) } else { path };
                 format!("{path} {{ {}, .. }}", fs.join(", "))
             }
+            Pattern::Is { ty, bind, fields } if self.dyn_trait_of(t).is_some() => {
+                let tr = self.dyn_trait_of(t).unwrap();
+                self.dynamic_is(ty, *bind, fields, &tr)
+            }
             Pattern::Is { ty, bind, fields } => {
                 let code = match self.prog.type_def(ty).map(|d| &d.kind) {
                     Some(TypeKind::Error { code, .. }) => code.clone(),
@@ -4613,12 +5612,19 @@ impl<'p> FnGen<'p> {
             return;
         }
         let t = self.local_ty(local).clone();
-        if self.explicit_drop_ty(&t) {
+        if self.explicit_drop_ty(&t) || self.mutex_guard(&t) {
             let ls = self.cleanups.last_mut().unwrap();
             if !ls.contains(&local) {
                 ls.push(local);
             }
         }
+    }
+
+    /// A built-in `MutexGuard`. It holds the mutex's state, so Rust's own scope end, after the explicit drops, would
+    /// keep the protected value alive past its mutex's turn: the guard is dropped explicitly in its own turn, which
+    /// releases the lock before the mutex, and so its value, is destroyed (7.9, 12.7; D-1683).
+    fn mutex_guard(&self, t: &Type) -> bool {
+        name_of(strip(t)) == Some("MutexGuard") && !crate::types::user_type("MutexGuard", self.prog)
     }
 
     /// A value whose block-end drop must be explicit: it owns a `cleanup`, or it is a function value whose
@@ -4992,10 +5998,12 @@ fn record_conversion(from: &Type, to: &Type, value: &str) -> Option<String> {
 fn optional_bottom_conversion(source: &Type, target: &Type, value: &str, prog: &Program) -> Option<String> {
     match (strip(source), strip(target)) {
         (Type::Optional(a), Type::Optional(b)) => {
-            optional_bottom_conversion(a, b, "__bottom", prog).map(|inner| format!("{value}.map(|__bottom| {inner})"))
+            optional_bottom_conversion(a, b, "__bottom", prog).map(|inner| format!("{value}.map(|__bottom: {}| {inner})", rust_ty(a, prog)))
         }
+        // the `Never` expression still runs, and diverges (a `fail`, a `return`): only what would follow it is
+        // unreachable. Dropping it would turn an expression-position `fail` into a panic (D-1761)
         (a, b) if name_of(a) == Some("Never") && !user_type("Never", prog) && name_of(b) != Some("Never") && !matches!(b, Type::Unknown(_)) => {
-            Some("unreachable!(\"Never has no value\")".into())
+            Some(format!("{{ let _ = {value}; unreachable!(\"Never has no value\") }}"))
         }
         _ => None,
     }
@@ -5014,6 +6022,68 @@ mod optional_bottom_tests {
             assert_eq!(code.matches(".map(").count(), depth);
             assert_eq!(code.matches("value.map").count(), 1);
         });
+    }
+
+    #[test]
+    fn inferred_absence_compiles_and_keeps_its_presence_layers() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let prog = Program::default();
+        let mut source = String::from("fn main() {\n");
+        for depth in 1..=4 {
+            let wrap = |mut t| { for _ in 0..depth { t = optional(t); } t };
+            let target = wrap(named("Int"));
+            for present in [false, true] {
+                let mut absence = "None".to_string();
+                if present { for _ in 1..depth { absence = format!("Some({absence})"); } }
+                let value = format!("(if true {{ {absence} }} else {{ {absence} }})");
+                let code = optional_bottom_conversion(&wrap(named("Never")), &target, &value, &prog).unwrap();
+                source.push_str(&format!("let actual: {} = {code}; assert_eq!(actual, {absence});\n", rust_ty(&target, &prog)));
+            }
+        }
+        source.push('}');
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("fortis-absence-{}-{nonce}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let bin = dir.join("absence");
+        let mut child = Command::new("rustc").args(["--edition=2021", "--crate-name", "absence", "-"]).arg("-o").arg(&bin)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(source.as_bytes()).unwrap();
+        let compiled = child.wait_with_output().unwrap();
+        let ran = compiled.status.success().then(|| Command::new(&bin).output().unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(compiled.status.success(), "{}\n{source}", String::from_utf8_lossy(&compiled.stderr));
+        let ran = ran.unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    }
+
+    #[test]
+    fn a_never_value_still_runs_and_diverges() {
+        // D-1761: an expression-position `fail` is `return Err(..)`; the conversion keeps it, so the function fails
+        // instead of reaching `unreachable!`, at the top level and inside an optional
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let prog = Program::default();
+        let int = optional_bottom_conversion(&named("Never"), &named("Int"), "return Err(7)", &prog).unwrap();
+        assert!(int.contains("return Err(7)"), "{int}");
+        let opt = optional_bottom_conversion(&named("Never"), &optional(named("Int")), "return Err(8)", &prog).unwrap();
+        assert!(opt.contains("return Err(8)"), "{opt}");
+        let source = format!(
+            "#![allow(unreachable_code)]\nfn one() -> Result<i64, i64> {{ let v: i64 = {int}; Ok(v) }}\nfn two() -> Result<Option<i64>, i64> {{ let v: Option<i64> = {opt}; Ok(v) }}\nfn main() {{ assert_eq!(one(), Err(7)); assert_eq!(two(), Err(8)); }}\n"
+        );
+        let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("fortis-never-{}-{nonce}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let bin = dir.join("never");
+        let mut child = Command::new("rustc").args(["--edition=2021", "--crate-name", "never", "-"]).arg("-o").arg(&bin)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(source.as_bytes()).unwrap();
+        let compiled = child.wait_with_output().unwrap();
+        let ran = compiled.status.success().then(|| Command::new(&bin).output().unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(compiled.status.success(), "{}\n{source}", String::from_utf8_lossy(&compiled.stderr));
+        let ran = ran.unwrap();
+        assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
     }
 
     #[test]
@@ -5051,7 +6121,7 @@ fn may_hold_loan(t: &Type) -> bool {
 
 /// A type whose Rust spelling is complete without inference: no loans, functions, unknowns or lifetimes.
 fn annotatable(t: &Type, prog: &Program) -> bool {
-    if name_of(t).and_then(|n| prog.type_def(n)).map_or(false, |d| !callable_fields(d).is_empty()) { return false; }
+    if name_of(t).and_then(|n| prog.type_def(n)).map_or(false, |d| !callable_slots(d, prog).is_empty()) { return false; }
     match t {
         Type::Loan { .. } | Type::Fn { .. } | Type::Unknown(_) | Type::Dynamic(_) => false,
         // a future's, a task's and a scope's Rust types are unnameable or carry lifetimes: inferred
@@ -5114,7 +6184,8 @@ fn recovery_holder_inner(e: &Expr, prog: &Program) -> Option<Type> {
     let Type::Named(n) = strip(&value.ty) else { return None };
     if n.name != "Outcome" || !owns { return None; }
     let Type::Loan { inner, mode, .. } = n.args.first()? else { return None };
-    if mode == "editable" || trivial(inner, prog) { return None; }
+    // a loan whose code is the value itself (a guard, a cursor): a moved replacement is that value too (D-1140)
+    if mode == "editable" || trivial(inner, prog) || loan_is_value(n.args.first()?, prog) { return None; }
     Some((**inner).clone())
 }
 
@@ -5173,6 +6244,18 @@ fn can_leave(e: &Expr) -> bool {
     found
 }
 
+/// Whether a value of type `t` may borrow what made it: a loan, a view, a future or a task, directly or inside an
+/// optional or a tuple (D-1145).
+fn lends_result(t: &Type) -> bool {
+    match strip(t) {
+        Type::Loan { .. } => true,
+        Type::Optional(i) => lends_result(i),
+        Type::Tuple(items) => items.iter().any(lends_result),
+        Type::Named(n) => n.package.is_empty() && matches!(n.name.as_str(), "StringView" | "BytesView" | "ListView" | "Future" | "Task" | "Outcome") && (n.name != "Outcome" || n.args.first().is_some_and(lends_result)),
+        _ => false,
+    }
+}
+
 /// A field or tuple element, at any depth, of a statement temporary: its value stays in the temporary's slot.
 fn projects_temp(e: &Expr) -> bool {
     match &e.kind {
@@ -5206,6 +6289,13 @@ pub fn int_suffix(t: &Type) -> &'static str {
 }
 
 /// The interpreter's name for a function in failure origins: `main`, `parse`, `method`.
+/// An element read (`xs[i]`) where a loan is wanted, of a type that is not trivial: it is lent from its place
+/// (`rt::collections::element`), as a read parameter takes it, instead of copied and the copy borrowed. A trivial
+/// element is copied out, as a read of one always is (X-1323; D-2098).
+pub fn lent_element(e: &Expr, want: Want, prog: &Program) -> bool {
+    matches!(e.kind, ExprKind::Index(..)) && matches!(want, Want::Ref | Want::Str) && !trivial(&e.ty, prog)
+}
+
 pub fn source_name(f: &Function) -> String {
     let l = &f.label;
     l.strip_prefix("function ").or_else(|| l.strip_prefix("method ").map(|m| m.rsplit('.').next().unwrap_or(m))).unwrap_or(l).split('#').next().unwrap_or("").to_string()
@@ -5215,7 +6305,196 @@ pub fn global_fn(module: &str, name: &str) -> String {
     format!("const_{}_{}", ident(&module.replace('.', "_")), ident(name))
 }
 
+/// The `let mut` bindings of a plain function (`fn`, neither `async` nor `dynamic`) that a later statement gives
+/// another function, each with the function pointer type it is declared with (D-965). Each named function and each
+/// lambda is a Rust type of its own, so such a binding would not build as the first function's type; a pointer holds
+/// any of them that captures nothing, and calls, passes and returns as the function itself, without allocating. A
+/// binding that is also given a lambda that captures is left out: a box would allocate where the checker proves
+/// `noalloc` (11.3), so it stays a loud refusal natively (D-1101).
+pub(crate) fn reassigned_fns(prog: &Program, f: &Function) -> HashMap<LocalId, String> {
+    let Some(body) = &f.body else { return HashMap::new() };
+    let pointer = |e: &Expr| match &e.kind {
+        ExprKind::FuncRef(_) => true,
+        ExprKind::Closure { func, captures } => {
+            captures.is_empty() && prog.function(func).and_then(|c| c.closure.as_ref()).map_or(false, |c| c.captures.is_empty())
+        }
+        _ => false,
+    };
+    // for each local: whether every function it is given (its initialiser too) could be a pointer, and whether a
+    // statement assigns it at all
+    let mut given: HashMap<LocalId, (bool, bool)> = HashMap::new();
+    crate::visit_block_with(body, &mut |_| {}, &mut |s| match &s.kind {
+        StmtKind::Let { local, init } => {
+            let e = given.entry(*local).or_insert((true, false));
+            e.0 &= pointer(init);
+        }
+        StmtKind::Assign { place, value, .. } if place.proj.is_empty() => {
+            let e = given.entry(place.local).or_insert((true, false));
+            e.0 &= pointer(value);
+            e.1 = true;
+        }
+        _ => {}
+    });
+    given
+        .into_iter()
+        .filter(|(l, (all, assigned))| *all && *assigned && f.locals.get(*l as usize).map_or(false, |d| d.mutable))
+        .filter_map(|(l, _)| Some((l, fn_pointer_ty(&f.locals[l as usize].ty, prog)?)))
+        .collect()
+}
+
+/// The `let mut` bindings of a synchronous function type that are given a function after their initialiser and are
+/// not all function pointers (`reassigned_fns`): one may hold a closure that captures, which a pointer cannot. Each
+/// holds an inline choice of the functions it is given, an enum with a variant per giving statement, called
+/// through a `match` (X-1255; D-1101): no box, so a `noalloc` function may hold one. Also each giving statement's
+/// variant, by the statement's address.
+pub(crate) fn chosen_fns(prog: &Program, f: &Function, reassigned: &HashMap<LocalId, String>) -> (HashMap<LocalId, usize>, HashMap<usize, usize>) {
+    let Some(body) = &f.body else { return (HashMap::new(), HashMap::new()) };
+    let eligible = |l: LocalId| {
+        !reassigned.contains_key(&l)
+            && f.locals.get(l as usize).map_or(false, |d| {
+                d.mutable && matches!(&d.ty, Type::Fn { dynamic: false, modifiers, kind, .. } if !modifiers.iter().any(|m| m == "async") && kind != "fn once")
+            })
+    };
+    let mut count: HashMap<LocalId, usize> = HashMap::new();
+    let mut assigned: HashSet<LocalId> = HashSet::new();
+    // a named function or a lambda has a Rust type of its own, so a binding given only those holds values of
+    // different types; one also given another binding's value or a call's result may hold one type, as it did
+    let mut other: HashSet<LocalId> = HashSet::new();
+    let own_type = |e: &Expr| matches!(e.kind, ExprKind::FuncRef(_) | ExprKind::Closure { .. });
+    let mut at: HashMap<usize, usize> = HashMap::new();
+    crate::visit_block_with(body, &mut |_| {}, &mut |s| match &s.kind {
+        StmtKind::Let { local, init } if eligible(*local) => {
+            let n = count.entry(*local).or_insert(0);
+            at.insert(s as *const Stmt as usize, *n);
+            *n += 1;
+            if !own_type(init) {
+                other.insert(*local);
+            }
+        }
+        StmtKind::Assign { place, value, .. } if place.proj.is_empty() && eligible(place.local) && count.contains_key(&place.local) => {
+            let n = count.entry(place.local).or_insert(0);
+            at.insert(s as *const Stmt as usize, *n);
+            *n += 1;
+            assigned.insert(place.local);
+            if !own_type(value) {
+                other.insert(place.local);
+            }
+        }
+        _ => {}
+    });
+    let _ = prog;
+    count.retain(|l, _| assigned.contains(l) && !other.contains(l));
+    (count, at)
+}
+
+/// The value type a binding of an optional loan lends: `T` of `(alias T)?`, which the IR also spells as a loan of
+/// `T?`; None for any other type.
+fn optional_loan_of(t: &Type) -> Option<Type> {
+    match t {
+        Type::Optional(i) => match &**i {
+            Type::Loan { inner, mode, .. } if mode != "editable" => Some((**inner).clone()),
+            _ => None,
+        },
+        Type::Loan { inner, mode, .. } if mode != "editable" => match &**inner {
+            Type::Optional(x) => Some((**x).clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn held_inner(t: &Type) -> Type {
+    optional_loan_of(t).unwrap_or_else(|| t.clone())
+}
+
+/// Whether a value given to a binding of an optional loan is lent (a loan, or `null`), rather than a value of its own
+/// (a moved place, a made value). Judged by the expression's form: the type of `present(move d)` there is the
+/// binding's own.
+fn lent_value(e: &Expr, prog: &Program) -> bool {
+    let loan_typed = |t: &Type| t.is_loan() || matches!(strip(t), Type::Optional(i) if i.is_loan());
+    match &e.kind {
+        ExprKind::Present(x) | ExprKind::Wrap { value: x, .. } => lent_value(x, prog),
+        ExprKind::Const(Const::Null) => true,
+        ExprKind::Place(_, Use::Read | Use::Alias) => true,
+        ExprKind::Place(_, _) | ExprKind::Construct { .. } | ExprKind::Variant { .. } => false,
+        ExprKind::Call { .. } | ExprKind::OrFail(_) => loan_typed(&e.ty),
+        _ => wholly_borrowed(e, prog) || loan_typed(&e.ty),
+    }
+}
+
+/// Whether a value block gives a value of its own anywhere in its statements (not in a nested expression's block).
+fn gives_owned(b: &Block, prog: &Program) -> bool {
+    b.stmts.iter().any(|s| match &s.kind {
+        StmtKind::Give(e) => !lent_value(e, prog),
+        StmtKind::Block(b) | StmtKind::Loop { body: b, .. } | StmtKind::For { body: b, .. } | StmtKind::Scope { body: b, .. } => gives_owned(b, prog),
+        StmtKind::If { then, els, .. } => gives_owned(then, prog) || els.as_ref().is_some_and(|b| gives_owned(b, prog)),
+        StmtKind::Match { arms, .. } => arms.iter().any(|a| matches!(&a.body, ArmBody::Block(b) if gives_owned(b, prog))),
+        _ => false,
+    })
+}
+
+/// The local bindings of an optional loan of a non-trivial value (`(alias T)?`, not text) that may own the value they
+/// hold, decided as the program runs (D-361): one bound to an `if` that gives a loan on one branch and a value of its
+/// own on another, or one that a later statement gives a value of its own. The interpreter and the VM hold either and
+/// destroy only a value the binding owns; natively each is an `Option<rt::MaybeOwned<T>>`.
+pub(crate) fn held_optionals(prog: &Program, f: &Function) -> HashSet<LocalId> {
+    let Some(body) = &f.body else { return HashSet::new() };
+    let eligible = |l: LocalId| {
+        f.locals.get(l as usize).is_some_and(|d| {
+            d.kind != LocalKind::Param
+                && optional_loan_of(&d.ty).is_some_and(|t| {
+                    !trivial(&t, prog) && !is_string(&t, prog) && !name_of(&t).and_then(|n| prog.type_def(n)).is_some_and(|c| !c.lifetimes.is_empty())
+                })
+        })
+    };
+    let mut out = HashSet::new();
+    crate::visit_block_with(body, &mut |_| {}, &mut |s| match &s.kind {
+        StmtKind::Let { local, init } if eligible(*local) => {
+            if let ExprKind::If { then, els, .. } = &init.kind {
+                if gives_owned(then, prog) || gives_owned(els, prog) {
+                    out.insert(*local);
+                }
+            }
+        }
+        StmtKind::Assign { place, value, .. } if place.proj.is_empty() && eligible(place.local) && !lent_value(value, prog) => {
+            out.insert(place.local);
+        }
+        _ => {}
+    });
+    out
+}
+
 /// The task locals a function detaches (`scope.detach(t, supervisor)`): their launches own what they hold.
+/// Whether a tuple type holds a loan of a value that is not trivial, at any depth (D-1596).
+fn loan_in_tuple(t: &Type, prog: &Program) -> bool {
+    match strip(t) {
+        Type::Tuple(ts) => ts.iter().any(|e| matches!(e, Type::Loan { inner, .. } if !trivial(inner, prog)) || loan_in_tuple(e, prog)),
+        _ => false,
+    }
+}
+
+/// How many `return`s with a value a body has, outside its closures (D-1617).
+fn future_returns(prog: &Program, b: &Block) -> usize {
+    let mut n = 0;
+    crate::visit_block_with(b, &mut |_| {}, &mut |s| {
+        if matches!(&s.kind, StmtKind::Return(Some(e)) if !refail_return(prog, e)) { n += 1; }
+    });
+    n
+}
+
+/// A `return` whose value is the success of a handler chain that only fails again (D-1552): that value is never
+/// made, so it is not one of the futures a function chooses between (D-1617), and the chain's generic success type
+/// takes the function's own result type.
+fn refail_return(prog: &Program, e: &Expr) -> bool {
+    let mut found = false;
+    crate::visit_expr(e, &mut |x| {
+        if let ExprKind::Call { callee: Callee::Func(n), .. } = &x.kind {
+            found |= prog.function(n).is_some_and(crate::refail_only);
+        }
+    });
+    found
+}
+
 fn detached_tasks(f: &Function) -> std::collections::HashSet<LocalId> {
     let mut out = std::collections::HashSet::new();
     fn walk_block(b: &Block, out: &mut std::collections::HashSet<LocalId>) {
@@ -5929,4 +7208,124 @@ fn pattern_locals(p: &Pattern) -> Vec<LocalId> {
 fn success_injected(result: &Type, outcome: &Type) -> String {
     let k = fortis_mir::build::success_layers(result, outcome);
     format!("{}v{}", "Some(".repeat(k), ")".repeat(k))
+}
+
+/// Runtime disposal preserves the source type, including a generic caller's type argument.
+fn completed_value_for(prog: &Program, ty: &Type, value: &str, reported_by: &str, parameters: Vec<String>) -> String {
+    let consumer = CompletedConsumer { prog, parameters };
+    let mut helpers = Vec::new();
+    let body = consumer.completed_value_inner(ty, value, reported_by, &mut HashMap::new(), &mut helpers);
+    format!("{} {body}", helpers.join(" "))
+}
+struct CompletedConsumer<'p> { prog: &'p Program, parameters: Vec<String> }
+impl CompletedConsumer<'_> {
+    fn completed_value_inner(&self, ty: &Type, value: &str, reported_by: &str,
+        active: &mut HashMap<String, String>, helpers: &mut Vec<String>) -> String {
+        if name_of(ty).is_some_and(|n| crate::recursive_class(self.prog, n) || crate::recursive_enum(self.prog, n)) {
+            let mut parameters = std::collections::BTreeSet::new();
+            crate::type_params_in(ty, &mut parameters);
+            let callbacks: Vec<_> = parameters.iter().filter(|p| self.parameters.contains(*p)).map(|p| crate::completed::parameter(p)).collect();
+            let passed = if callbacks.is_empty() { String::new() } else { format!(", {}", callbacks.join(", ")) };
+            let generics = if parameters.is_empty() { String::new() } else { format!("<{}>", parameters.iter().map(|p| ident(p)).collect::<Vec<_>>().join(", ")) };
+            let declarations: String = parameters.iter().filter(|p| self.parameters.contains(*p)).map(|p| format!(", {}: impl Fn({}, &str) + Copy + 'static", crate::completed::parameter(p), ident(p))).collect();
+            let key = rust_ty(ty, self.prog);
+            if let Some(helper) = active.get(&key) { return format!("{helper}({value}, {reported_by}{passed});"); }
+            let helper = format!("__consume_recursive{}", helpers.len());
+            active.insert(key.clone(), helper.clone());
+            let slot = helpers.len();
+            helpers.push(String::new());
+            let body = self.completed_value_body(ty, "__value", "__reported_by", active, helpers);
+            helpers[slot] = format!("fn {helper}{generics}(__value: {key}, __reported_by: &str{declarations}) {{ {body} }}");
+            active.remove(&key);
+            return format!("{helper}({value}, {reported_by}{passed});");
+        }
+        self.completed_value_body(ty, value, reported_by, active, helpers)
+    }
+
+    fn completed_value_body(&self, ty: &Type, value: &str, reported_by: &str,
+        active: &mut HashMap<String, String>, helpers: &mut Vec<String>) -> String {
+        if ty.is_loan() { return format!("let _ = {value};"); }
+        match strip(ty) {
+            Type::Fn { .. } => format!("rt::task::consume_environment({value}, {reported_by});"),
+            Type::Named(n) if n.name == "Future" => format!("rt::task::consume_environment({value}, {reported_by});"),
+            Type::TypeParam(name) if self.parameters.contains(name) => format!("{}({value}, {reported_by});", crate::completed::parameter(name)),
+            Type::TypeParam(_) => format!("rt::trace::drop_generic({value});"),
+            Type::Optional(inner) => {
+                let body = self.completed_value_inner(inner, "__present", reported_by, active, helpers);
+                format!("if let Some(__present) = {value} {{ {body} }}")
+            }
+            Type::Tuple(items) => {
+                let names: Vec<_> = (0..items.len()).map(|i| format!("__part{i}")).collect();
+                let body: String = items.iter().zip(&names).map(|(t, n)| self.completed_value_inner(t, n, reported_by, active, helpers)).collect();
+                format!("{{ let ({},) = {value}; {body} }}", names.join(", "))
+            }
+            Type::Record(fields) => {
+                let body: String = fields.iter().map(|(name, ty)| self.completed_value_inner(ty, &format!("__completed.{}", ident(name)), reported_by, active, helpers)).collect();
+                format!("{{ let __completed = {value}; {body} }}")
+            }
+            Type::Named(n) if n.name == "Outcome" => {
+                let body = self.completed_value_inner(&n.args[0], "__success", reported_by, active, helpers);
+                format!("match {value} {{ Ok(__success) => {{ {body} }}, Err(__failure) => rt::records::report(&__failure, {reported_by}) }};")
+            }
+            Type::Named(n) if n.name == "Failure" => format!("rt::records::report(&{value}, {reported_by});"),
+            Type::Named(n) if matches!(n.name.as_str(), "List" | "Array" | "FixedList" | "Set") => {
+                let body = self.completed_value_inner(&n.args[0], "__item", reported_by, active, helpers);
+                let items = if n.name == "Set" { format!("{value}.into_items()") } else { value.to_string() };
+                format!("for __item in {items} {{ {body} }}")
+            }
+            // a variant map's keys are its variants' names, which hold nothing (6.9; X-1173)
+            Type::Named(n) if n.name == "VariantMap" => {
+                let val = self.completed_value_inner(&n.args[1], "__item", reported_by, active, helpers);
+                format!("for (_, __item) in {value} {{ {val} }}")
+            }
+            Type::Named(n) if matches!(n.name.as_str(), "Map" | "OrderedMap" | "FixedMap") => {
+                let key = self.completed_value_inner(&n.args[0], "__key", reported_by, active, helpers);
+                let val = self.completed_value_inner(&n.args[1], "__item", reported_by, active, helpers);
+                format!("for (__key, __item) in {value}.into_entries() {{ {key} {val} }}")
+            }
+            Type::Named(n) => {
+                if let Some(d) = self.prog.type_def(&n.name) {
+                    if d.implements.iter().any(|i| i == "Abandonable") && n.name != "Task" {
+                        let receiver = if rust_ty(ty, self.prog) == "rt::data::Tx" { "rt::data::Tx".into() } else { ident(&n.name) };
+                        return format!("rt::trace::event(\"abandon {}\"); {receiver}::abandon({value});", n.name);
+                    }
+                    let map: Vec<_> = d.type_params.iter().cloned().zip(n.args.iter().cloned()).collect();
+                    if d.cleanup.is_some() {
+                        let mut setup = String::new();
+                        if crate::completed_fields(self.prog, &n.name) {
+                            setup.push_str("__completed.__completed_cleanup(); ");
+                            if let TypeKind::Class { fields } = &d.kind {
+                                for field in fields {
+                                    let body = self.completed_value_inner(&crate::subst_type(&field.ty, &map), "__field", reported_by, active, helpers);
+                                    setup.push_str(&format!("{{ let __field = __completed.{}.take(); {body} }} ", ident(&field.name)));
+                                }
+                            }
+                        }
+                        return format!("{{ let mut __completed = {value}; {setup} drop(__completed); }}");
+                    }
+                    match &d.kind {
+                        TypeKind::Class { fields } if d.cleanup.is_none() => {
+                            let body: String = fields.iter().map(|f| self.completed_value_inner(&crate::subst_type(&f.ty, &map), &format!("__completed.{}", ident(&f.name)), reported_by, active, helpers)).collect();
+                            let value = if crate::recursive_class(self.prog, &n.name) { format!("*({value}).0") } else { value.to_string() };
+                            return format!("{{ let __completed = {value}; {body} }}");
+                        }
+                        TypeKind::Enum { variants } => {
+                            let arms: Vec<_> = variants.iter().map(|variant| {
+                                let fields = variant.fields.iter().map(|(name, _)| ident(name)).collect::<Vec<_>>().join(", ");
+                                let pattern = if variant.fields.is_empty() { String::new() } else { format!(" {{ {fields} }}") };
+                                let body: String = variant.fields.iter().map(|(name, ty)| self.completed_value_inner(&crate::subst_type(ty, &map), &if crate::boxes_field(self.prog, &n.name, ty) { format!("*{}", ident(name)) } else { ident(name) }, reported_by, active, helpers)).collect();
+                                format!("{}::{}{pattern} => {{ {body} }}", ident(&n.name), ident(&variant.name))
+                            }).collect();
+                            return format!("match {value} {{ {}, _ => {{}} }}", arms.join(", "));
+                        }
+                        TypeKind::Newtype { repr } => return self.completed_value_inner(&crate::subst_type(repr, &map), value, reported_by, active, helpers),
+                        _ => {}
+                    }
+                }
+                format!("{}({value});", FnGen::drop_call(ty))
+            }
+            _ => format!("{}({value});", FnGen::drop_call(ty)),
+        }
+    }
+
 }

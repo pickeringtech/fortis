@@ -47,3 +47,23 @@ class ImportLintCollection(unittest.TestCase):
             r.resolve_module(FortisParser(lex('import acme.items\nfunc f() {}')).parse('module'))
             return [failure]
         self.assertEqual(with_import_lints(True, run), [failure])
+
+    def test_nested_module_lints_yield_to_later_type_errors(self):
+        from names import with_import_lints, collect_import_lints
+        failure = {'code': 'E-TYP-040', 'severity': 'error'}
+        def module():
+            r = Resolver(library(), 'unit.ft')
+            return r.resolve_module(FortisParser(lex('import acme.items\nfunc f() {}')).parse('module'))
+        for strict in (False, True):
+            self.assertEqual(with_import_lints(strict, lambda: collect_import_lints(module) + [failure]), [failure])
+            self.assertEqual([r['code'] for r in with_import_lints(strict, lambda: collect_import_lints(module))], ['E-NAM-007'])
+
+class AnnotationImportCheck(unittest.TestCase):
+    def test_http_error_maps_pass_strict_check(self):
+        from support import ROOT
+        from mopup.test_checker import LIB
+        from checker.check import check_source
+        from names import with_import_lints
+        path = ROOT / 'conformance/programs/http_failure_imports_used.ft'
+        records = with_import_lints(True, lambda: check_source(LIB, path.read_text(encoding='utf-8'), str(path)))
+        self.assertEqual(records, [])

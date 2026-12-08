@@ -1,0 +1,34 @@
+// reject: E-TYP-090, E-TYP-040 (at the marked lines)
+// covers: LANG-06-07, LANG-06-09
+// D-943 (X-916): tuples and anonymous records do not satisfy interfaces (6.9), and a derivation needs every field to
+// implement the interface, so deriving Equatable, Hashable, Comparable or Displayable over a field that holds one
+// (itself, as an optional's value or as a container's element) is E-TYP-090 naming the field. `==` on two records
+// stays refused. Codec is the deliberate exception, pending the owner's ruling: its formats encode both.
+
+class Point derive Equatable {                       // reject: E-TYP-090 — `at` holds an anonymous record
+  at: { x: Int, y: Int }
+}
+
+class Key derive Equatable, Hashable {               // reject: E-TYP-090 — `at` holds an anonymous record
+  at: { x: Int, y: Int }
+}
+
+class Span derive Equatable, Comparable {            // reject: E-TYP-090 — `ends` holds a tuple
+  ends: (Int, Int)
+}
+
+class Path derive Equatable {                        // reject: E-TYP-090 — `steps` holds tuples
+  steps: List[(Int, Int)]
+  marker: { label: String }?
+}
+
+class Segment derive Codec {
+  export ends: (Int, Int)
+  export style: { label: String }
+}
+
+func main() {
+  let a: { x: Int, y: Int } = { x: 1, y: 2 }
+  let b: { x: Int, y: Int } = { x: 1, y: 2 }
+  discard a == b                                     // reject: E-TYP-040 — records do not implement Equatable
+}

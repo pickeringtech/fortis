@@ -1,0 +1,17 @@
+// execute: 3
+// requires: runtime
+// covers: LANG-12-05, LANG-12-03, LANG-06-09
+import fortis.host { Console }
+async func probe() Int {
+  let s = "abc" as String
+  let inner = fn[move s]() => s.scalarCount()
+  scope tasks {
+    let t = tasks.launchBlocking(fn once[move inner]() => inner())
+    return await t
+  }
+}
+
+async func main(console: Console) {
+  let value = await probe()
+  console.print("${value}")
+}

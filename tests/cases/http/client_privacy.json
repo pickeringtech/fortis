@@ -1,0 +1,67 @@
+[
+  {
+    "name": "bad_target",
+    "input": {
+      "target": "http://example.test/PRIVATE?secret=PRIVATE bad",
+      "method": "GET",
+      "headers": [],
+      "base": null
+    },
+    "expect": "http://example.test:80"
+  },
+  {
+    "name": "bad_method",
+    "input": {
+      "target": "https://example.test/PRIVATE",
+      "method": "BAD METHOD",
+      "headers": [],
+      "base": null
+    },
+    "expect": "https://example.test:443"
+  },
+  {
+    "name": "bad_header",
+    "input": {
+      "target": "http://[::1]:123/PRIVATE?PRIVATE",
+      "method": "GET",
+      "headers": [
+        [
+          "bad header",
+          "PRIVATE"
+        ]
+      ],
+      "base": null
+    },
+    "expect": "http://[::1]:123"
+  },
+  {
+    "name": "userinfo",
+    "input": {
+      "target": "http://user:PRIVATE@example.test/PRIVATE",
+      "method": "GET",
+      "headers": [],
+      "base": null
+    },
+    "expect": "http://example.test:80"
+  },
+  {
+    "name": "invalid_origin",
+    "input": {
+      "target": "PRIVATE",
+      "method": "GET",
+      "headers": [],
+      "base": null
+    },
+    "expect": ""
+  },
+  {
+    "name": "relative",
+    "input": {
+      "target": "/PRIVATE bad",
+      "method": "GET",
+      "headers": [],
+      "base": "https://example.test:123"
+    },
+    "expect": "https://example.test:123"
+  }
+]

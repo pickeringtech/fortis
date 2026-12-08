@@ -1,0 +1,96 @@
+// execute: run 13|none 4|slot 9|kept 10 0|maker 15
+// requires: runtime
+// covers: LANG-08-04
+// D-1047: the two native gaps `fortis.security`'s authenticator met, in a program of its own. A class with an optional
+// `dynamic fn` field, a list of them, an enum whose payload is one, all held where a structural `Show` must build;
+// and a function that boxes its owned function parameter into an optional `dynamic fn` field (`Jwt.verifier`'s
+// shape), whose parameter natively outlives the call. The generic form is conformance/config/auth_tokens.ft (a generic
+// one whose body allocates nothing else is D-1102).
+import fortis.host { Console }
+
+class Hooks {
+  all: List[dynamic fn(Int) Int]
+  maybe: (dynamic fn(Int) Int)?
+}
+
+enum Slot {
+  Has(h: Hooks)
+  Bare(f: dynamic fn(Int) Int)
+  Empty
+}
+
+class Keeper {
+  make: (dynamic try fn(Int) Int)?
+  fallback: Int
+}
+
+func keep(make: owned try fn(Int) Int, fallback: Int) Keeper {
+  return Keeper(make: move make, fallback)
+}
+
+try func use(k: Keeper, n: Int) Int {
+  match k.make {
+    present(make) => {
+      return make(n) or fail
+    }
+    null => {
+    }
+  }
+  return k.fallback
+}
+
+export error Negative {
+  code: "n.negative"
+}
+
+try func tenfold(n: Int) Int {
+  if n < 0 {
+    fail Negative()
+  }
+  return Int.wrappingMul(n, 10)
+}
+
+func run(h: Hooks, n: Int) Int {
+  let mut total = n
+  for f in h.all {
+    total = f(total)
+  }
+  match h.maybe {
+    present(g) => {
+      total = g(total)
+    }
+    null => {
+    }
+  }
+  return total
+}
+
+func slot(s: Slot) String {
+  return match s {
+    Has(h: hs) => "run ${run(hs, 4)}"
+    Bare(f: f) => "slot ${f(3)}"
+    Empty => "empty"
+  }
+}
+
+recovers func main(out: Console) {
+  let mut all: List[dynamic fn(Int) Int] = List.default()
+  all.push(fn(x: Int) Int => Int.wrappingAdd(x, 1))
+  all.push(fn(x: Int) Int => Int.wrappingMul(x, 3))
+  out.print(slot(Has(h: Hooks(all: move all, maybe: fn(x: Int) Int => Int.wrappingSub(x, 2)))))
+  out.print("none ${run(Hooks(all: List.default(), maybe: null), 4)}")
+  out.print(slot(Bare(f: fn(x: Int) Int => Int.wrappingMul(x, 3))))
+  let k = keep(move tenfold, 0)
+  let a = use(k, 1) catch e {
+    recover -1
+  }
+  let b = use(k, -1) catch e {
+    recover 0
+  }
+  out.print("kept ${a} ${b}")
+  let m = keep(fn(n: Int) Int => Int.wrappingAdd(n, 5), 0)
+  let shown = use(m, 10) catch e {
+    recover -1
+  }
+  out.print("maker ${shown}")
+}

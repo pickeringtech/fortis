@@ -1,0 +1,28 @@
+// execute: defect:contract_violation
+// reports-last: defect:class=contract_violation
+// requires: runtime
+// covers: LANG-10-06, LANG-12-05, LANG-13-03
+// D-2090 (PROG-NFR-13, LR 15; 10.8): blocking work writes 1,200 events, passing checkpoints among them, then raises a
+// defect. Natively its events reach the run's one reporter as the scheduler releases each segment, so 999 are
+// written and an overflow record counts the 201 others; the defect's record is never dropped, and the run exits 3.
+import fortis.host { Console }
+observation Sample {
+  value: Int                         required: all
+}
+func many() Int {
+  for i in 1..1200 {
+    record Sample(value: i)
+    if i % 100 == 0 {
+      checkpoint()
+    }
+  }
+  injectDefect("contract_violation")
+  return 1
+}
+async func main(console: Console) {
+  scope tasks {
+    let a = tasks.launchBlocking(fn once() Int => many())
+    let x = await a
+    console.print("ok ${x}")
+  }
+}

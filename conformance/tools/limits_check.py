@@ -45,8 +45,15 @@ INVENTORY = [
 ]
 
 
+def crash_status(code):
+    """Whether an exit status is a crash: death by a signal on POSIX (negative), or on Windows an NTSTATUS error
+    (0xC0000000 and up: a stack overflow is 0xC00000FD, an access violation 0xC0000005), which a process never
+    returns of its own accord (D-2215)."""
+    return code < 0 or code >= 0xC0000000
+
+
 def fortisc(args, cwd=ROOT, env=None):
-    r = subprocess.run([FORTISC] + args, capture_output=True, text=True, cwd=cwd, timeout=1800, env=env)
+    r = subprocess.run([FORTISC] + args, capture_output=True, text=True, cwd=cwd, timeout=1800, env=env, encoding="utf-8")
     recs = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{") and '"code"' in l]
     return r.returncode, recs, r.stdout + r.stderr
 
@@ -66,7 +73,7 @@ def main(argv):
     # 1. instantiation budget
     inst = os.path.join(LIMITS, "instantiation.ft")
     code, recs, out = fortisc(["check", "--format", "json", inst])
-    vm = subprocess.run([FORTISC, "vm", inst], capture_output=True, text=True, cwd=ROOT).stdout
+    vm = subprocess.run([FORTISC, "vm", inst], capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout
     gen = os.path.join(ROOT, "build", "native-build", "fb_instantiation")
     shutil.rmtree(gen, ignore_errors=True)
     bcode, brecs, bout = fortisc(["build", "--format", "json", inst])
@@ -102,7 +109,7 @@ def main(argv):
     try:
         def source_case(name, text, budget_word):
             p = os.path.join(work, name)
-            open(p, "w").write(text)
+            open(p, "w", encoding="utf-8", newline="").write(text)
             code, recs, out = fortisc(["check", "--format", "json", p])
             ok = code == 1 and len(recs) == 1 and recs[0]["code"] == "E-LIM-002" and budget_word in recs[0]["fields"]["budget"] and valid(recs)
             expect(f"source quota: {name} is refused with E-LIM-002 ({recs[0]['fields']['operation'] if recs else 'no record'})", ok, out[-300:])
@@ -114,38 +121,38 @@ def main(argv):
         source_case("tokens.ft", "func f() Int {\n  return " + "1 + " * 1_000_001 + "1\n}\n", "tokens")
         source_case("size.ft", "// " + "x" * (17 << 20) + "\nfunc f() Int => 1\n", "bytes")
         within = os.path.join(work, "within.ft")
-        open(within, "w").write("func f() Int {\n  return " + "(" * 200 + "1" + ")" * 200 + "\n}\n")
+        open(within, "w", encoding="utf-8", newline="").write("func f() Int {\n  return " + "(" * 200 + "1" + ")" * 200 + "\n}\n")
         code, recs, out = fortisc(["check", "--format", "json", within])
         expect("a source within the quotas (nesting 200) checks", code == 0 and not recs, out[-300:])
         # every tool refuses the over-quota source without crashing
         crashes = []
         for args in (["fmt", deep], ["view", deep], ["test", "--format", "json", deep], ["build", "--format", "json", deep], ["syntax", deep], ["parse", deep]):
-            r = subprocess.run([FORTISC] + args, capture_output=True, text=True, cwd=ROOT, timeout=600)
-            if r.returncode < 0 or r.returncode in (101, 134) or "overflowed its stack" in r.stderr:
+            r = subprocess.run([FORTISC] + args, capture_output=True, text=True, cwd=ROOT, timeout=600, encoding="utf-8")
+            if crash_status(r.returncode) or r.returncode in (101, 134) or "overflowed its stack" in r.stderr:
                 crashes.append((args[0], r.returncode, r.stderr[-120:]))
-        r = subprocess.run([os.path.join(ROOT, "compiler", "target", "release", "fortis-query-db"), "records", deep], capture_output=True, text=True, timeout=600)
-        if r.returncode < 0 or "overflowed" in r.stderr:
+        r = subprocess.run([os.path.join(ROOT, "compiler", "target", "release", "fortis-query-db"), "records", deep], capture_output=True, text=True, timeout=600, encoding="utf-8")
+        if crash_status(r.returncode) or "overflowed" in r.stderr:
             crashes.append(("query-db", r.returncode, r.stderr[-120:]))
         expect("fmt, view, test, build, syntax, parse and the query database refuse the over-quota source without crashing", not crashes, crashes)
         # manifest
         pkg = os.path.join(work, "big.manifest")
         os.makedirs(os.path.join(pkg, "src"))
-        open(os.path.join(pkg, "project.yaml"), "w").write("schema: fortis.project/v1\nname: big.manifest\nversion: 1.0.0\nexports: [app]\n" + "".join(f"# filler {i}\n" for i in range(12000)) + "dependencies:\n  fortis: \"1.0\"\n")
-        open(os.path.join(pkg, "src", "app.ft"), "w").write("export pure func answer() Int => 42\n")
+        open(os.path.join(pkg, "project.yaml"), "w", encoding="utf-8", newline="").write("schema: fortis.project/v1\nname: big.manifest\nversion: 1.0.0\nexports: [app]\n" + "".join(f"# filler {i}\n" for i in range(12000)) + "dependencies:\n  fortis: \"1.0\"\n")
+        open(os.path.join(pkg, "src", "app.ft"), "w", encoding="utf-8", newline="").write("export pure func answer() Int => 42\n")
         code, recs, out = fortisc(["check", "--format", "json", pkg])
         expect("manifest quota: a manifest of 12,000 lines is refused with E-LIM-003", code == 1 and [r["code"] for r in recs] == ["E-LIM-003"] and valid(recs), out[-300:])
         # lockfile
         lpkg = os.path.join(work, "big.lock")
         os.makedirs(os.path.join(lpkg, "src"))
-        open(os.path.join(lpkg, "project.yaml"), "w").write("schema: fortis.project/v1\nname: big.lock\nversion: 1.0.0\nexports: [app]\ndependencies:\n  fortis: \"1.0\"\n")
-        open(os.path.join(lpkg, "src", "app.ft"), "w").write("export pure func answer() Int => 42\n")
-        open(os.path.join(lpkg, "fortis.lock"), "w").write("schema: fortis.lock/v1\n" + "".join(f"# filler {i}\n" for i in range(120000)))
+        open(os.path.join(lpkg, "project.yaml"), "w", encoding="utf-8", newline="").write("schema: fortis.project/v1\nname: big.lock\nversion: 1.0.0\nexports: [app]\ndependencies:\n  fortis: \"1.0\"\n")
+        open(os.path.join(lpkg, "src", "app.ft"), "w", encoding="utf-8", newline="").write("export pure func answer() Int => 42\n")
+        open(os.path.join(lpkg, "fortis.lock"), "w", encoding="utf-8", newline="").write("schema: fortis.lock/v1\n" + "".join(f"# filler {i}\n" for i in range(120000)))
         code, recs, out = fortisc(["check", "--format", "json", lpkg])
         expect("lockfile quota: a lockfile of 120,000 lines is refused with E-LIM-004", code == 1 and [r["code"] for r in recs] == ["E-LIM-004"] and valid(recs), out[-300:])
         # JSON nesting in a saved fuzz input
         saved = os.path.join(work, "deep.json")
-        open(saved, "w").write('{"test": "x", "inputs": ' + "[" * 100000 + "]" * 100000 + "}")
-        r = subprocess.run([FORTISC, "test", "--format", "json", "conformance/testing/modes.ft", "--replay", saved], capture_output=True, text=True, cwd=ROOT, timeout=600)
+        open(saved, "w", encoding="utf-8", newline="").write('{"test": "x", "inputs": ' + "[" * 100000 + "]" * 100000 + "}")
+        r = subprocess.run([FORTISC, "test", "--format", "json", "conformance/testing/modes.ft", "--replay", saved], capture_output=True, text=True, cwd=ROOT, timeout=600, encoding="utf-8")
         res = [json.loads(l) for l in r.stderr.splitlines() if '"test-result"' in l]
         crashed = "overflowed" in "\n".join(l for l in r.stderr.splitlines() if not l.startswith("{"))
         expect("JSON quota: a saved input nested 100,000 deep is refused with E-LIM-005, without a crash",
@@ -157,11 +164,13 @@ def main(argv):
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
         json.dump({"rules": ["PROG-CMP-05", "PROG-SEC-01"], "codes": ["E-LIM-001", "E-LIM-002", "E-LIM-003", "E-LIM-004", "E-LIM-005", "E-INT-001", "E-INT-002"],
-                   "parsers": [{"parser": p, "quota": q, "code": c} for p, q, c in INVENTORY], "checks": rows}, open(os.path.join(ROOT, "build", "limits.json"), "w"), indent=1)
+                   "parsers": [{"parser": p, "quota": q, "code": c} for p, q, c in INVENTORY], "checks": rows}, open(os.path.join(ROOT, "build", "limits.json"), "w", encoding="utf-8", newline=""), indent=1)
     print(f"\n{len(rows)} checks, {sum(r['ok'] for r in rows)} pass")
     print("limits check: " + ("OK" if problems == 0 else "FAILED"))
     return 1 if problems else 0
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

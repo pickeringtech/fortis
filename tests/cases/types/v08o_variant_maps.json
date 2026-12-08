@@ -1,0 +1,458 @@
+[
+  {
+    "name": "complete",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc main() {\n  let statuses: VariantMap[Lookup, Int] = { Found: 200, NotFound: 404 }\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "complete_any_order",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc main() {\n  let statuses: VariantMap[Lookup, String] = { NotFound: \"missing\", Found: \"found\" }\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "missing_variant",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc main() {\n  let statuses: VariantMap[Lookup, Int] = { Found: 200 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-050"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-050",
+          "column": 43,
+          "fields": {
+            "actual_type": "absent",
+            "expected_type": "NotFound",
+            "primary_span": "VariantMap[Lookup, Int]"
+          },
+          "file": "variant_maps.ft",
+          "line": 6,
+          "message": "this VariantMap[Lookup, Int] lacks an entry for variant `NotFound`: a variant map has one entry per variant of Lookup (6.9)",
+          "rule": "LANG-06-01",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "unknown_variant",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc main() {\n  let statuses: VariantMap[Lookup, Int] = { Found: 200, NotFound: 404, Gone: 410 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "records": [
+        {
+          "class": "Names and modules",
+          "code": "E-NAM-001",
+          "column": 72,
+          "fields": {
+            "candidates": [
+              "Found",
+              "NotFound"
+            ],
+            "name": "Gone"
+          },
+          "file": "variant_maps.ft",
+          "line": 6,
+          "message": "Lookup has no variant `Gone`: a key of VariantMap[Lookup, Int] is a variant of Lookup (6.9)",
+          "rule": "LANG-04-08",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate_variant",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc main() {\n  let statuses: VariantMap[Lookup, Int] = { Found: 200, Found: 201, NotFound: 404 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-070"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-070",
+          "column": 57,
+          "fields": {
+            "actual_type": "Found",
+            "expected_type": "one entry per variant",
+            "primary_span": "Found"
+          },
+          "file": "variant_maps.ft",
+          "line": 6,
+          "message": "`Found` is a key of this VariantMap[Lookup, Int] twice: a variant map has one entry per variant (6.9)",
+          "rule": "LANG-06-01",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "wrong_value",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc main() {\n  let statuses: VariantMap[Lookup, Int] = { Found: true, NotFound: 404 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-040",
+          "column": 52,
+          "fields": {
+            "actual_type": "Bool",
+            "expected_type": "Int",
+            "primary_span": "the entry `Found` of VariantMap[Lookup, Int]"
+          },
+          "file": "variant_maps.ft",
+          "line": 6,
+          "message": "the entry `Found` of VariantMap[Lookup, Int] has type Bool, expected Int: Bool is not Int",
+          "rule": "LANG-06-01",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "untyped_binding",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc main() {\n  let statuses = { Found: 200 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-040",
+          "column": 18,
+          "fields": {
+            "actual_type": "no type",
+            "expected_type": "VariantMap[E, V]",
+            "primary_span": "variant map literal"
+          },
+          "file": "variant_maps.ft",
+          "line": 6,
+          "message": "a variant map literal is written where a VariantMap[E, V] is expected, which gives its keys their enum; here no type is expected: annotate it, as `let statuses: VariantMap[Lookup, Int] = { Found: 200, NotFound: 404 }` (6.9)",
+          "rule": "LANG-06-01",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "other_type_expected",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc main() {\n  let n: Int = { Found: 200, NotFound: 404 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-040",
+          "column": 16,
+          "fields": {
+            "actual_type": "Int",
+            "expected_type": "VariantMap[E, V]",
+            "primary_span": "variant map literal"
+          },
+          "file": "variant_maps.ft",
+          "line": 6,
+          "message": "a variant map literal is written where a VariantMap[E, V] is expected, which gives its keys their enum; here Int is expected: annotate it, as `let statuses: VariantMap[Lookup, Int] = { Found: 200, NotFound: 404 }` (6.9)",
+          "rule": "LANG-06-01",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "optional_expected",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc main() {\n  let statuses: VariantMap[Lookup, Int]? = { Found: 200, NotFound: 404 }\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "argument_missing",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc status(statuses: VariantMap[Lookup, Int]) Int {\n  return 0\n}\n\nfunc main() {\n  let n = status({ NotFound: 404 })\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-050"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-050",
+          "column": 18,
+          "fields": {
+            "actual_type": "absent",
+            "expected_type": "Found",
+            "primary_span": "VariantMap[Lookup, Int]"
+          },
+          "file": "variant_maps.ft",
+          "line": 10,
+          "message": "this VariantMap[Lookup, Int] lacks an entry for variant `Found`: a variant map has one entry per variant of Lookup (6.9)",
+          "rule": "LANG-06-01",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "returned_missing",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc statuses() VariantMap[Lookup, Int] {\n  return { Found: 200 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-050"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-050",
+          "column": 10,
+          "fields": {
+            "actual_type": "absent",
+            "expected_type": "NotFound",
+            "primary_span": "VariantMap[Lookup, Int]"
+          },
+          "file": "variant_maps.ft",
+          "line": 6,
+          "message": "this VariantMap[Lookup, Int] lacks an entry for variant `NotFound`: a variant map has one entry per variant of Lookup (6.9)",
+          "rule": "LANG-06-01",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "constant_missing",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nconst statuses: VariantMap[Lookup, Int] = { NotFound: 404 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-050"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-050",
+          "column": 43,
+          "fields": {
+            "actual_type": "absent",
+            "expected_type": "Found",
+            "primary_span": "VariantMap[Lookup, Int]"
+          },
+          "file": "variant_maps.ft",
+          "line": 5,
+          "message": "this VariantMap[Lookup, Int] lacks an entry for variant `Found`: a variant map has one entry per variant of Lookup (6.9)",
+          "rule": "LANG-06-01",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "constant_complete",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nconst statuses: VariantMap[Lookup, Int] = { Found: 200, NotFound: 404 }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "key_type_not_enum",
+    "input": {
+      "source": "func main() {\n  let statuses: VariantMap[Int, Int] = { Found: 200 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "records": [
+        {
+          "class": "Names and modules",
+          "code": "E-NAM-001",
+          "column": 42,
+          "fields": {
+            "candidates": [],
+            "name": "Found"
+          },
+          "file": "variant_maps.ft",
+          "line": 2,
+          "message": "Int has no variant `Found`: a key of VariantMap[Int, Int] is a variant of Int (6.9)",
+          "rule": "LANG-04-08",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "read_by_variant",
+    "input": {
+      "source": "enum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc main() {\n  let statuses: VariantMap[Lookup, Int] = { Found: 200, NotFound: 404 }\n  let a = statuses.get(NotFound)\n  let b = statuses.get(Found(value: 1))\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "not_displayable",
+    "input": {
+      "source": "import fortis.host { Console }\n\nenum Lookup {\n  Found(value: Int)\n  NotFound\n}\nfunc main(console: Console) {\n  let statuses: VariantMap[Lookup, Int] = { Found: 200, NotFound: 404 }\n  console.print(\"${statuses}\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-040",
+          "column": 17,
+          "fields": {
+            "actual_type": "VariantMap[Lookup, Int]",
+            "expected_type": "Displayable",
+            "primary_span": "${statuses}"
+          },
+          "file": "variant_maps.ft",
+          "line": 9,
+          "message": "interpolated `statuses` has type VariantMap[Lookup, Int], which is not Displayable",
+          "rule": "LANG-03-05",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "pure_drop_charges_contents",
+    "input": {
+      "source": "class Noisy {\n  export n: Int\n  cleanup(editable self) { log.info(\"gone\") }\n}\n\nenum Lookup {\n  Found(value: Int)\n  NotFound\n}\npure func dropOrdered(m: owned OrderedMap[Int, Noisy]) Int {\n  return 1\n}\n\npure func dropVariants(m: owned VariantMap[Lookup, Noisy]) Int {\n  return 1\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "records": [
+        {
+          "class": "Effect",
+          "code": "E-EFF-001",
+          "column": 11,
+          "fields": {
+            "evidence": "proved",
+            "required_contract": "pure",
+            "violating_effect": "io",
+            "witness_path": "function dropOrdered"
+          },
+          "file": "variant_maps.ft",
+          "line": 10,
+          "message": "function dropOrdered is declared `pure` but its body has the `io` effect",
+          "rule": "LANG-11-01",
+          "severity": "error",
+          "status": "violated"
+        },
+        {
+          "class": "Effect",
+          "code": "E-EFF-001",
+          "column": 11,
+          "fields": {
+            "evidence": "proved",
+            "required_contract": "pure",
+            "violating_effect": "io",
+            "witness_path": "function dropVariants"
+          },
+          "file": "variant_maps.ft",
+          "line": 14,
+          "message": "function dropVariants is declared `pure` but its body has the `io` effect",
+          "rule": "LANG-11-01",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "responses_without_fallback",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\n\nexport enum Item {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404 }, fallback: Unavailable)\nexport PublicApi async try func item(id: Int) Item {\n  return Missing\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-050"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-050",
+          "column": 32,
+          "fields": {
+            "actual_type": "absent",
+            "expected_type": "Unavailable",
+            "primary_span": "VariantMap[Item, HttpStatus]"
+          },
+          "file": "variant_maps.ft",
+          "line": 9,
+          "message": "this VariantMap[Item, HttpStatus] lacks an entry for variant `Unavailable`: a variant map has one entry per variant of Item (6.9)",
+          "rule": "LANG-06-01",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "responses_complete",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\n\nexport enum Item {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404, Unavailable: 503 }, fallback: Unavailable)\nexport PublicApi async try func item(id: Int) Item {\n  return Missing\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  }
+]

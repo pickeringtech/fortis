@@ -1,0 +1,81 @@
+// execute: end
+// execute-trace: launch box_plain#1|suspend main|start box_plain#1|complete box_plain#1|time 2ms|resume main|join box_plain#1|loans-end|launch join_both#2|suspend main|start join_both#2|launch box_closure#3|launch slow#4|suspend join_both#2|start box_closure#3|complete box_closure#3|resume join_both#2|join box_closure#3|suspend join_both#2|start slow#4|suspend slow#4|time 4ms|resume main|cancel join_both#2|suspend main|resume join_both#2|cancel slow#4|suspend join_both#2|resume slow#4|cancelled slow#4|complete slow#4|resume join_both#2|cancelled join_both#2|complete join_both#2|resume main|join join_both#2|loans-end|launch box_closure#5|suspend main|start box_closure#5|complete box_closure#5|time 6ms|resume main|loans-end|join box_closure#5
+// reports: log:message=CASE plain|runtime-failure:code=probe.bad,reported_by=abandoned|log:message=END plain|log:message=CASE join|log:message=closure-box|runtime-failure:code=probe.bad,reported_by=abandoned|log:message=END join|log:message=CASE scope|log:message=closure-box|runtime-failure:code=probe.bad,reported_by=abandoned|log:message=recovered-scope|log:message=END scope
+// requires: runtime
+// covers: LANG-07-07, LANG-12-04
+// D-1841 variant: the same class left to a cancelled `join` and to a scope left by `fail`; a class without a
+// `cleanup` holding the closure is walked too.
+import fortis.host { Console, Clock, Supervisor }
+
+error Bad {
+  code: "probe.bad"
+}
+error Boom {
+  code: "probe.boom"
+}
+
+try func failer() Int { fail Bad() }
+
+class Plain {
+  export item: fn once() Outcome[Int]
+}
+
+class ClosureBox {
+  export item: fn once() Outcome[Int]
+  cleanup(editable self) { log.info("closure-box") }
+}
+
+func one() fn once() Outcome[Int] {
+  let bad = failer()
+  return fn once[move bad]() Outcome[Int] {
+    log.info("body")
+    return move bad
+  }
+}
+
+async func box_plain() Plain { return Plain(item: one()) }
+
+async func box_closure() ClosureBox { return ClosureBox(item: one()) }
+
+async func slow(clock: Clock) Int {
+  await clock.sleep(20ms)
+  return 1
+}
+
+async func join_both(clock: Clock) (ClosureBox, Int) {
+  return await join(box_closure(), slow(clock))
+}
+
+func recovered() Int {
+  log.info("recovered-scope")
+  return 0
+}
+
+async try func scope_exit(clock: Clock) Int {
+  scope tasks {
+    let t = tasks.launch(box_closure())
+    await clock.sleep(2ms)
+    fail Boom()
+  }
+}
+
+async recovers func main(console: Console, clock: Clock, sup: Supervisor) {
+  log.info("CASE plain")
+  scope tasks {
+    let t = tasks.launch(box_plain())
+    await clock.sleep(2ms)
+    move t.abandon()
+  }
+  log.info("END plain")
+  log.info("CASE join")
+  scope tasks {
+    let t = tasks.launch(join_both(clock))
+    await clock.sleep(2ms)
+    move t.abandon()
+  }
+  log.info("END join")
+  log.info("CASE scope")
+  let done = await scope_exit(clock) or recover recovered()
+  log.info("END scope")
+  console.print("end")
+}

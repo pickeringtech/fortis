@@ -1,0 +1,39 @@
+// execute: true|false|true|true
+// requires: runtime
+// covers: PLAT-05-01, PLAT-05-03, LANG-06-10
+// Model values use their column-only equality and codec without opening a database.
+import fortis.data
+import fortis.host { Console }
+
+export type ItemId = Int<1..>
+
+export enum State {
+  Draft
+  Ready
+}
+
+export model Item {
+  table: "items"
+  key id: ItemId
+  name: String
+  price: Float
+  enabled: Bool
+  stock: Int?
+  state: State
+
+  export pure func available(self) Bool => self.enabled
+}
+
+try func main(console: Console) {
+  let selection = Item.where(name: "tea", enabled: true).limit(0)
+  let item = Item(id: ItemId(1), name: "tea", price: 1.25, enabled: true, stock: null, state: State.Draft)
+  let text = item.toText()
+  let decoded = Item.fromText(text) or fail
+  console.print("${item == decoded}")
+  let changed = Item(id: ItemId(1), name: "tea", price: 1.25, enabled: true, stock: 2, state: State.Draft)
+  console.print("${item == changed}")
+  let bytes = item.toBytes()
+  let binary = Item.fromBytes(bytes) or fail
+  console.print("${item == binary}")
+  console.print("${decoded.available()}")
+}

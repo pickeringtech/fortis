@@ -38,7 +38,7 @@ impl<'a> Typer<'a> {
             "outcomeExpr" if kids.len() > 1 => {
                 return self.temporary_value(kids[0].node(), None)
                     || (kids.iter().any(|k| k.text_is("recover")) && self.temporary_value(kids.last().and_then(|k| k.node()), None))
-                    || (kids.iter().any(|k| k.text_is("catch")) && self.temporary_given(n.find("block"), "recover"));
+                    || (kids.iter().any(|k| k.text_is("catch")) && self.temporary_given(n.child_node("block"), "recover"));
             }
             "ifExpr" => return kids.iter().filter_map(|c| c.node()).filter(|c| c.name() != "expr").any(|c| {
                 if c.name() == "block" { self.temporary_given(Some(c), "give") } else { self.temporary_value(Some(c), None) }

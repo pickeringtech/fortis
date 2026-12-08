@@ -1,0 +1,35 @@
+// execute: [["a",1],["b",2],["c",3]]|{a: 1, m: 13, z: 26}|true|dup refused codec.invalid|{}|[["Small",[1,1]],["Large",[3]]]|{Small: [1, 1], Large: [3]}
+// requires: runtime
+// covers: LANG-06-06
+// 6.7, 6.10 (X-1174): an OrderedMap encodes as a Map does, as an array of pairs in its (key) order; decoding puts
+// the pairs in key order, whatever order they come in, and refuses a key twice.
+import fortis.host { Console }
+
+enum Size derive Equatable, Comparable, Displayable, Codec {
+  Small
+  Medium
+  Large
+}
+
+try recovers func main(console: Console) {
+  let mut om: OrderedMap[String, Int] = OrderedMap.default()
+  om.set("b", 2)
+  om.set("a", 1)
+  om.set("c", 3)
+  console.print(om.toText())
+  let om1 = OrderedMap[String, Int].fromText("[[\"z\",26],[\"a\",1],[\"m\",13]]") or fail
+  console.print("${om1}")
+  let om2 = OrderedMap[String, Int].fromBytes(om.toBytes()) or fail
+  console.print("${om2 == om}")
+  let dup = OrderedMap[String, Int].fromText("[[\"a\",1],[\"a\",2]]") catch f {
+    console.print("dup refused ${f.code}")
+    recover OrderedMap.default()
+  }
+  console.print("${dup}")
+  let mut sz: OrderedMap[Size, List[Int]] = OrderedMap.default()
+  sz.set(Large, List.of(3))
+  sz.set(Small, List.of(1, 1))
+  console.print(sz.toText())
+  let back = OrderedMap[Size, List[Int]].fromText(sz.toText()) or fail
+  console.print("${back}")
+}

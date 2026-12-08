@@ -1,0 +1,1 @@
+export func rate(n: Int) Int => n

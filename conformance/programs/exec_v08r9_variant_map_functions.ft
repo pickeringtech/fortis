@@ -1,0 +1,49 @@
+// execute: lambdas 14 -7 49|named 7 -7|total 6|optional 7 0
+// requires: runtime
+// covers: LANG-06-09
+// 6.9 (D-1882): a `VariantMap` whose values are functions holds lambdas and named functions together, is passed and
+// read on every backend, and a literal given where an optional `VariantMap` is expected is the map, present.
+import fortis.host { Console }
+
+enum Op {
+  Double
+  Negate
+  Square
+}
+
+enum Sign {
+  Keep
+  Flip
+}
+
+func double(x: Int<-100..100>) Int => x + x
+
+func keep(x: Int<-100..100>) Int => x
+
+func flip(x: Int<-100..100>) Int => 0 - x
+
+func apply(handlers: VariantMap[Op, fn(Int<-100..100>) Int], op: Op, x: Int<-100..100>) Int {
+  let h = handlers.get(op)
+  return h(x)
+}
+
+func main(console: Console) {
+  let handlers: VariantMap[Op, fn(Int<-100..100>) Int] = {
+    Double: double,
+    Negate: fn(x: Int<-100..100>) Int => 0 - x,
+    Square: fn(x: Int<-100..100>) Int => x * x,
+  }
+  console.print("lambdas ${apply(handlers, Double, 7)} ${apply(handlers, Negate, 7)} ${apply(handlers, Square, 7)}")
+  let signs: VariantMap[Sign, fn(Int<-100..100>) Int] = { Keep: keep, Flip: flip }
+  let k = signs.get(Keep)
+  let f = signs.get(Flip)
+  console.print("named ${k(7)} ${f(7)}")
+  let ops: List[Op] = List.of(Square, Double)
+  let mut total = 0
+  for op in ops {
+    total = apply(handlers, op, 3)
+  }
+  console.print("total ${total}")
+  let maybe: VariantMap[Sign, Int]? = { Keep: 7, Flip: 0 }
+  console.print("optional ${maybe?.get(Keep) ?? -1} ${maybe?.get(Flip) ?? -1}")
+}

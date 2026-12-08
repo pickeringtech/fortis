@@ -1,0 +1,40 @@
+// accept
+// covers: PLAT-04-01
+// v0.3 (D-1038, Platform 2.3): a request still running at the shutdown deadline cannot be cancelled (LR 12.4). The
+// host reports it, `run` fails with `runtime.shutdown_deadline` and the process exits 1, at the deadline, on every
+// backend: the interpreter's handler keeps running on a thread of its own, and on the VM and natively, where the
+// program's thread runs the handler, the host ends the process. tests/cases/http/serve.json serves it on each backend.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, RequestContext, get, operations }
+
+export class Spinner {
+  level: Int
+
+  @get("/level")
+  export PublicApi func read(self) Int => self.level
+
+  @get("/spin")
+  export PublicApi func spin(self, request: RequestContext) Int {
+    request.log.info("spinning")
+    let mut n = self.level
+    while n >= 0 {
+      n = Int.wrappingAdd(n, 1)
+      if n > 1000000 {
+        n = 0
+      }
+    }
+    return n
+  }
+}
+
+application Spin {
+  state: Spinner
+  routes: [Spinner.read, Spinner.spin, operations]
+  shutdownDeadline: 1s
+}
+
+func fresh() Spinner => Spinner(level: 7)
+
+try func main(network: Network) {
+  Spin.run(network, state: fresh()) or fail
+}

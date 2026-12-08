@@ -20,8 +20,9 @@ import gate
 
 ROOT = Path(__file__).resolve().parents[2]
 DOC_CHECKS = {"syntax", "plan", "cite", "terms", "hygiene"}
+# `stability` reads docs/agent/codes.md, whose codes the release's baseline holds (LR 4.8; X-1329)
 DOC_STEPS = DOC_CHECKS | {"unit", "cargo-build-release", "docs", "docset", "website", "site", "libref", "limitations",
-                         "showcase", "shapes", "checker"}
+                         "showcase", "shapes", "checker", "stability"}
 CLASS_STEPS = {"process": DOC_CHECKS, "documentation": DOC_STEPS, "tests": {"unit", "cargo-test"}}
 CLASS_STEPS["coverage"] = {"unit", "cargo-build-release", "cargo-test", "test-coverage"}
 CLASS_ORDER = ("process", "documentation", "tests", "coverage", "full")
@@ -116,12 +117,33 @@ def plan(paths, cited=(), force_full=False):
             r["why"] += "; cited by Markdown: also run the docs checks"
     steps = [nm for nm, _, _ in gate.tier_steps("quick") if "full" in classes or nm in selected]
     build = "cargo-build-release" in steps
-    # Small plans fit one Python shard. Documentation gets three toolchain shards;
-    # The full quick plan uses eleven toolchain shards and three Python shards.
-    n, py = (14, 3) if "full" in classes else (4, 1) if build else (1, 1)
+    # Small plans fit one Python shard. Documentation gets one toolchain shard, and the full quick plan three toolchain
+    # shards and one Python shard: every shard repeats its prerequisite steps, so fewer shards cost fewer Actions
+    # minutes, at the price of a longer run (the owner's budget of 10,000 minutes a month, 6 November 2026).
+    n, py = (4, 1) if "full" in classes else (2, 1) if build else (1, 1)
     return {"version": 1, "tier": "quick", "classes": [c for c in CLASS_ORDER if c in classes],
             "steps": steps, "build": build, "rust_tests": "cargo-test" in steps,
             "shards": n, "py_shards": py, "build_seconds": 100 if build else 0, "reasons": reasons}
+
+
+# CI hands the plan to its jobs' steps in an environment variable (CI_PLAN), and Linux caps one environment string
+# at 128 KiB (MAX_ARG_STRLEN): a change of thousands of files, such as a vendored crate tree, would leave no process
+# able to start. Past this many paths, the plan the jobs receive groups its reasons by class and cause; every other
+# field is the same, and build/ci-plan.json and the plan job's log keep every path.
+OUTPUT_REASONS = 200
+
+
+def for_output(result):
+    """The plan as CI's jobs receive it: `result` itself, or, past OUTPUT_REASONS paths, with one reason per class
+    and cause, naming how many paths it covers and the first and last of them."""
+    if len(result["reasons"]) <= OUTPUT_REASONS:
+        return result
+    groups = {}
+    for r in result["reasons"]:
+        groups.setdefault((r["class"], r["why"]), []).append(r["path"])
+    reasons = [{"path": ps[0] if len(ps) == 1 else f"{len(ps)} paths, {ps[0]} to {ps[-1]}", "class": c, "why": w}
+               for (c, w), ps in groups.items()]
+    return {**result, "reasons": reasons}
 
 
 def from_diff(tree, base, head=None):
@@ -154,9 +176,9 @@ def main(argv=None):
     describe(result)
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        args.json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="")
     if args.github_output:
-        outputs = {"plan": result, "build": result["build"], "rust_tests": result["rust_tests"],
+        outputs = {"plan": for_output(result), "build": result["build"], "rust_tests": result["rust_tests"],
                    "python_matrix": list(range(1, result["py_shards"] + 1)),
                    "toolchain_matrix": list(range(result["py_shards"] + 1, result["shards"] + 1))}
         with args.github_output.open("a", encoding="utf-8") as out:
@@ -166,4 +188,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main())

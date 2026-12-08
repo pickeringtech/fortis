@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-07
+import shop.adapters
+export func value() Int => 7

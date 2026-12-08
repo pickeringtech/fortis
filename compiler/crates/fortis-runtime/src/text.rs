@@ -3,7 +3,8 @@
 //! same contracts separately (interpreter/intrinsics.py), and the conformance corpus runs all three.
 //!
 //! Positions are scalar offsets, the unit of `slice` and `scalarAt`, never byte offsets. Whitespace is the Unicode
-//! `White_Space` property (Rust's `char::is_whitespace`). Case mapping is ASCII only. An empty separator, needle
+//! `White_Space` property (Rust's `char::is_whitespace`). These methods map case in ASCII only; Unicode's case
+//! mapping and normalisation are `fortis.text`'s, in case.rs and normalise.rs. An empty separator, needle
 //! or pattern occurs nowhere in `split` and `replace`; `find("")` is 0.
 
 /// `view.trim()`: without leading and trailing White_Space scalars.

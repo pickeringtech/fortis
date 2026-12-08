@@ -1,0 +1,8 @@
+// SQLite adapter declarations (Platform 5.1, 5.2; v0.3.1 R1; X-964, X-968, X-971).
+import fortis.data { Database }
+import fortis.host { FileSystem }
+
+/// Opens SQLite databases through a FileSystem authority. Connections use WAL and a five-second busy timeout.
+export class Sqlite {
+  export trusted try func open(files: FileSystem, path: StringView) Database
+}

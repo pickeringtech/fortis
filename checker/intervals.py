@@ -6,7 +6,7 @@ unknown, PROG-DIA-02). `Facts` is the flow-sensitive state the typer threads thr
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Tuple
+from typing import Dict, FrozenSet, Optional, Tuple
 
 from checker.types import INT_TYPES, Named, OptionalT, Refined, Type, int_bounds
 
@@ -24,6 +24,17 @@ CHECKED_RESULT_INTERVAL = True
 # later operand discarded the place's facts must not be installed. The typer marks the log's length before an operand
 # and reads what was invalidated after it; it clears the log at the start of each function body.
 LOG: list = []
+
+
+def below_key(place: str) -> str:
+    """The key of the fact `place < N` that a test against an `Array[T, N]`'s count gives (D-1891). It sits under the
+    place, so a write of the place discards it, and no loan or write of the array does, since an array's count is N."""
+    return place + ".#below"
+
+
+def shown_place(place: str) -> str:
+    """A place as the reader writes it: an index step `xs.[0]` is `xs[0]` (D-1897)."""
+    return place.replace(".[", "[")
 
 
 def overlaps(a: str, b: str) -> bool:
@@ -103,7 +114,9 @@ class Facts:
     """Flow-sensitive facts about places: integer intervals, presence of optionals, index-below-length facts."""
     ints: Dict[str, Interval] = field(default_factory=dict)
     present: Dict[str, int] = field(default_factory=dict)
-    below: Dict[str, str] = field(default_factory=dict)          # index place -> collection place whose length bounds it
+    # index place -> every collection place whose length bounds it: a later test against another collection adds to
+    # the set and never replaces a test still in force (D-2014)
+    below: Dict[str, FrozenSet[str]] = field(default_factory=dict)
 
     def copy(self) -> "Facts":
         return Facts(dict(self.ints), dict(self.present), dict(self.below))
@@ -123,19 +136,33 @@ class Facts:
             if h is not None:
                 ints[k] = h
         present = {k: min(self.present[k], other.present[k]) for k in set(self.present) & set(other.present) if self.present[k] and other.present[k]}
-        below = {k: v for k, v in self.below.items() if other.below.get(k) == v}
+        below = {k: v & other.below[k] for k, v in self.below.items() if k in other.below and v & other.below[k]}
         return Facts(ints, present, below)
 
+    def add_below(self, index: str, coll: str):
+        """`index < coll.count()` holds, beside every such fact already in force (D-2014)."""
+        self.below[index] = self.below.get(index, frozenset()) | {coll}
+
+    def is_below(self, index: str, coll: str) -> bool:
+        """Whether `index < coll.count()` is in force."""
+        return coll in self.below.get(index, ())
+
     def invalidate(self, place: str):
-        """Every fact about the place, a prefix of it, or a field of it is discarded (6.3)."""
+        """Every fact about the place, a prefix of it, or a field of it is discarded (6.3). A collection's length fact
+        (`i < xs.count()`) is discarded when the collection itself, or a place holding it, is written or loaned, but not
+        when one of its elements is (`xs[0] = v`, `xs.[0]`): an element write never changes the count (D-1892)."""
         LOG.append(place)
         for d in (self.ints, self.present, self.below):
             for k in list(d):
                 if k == place or k.startswith(place + ".") or place.startswith(k + "."):
                     del d[k]
         for k, v in list(self.below.items()):
-            if v == place or v.startswith(place + ".") or place.startswith(v + "."):
-                del self.below[k]
+            kept = frozenset(c for c in v if not (c == place or c.startswith(place + ".")))
+            if kept != v:
+                if kept:
+                    self.below[k] = kept
+                else:
+                    del self.below[k]
 
     def split_off_names(self, names) -> "Facts":
         """Remove facts about `names` (each place, a prefix of it, or a field of it) and return them.
@@ -150,7 +177,7 @@ class Facts:
         for src, dst in ((self.ints, saved.ints), (self.present, saved.present)):
             for k in [k for k in src if hit(k)]:
                 dst[k] = src.pop(k)
-        for k in [k for k, v in self.below.items() if hit(k) or hit(v)]:
+        for k in [k for k, v in self.below.items() if hit(k) or any(hit(c) for c in v)]:
             saved.below[k] = self.below.pop(k)
         return saved
 

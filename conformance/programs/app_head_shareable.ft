@@ -1,0 +1,23 @@
+// reject: E-ASY-003 (at the marked line)
+// covers: PLAT-02-07, LANG-12-05
+// Every request is a task on a host thread, so the application's state crosses to it and is `Shareable` (LR 12.7;
+// R1, X-886): a `fn mut` closure is not.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get }
+
+export class Tally {
+  count: Int
+  next: fn mut() Int
+
+  @get("/hits")
+  export PublicApi func hit(self) Int => self.count
+}
+
+application Counter {
+  state: Tally                  // reject: E-ASY-003 — the fn mut field
+  routes: [Tally.hit]
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally(count: 0, next: fn mut() => 1)) or fail
+}

@@ -1,0 +1,4 @@
+// accept
+import fortis.http.server { PublicApi, get }
+@get("/n", limits: { bodyBytes: 65536, timeout: 5s, rate: { requests: 10, per: 1min } })
+export PublicApi func n() Int => 1

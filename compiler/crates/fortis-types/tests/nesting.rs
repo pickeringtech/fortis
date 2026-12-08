@@ -2,9 +2,9 @@
 
 #[test]
 fn infer_nested_expression_within_source_quota() {
-    // Match the CLI's usual stack in release builds. Debug frames need the same
-    // larger allowance used by the other checker unit tests.
-    let stack = if cfg!(debug_assertions) { 64 << 20 } else { 8 << 20 };
+    // The stack the toolchain's commands run on (D-2192: 8 MiB, a Linux main thread's, was too small for
+    // this on Linux ARM64); debug frames get the same allowance the other checker unit tests use.
+    let stack = fortis_types::CHECK_STACK;
     std::thread::Builder::new().stack_size(stack).spawn(|| {
         for depth in [1, 200, 250] {
             for (signature, value, wanted) in [

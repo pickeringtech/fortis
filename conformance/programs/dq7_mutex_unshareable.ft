@@ -1,0 +1,26 @@
+// reject: E-ASY-003 (at the marked line)
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): a `Mutex` makes its cell shareable only when the
+// value inside is: a `Mutex` of a class holding a `fn mut` closure leaves the state not Shareable.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+export class Counter {
+  next: fn mut() Int
+}
+
+export class Tally {
+  counter: Mutex[Counter]
+
+  @post("/hits")
+  export PublicApi func hit(self) Int => 0
+}
+
+application Hits {
+  state: Tally             // reject: E-ASY-003 — the state is not Shareable
+  routes: [Tally.hit]
+}
+
+try func main(network: Network) {
+  Hits.run(network, state: Tally(counter: Mutex.create(Counter(next: fn mut() Int => 0)))) or fail
+}

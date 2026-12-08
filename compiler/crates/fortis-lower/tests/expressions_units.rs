@@ -168,7 +168,9 @@ fn check(d: &Json, expected: &Json) {
     let mut audit = Audit::default();
     let names = HashMap::new();
     let mut g = FnGen::new(&p, &f, &mut audit, &names);
-    let text = g.expr(&Expr::new(k, ty, 1), Want::Value);
+    // line 0, a generated expression: the table pins the operator's own code, which a program line would wrap in
+    // `rt::failure::placed` for a checked operator (D-57.3; tests/failure_origin.rs)
+    let text = g.expr(&Expr::new(k, ty, 0), Want::Value);
     assert_eq!(text, expected.as_str().unwrap());
     assert!(g.errors.is_empty(), "{:?}", g.errors);
 }

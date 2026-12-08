@@ -1,0 +1,431 @@
+[
+ {
+  "name": "reference_check",
+  "input": {
+   "command": "fortis",
+   "args": [
+    "check",
+    "--format",
+    "json",
+    "{app}"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": null,
+   "text": null
+  }
+ },
+ {
+  "name": "reference_run",
+  "input": {
+   "command": "fortis",
+   "args": [
+    "run",
+    "--format",
+    "json",
+    "{app}"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": "twice 6",
+   "text": null
+  }
+ },
+ {
+  "name": "reference_run_module",
+  "input": {
+   "command": "fortis",
+   "args": [
+    "run",
+    "--format",
+    "json",
+    "{module}"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": "twice 6",
+   "text": null
+  }
+ },
+ {
+  "name": "reference_test",
+  "input": {
+   "command": "fortis",
+   "args": [
+    "test",
+    "--format",
+    "json",
+    "{app}"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": null,
+   "text": null
+  }
+ },
+ {
+  "name": "reference_run_on_the_vm",
+  "input": {
+   "command": "fortis",
+   "args": [
+    "run",
+    "--vm",
+    "--format",
+    "json",
+    "{app}"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": "twice 6",
+   "text": null
+  }
+ },
+ {
+  "name": "reference_run_on_the_vm_as_text",
+  "input": {
+   "command": "fortis",
+   "args": [
+    "run",
+    "--vm",
+    "--format",
+    "text",
+    "{app}"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [],
+   "output": "twice 6",
+   "text": "warning E-NAM-021 [PROG-ARC-04]"
+  }
+ },
+ {
+  "name": "vm_check",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "check",
+    "--format",
+    "json",
+    "{app}"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": null,
+   "text": null
+  }
+ },
+ {
+  "name": "vm_run_stdout",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "vm",
+    "{app}",
+    "--stdout",
+    "--format",
+    "json"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": "twice 6",
+   "text": null
+  }
+ },
+ {
+  "name": "vm_run_harness_lines",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "vm",
+    "{app}",
+    "--format",
+    "json"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": "observed: twice 6",
+   "text": null
+  }
+ },
+ {
+  "name": "vm_run_as_text",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "vm",
+    "{app}",
+    "--stdout",
+    "--format",
+    "text"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [],
+   "output": "twice 6",
+   "text": "warning E-NAM-021 [PROG-ARC-04]"
+  }
+ },
+ {
+  "name": "vm_run_module",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "vm",
+    "{module}",
+    "--format",
+    "json"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": "observed: twice 6",
+   "text": null
+  }
+ },
+ {
+  "name": "vm_run_command",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "run",
+    "{app}",
+    "--format",
+    "json"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": "observed: twice 6",
+   "text": null
+  }
+ },
+ {
+  "name": "vm_tests",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "vm",
+    "{app}",
+    "--tests",
+    "--format",
+    "json"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": "observed: 1 passed, 0 failed",
+   "text": null
+  }
+ },
+ {
+  "name": "vm_test",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "test",
+    "--format",
+    "json",
+    "{app}"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": null,
+   "text": null
+  }
+ },
+ {
+  "name": "native_run",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "native",
+    "--format",
+    "json",
+    "{app}"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": "observed: twice 6",
+   "text": null
+  }
+ },
+ {
+  "name": "native_tests",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "native",
+    "{app}",
+    "--tests",
+    "--format",
+    "json"
+   ]
+  },
+  "expect": {
+   "exit": 0,
+   "records": [
+    [
+     "E-NAM-021",
+     "warning",
+     "the compiler"
+    ]
+   ],
+   "output": "observed: 1 passed, 0 failed",
+   "text": null
+  }
+ },
+ {
+  "name": "release_build_refuses",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "build",
+    "--format",
+    "json",
+    "--out",
+    "{out}",
+    "{app}"
+   ]
+  },
+  "expect": {
+   "exit": 1,
+   "records": [
+    [
+     "E-NAM-021",
+     "error",
+     "the compiler"
+    ]
+   ],
+   "output": null,
+   "text": null
+  }
+ },
+ {
+  "name": "lock_check_refuses",
+  "input": {
+   "command": "fortisc",
+   "args": [
+    "lock",
+    "--check",
+    "--format",
+    "json",
+    "{app}"
+   ]
+  },
+  "expect": {
+   "exit": 1,
+   "records": [
+    [
+     "E-NAM-021",
+     "error",
+     "the compiler"
+    ]
+   ],
+   "output": null,
+   "text": null
+  }
+ }
+]

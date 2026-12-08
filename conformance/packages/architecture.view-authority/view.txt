@@ -1,0 +1,6 @@
+shop  (hexagonal, checked)
+  domain       domain                       no authority
+    port Port <- adapters.Edge (holds Console)
+  application  application                  no authority
+  adapters     adapters                     holds Console
+  root         main

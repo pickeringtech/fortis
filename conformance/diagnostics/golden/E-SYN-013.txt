@@ -1,0 +1,3 @@
+conformance/programs/html_b2_reject_hole.ft:2:38: error E-SYN-013 [LANG-03-06] (Syntax, violated): a block hole needs an expression
+    expected_tokens: []
+    found_token: ""

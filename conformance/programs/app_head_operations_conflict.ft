@@ -1,0 +1,26 @@
+// reject: E-HTTP-001 (at the marked lines)
+// covers: PLAT-04-09, PLAT-02-07
+// The kit's `operations` group is `GET /health`, `GET /ready` and `GET /metrics` (Platform 4.1, 6.6; D-1158): a route of
+// the program's own at one of those paths, listed beside it, conflicts. Before, neither checker saw the group's routes,
+// and the order of the head's list decided silently which one answered.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Svc {
+  n: Int
+
+  @get("/health")
+  export PublicApi func health(self) Int => self.n
+}
+
+application App {
+  state: Svc
+  routes: [
+    Svc.health,
+    operations,                // reject: E-HTTP-001 — `GET /health` is the kit's operations route too
+  ]
+}
+
+try func main(network: Network) {
+  App.run(network, state: Svc(n: 7)) or fail
+}

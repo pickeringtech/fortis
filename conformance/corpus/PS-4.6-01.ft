@@ -1,0 +1,9 @@
+// illustrative
+import fortis.host { Network }
+import fortis.http.client { Client, Response }
+
+try func latest(network: Network) Order {
+  let client = Client.create(network).withTimeout(Duration.seconds(5))
+  let r: Response = client.get("https://orders.example/orders/latest") or fail
+  return Order.fromJson(r.body) or fail                 // a JSON body goes through the codec (4.5, R7)
+}

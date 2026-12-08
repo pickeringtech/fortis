@@ -1,0 +1,6 @@
+// reject: E-SYN-001 (at the marked line)
+// covers: LANG-03-01
+// A `;` between two statements: its correction breaks the line there (D-1747), and the corrected program checks.
+export pure func double(value: Int) Int {
+  let twice = value * 2; return twice    // reject: E-SYN-001
+}

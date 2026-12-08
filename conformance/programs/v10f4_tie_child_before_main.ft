@@ -1,0 +1,21 @@
+// execute: end
+// execute-trace: launch b#1|suspend main|start b#1|suspend b#1|time 2ms|complete b#1|resume main|join b#1|loans-end
+// reports: log:message=b woke
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1613: when virtual time advances, a child woken at the same instant as `main` runs first, in launch order, on
+// every backend: here it completes before `main` abandons it.
+import fortis.host { Console, Clock }
+async func b(clock: Clock) Int {
+  await clock.sleep(2ms)
+  log.info("b woke")
+  return 1
+}
+async recovers func main(console: Console, clock: Clock) {
+  scope tasks {
+    let t = tasks.launch(b(clock))
+    await clock.sleep(2ms)
+    move t.abandon()
+  }
+  console.print("end")
+}

@@ -1,0 +1,32 @@
+// execute: left|right|10.50|numeric.overflow|0|7.50
+// requires: runtime
+// covers: LANG-06-04
+// X-1165: both spellings run on all three backends, before and after formatting.
+import fortis.host { Console }
+
+func noisy(console: Console, label: StringView, value: Decimal) Decimal {
+  console.print(label)
+  return value
+}
+
+try func overflowing(console: Console) Decimal {
+  return Decimal.add(Decimal.mul(79228162514264337593543950335d, 2d) or fail, noisy(console, "unreachable", 1d)) or fail
+}
+
+try recovers func main(console: Console) {
+  let product = Decimal.mul(Decimal.add(noisy(console, "left", 1.50d), noisy(console, "right", 2d)) or fail, 3d) or fail
+  console.print("${product}")
+  let first = overflowing(console) catch e {
+    console.print(e.code)
+    recover 0d
+  }
+  console.print("${first}")
+  let remainder = Decimal.rem(Decimal.sub(10.50d, 1d) or fail, 2d) or fail
+  let result = Decimal.add(remainder, Decimal.mul(2d, 3d) or fail) or fail
+  console.print("${result}")
+}
+
+test "named and operator forms agree" {
+  expect Decimal.add(1.50d, 2d) == 1.50d + 2d
+  expect Decimal.div(1d, 0d) fails
+}

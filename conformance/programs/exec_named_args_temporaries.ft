@@ -1,0 +1,50 @@
+// execute: eval b|eval a|both ab|eval d|eval c|drop c|drop d|names cd|eval f|eval e|drop f|drop e|owned ef|eval g|edit 1
+// requires: runtime
+// covers: LANG-05-07, LANG-05-09
+// 5.7, 5.8, 7.9 (D-1122, D-1145): a function's named arguments are evaluated in source order whatever order its
+// parameters take, on every backend, and a statement temporary made for a read argument is still destroyed at the
+// end of the statement, newest first. Natively, `names(second: loud(console, "d"), first: loud(console, "c"))` made
+// `c` before `d`.
+import fortis.host { Console }
+
+export class Loud {
+  export name: String
+  export console: Shared[Console]
+  cleanup(editable self) {
+    self.console.print("drop ${self.name}")
+  }
+}
+
+func note(console: Shared[Console], s: StringView) String {
+  console.print("eval ${s}")
+  return "${s}"
+}
+
+func loud(console: Shared[Console], s: StringView) Loud {
+  console.print("eval ${s}")
+  return Loud(name: "${s}", console: console.retain())
+}
+
+func both(first: String, second: String) String => "${first}${second}"
+
+func names(first: Loud, second: Loud) String => "${first.name}${second.name}"
+
+func owned2(first: owned Loud, second: owned Loud) String => "${first.name}${second.name}"
+
+func edit(first: editable List[Int], second: String) Int {
+  first.push(1)
+  return first.count()
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let s = both(second: note(console, "b"), first: note(console, "a"))
+  console.print("both ${s}")
+  let n = names(second: loud(console, "d"), first: loud(console, "c"))
+  console.print("names ${n}")
+  let o = owned2(second: loud(console, "f"), first: loud(console, "e"))
+  console.print("owned ${o}")
+  let mut xs: List[Int] = List.of()
+  let k = edit(second: note(console, "g"), first: editable xs)
+  console.print("edit ${k}")
+}

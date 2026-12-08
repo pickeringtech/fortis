@@ -23,17 +23,17 @@ class LibraryOptionalCache(unittest.TestCase):
                 for relative in inputs:
                     path = root / relative
                     path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_text('source')
+                    path.write_text('source', encoding='utf-8', newline='')
                 with patch.object(library_facts, 'ROOT', root), patch.object(library_facts, 'CACHE', cache):
                     original = library_facts.fingerprint()
                     hashes.append(original)
-                    cache.write_text('generated output')
+                    cache.write_text('generated output', encoding='utf-8', newline='')
                     self.assertEqual(library_facts.fingerprint(), original)
                     for relative in inputs:
                         path = root / relative
-                        path.write_text('changed source')
+                        path.write_text('changed source', encoding='utf-8', newline='')
                         self.assertNotEqual(library_facts.fingerprint(), original, relative)
-                        path.write_text('source')
+                        path.write_text('source', encoding='utf-8', newline='')
             self.assertEqual(*hashes)
 
     def test_cache_requires_the_current_fingerprint(self):
@@ -41,7 +41,7 @@ class LibraryOptionalCache(unittest.TestCase):
             path = Path(folder) / 'facts.json'
             data = {'schema': 1, 'fingerprint': 'current', 'modules': {'prelude': [
                 ['expr', 1, 2, 1, 3, 1]]}}
-            path.write_text(json.dumps(data))
+            path.write_text(json.dumps(data), encoding='utf-8', newline='')
             with patch.object(library_facts, 'fingerprint', return_value='current'):
                 cache = library_facts.read_cache(path)
                 self.assertEqual(cache['prelude'][('expr', 1, 2, 1, 3)], 1)

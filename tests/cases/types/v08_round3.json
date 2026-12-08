@@ -1,0 +1,186 @@
+[
+  {
+    "name": "optional_outcome_failure_bound",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc f() Outcome[Int]? {\n  let o: Outcome[Int]? = Outcome.failure(Lost())\n  return move o\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_outcome_failure_returned",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc f() Outcome[Int]? {\n  return Outcome.failure(Lost())\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nested_optional_outcome_failure",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc f() (Outcome[Int]?)? {\n  let o: (Outcome[Int]?)? = Outcome.failure(Lost())\n  return move o\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_outcome_failure_field",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nclass Holder {\n  o: Outcome[Int]?\n}\nfunc f() Holder {\n  return Holder(o: Outcome.failure(Lost()))\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_outcome_failure_pushed",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc f() List[Outcome[Int]?] {\n  let mut xs: List[Outcome[Int]?] = List.default()\n  xs.push(Outcome.failure(Lost()))\n  return move xs\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_outcome_failure_argument",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc g(o: owned Outcome[Int]?) Outcome[Int]? {\n  return move o\n}\nfunc f() Outcome[Int]? {\n  return g(Outcome.failure(Lost()))\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_outcome_failure_in_tuple",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc f() (Outcome[Int]?, Int) {\n  return (Outcome.failure(Lost()), 1)\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "unfixed_outcome_failure",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc f() {\n  let o = Outcome.failure(Lost())\n  match move o {\n    success(n) => { discard n }\n    failure(e) => { report e }\n  }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ]
+    }
+  },
+  {
+    "name": "optional_outcome_failure_dropped",
+    "input": {
+      "source": "error Lost {\n  code: \"demo.lost\"\n}\nfunc f() {\n  let o: Outcome[Int]? = Outcome.failure(Lost())\n  match move o {\n    present(v) => { discard v }\n    null => { }\n  }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "index_below_two_arrays",
+    "input": {
+      "source": "func f(small: editable Array[Int, 2], big: editable Array[Int, 4], i: Int) {\n  if 0 <= i && i < small.count() && i < big.count() {\n    small.set(i, 1)\n    big.set(i, 1)\n  }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "index_below_two_arrays_reversed",
+    "input": {
+      "source": "func f(small: editable Array[Int, 2], big: editable Array[Int, 4], i: Int) {\n  if 0 <= i && i < big.count() && i < small.count() {\n    small.set(i, 1)\n    big.set(i, 1)\n  }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "index_below_three_arrays",
+    "input": {
+      "source": "func f(a: editable Array[Int, 3], b: editable Array[Int, 5], c: editable Array[Int, 1], i: Int) {\n  if 0 <= i && i < b.count() && i < c.count() && i < a.count() {\n    a.set(i, 1)\n    b.set(i, 1)\n    c.set(i, 1)\n  }\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "index_below_two_lists",
+    "input": {
+      "source": "func f(a: List[Int], b: List[Int], i: Int) Int {\n  if 0 <= i && i < a.count() && i < b.count() {\n    let x = a[i]\n    return b[i]\n  }\n  return 0\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "index_below_one_list_after_pop",
+    "input": {
+      "source": "func f(a: editable List[Int], b: List[Int], i: Int) Int {\n  if 0 <= i && i < a.count() && i < b.count() {\n    discard a.pop()\n    let y = b[i]\n    return a[i]\n  }\n  return 0\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "index_below_either_list_unproved",
+    "input": {
+      "source": "func f(a: List[Int], b: List[Int], i: Int, c: Bool) Int {\n  if 0 <= i && (c && i < a.count() || i < b.count()) {\n    return a[i]\n  }\n  return 0\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "index_below_list_on_both_paths",
+    "input": {
+      "source": "func f(a: List[Int], b: List[Int], i: Int, c: Bool) Int {\n  if 0 <= i && i < a.count() {\n    if c {\n      if i >= b.count() {\n        return 0\n      }\n    } else {\n      if i >= b.count() {\n        return 1\n      }\n    }\n    let y = b[i]\n    return a[i]\n  }\n  return 0\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "index_below_longer_array_only",
+    "input": {
+      "source": "func f(small: editable Array[Int, 2], big: editable Array[Int, 4], i: Int) {\n  if 0 <= i && i < big.count() {\n    small.set(i, 1)\n  }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "index_below_nested_tests",
+    "input": {
+      "source": "func f(a: List[Int], b: List[Int]) Int {\n  let mut n = 0\n  for i in 0..<a.count() {\n    if i < b.count() {\n      let x = b[i]\n      n = a[i]\n    }\n  }\n  return n\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "failure_case_named_as_written",
+    "input": {
+      "source": "error A {\n  code: \"unit.a\"\n}\nerror B {\n  code: \"unit.b\"\n}\ntry func one(stop: Bool) Int {\n  if stop {\n    fail A()\n  }\n  fail B()\n}\nrecovers func use(stop: Bool) Int => one(stop) catch f { recover match move f { is A => 1 } }"
+    },
+    "expect": {
+      "codes": [
+        "E-MAT-001"
+      ],
+      "message": "does not cover `is B`"
+    }
+  }
+]

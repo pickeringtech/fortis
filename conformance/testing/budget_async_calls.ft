@@ -1,0 +1,32 @@
+// An async function's call takes its step where the future is made, on every runner (LR 14, X-870; D-989): a future
+// dropped unpolled has taken it, and one awaited takes no second step when its body runs. Native code charged it at
+// the body's entry, so a dropped future took none there. tests/cases/testing/step_budget.json runs it on all three
+// runners.
+async func work(n: Int) Int {
+  let mut i = 0
+  while i < n {
+    i = i + 1
+  }
+  return i
+}
+
+func skip() {
+  discard work(5)
+}
+
+test "awaited" {
+  let v = await work(3)
+  expect v == 3
+}
+
+test "cold future discarded" {
+  skip()
+  expect 1 == 1
+}
+
+test "an async closure awaited and one dropped" {
+  let f = async fn(n: Int) Int => n
+  let v = await f(2)
+  discard f(4)
+  expect v == 2
+}

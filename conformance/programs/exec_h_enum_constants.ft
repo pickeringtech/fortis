@@ -1,0 +1,38 @@
+// execute: 1|10|3|dot|12
+// requires: runtime
+// covers: LANG-09-03
+// An enum's associated constants run on every backend (9.3, D-2029): read by `Type.name` from `main`, from the
+// enum's own methods, typed and untyped, of the enum's own type, and in a constant expression of another constant.
+import fortis.host { Console }
+
+export enum Shape {
+  Dot
+  Line(length: Int<0..100>)
+
+  export const unit = 1
+  export const limit: Int<0..100> = 10
+  export const origin: Shape = Dot
+  const name = "dot"
+
+  export func size(self) Int<0..100> {
+    return match self {
+      Dot => Shape.unit
+      Line(length: n) => n
+    }
+  }
+
+  export func label(self) String {
+    return Shape.name
+  }
+}
+
+const doubled = Shape.limit + 2
+
+func main(console: Console) {
+  console.print("${Shape.unit}")
+  console.print("${Shape.limit}")
+  let line: Shape = Line(length: 3)
+  console.print("${line.size()}")
+  console.print(Shape.origin.label())
+  console.print("${doubled}")
+}

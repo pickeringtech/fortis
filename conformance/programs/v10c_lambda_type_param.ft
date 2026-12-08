@@ -1,0 +1,25 @@
+// execute: 1 1 2 0
+// requires: runtime
+// covers: LANG-08-02
+// D-1438: a type written in a lambda, a parameter's or one in its body, may name the enclosing function's type
+// parameters (8.2).
+import fortis.host { Console }
+func keep[T](value: T) Int {
+  let count = fn(item: T) Int => 1
+  return count(value)
+}
+func nested[T](value: T) Int {
+  let outer = fn(item: T) Int {
+    let inner = fn(x: T) Int => 2
+    return inner(item)
+  }
+  return outer(value)
+}
+func listed[T](value: T) Int {
+  let size = fn(items: List[T]) Int => items.count()
+  let xs: List[T] = List.default()
+  return size(xs)
+}
+func main(console: Console) {
+  console.print("${keep(5)} ${keep("x")} ${nested(true)} ${listed(3)}")
+}

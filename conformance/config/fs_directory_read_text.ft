@@ -1,0 +1,9 @@
+// accept
+// D-1299, D-1300, D-1301: host refusal and root selection agree on all three backends.
+import fortis.host { Console, FileSystem, Path }
+
+try func main(console: Console, files: FileSystem) {
+  let path = Path.parse("probe.txt") or fail
+  let text = files.readText(path) or fail
+  console.print("done")
+}

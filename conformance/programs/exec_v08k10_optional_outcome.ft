@@ -1,0 +1,58 @@
+// accept
+// requires: runtime
+// execute: lost demo.lost|none|ok 7|pushed 1
+// covers: LANG-10-01, LANG-06-10
+// D-2011: `Outcome.failure(…)` where an optional outcome is expected takes its success type from that expected type,
+// as a binding, a return, a field and an argument give it; the reference checker crashed on the binding, and the
+// backends keep the failure to be consumed.
+import fortis.host { Console }
+
+error Lost {
+  code: "demo.lost"
+}
+
+func pick(n: Int) Outcome[Int]? {
+  if n == 0 {
+    return null
+  }
+  if n == 1 {
+    let o: Outcome[Int]? = Outcome.failure(Lost())
+    return o
+  }
+  return Outcome.success(7)
+}
+
+func show(console: Console, o: owned Outcome[Int]?) {
+  match move o {
+    present(v) => {
+      match move v {
+        success(n) => console.print("ok ${n}")
+        failure(f) => {
+          console.print("lost ${f.code}")
+          report f
+        }
+      }
+    }
+    null => console.print("none")
+  }
+}
+
+func main(console: Console) {
+  show(console, pick(1))
+  show(console, pick(0))
+  show(console, pick(2))
+  let mut xs: List[Outcome[Int]?] = List.default()
+  xs.push(Outcome.failure(Lost()))
+  console.print("pushed ${xs.count()}")
+  for o in move xs {
+    match move o {
+      present(v) => {
+        match move v {
+          success(n) => console.print("ok ${n}")
+          failure(f) => { report f }
+        }
+      }
+      null => {}
+    }
+  }
+}

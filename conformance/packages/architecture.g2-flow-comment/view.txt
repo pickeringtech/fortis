@@ -1,0 +1,3 @@
+shop  (hexagonal, checked)
+  domain       domain                       no authority
+  root         main

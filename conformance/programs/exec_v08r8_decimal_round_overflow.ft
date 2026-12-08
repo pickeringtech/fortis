@@ -1,0 +1,25 @@
+// execute: round numeric.overflow|0 2.34 3|caught numeric.overflow|0
+// requires: runtime
+// covers: LANG-06-04, LANG-10-01
+// 6.5 (D-1680): `Decimal.round` is a `try` function. A rounding whose coefficient needs more than 96 bits fails
+// `numeric.overflow` on every backend; it is never a failure kept as a `Decimal` value, nor a defect.
+import fortis.host { Console }
+
+try func whole(d: Decimal) Decimal => Decimal.round(d, 0, HalfAwayFromZero) or fail
+
+try func tenths(d: Decimal) Decimal => Decimal.round(d, 1, HalfEven) or fail
+
+recovers func main(console: Console) {
+  let big = Decimal.round(79228162514264337593543950335d, 1, HalfEven) catch f {
+    console.print("round ${f.code}")
+    recover 0d
+  }
+  let ok = Decimal.round(2.345d, 2, HalfEven) or recover 9d
+  let three = whole(2.5d) or recover 0d
+  console.print("${big} ${ok} ${three}")
+  let lost = tenths(79228162514264337593543950335d) catch f {
+    console.print("caught ${f.code}")
+    recover 0d
+  }
+  console.print("${lost}")
+}

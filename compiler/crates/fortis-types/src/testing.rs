@@ -118,11 +118,12 @@ pub fn domain(dc: &DeclChecker<'_>, t: &Type, depth: usize) -> Result<Json, Stri
                 return Ok(Json::obj(fs));
             }
             "Map" | "OrderedMap" => {
-                return Ok(Json::obj([
-                    ("kind", Json::str("map")),
-                    ("key", child(&n.args[0])?),
-                    ("value", child(&n.args[1])?),
-                ]))
+                let mut fs = vec![("kind", Json::str("map"))];
+                // an OrderedMap's runner builds it in key order (6.7; X-1174)
+                if n.name == "OrderedMap" { fs.push(("representation", Json::str("OrderedMap"))); }
+                fs.push(("key", child(&n.args[0])?));
+                fs.push(("value", child(&n.args[1])?));
+                return Ok(Json::obj(fs));
             }
             "Ordering" => {}
             _ => return Err(format!("no automatic generator for {}", t.show())),
@@ -219,9 +220,10 @@ pub fn checked_domain(dc: &DeclChecker<'_>, t: &Type) -> Result<Json, String> {
 
 pub use fortis_runtime::testing::inhabited;
 
-/// Only these core identities can be supplied by a test runner (LR 14, X-817).
+/// Only these core identities can be supplied by a test runner (LR 14, X-817); `Network`, limited to loopback, since
+/// v0.3 (R13, X-932).
 pub fn test_capability(dc: &DeclChecker<'_>, t: &Type) -> Option<String> {
     let Type::Named(n) = t else { return None };
-    if !n.args.is_empty() || !matches!(n.name.as_str(), "Clock" | "Random" | "Console" | "FileSystem" | "Environment") { return None; }
+    if !n.args.is_empty() || !matches!(n.name.as_str(), "Clock" | "Random" | "Console" | "FileSystem" | "Environment" | "Network") { return None; }
     dc.named_decl(t).filter(|d| d.module == "fortis.host").map(|_| n.name.clone())
 }

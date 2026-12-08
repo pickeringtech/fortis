@@ -1,0 +1,32 @@
+// reject: E-ASY-003 (at the marked line)
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): a state holding `dynamic I` of an interface that does not require `Shareable`
+// is not Shareable (DQ6): the class behind it is unknown where it crosses.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+export interface Counter {
+  PublicApi func peek(self) Int
+}
+
+export class Plain implements Counter {
+  n: Int
+
+  export PublicApi func peek(self) Int => self.n
+}
+
+export class Front {
+  counter: dynamic Counter
+
+  @post("/peek")
+  export PublicApi func peek(self) Int => self.counter.peek()
+}
+
+application App {
+  state: Front             // reject: E-ASY-003 — the state is not Shareable
+  routes: [Front.peek]
+}
+
+try func main(network: Network) {
+  App.run(network, state: Front(counter: Plain(n: 1))) or fail
+}

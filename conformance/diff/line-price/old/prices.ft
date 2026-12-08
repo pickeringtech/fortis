@@ -1,0 +1,5 @@
+// The plan's example (v0.9 Q1), before: a pure line price.
+// The price of a line, in pence.
+export pure try func linePrice(pence: Int, quantity: Int) Int {
+  return pence * quantity or fail
+}

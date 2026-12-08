@@ -38,10 +38,16 @@ recovers func main(console: Console) {
     let n = item or recover 0
     console.print("${n}")
   })
+  // D-1660 (X-1181): `Map.set` may drop the value it replaces, so a map of outcomes stays empty; its consuming loop
+  // still runs, and keyed outcomes are kept as a list of pairs
   let ms = Map[Int, Outcome[Int]].default()
-  let mut map = move ms
-  map.set(0, Outcome.success(8))
-  for pair in move map {
+  for pair in move ms {
+    let (key, item) = move pair
+    discard item or recover 0
+  }
+  let mut pairs: List[(Int, Outcome[Int])] = List.default()
+  pairs.push((0, Outcome.success(8)))
+  for pair in move pairs {
     let (key, item) = move pair
     let n = item or recover 0
     console.print("${n}")

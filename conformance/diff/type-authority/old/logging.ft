@@ -1,0 +1,4 @@
+// Before: a Logger holds a prefix only.
+export class Logger {
+  prefix: String
+}

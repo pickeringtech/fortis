@@ -1,0 +1,14 @@
+// reject: E-TYP-150 (at the marked line)
+// covers: PLAT-04-06
+// v0.3 R20: `auth:` names a rule over `Caller`, so the endpoint takes `who: Caller`.
+import fortis.http.server { PublicApi, get }
+import fortis.security { Authorisation, Identity }
+export class Caller implements Identity {
+  export admin: Bool
+}
+export enum Access implements Authorisation[Caller] {
+  Admin
+  export pure func grantedTo(self, who: Caller) Bool => who.admin
+}
+@get("/stats", auth: Access.Admin)   // reject: E-TYP-150 — no `who: Caller` parameter
+export PublicApi func stats() Int => 1

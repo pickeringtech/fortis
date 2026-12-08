@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-07
+import architecture.g2_mid.api { total }
+export func price() Int => total()

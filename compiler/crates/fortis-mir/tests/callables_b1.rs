@@ -22,3 +22,15 @@ fn record_field_dispatch_passes_only_the_callable_arguments() {
     assert_eq!(args.len(), 1);
     assert!(matches!(&v.kind, ExprKind::Place(p, _) if p.proj == vec![Proj::Field("f".into())]));
 }
+
+/// D-1555: a generic function used as a value is wrapped with the function's own summary, and the wrapper is `pure`
+/// only when that summary is.
+#[test]
+fn a_generic_function_value_wrapper_carries_the_functions_summary() {
+    let program = fixture::build("import fortis.host { Clock }\nasync func wait[T](v: owned T, clock: Clock) T {\n  await clock.sleep(1ms)\n  return move v\n}\nfunc same[T](v: T) Int => 1\nasync func value(clock: Clock) Int {\n  let f: async fn(owned Int, Clock) Int = wait\n  return await f(3, clock)\n}\nfunc other() Int {\n  let g: fn(Int) Int = same\n  return g(2)\n}");
+    let wrapper = |name: &str| program.functions.iter().find(|f| f.label.starts_with(&format!("intrinsic {name}.{name}@"))).unwrap_or_else(|| panic!("no wrapper of {name}"));
+    let waits = wrapper("wait");
+    assert!(!waits.has("pure"), "{:?}", waits.modifiers);
+    assert!(waits.effects.has("suspend") || waits.effects.has("io"), "{:?}", waits.effects);
+    assert!(wrapper("same").has("pure"));
+}

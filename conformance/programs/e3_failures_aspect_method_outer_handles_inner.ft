@@ -1,0 +1,16 @@
+// accept
+// covers: LANG-10-01, LANG-11-09
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+error C { code: "unit.c"
+}
+aspect outside[R]() { on failure(f: Failure) R { report f
+  fail A() } }
+aspect inside[R]() { before { fail B() } }
+class Worker {
+  @outside()
+  @inside()
+  try func work(self) Int fails A { fail C() }
+}

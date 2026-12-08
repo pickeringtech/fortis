@@ -1,0 +1,4 @@
+// accept
+// a manifest whose exports are a section, not a list, is refused at its line on both checkers (LR 4.1; X-1229, D-1766)
+func main() {
+}

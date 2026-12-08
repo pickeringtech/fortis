@@ -1,0 +1,18 @@
+import shop.a
+import shop.b
+
+export try func f() Int fails b.Missing => 1
+
+export try func g() Int {
+  fail b.Missing()
+}
+
+export try func h() Int fails a.Missing => 1
+
+export class Box {
+  export item: b.Unit
+}
+
+export func p(x: dynamic b.Port) Int => x.get()
+
+export func q[T](x: T) Int where T implements b.Port => x.get()

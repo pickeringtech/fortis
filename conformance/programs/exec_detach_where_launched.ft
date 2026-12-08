@@ -1,0 +1,34 @@
+// execute: run returns|main returns|first 7|second 7
+// reports: task-completion:outcome=Completed|task-completion:outcome=Completed
+// requires: runtime
+// covers: LANG-12-04, LANG-12-05
+// `detach` takes a task where it is launched (12.5; X-956, D-1123): the launch written there, or an immutable `let`
+// that one initialised on the same scope, so the checker sees what its future borrows. These futures own their
+// `Shared` handles and borrow only the entry `main`'s `Console`, a capability (X-955), so they run after `main`'s body
+// returns.
+import fortis.host { Console, Supervisor }
+
+async func child(m: owned Shared[Mutex[Int]], console: Console, label: String) Int {
+  checkpoint()
+  let h = await m.lock() catch e {
+    report e
+    return 0
+  }
+  console.print("${label} ${h.get()}")
+  return h.get()
+}
+
+async func run(supervisor: Supervisor, console: Console) {
+  let s = Shared.create(Mutex.create(7))
+  scope tasks {
+    tasks.detach(tasks.launch(child(s.retain(), console, "first")), supervisor)
+    let t = tasks.launch(child(s.retain(), console, "second"))
+    tasks.detach(move t, supervisor)
+  }
+  console.print("run returns")
+}
+
+async func main(supervisor: Supervisor, console: Console) {
+  await run(supervisor, console)
+  console.print("main returns")
+}

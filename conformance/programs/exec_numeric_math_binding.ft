@@ -1,0 +1,15 @@
+// execute: 0.000000000|8.000000000|7
+// requires: runtime
+// covers: LANG-06-04
+import fortis.host { Console }
+import fortis.numeric.math as math
+pure func sin(x: Int) Int { return x }
+try func main(console: Console) {
+  let sine: pure fn(Float) Float = math.sin
+  let power: pure fn(Float, Float) Float = math.pow
+  let a = Decimal.fromFloat(sine(0.0), 9, HalfEven) or fail
+  let b = Decimal.fromFloat(power(2.0, 3.0), 9, HalfEven) or fail
+  console.print("${a}")
+  console.print("${b}")
+  console.print("${sin(7)}")
+}

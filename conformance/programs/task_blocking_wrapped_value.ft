@@ -1,0 +1,13 @@
+// execute: 1
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// execute-trace: launch work#1 on blocking|suspend main|start work#1|complete work#1|resume main|join work#1|loans-end
+import fortis.host { Console }
+func pick(work: owned fn once() Int) fn once() Int { return move work }
+async func main(console: Console) {
+  scope tasks {
+    let t = tasks.launchBlocking(pick(fn once() Int => 1))
+    let n = await t
+    console.print("${n}")
+  }
+}

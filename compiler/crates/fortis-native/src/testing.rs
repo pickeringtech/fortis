@@ -43,6 +43,42 @@ impl Drop for Unstepped {
         }
     }
 }
+// The type whose `equals` or `compare` a call written on a type parameter is about to reach (D-993).
+thread_local! { static WRITTEN: Cell<Option<&'static str>> = const { Cell::new(None) }; }
+impl Unstepped {
+    /// The program's `equals` or `compare` of `T`: an implicit call takes no step (X-871), but the call written
+    /// `a.equals(b)` or `a.compare(b)` on a type parameter, which reaches it through `PartialEq` or `PartialOrd`, takes
+    /// its steps as every written call does (14.3; D-993). Only the call written reaches it so: the mark names the type,
+    /// and an implementation the call reaches first, a derived one comparing fields, leaves it for nothing else.
+    pub fn of<T: ?Sized>() -> Option<Self> {
+        let name = std::any::type_name::<T>();
+        if WRITTEN.with(|w| w.get() == Some(name)) {
+            WRITTEN.with(|w| w.set(None));
+            None
+        } else {
+            Some(Self::new())
+        }
+    }
+}
+/// While alive, the next `equals` or `compare` of `T` that the program wrote is the call written on a type parameter
+/// (D-993); dropped, the mark goes, whether that call reached it or not.
+pub struct Written(Option<&'static str>);
+impl Written {
+    pub fn of<T: ?Sized>() -> Self {
+        Written(WRITTEN.with(|w| w.replace(Some(std::any::type_name::<T>()))))
+    }
+}
+impl Drop for Written {
+    fn drop(&mut self) {
+        let saved = self.0;
+        WRITTEN.with(|w| w.set(saved));
+    }
+}
+/// Whether a test case is running on this thread: its budget, coverage and expectations belong to this thread, so
+/// blocking work it launches runs here, on the logical schedule (D-1526).
+pub fn in_case() -> bool {
+    TRIAL.with(|t| t.borrow().is_some())
+}
 struct BudgetEnded;
 /// The case's remaining cleanups were abandoned (X-873): its verdict stays what it was when it ended.
 struct CleanupAbandoned;
@@ -162,6 +198,9 @@ pub enum Test {
 fn evidence(text: &str) -> Json { expectation_evidence(text) }
 
 fn execute(quiet: bool, run: impl FnOnce() -> CaseResult) -> (String, Json, BTreeSet<String>) {
+    // each activation's metric registry starts empty, so a server the test starts counts its requests alone
+    // (LR 14's fresh state; D-1060, X-947)
+    fortis_runtime::metrics::registry().reset();
     let budget = steps::budget();
     TRIAL.with(|s| *s.borrow_mut() = Some((budget, BTreeSet::new())));
     ENDED.with(|e| e.set(false));
@@ -207,7 +246,8 @@ fn execute(quiet: bool, run: impl FnOnce() -> CaseResult) -> (String, Json, BTre
 }
 fn emit(j: &Json) {
     if let Json::Obj(m) = j {
-        crate::records::emit(m.iter().map(|(k, v)| (k.as_str(), v.to_line())).collect());
+        // each value as every runtime record writes it (X-1295): a test's name and evidence are the program's text
+        crate::records::emit(m.iter().map(|(k, v)| (k.as_str(), fortis_runtime::records::json_line(v))).collect());
     }
 }
 pub fn run(file: &str, tests: Vec<Test>) -> i32 {

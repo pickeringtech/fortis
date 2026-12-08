@@ -1,0 +1,20 @@
+// execute-trace: launch work#1|detach work#1|suspend main|start work#1|complete work#1|time 5ms|resume main
+// execute: end
+// reports: task-completion:task=work#1,outcome=Completed|log:message=cleanup entered|defect:class=runtime_invariant,task=work#1
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-10-06
+import fortis.host { Console, Clock, Supervisor }
+class Res {
+  cleanup(editable self) {
+    log.info("cleanup entered")
+    injectDefect("runtime_invariant")
+  }
+}
+async func work() Res { return Res() }
+async func main(console: Console, clock: Clock, sup: Supervisor) {
+  scope tasks {
+    tasks.detach(tasks.launch(work()), sup)
+  }
+  await clock.sleep(5ms)
+  console.print("end")
+}

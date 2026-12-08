@@ -1,0 +1,30 @@
+// execute: 7
+// requires: runtime
+// reports: runtime-failure:test.broken|observation-frame:function=visit,outcome=success,value=42
+// covers: LANG-13-02, LANG-11-09
+// D-1448: a failure handler's `return` is a success exit of the activation, with the fields the body captured on
+// every path that fails into it.
+import fortis.host { Console }
+observation Seen { value: Int required: success }
+error Broken {
+  code: "test.broken"
+}
+aspect rescue() {
+  on failure(f: Failure) Int {
+    report move f
+    return 7
+  }
+}
+@observe(Seen)
+@rescue
+try func visit(n: Int) Int {
+  capture value = 42
+  if n > 0 {
+    fail Broken()
+  }
+  return 3
+}
+recovers func main(console: Console) {
+  let value = visit(1) or recover -1
+  console.print("${value}")
+}

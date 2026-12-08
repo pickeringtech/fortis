@@ -1,0 +1,5 @@
+// reject: E-TYP-040, E-TYP-160
+interface Box[T] { func code(self) Int }
+class Both implements Box[Int], Box[Bool] { func code(self) Int => 4 }
+func apply[T](callback: fn(T) Int, value: dynamic Box[T]?) Int => 4
+func main() { let n = apply(fn(item) => 1, null) }

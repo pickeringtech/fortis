@@ -1,0 +1,10 @@
+// reject: E-TYP-150 (at the marked line)
+// covers: PLAT-04-01
+// v0.3 R5: `status:` is the status of a body type; an envelope enum's statuses are its `responses:` map.
+import fortis.http.server { PublicApi, get }
+export enum Lookup {
+  Found(value: Int)
+  Missing
+}
+@get("/items/{id}", status: 201, responses: { Found: 200, Missing: 404 })   // reject: E-TYP-150 — both `status:` and `responses:`
+export PublicApi func item(id: Int) Lookup => Missing

@@ -1,0 +1,30 @@
+// reject: E-EFF-001 (at the marked lines)
+// covers: LANG-11-05, LANG-08-04
+// D-1102: a generic function that boxes its owned function parameter into a `dynamic fn` field, an optional one or
+// not, or passes it to a generic `dynamic fn` parameter, allocates, as its non-generic form does, so a `noalloc`
+// claim on it is refused. Both checkers judged the conversion while the field's or parameter's type still held the
+// type parameter, skipped it, and charged nothing; the IR validator then refused the program at run time.
+
+class Maybe[C] {
+  make: (dynamic try fn(Int) C)?
+}
+
+class Plain[C] {
+  make: dynamic fn(Int) C
+}
+
+noalloc func maybe[C](make: owned try fn(Int) C) Maybe[C] => Maybe(make: move make)          // reject: E-EFF-001 — boxes into the optional field
+
+noalloc func plain[C](make: owned fn(Int) C) Plain[C] => Plain(make: move make)              // reject: E-EFF-001 — boxes into the field
+
+func hold[D](f: owned dynamic fn(Int) D, n: Int) D => f(n)
+
+noalloc func hand[C](make: owned fn(Int) C, n: Int) C => hold(move make, n)                  // reject: E-EFF-001 — boxes into the parameter
+
+noalloc func spread[C](make: owned fn(Int) C) Plain[C] {
+  let first = Plain(make: move make)                                                          // reject: E-EFF-001 — the field again
+  return Plain(...move first)
+}
+
+func main() {
+}

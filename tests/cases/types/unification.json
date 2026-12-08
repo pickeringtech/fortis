@@ -24,5 +24,7 @@
   {"name": "lr610_unify_wrong_container", "input": {"pattern": ["named", "List", ["param", "T"]], "actual": ["named", "Set", "Int"]}, "expect": {}},
   {"name": "lr610_unify_two_params", "input": {"pattern": ["tuple", ["param", "T"], ["param", "U"]], "actual": ["tuple", "Int", "Bool"]}, "expect": {"T": "Int", "U": "Bool"}},
   {"name": "f1_record_infers_by_name", "input": {"pattern": ["record", ["value", ["param", "T"]], ["flag", "Bool"]], "actual": ["record", ["flag", "Bool"], ["value", "Int"]]}, "expect": {"T": "Int"}},
-  {"name": "f1_tuple_nested_infers", "input": {"pattern": ["tuple", ["tuple", ["param", "T"], "Bool"], "Bool"], "actual": ["tuple", ["tuple", "Int", "Bool"], "Bool"]}, "expect": {"T": "Int"}}
+  {"name": "f1_tuple_nested_infers", "input": {"pattern": ["tuple", ["tuple", ["param", "T"], "Bool"], "Bool"], "actual": ["tuple", ["tuple", "Int", "Bool"], "Bool"]}, "expect": {"T": "Int"}},
+  {"name": "h_unresolved_self_stays_free", "input": {"pattern": ["param", "T"], "actual": ["param", "T"]}, "expect": {}},
+  {"name": "h_distinct_parameters_substitute", "input": {"pattern": ["param", "D"], "actual": ["param", "C"]}, "expect": {"D": ["param", "C"]}}
 ]

@@ -1,0 +1,21 @@
+// accept
+import orders.domain { Order, OrderStore }
+import orders.application { place }
+
+class FakeOrders implements OrderStore {
+  export try func save(self, order: Order) {
+    if order.pence != 700 {
+      fail WrongPrice()
+    }
+  }
+}
+
+error WrongPrice {
+  code: "orders.wrong_price"
+}
+
+test "checkout uses the pricing dependency and fake port" {
+  let store = FakeOrders()
+  let order = place(store, 350, 2)
+  expect order.pence == 700
+}

@@ -7,7 +7,7 @@ from conformance.tools.gen_graphemes import generated
 class Graphemes(unittest.TestCase):
     def test_generated_tables_are_current(self):
         for path, text in generated().items():
-            self.assertEqual((ROOT / path).read_text(), text, path)
+            self.assertEqual((ROOT / path).read_text(encoding='utf-8'), text, path)
 
 
 table_tests(Graphemes, 'text/graphemes.json',

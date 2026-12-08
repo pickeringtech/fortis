@@ -1,7 +1,9 @@
 """Capture release formatter migrations and compare both versions on all three backends.
 
---migrate writes the selected sources and a portable snapshot of each changed input.
-The full release gate replays those snapshots, including package context, without git history.
+--migrate writes the selected sources and a portable snapshot of each changed input; --documents does the same for
+the documentation's examples. --select REGEX limits both to the sources whose text matches REGEX, for a release whose
+migration is one rewrite (v0.8's is the `Decimal.add` family, X-1180), so that sources the rewrite does not reach keep
+their layout. The full release gate replays those snapshots, including package context, without git history.
 Every subprocess has a deadline. A timeout, crash or missing execution fails the check.
 """
 from __future__ import annotations
@@ -25,7 +27,9 @@ import docset_check as docset
 import lexer
 
 FORTISC = ROOT / "compiler/target/release/fortisc"
-MANIFEST = ROOT / "conformance/migrations/v0.2.json"
+MANIFEST = ROOT / "conformance/migrations/v0.8.json"
+# v0.x packages that `fortisc migrate` moves to edition 1, on copies (LR 4.8; X-1246)
+EDITION_CORPUS = ROOT / "conformance/migrations/v1.0"
 SOURCE_ROOTS = ("conformance/programs", "conformance/packages", "conformance/doc-packages",
                 "conformance/testing", "conformance/di/packages", "conformance/api",
                 "conformance/lock", "conformance/build", "conformance/features",
@@ -48,6 +52,17 @@ BENCHMARK_WORKLOADS = {
 }
 
 
+# The step-budget fixtures run tests that never end until the budget does; at the default budget of five million
+# steps one interpreter run takes many minutes. Both versions, on every backend, run with this smaller allowance, as
+# tests/cases/testing/step_budget.json runs them; the comparison is between versions, not against the default.
+BUDGET_STEPS = "5000"
+
+
+def step_allowance(target):
+    """The test step allowance a target's runs are given: BUDGET_STEPS for the step-budget fixtures, else none."""
+    return {"FORTIS_TEST_STEPS": BUDGET_STEPS} if re.match(r"conformance/testing/budget[a-z_]*\.ft$", target) else {}
+
+
 def workload_source(path, source):
     replacements = BENCHMARK_WORKLOADS.get(Path(path).stem, {}) if path.startswith("benchmarks/fortis/") else {}
     for before, after in replacements.items():
@@ -58,13 +73,19 @@ def workload_source(path, source):
 def preserve(path, source):
     if path.startswith("conformance/fmt/") or path in PRESERVED_FILES:
         return True
+    # B5's verified reproductions keep the exact programs that were verified, as v0.2's migration decided (d2097505)
+    if re.match(r"conformance/programs/(?:exec_)?b5_", path):
+        return True
+    # a mutant's ID names its line and column, which compiler/crates/fortisc/tests/mutants.rs pins
+    if path.startswith("conformance/testing/mutants/"):
+        return True
     comments = "\n".join(line for line in source.splitlines() if line.lstrip().startswith("//"))
     return bool(re.search(r"(?i)(?:old(?:er)?[ -]form|legacy|retired|still accepted|stay accepted|backward.compatib|compatibility:)", comments))
 
 
 def command(args, cwd=ROOT, env=None, seconds=120):
     return subprocess.run([str(a) for a in args], cwd=cwd, env=env, capture_output=True,
-                          text=True, timeout=seconds)
+                          text=True, timeout=seconds, encoding="utf-8")
 
 
 def pack_manifest(manifest):
@@ -89,7 +110,7 @@ def unpack_manifest(manifest):
 
 def save_manifest(manifest):
     MANIFEST.parent.mkdir(parents=True, exist_ok=True)
-    MANIFEST.write_text(json.dumps(pack_manifest(manifest), indent=1) + "\n")
+    MANIFEST.write_text(json.dumps(pack_manifest(manifest), indent=1) + "\n", encoding="utf-8", newline="")
 
 
 def runtime_record(record):
@@ -103,8 +124,12 @@ def runtime_record(record):
         return {**{k: v for k, v in record.items() if k not in {"evidence", "replay"}}, "evidence": evidence}
     if record.get("kind") == "test-summary":
         return {k: record.get(k) for k in ("kind", "passed", "failed", "skipped")}
-    return {k: v for k, v in record.items() if k not in
+    kept = {k: v for k, v in record.items() if k not in
             {"file", "line", "column", "span", "source", "replay", "duration_ms", "elapsed_ms", "backend"}}
+    if isinstance(kept.get("origin"), dict):
+        # a failure's origin line moves with the rewritten source; its function and module do not (D-57.3)
+        kept["origin"] = {k: v for k, v in kept["origin"].items() if k != "line"}
+    return kept
 
 
 def observation(backend, code, out, err, tests):
@@ -126,7 +151,7 @@ def observation(backend, code, out, err, tests):
         streams.append("".join(plain))
     if any(word in out + err for word in ("observed: refused", "observed: unbuilt", "observed: unlowered", "observed: run-error")):
         raise ValueError("backend did not execute: " + (out + err)[-1500:])
-    if code not in (0, 1, 2, 3, 101):
+    if code not in (0, 1, 2, 3):                 # a program's own statuses, on every backend (D-59.2)
         raise ValueError(f"unexpected process exit {code}: {(out + err)[-1500:]}")
     if tests and not any(r.get("kind") == "test-result" for r in recs):
         raise ValueError("test invocation produced no test results: " + (out + err)[-1500:])
@@ -136,42 +161,51 @@ def observation(backend, code, out, err, tests):
 
 
 def source_modes(source):
+    """(runs main, has tests). A module that declares an `application` head serves until a signal (Platform 2.3),
+    so its `main` is not run here: serve.json and service_check.py judge what it answers. Its tests still run."""
     tokens = [t for t in lexer.lex(source) if t.kind not in ("NL", "NEWLINE", "EOF")]
-    depth, main, tests = 0, False, False
+    depth, main, tests, serves = 0, False, False, False
     for i, token in enumerate(tokens):
         if depth == 0 and token.text == "func" and i + 1 < len(tokens) and tokens[i + 1].text == "main":
             main = True
+        if depth == 0 and token.text == "application" and i + 1 < len(tokens) and tokens[i + 1].kind == "UPPER":
+            serves = True
         if token.text in ("test", "property") and i + 1 < len(tokens) and tokens[i + 1].kind == "STR":
             tests = True
         if token.text == "{":
             depth += 1
         elif token.text == "}":
             depth -= 1
-    return main, tests
+    return main and not serves, tests
 
 
 def package_of(path, files):
     for parent in Path(path).parents:
         if str(parent) == ".":
             break
-        if str(parent / "project.yaml") in files and "src" in Path(path).relative_to(parent).parts:
+        if (parent / "project.yaml").as_posix() in files and "src" in Path(path).relative_to(parent).parts:   # `/` paths (D-2200)
             return parent.as_posix()
     return None
 
 
-def capture(jobs):
+def selected(source, select):
+    """Whether a release's migration reaches `source`: every source when `select` is None, else those it matches."""
+    return select is None or bool(select.search(source))
+
+
+def capture(jobs, select=None):
     paths = command(["git", "ls-files", "-z"]).stdout.split("\0")
-    files = {p: (ROOT / p).read_text() for p in paths if p and
+    files = {p: (ROOT / p).read_text(encoding="utf-8") for p in paths if p and
              any(p == d or p.startswith(d + "/") for d in SOURCE_ROOTS) and
              (ROOT / p).is_file() and not p.endswith(".png")}
-    previous = unpack_manifest(json.loads(MANIFEST.read_text())) if MANIFEST.exists() else None
+    previous = unpack_manifest(json.loads(MANIFEST.read_text(encoding="utf-8"))) if MANIFEST.exists() else None
     if previous:
         for case in previous["cases"]:
             if "#" not in case["id"]:
                 for p in case["changed"]:
                     files[p] = case["files"][p]["before"]
-                    (ROOT / p).write_text(files[p])
-    sources = [p for p in files if p.endswith(".ft")]
+                    (ROOT / p).write_text(files[p], encoding="utf-8", newline="")
+    sources = [p for p in files if p.endswith(".ft") and selected(files[p], select)]
     changes, skipped, refused = {}, [], []
     def one(path):
         if preserve(path, files[path]):
@@ -207,31 +241,33 @@ def capture(jobs):
                        if p.startswith(parent) and not p.endswith(("results.json", "run-log.json"))}
         cases.append({"id": target, "target": target, "changed": changed, "files": context})
     for path, pair in changes.items():
-        (ROOT / path).write_text(pair["after"])
+        (ROOT / path).write_text(pair["after"], encoding="utf-8", newline="")
     if previous:
         cases.extend(c for c in previous["cases"] if "#" in c["id"])
     result = {"schema": 1, "base": previous["base"] if previous else command(["git", "rev-parse", "HEAD"]).stdout.strip(),
               "scanned": len(sources), "preserved": skipped, "refused": refused, "cases": cases}
+    if select is not None:
+        result["select"] = select.pattern
     save_manifest(result)
     print(f"migrated {len(changes)} files in {len(cases)} targets; preserved {len(skipped)}; refused {len(refused)}", flush=True)
     return result
 
 
-def capture_documents(jobs):
+def capture_documents(jobs, select=None):
     """Use the documentation harness's own package grouping and fence inventory."""
     pages = [p for p in docset.doc_pages() if not p.endswith(("/library.md", "/known-limitations.md"))]
     fixtures, problems = docset.collect(pages)
     if problems:
         raise ValueError(problems)
-    manifest = unpack_manifest(json.loads(MANIFEST.read_text()))
-    old_pages = {page: (ROOT / page).read_text() for page in pages}
+    manifest = unpack_manifest(json.loads(MANIFEST.read_text(encoding="utf-8")))
+    old_pages = {page: (ROOT / page).read_text(encoding="utf-8") for page in pages}
     replacements, cases, refusals = {}, [], []
     with tempfile.TemporaryDirectory(prefix="fortis-migration-docs-") as temporary:
         directory = Path(temporary)
         contexts = {}
         targets = []
         for fx in fixtures:
-            if fx["verdict"] == "illustrative":
+            if fx["verdict"] == "illustrative" or not selected(fx.get("src", "") + "".join(fx.get("files", {}).values()), select):
                 continue
             prefix = "documentation/" + docset.slug(fx["page"]) + "/"
             if "package" in fx:
@@ -246,7 +282,7 @@ def capture_documents(jobs):
             for name, source in mapping.items():
                 path = directory / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(source)
+                path.write_text(source, encoding="utf-8", newline="")
         for fx, prefix, target, mapping in targets:
             changed = {}
             for name, source in mapping.items():
@@ -270,7 +306,7 @@ def capture_documents(jobs):
             if before not in text:
                 raise ValueError(f"cannot locate exact fenced source in {page}")
             text = text.replace(before, after, 1)
-        (ROOT / page).write_text(text)
+        (ROOT / page).write_text(text, encoding="utf-8", newline="")
     manifest["cases"].extend(cases)
     manifest["document_refusals"] = refusals
     save_manifest(manifest)
@@ -278,7 +314,9 @@ def capture_documents(jobs):
 
 
 def install_tree(root, case, version, full_workload=False):
-    for name in ("checker", "interpreter", "reference", "compiler"):
+    # .cargo: cargo in the root resolves against compiler/vendor, as in the tree, and leaves compiler/Cargo.lock alone
+    # (D-2264)
+    for name in ("checker", "interpreter", "reference", "compiler", ".cargo"):
         (root / name).symlink_to(ROOT / name, target_is_directory=True)
     if any(path.startswith("library/") for path in case["files"]):
         shutil.copytree(ROOT / "library", root / "library")
@@ -292,24 +330,27 @@ def install_tree(root, case, version, full_workload=False):
     for path, pair in case["files"].items():
         destination = root / path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(pair[version] if full_workload else workload_source(path, pair[version]))
+        destination.write_text(pair[version] if full_workload else workload_source(path, pair[version]), encoding="utf-8", newline="")
     return root / case["target"]
 
 
 def normalise_root(text, root):
     """Keep source identity while removing either spelling of an isolated run's root."""
-    text = text.replace(str(root), "<root>")
+    # either separator: a record names its file with `/` on every host (D-2200), a host's own path with its own
+    text = text.replace(str(root), "<root>").replace(root.as_posix(), "<root>")
     try:
         relative = root.relative_to(ROOT)
     except ValueError:
         return text
-    return text.replace(str(relative), "<root>")
+    return text.replace(str(relative), "<root>").replace(relative.as_posix(), "<root>")
 
 
 def observe_version(case, root, version, full_native):
     root.mkdir()
     target = install_tree(root, case, version, full_native)
-    env = dict(os.environ, FORTIS_ROOT=str(root), FORTIS_TELEMETRY="permit-all")
+    # the isolated roots share the runtime crates they would each compile alike (D-2263)
+    env = dict(os.environ, FORTIS_ROOT=str(root), FORTIS_TELEMETRY="permit-all", FORTIS_RUNTIME_STORE=str(ROOT / "build/runtime-store"),
+               **step_allowance(case["target"]))
     if case["target"].startswith("acceptance/"):
         env["FORTIS_DEV_ROOT"] = str(target / "data")
     checks = []
@@ -391,6 +432,43 @@ def check_case(case, full_native=False):
     return row
 
 
+def edition_packages():
+    """The packages of the v1.0 migration corpus, by name."""
+    if not EDITION_CORPUS.is_dir():
+        return []
+    return sorted(p.name for p in EDITION_CORPUS.iterdir() if (p / "project.yaml").is_file())
+
+
+def check_edition(name):
+    """`fortisc migrate` on a copy of one corpus package, checking, testing and building it before and after on every
+    backend (LR 4.8; X-1246). A package that states no edition must migrate to edition 1 and then have nothing left to
+    do; a package that states edition 1 must have nothing to do."""
+    row = {"id": f"edition:{name}", "changed": [], "ok": False}
+    try:
+        with tempfile.TemporaryDirectory(prefix="fortis-migration-edition-") as temp:
+            copy = Path(temp) / f"edition_corpus_{name}"
+            shutil.copytree(EDITION_CORPUS / name, copy)
+            stated = any(line.startswith("edition:") for line in (copy / "project.yaml").read_text(encoding="utf-8").splitlines())
+            done = command([FORTISC, "migrate", copy, "--backends", "interpreter,vm,native"], seconds=3600)
+            lines = done.stdout.replace(str(copy), name).splitlines()
+            row.update(kind="nothing to do" if stated else "migrated", lines=lines)
+            if stated:
+                ok = done.returncode == 0 and lines == [f"{name}: edition 1 is the latest; nothing to do"]
+            else:
+                again = command([FORTISC, "migrate", copy], seconds=600)
+                ok = (done.returncode == 0 and lines[-1:] == [f"{name}: migrated to edition 1"]
+                      and "edition: 1" in (copy / "project.yaml").read_text(encoding="utf-8").splitlines()
+                      and again.returncode == 0 and again.stdout.endswith("edition 1 is the latest; nothing to do\n"))
+                row["changed"] = [line.strip().split(":", 1)[0] for line in lines if line.startswith("  ") and ": " in line
+                                  and not line.strip().startswith(("before:", "after:"))]
+            row["ok"] = ok
+            if not ok:
+                row["error"] = (done.stdout + done.stderr)[-1500:].replace(str(copy), name)
+    except (subprocess.TimeoutExpired, OSError) as error:
+        row["error"] = str(error)
+    return row
+
+
 def ordered_cases(cases):
     # Start large packages while other workers run the small fixtures, rather than leaving a whole
     # interpreter suite at the end of the gate. Dependencies shared by siblings are not extra work.
@@ -440,6 +518,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--migrate", action="store_true")
     parser.add_argument("--documents", action="store_true")
+    parser.add_argument("--select", type=re.compile, help="migrate only the sources and examples whose text matches this regular expression")
     parser.add_argument("--jobs", type=int, default=default_workers(os.cpu_count()))
     parser.add_argument("--json")
     parser.add_argument("--shard", help="I/N: compare one partition of the complete snapshot")
@@ -447,43 +526,57 @@ def main(argv=None):
     parser.add_argument("--full-native-benchmarks", action="store_true")
     args = parser.parse_args(argv)
     if args.documents:
-        capture_documents(args.jobs)
+        capture_documents(args.jobs, args.select)
         return 0
     if args.migrate:
-        capture(args.jobs)
+        capture(args.jobs, args.select)
         return 0
-    manifest = unpack_manifest(json.loads(MANIFEST.read_text()))
+    manifest = unpack_manifest(json.loads(MANIFEST.read_text(encoding="utf-8")))
     cases = [c for c in manifest["cases"] if not args.only or args.only in c["id"]]
+    editions = [] if args.full_native_benchmarks else [n for n in edition_packages() if not args.only or args.only in f"edition:{n}"]
     if args.full_native_benchmarks:
         cases = [c for c in cases if c["id"].startswith("benchmarks/fortis/")]
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    snapshot = len(execution_parts(cases)) + len(editions)
     if args.shard:
         try:
             part, count = map(int, args.shard.split("/"))
             cases = shard_cases(cases, part, count)
         except ValueError as error:
             parser.error(str(error))
+        editions = [n for i, n in enumerate(editions) if i % count == part - 1]
         report = args.json or f"build/migration-{part}of{count}.json"
     else:
         cases = ordered_cases(cases)
         report = args.json or "build/migration.json"
     rows = []
+    total = len(cases) + len(editions)
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        for future in as_completed([pool.submit(check_case, case, args.full_native_benchmarks) for case in cases]):
+        futures = [pool.submit(check_edition, name) for name in editions]
+        futures += [pool.submit(check_case, case, args.full_native_benchmarks) for case in cases]
+        for future in as_completed(futures):
             row = future.result()
             rows.append(row)
-            print(f"{len(rows)}/{len(cases)} {'PASS' if row['ok'] else 'FAIL'} {row['id']}: {row.get('error', row.get('kind', ''))}", flush=True)
+            print(f"{len(rows)}/{total} {'PASS' if row['ok'] else 'FAIL'} {row['id']}: {row.get('error', row.get('kind', ''))}", flush=True)
             path = ROOT / report
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"ok": all(r["ok"] for r in rows), "complete": len(rows) == len(cases), "rows": rows}, indent=1) + "\n")
+            path.write_text(json.dumps({"ok": all(r["ok"] for r in rows), "complete": len(rows) == total, "rows": rows}, indent=1) + "\n", encoding="utf-8", newline="")
     # The gate keeps only the tail of a step's output, so repeat every failure last, where the tail shows it.
     for row in rows:
         if not row["ok"]:
             why = row.get("error") or f"before {row.get('before')!r:.300} after {row.get('after')!r:.300}"
             print(f"FAIL {row['id']}: {why}", flush=True)
+    if not rows and args.shard and snapshot:
+        # A snapshot of fewer parts than shards leaves some shards none: every part is still compared, once, in the
+        # shard shard_cases gives it, so an empty shard is not a run that compared nothing (D-2189)
+        print(f"shard {args.shard}: no parts here; the snapshot's {snapshot} parts are compared in the other shards")
+        return 0
     return 0 if rows and all(r["ok"] for r in rows) else 1
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     raise SystemExit(main())

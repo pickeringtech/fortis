@@ -1,9 +1,12 @@
 # Publishes a release to the public repository, pickeringtech/fortis, as one commit with the release's tag: the
-# public tree of the tag (docs/delivery/tools/public_tree.py), checked on its own first. release.yml calls it at a
-# release's tag (vX.Y.Z, never a release candidate) once the release tier has passed. It is run by hand only for a
-# release made before the public repository existed (v0.0.1): that tag is exported by this commit's rules, and its
-# local paths and links to unpublished files are rewritten (public_tree.py --sanitise), which the commit message
-# says. It runs only in the maintainers' repository, pickeringtech/fortis-internal.
+# public tree of the tag (docs/delivery/tools/public_tree.py), scanned for secrets. release.yml calls it at a
+# release's tag (vX.Y.Z, never a release candidate) with `check: false`: release.yml's public-tree job has checked
+# the same tree on its own (hygiene and the public gate's quick tier), in the run of the release candidate its guard
+# found or earlier in a run by hand, so publishing takes minutes. Run by hand, publish.yml checks the tree itself
+# first (`check` is true unless turned off). It is run by hand only for a release made before the public repository
+# existed (v0.0.1): that tag is exported by this commit's rules, and its local paths and links to unpublished files
+# are rewritten (public_tree.py --sanitise), which the commit message says. It runs only in the maintainers'
+# repository, pickeringtech/fortis-internal.
 #
 # The push uses the public repository's deploy key, with write access, from the secret PUBLIC_REPO_DEPLOY_KEY.
 # Releases are published in order, each commit following the last: a tag the public repository already has is left
@@ -18,6 +21,11 @@ on:
       tag:
         required: true
         type: string
+      check:
+        description: "check the public tree on its own before publishing it (release.yml's public-tree job did)"
+        required: false
+        type: boolean
+        default: true
     secrets:
       PUBLIC_REPO_DEPLOY_KEY:
         required: true
@@ -27,6 +35,11 @@ on:
         description: "the release's tag, vX.Y.Z"
         required: true
         type: string
+      check:
+        description: "check the public tree on its own before publishing it"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -57,10 +70,12 @@ jobs:
           path: release
           persist-credentials: false
       - run: rustc -V && cargo -V
+        if: inputs.check
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
       - name: Install Pillow (the website step draws the social-preview image)
+        if: inputs.check
         run: python3 -m pip install --quiet -r tools/.github/requirements-ci.txt
       - name: Export the public tree
         run: |
@@ -71,9 +86,14 @@ jobs:
             python3 -I tools/docs/delivery/tools/public_tree.py --root release --export "$RUNNER_TEMP/public" --sanitise | tee "$RUNNER_TEMP/sanitise.log"
           fi
       - name: Allow unprivileged user namespaces (the sandbox checks run the tools in a new namespace)
+        if: inputs.check
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: The public tree, checked by release.yml
+        if: ${{ !inputs.check }}
+        run: echo "release.yml's public-tree job checked this tree on its own, at the release candidate on the same tree or earlier in this run"
       # The checks run in a copy, so that what they build and write never reaches the published commit
       - name: The public tree, checked on its own
+        if: inputs.check
         run: |
           cp -a "$RUNNER_TEMP/public" "$RUNNER_TEMP/check"
           python3 -I tools/conformance/tools/hygiene_check.py --root "$RUNNER_TEMP/check"

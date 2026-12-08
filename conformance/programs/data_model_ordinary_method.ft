@@ -1,0 +1,21 @@
+// accept
+// covers: PLAT-05-01
+import fortis.data { Db }
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+
+  export pure func inStock(self) Bool => self.stock > 0
+
+  export func restock(editable self, amount: Int) {
+    self.stock = amount
+  }
+}
+
+func read(item: Item) Bool => item.inStock()
+
+func restock(item: editable Item) {
+  item.restock(3)
+}

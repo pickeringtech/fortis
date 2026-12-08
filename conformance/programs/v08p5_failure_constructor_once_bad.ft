@@ -1,0 +1,14 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-09-02
+// D-2053 (X-1311): the corrections of `Failure(…)` records declare each error name once in the module (LR 10.3):
+// the first declares it, the later ones of its code only call it. Before, two calls of one code each declared the
+// error. Two calls on one line, each its own record, are rows of tests/cases/types/v08_round4.json.
+try func make() Int {
+  fail Failure(code: "probe.bad")                                         // reject: E-TYP-040
+}
+
+try func make2() Int {
+  fail Failure(code: "probe.bad")                                         // reject: E-TYP-040
+}
+
+func other() Failure => Failure(code: "c.d")                                // reject: E-TYP-040

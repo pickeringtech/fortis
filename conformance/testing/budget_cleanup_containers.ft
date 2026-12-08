@@ -5,92 +5,92 @@
 // still destroyed. An enum payload is left out: natively an enum whose payload holds such a class does not build yet.
 // tests/cases/testing/step_budget.json runs it on all three runners and compares every record.
 export error Oops {
-    code: "t.oops"
+  code: "t.oops"
 }
 
 func tell(n: Int) Int {
-    report Oops()
-    return n
+  report Oops()
+  return n
 }
 
 class Item {
-    f: dynamic fn() Int
-    cleanup(editable self) {
-        let cb = alias self.f
-        discard cb()
-    }
+  f: dynamic fn() Int
+  cleanup(editable self) {
+    let cb = alias self.f
+    discard cb()
+  }
 }
 
 test "a tuple" {
-    let t = (Item(f: fn() Int {
-        expect 1 == 2
-        return 1
-    }), Item(f: fn() Int => tell(1)))
-    expect 5 == 5
+  let t = (Item(f: fn() Int {
+    expect 1 == 2
+    return 1
+  }), Item(f: fn() Int => tell(1)))
+  expect 5 == 5
 }
 
 test "a record" {
-    let r = { a: Item(f: fn() Int {
-        expect 3 == 4
-        return 1
-    }), b: Item(f: fn() Int => tell(2)) }
-    expect 5 == 5
+  let r = { a: Item(f: fn() Int {
+    expect 3 == 4
+    return 1
+  }), b: Item(f: fn() Int => tell(2)) }
+  expect 5 == 5
 }
 
 test "a map" {
-    let mut m: Map[Int, Item] = Map.default()
-    m.set(1, Item(f: fn() Int {
-        expect 5 == 6
-        return 1
-    }))
-    m.set(2, Item(f: fn() Int => tell(3)))
-    expect 5 == 5
+  let mut m: Map[Int, Item] = Map.default()
+  m.set(1, Item(f: fn() Int {
+    expect 5 == 6
+    return 1
+  }))
+  m.set(2, Item(f: fn() Int => tell(3)))
+  expect 5 == 5
 }
 
 test "an optional beside a value" {
-    let o: Item? = Item(f: fn() Int => tell(5))
-    let i = Item(f: fn() Int {
-        expect 9 == 10
-        return 1
-    })
-    expect 5 == 5
+  let o: Item? = Item(f: fn() Int => tell(5))
+  let i = Item(f: fn() Int {
+    expect 9 == 10
+    return 1
+  })
+  expect 5 == 5
 }
 
 test "a capture" {
-    let a = Item(f: fn() Int {
-        expect 11 == 12
-        return 1
-    })
-    let b = Item(f: fn() Int => tell(6))
-    let g = fn[move a, move b]() Int => 1
-    expect 5 == 5
+  let a = Item(f: fn() Int {
+    expect 11 == 12
+    return 1
+  })
+  let b = Item(f: fn() Int => tell(6))
+  let g = fn[move a, move b]() Int => 1
+  expect 5 == 5
 }
 
 test "a defer" {
-    let bad = fn() Int {
-        expect 13 == 14
-        return 1
-    }
-    defer {
-        discard tell(7)
-    }
-    defer {
-        discard bad()
-    }
-    expect 5 == 5
+  let bad = fn() Int {
+    expect 13 == 14
+    return 1
+  }
+  defer {
+    discard tell(7)
+  }
+  defer {
+    discard bad()
+  }
+  expect 5 == 5
 }
 
 test "a defer, then a value" {
-    let l = Item(f: fn() Int => tell(8))
-    let bad = fn() Int {
-        expect 13 == 14
-        return 1
-    }
-    defer {
-        discard tell(7)
-    }
-    defer {
-        discard bad()
-    }
-    expect 5 == 5
+  let l = Item(f: fn() Int => tell(8))
+  let bad = fn() Int {
+    expect 13 == 14
+    return 1
+  }
+  defer {
+    discard tell(7)
+  }
+  defer {
+    discard bad()
+  }
+  expect 5 == 5
 }

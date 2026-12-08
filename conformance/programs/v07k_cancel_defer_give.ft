@@ -1,0 +1,6 @@
+// reject: E-OBL-005
+async func later() Int => 1
+func probe(ok: Bool) Future[Int] => if ok {
+  defer { checkpoint() }
+  give later()
+} else { give later() }

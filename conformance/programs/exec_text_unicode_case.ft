@@ -1,0 +1,35 @@
+// execute: STRASSE 6 7|FI|ʼN|2|i I I|OK 123 ok 123|οδος σας|σ|ας.|ασα|α'ς|Ǆ ǆ|Ꭰ ꭰ|𐐀 𐐨|Ა ა|Ϊ ϊ 3|true
+// requires: runtime
+// covers: LANG-06-06
+// v0.8 R2, LR 6.6: `Text.upper` and `Text.lower` are Unicode 15.1's full default case mappings, the same bytes on
+// the interpreter, the VM and native code. They are language independent (`I` lowers to `i` in every locale) and take
+// SpecialCasing's unconditional mappings, so a text may grow (`ß` uppercases to `SS`, the ligature `ﬁ` to `FI`,
+// `ŉ` to `ʼN`, and `İ` lowercases to `i` and a combining dot, two scalars). A capital sigma lowers to the final `ς`
+// at the end of a word (Final_Sigma: a cased letter before it, through any case-ignorable scalars such as `'`, and
+// none after it) and to `σ` elsewhere, alone included. The titlecase digraph `ǅ` maps to both its cases; Cherokee,
+// Deseret (outside the Basic Multilingual Plane) and Georgian map by the table too, and `ΐ` uppercases to three
+// scalars. Mapping an already mapped text changes nothing.
+import fortis.host { Console }
+import fortis.text { Text }
+
+func main(console: Console) {
+  let street = "straße"
+  console.print("${Text.upper(street)} ${street.scalarCount()} ${Text.upper(street).scalarCount()}")
+  console.print(Text.upper("ﬁ"))
+  console.print(Text.upper("ŉ"))
+  console.print("${Text.lower("İ").scalarCount()}")
+  console.print("${Text.lower("I")} ${Text.upper("i")} ${Text.upper("ı")}")
+  console.print("${Text.upper("ok 123")} ${Text.lower("OK 123")}")
+  console.print(Text.lower("ΟΔΟΣ ΣΑΣ"))
+  console.print(Text.lower("Σ"))
+  console.print(Text.lower("ΑΣ."))
+  console.print(Text.lower("ΑΣΑ"))
+  console.print(Text.lower("Α'Σ"))
+  console.print("${Text.upper("ǅ")} ${Text.lower("ǅ")}")
+  console.print("${Text.upper("ꭰ")} ${Text.lower("Ꭰ")}")
+  console.print("${Text.upper("𐐨")} ${Text.lower("𐐀")}")
+  console.print("${Text.upper("ა")} ${Text.lower("Ა")}")
+  console.print("${Text.upper("ϊ")} ${Text.lower("Ϊ")} ${Text.upper("ΐ").scalarCount()}")
+  let shouted = Text.upper("Grüße aus Köln")
+  console.print("${Text.upper(shouted) == shouted}")
+}

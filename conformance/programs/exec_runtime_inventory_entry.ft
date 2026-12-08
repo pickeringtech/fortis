@@ -1,0 +1,13 @@
+// execute: fail:inventory.entry
+// reports: runtime-failure:inventory.entry
+// requires: runtime
+// covers: LANG-04-06, LANG-10-06
+// LR 15: async try main is driven by the core, reports once and exits 1.
+import fortis.host { Clock }
+error Entry {
+  code: "inventory.entry"
+}
+async try func main(clock: Clock) {
+  await clock.sleep(Duration.milliseconds(1))
+  fail Entry()
+}

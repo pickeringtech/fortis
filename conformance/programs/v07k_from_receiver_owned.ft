@@ -1,0 +1,21 @@
+// execute: 3
+// requires: runtime
+// covers: LANG-12-05
+import fortis.host { Console }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+}
+async func probe(flag: Bool) Int {
+  let w = Word(s: "abc")
+  scope tasks {
+    return await tasks.launchParallel(Word(s: "abc" as String).take())
+  }
+}
+
+async func main(console: Console) {
+  let result = await probe(true)
+  console.print("${result}")
+}

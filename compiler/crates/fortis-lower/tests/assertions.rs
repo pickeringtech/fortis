@@ -26,7 +26,8 @@ fn check(input: &Json, expect: &Json) {
 fortis_testkit::case_tests!("testing/assertion_runtime.json", check;
     failure, stored, success, wrong_error, conversion, unexpected_conversion,
     example, bad_example, member_example, lambda, table_declared_conversion,
-    checked_arithmetic, unexpected_declared_conversion, unexpected_call
+    checked_arithmetic, unexpected_declared_conversion, unexpected_call, unexpected_int_operator, unexpected_decimal_operator, unexpected_unary_operator, unexpected_operator_under_expect,
+    unexpected_int_compound_operator, unexpected_decimal_compound_operator
 );
 
 #[test]

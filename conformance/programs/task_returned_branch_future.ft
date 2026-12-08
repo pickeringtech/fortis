@@ -1,0 +1,25 @@
+// execute: 1 2
+// requires: runtime
+// covers: LANG-12-03
+// execute-trace: suspend main|time 1ms|suspend main|time 3ms
+// D-1617: a function returns a future from different branches.
+import fortis.host { Console, Clock }
+async func a(clock: owned Clock) Int {
+  await clock.sleep(1ms)
+  return 1
+}
+async func b(clock: owned Clock) Int {
+  await clock.sleep(2ms)
+  return 2
+}
+func pick(clock: Clock, flag: Bool) Future[Int] {
+  if flag {
+    return a(clock.frozen(clock.now()))
+  }
+  return b(clock.frozen(clock.now()))
+}
+async func main(console: Console, clock: Clock) {
+  let x = await pick(clock, true)
+  let p = await pick(clock, false)
+  console.print("${x} ${p}")
+}

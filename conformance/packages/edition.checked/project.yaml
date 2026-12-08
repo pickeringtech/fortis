@@ -1,0 +1,9 @@
+schema: fortis.project/v1
+name: edition.checked
+version: 1.0.0
+edition: 1
+entry: app
+exports: []
+dependencies:
+  fortis: "1.0"
+  edition.unstated: "1.0.0"

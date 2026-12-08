@@ -23,14 +23,16 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "conformance", "tools"))
-MODULES = ("prelude", "text", "collections", "numeric", "time", "money", "host")
+MODULES = ("prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security")
 SIG = re.compile(r"^\s*(export\s+)?(trusted\s+)?((?:[A-Z]\w*\s+)*(?:pure\s+)?(?:noalloc\s+)?(?:async\s+)?(?:try\s+)?(?:recovers\s+)?)func\s+(\w+)")
 
 
-def signatures(path: str) -> dict:
-    """{key: {"text": normalised signature, "trusted": bool, "line": n, "contract": str|None, "body": bool}}"""
+def signatures(path: str, *, include_private: bool = False) -> dict:
+    """Public signatures by default; the effect audit also checks private operations (D-1181).
+    {key: {"text": normalised signature, "trusted": bool, "line": n, "contract": str|None, "body": bool}}"""
     out, owner, kind = {}, None, None
-    lines = open(path, encoding="utf-8").read().split("\n")
+    with open(path, encoding="utf-8") as source:
+        lines = source.read().split("\n")
     for i, l in enumerate(lines):
         m = re.match(r"export (class|enum|interface) (\w+)", l)
         if m:
@@ -41,7 +43,7 @@ def signatures(path: str) -> dict:
         sm = SIG.match(l)
         if not sm or kind == "interface":
             continue
-        if not sm.group(1):
+        if not sm.group(1) and not include_private:
             continue                                      # a helper the module keeps to itself (X-576): no program can call it
         key = (owner + "." if owner else "") + sm.group(4)
         text = l.strip()
@@ -76,8 +78,8 @@ def effect_data_problems(summaries: dict) -> list:
         key = (owner + "." if owner else "") + name
         short = module[len("fortis."):] if module.startswith("fortis.") else module
         if short in MODULES:
-            ref = signatures(os.path.join(ROOT, "reference", "library", short + ".ft"))
-            impl = signatures(os.path.join(ROOT, "library", "fortis", short + ".ft"))
+            ref = signatures(os.path.join(ROOT, "reference", "library", short + ".ft"), include_private=True)
+            impl = signatures(os.path.join(ROOT, "library", "fortis", short + ".ft"), include_private=True)
             if key not in ref:
                 out.append(f"effect data: {module} {key} ({', '.join(effs)}) names no operation of the module")
             elif key in impl and impl[key]["body"]:
@@ -90,7 +92,7 @@ def effect_data_problems(summaries: dict) -> list:
                     out.append(f"effect data: {module} {key} declares {', '.join(effs)}, but its implementation's body has {', '.join(sorted(proved))}")
         else:
             prof = os.path.join(ROOT, "reference", "library", "kits", module + ".ft")
-            if not os.path.exists(prof) or key not in signatures(prof):
+            if not os.path.exists(prof) or key not in signatures(prof, include_private=True):
                 out.append(f"effect data: {module} {key} ({', '.join(effs)}) names no operation of the module")
     print(f"effect data: {len(trusted_effects)} rows, {len(out)} problems")
     return out
@@ -146,10 +148,12 @@ def main(argv):
     for p in problems:
         print("FAIL", p)
     if "--json" in argv:
-        json.dump({"modules": report, "problems": problems}, open(os.path.join(ROOT, "conformance", "library_results.json"), "w"), indent=1)
+        json.dump({"modules": report, "problems": problems}, open(os.path.join(ROOT, "conformance", "library_results.json"), "w", encoding="utf-8", newline=""), indent=1)
     print(f"\n{sum(r['signatures'] for r in report.values())} signatures, {len(problems)} problems")
     return 1 if problems else 0
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

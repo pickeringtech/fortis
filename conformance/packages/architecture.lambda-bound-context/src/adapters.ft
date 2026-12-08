@@ -1,0 +1,4 @@
+// accept
+import shop.domain { receive }
+func apply[T](value: T, callback: fn(T) Void) { callback(value) }
+export func forward[T](value: T) where T implements Authority { apply(value, fn(item) { receive(item) }) }

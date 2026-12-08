@@ -29,16 +29,16 @@ def derive():
         rows = []
         for directory in directories:
             for path in sorted((ROOT / directory).rglob("*.rs")):
-                for line, text in enumerate(path.read_text().splitlines(), 1):
+                for line, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                     for key in re.findall(r'"([A-Za-z][A-Za-z0-9_.]*)"', text):
-                        rows.append((key, str(path.relative_to(ROOT)) + ":" + str(line)))
+                        rows.append((key, path.relative_to(ROOT).as_posix() + ":" + str(line)))   # `/` on every host (D-2200)
         routes[backend] = rows
     operations = []
     for short in MODULES:
         path = "library/fortis/" + short + ".ft"
         # Core-body tree equivalence is checked independently by the runtime
         # startup tests; the audit need not repeat the slower recognition work.
-        tree = FortisParser(lexer.lex((ROOT / path).read_text())).parse("module")
+        tree = FortisParser(lexer.lex((ROOT / path).read_text(encoding="utf-8"))).parse("module")
         dc = DeclChecker(lib, path, "fortis." + short, "fortis")
         dc.load(tree)
         typer = Typer(dc)
@@ -66,11 +66,13 @@ def derive():
 def main():
     document = derive()
     if "--write" in sys.argv:
-        PATH.write_text("{\n  \"schema\": " + json.dumps(document["schema"]) + ",\n  \"about\": " + json.dumps(document["about"]) + ",\n  \"operations\": [\n" + ",\n".join("    " + json.dumps(row) for row in document["operations"]) + "\n  ]\n}\n")
-    elif json.loads(PATH.read_text()) != document:
+        PATH.write_text("{\n  \"schema\": " + json.dumps(document["schema"]) + ",\n  \"about\": " + json.dumps(document["about"]) + ",\n  \"operations\": [\n" + ",\n".join("    " + json.dumps(row) for row in document["operations"]) + "\n  ]\n}\n", encoding="utf-8", newline="")
+    elif json.loads(PATH.read_text(encoding="utf-8")) != document:
         raise SystemExit("stale intrinsic inventory: python3 -I checker/intrinsic_audit.py --write")
     print(f"intrinsic audit: {len(document['operations'])} trusted operations")
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     main()

@@ -1,0 +1,3 @@
+// accept
+import architecture.dep_unassigned_kit.middle as middle
+export func price() Int => middle.price()

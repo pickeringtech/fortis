@@ -1,0 +1,7 @@
+// reject: E-OBS-012
+// covers: LANG-13-01
+observation Seen { value: Bool required: none }
+aspect mark() { before { capture value = true } }
+@observe(Seen)
+@mark
+func visit() Int => 7

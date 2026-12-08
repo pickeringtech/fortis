@@ -1,0 +1,6 @@
+import box.things { Box }
+
+// verifies BOX-02
+test "a box knows its size" {
+  expect Box(size: 2).size == 2
+}

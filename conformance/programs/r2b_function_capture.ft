@@ -1,0 +1,10 @@
+// reject: E-TYP-150
+// covers: LANG-11-09
+class Counter { value: Int }
+func take(c: owned Counter) {}
+aspect hook() { needs item: owned Counter
+  before { let f = fn[move item]() Int => item.value
+    discard f() }
+}
+@hook
+func work(value: owned Counter) Int => value.value

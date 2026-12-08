@@ -1,0 +1,47 @@
+import fortis.http.client { Client, Response }
+import fortis.http.server { PublicApi, get, operations }
+
+export class QuotePair derive Codec {
+  export north: String
+  export south: String
+}
+
+export class Quotes {
+  client: Client
+  north: String
+  south: String
+  requests: AtomicInt
+
+  export func create(client: owned Client, north: String, south: String) Quotes {
+    return Quotes(client: move client, north: copy north, south: copy south, requests: AtomicInt.create(0))
+  }
+
+  @get("/quotes/{kind}", limits: { timeout: 2s })
+  export PublicApi async try func both(self, kind: String) QuotePair {
+    discard self.requests.fetchAdd(1)
+    let prices = copy self.client
+    let first = "${self.north}/${kind}"
+    let second = "${self.south}/${kind}"
+    scope calls {
+      let a = calls.launchBlocking(fn once[copy prices, copy first]() Outcome[Response] {
+        checkpoint()
+        return prices.get(first)
+      })
+      let b = calls.launchBlocking(fn once[copy prices, copy second]() Outcome[Response] {
+        checkpoint()
+        return prices.get(second)
+      })
+      let ra = await a or fail
+      let rb = await b or fail
+      return QuotePair(north: copy ra.body, south: copy rb.body)
+    }
+  }
+
+  @get("/requests")
+  export PublicApi func count(self) Int => self.requests.load()
+}
+
+export application QuoteService {
+  state: Quotes
+  routes: [Quotes.both, Quotes.count, operations]
+}

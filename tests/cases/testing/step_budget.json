@@ -403,5 +403,65 @@
       ],
       "taken": 12
     }
+  },
+  {
+    "name": "generic_written_calls_counted_alike",
+    "input": {
+      "file": "conformance/testing/budget_generic_calls.ft",
+      "steps": "count"
+    },
+    "expect": {
+      "statuses": {
+        "a written equals on a type parameter": "pass",
+        "a written compare on a type parameter": "pass",
+        "a derived equals reached by a written call": "pass"
+      },
+      "taken": 12
+    }
+  },
+  {
+    "name": "generic_written_calls_one_short",
+    "input": {
+      "file": "conformance/testing/budget_generic_calls.ft",
+      "steps": "11"
+    },
+    "expect": {
+      "statuses": {
+        "a written equals on a type parameter": "pass",
+        "a written compare on a type parameter": "pass",
+        "a derived equals reached by a written call": "error"
+      },
+      "taken": 11
+    }
+  },
+  {
+    "name": "async_calls_counted_alike",
+    "input": {
+      "file": "conformance/testing/budget_async_calls.ft",
+      "steps": "count"
+    },
+    "expect": {
+      "statuses": {
+        "awaited": "pass",
+        "cold future discarded": "pass",
+        "an async closure awaited and one dropped": "pass"
+      },
+      "taken": 9
+    }
+  },
+  {
+    "name": "async_calls_one_short",
+    "input": {
+      "file": "conformance/testing/budget_async_calls.ft",
+      "steps": "8"
+    },
+    "expect": {
+      "statuses": {
+        "awaited": "pass",
+        "cold future discarded": "pass",
+        "an async closure awaited and one dropped": "error"
+      },
+      "taken": 8
+    }
   }
 ]

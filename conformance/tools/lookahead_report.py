@@ -32,9 +32,12 @@ def main():
     lines += ["", "## Agreement with the recogniser", "", f"{len(agree)} fixtures: {len(dis)} disagreements.", "",
               "## Ambiguity corpus", "", f"{len(amb)} programs, {sum(1 for a in amb if a['ok'])} with exactly one parse (no undocumented fallback); documented ordered choices used: {sum(a['ordered'] for a in amb)}.", "",
               "## Timing (pinned conditions)", "", f"Warm process, median of 20 parses per fixture, {ck['platform']}, Python {ck['python']}; {len(tm)} fixtures listed by sha256 in check.json; slowest median {worst['median_ms'] if worst else 0} ms ({worst['id'] if worst else ''}, {worst['tokens'] if worst else 0} tokens); {sum(1 for t in tm if t['median_ms'] >= 50)} at or over 50 ms.", ""]
-    open(os.path.join(G, "lookahead.md"), "w", encoding="utf-8").write("\n".join(lines))
+    open(os.path.join(G, "lookahead.md"), "w", encoding="utf-8", newline="").write("\n".join(lines))
     print("lookahead.md written")
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     main()

@@ -5,6 +5,9 @@
 # fixture's native/target); their `incremental/` caches are inside them. A bare `incremental/` pattern is not used:
 # benchmarks/incremental is source.
 target/
+# ...but a vendored crate's source directory named `target` is source (the cc crate's src/target): compiler/vendor
+# holds crates as published, checked file by file by conformance/tools/vendor_tree.py
+!/compiler/vendor/*/src/target/
 # the built website (website/publish.sh publishes it to the orphan branch `website`)
 website/dist/
 __pycache__/

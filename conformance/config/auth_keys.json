@@ -1,0 +1,45 @@
+{
+ "env": {
+  "JWT_HS256_KEY": "a-shared-secret-of-at-least-32-bytes!",
+  "JWT_HS512_KEY": "a-shared-secret-for-hs512-which-needs-sixty-four-bytes-of-text!!!",
+  "JWT_RSA_KEY": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmzDRJSVnVjsDHlI7VCNQ\nsPgiRH8ucm/pneACxGZR+ywaAo1gKhGEN5ZTtGrydB20c1F+VCTr5aP1SLtxnBIY\nTko5rfBrKqOZ10yUTBFiuyN+6efCzwO/KBxvmDJUh4AMcauan3+umF8TizCzfaQ2\nSWRHbuyODanUhOSuj0UyIgdf6BehGA01L+HARkIho7rbHg93EavpTUxqxYq4dSFC\nkI/Qe4yD/oV/6gXOlcCxMhpM6lYlfUjSecJaBSv8swr0OoPucGFFA7oVjECuNbKD\nE8y9J+tyUXJsPbhIemuvW0c2j7uKgzb6fUF8Zfvq+q79zaP28rTSY7ouFwwlGS8s\nywIDAQAB\n-----END PUBLIC KEY-----\n",
+  "JWT_ES256_KEY": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfcumewsyHP9uWZNNLrMayYhWbMK2\nrtzSTnDB0KvYneCJWo7Q4QzbVhmDWqaNLtWzA15hO6nhup0UIgukhoaMLw==\n-----END PUBLIC KEY-----\n",
+  "JWT_EDDSA_KEY": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAUxH/vY4OVMPWavicRdMYxzrJb6kul1CkGj6gkYKlg+k=\n-----END PUBLIC KEY-----\n",
+  "ORDERS_API_KEY": "k-orders-0123456789",
+  "REPORTS_TOKEN": "reports-token-0123456789"
+ },
+ "stdout": [
+  "hs256_valid subject 42 tier 3 admin true",
+  "hs256_expired refused auth.expired",
+  "hs512_tampered_signature refused auth.signature",
+  "rs256_valid subject 42 tier 3 admin true",
+  "rs256_other_key refused auth.signature",
+  "alg_none_refused refused auth.algorithm",
+  "hs256_signed_with_public_key_to_rs256 refused auth.algorithm",
+  "ps256_valid subject 42 tier 3 admin true",
+  "es256_valid subject 42 tier 3 admin true",
+  "es256_wrong_audience refused auth.audience",
+  "eddsa_valid subject 42 tier 3 admin true",
+  "eddsa_tampered_payload refused auth.signature",
+  "nbf_in_future refused auth.not_yet_valid",
+  "exp_missing refused auth.claims",
+  "header_duplicate_alg refused auth.malformed",
+  "bearer token 24 scalars",
+  "no bearer token",
+  "same key true false",
+  "key accepted account 9",
+  "key refused auth.unknown_key",
+  "bearer accepted account 11",
+  "bearer refused auth.unknown_key",
+  "bearer refused auth.unknown_key",
+  "weak key auth.key",
+  "public key for es256 auth.key"
+ ],
+ "exit": 0,
+ "absent": [
+  "a-shared-secret-of-at-least-32-bytes!",
+  "a-shared-secret-for-hs512-which-needs-sixty-four-bytes-of-text!!!",
+  "k-orders-0123456789",
+  "reports-token-0123456789"
+ ]
+}

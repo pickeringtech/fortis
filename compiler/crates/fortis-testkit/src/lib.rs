@@ -1,8 +1,11 @@
 //! Dependency-free test support. Production crates use this only as a dev-dependency.
 pub use fortis_diag::Json;
+pub mod corpus;
+pub mod process;
 use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::path::Path;
+use fortis_diag::paths::shown;
 
 #[derive(Debug)]
 pub struct Case {
@@ -56,8 +59,8 @@ pub fn read_cases(path: &str) -> Vec<Case> {
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../tests/cases")
         .join(path);
-    let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-    parse_cases(&text).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", shown(&file)));
+    parse_cases(&text).unwrap_or_else(|e| panic!("{}: {e}", shown(&file)))
 }
 
 /// Each name becomes a normal cargo test. The extra test prevents silently unregistered rows.

@@ -1,13 +1,31 @@
-# Embedded languages (LR 16)
+# Embedded languages (LR 3.8, LR 16.1)
 
 <!-- covers: LR 16 -->
-*Agent mode. Human mode: [Embedded languages](../guide/embedded-languages.md). Source of truth: LR 16.*
+*Agent mode. Human mode: [Embedded languages](../guide/embedded-languages.md). Source of truth: LR 3.8 and LR 16.1.*
 
-> Preview: declaration heads and kits (LR 16) arrive in v0.5.
+v0.4 ships fenced blocks and the `html` binding. SQL blocks move to v1.1; file-backed blocks, public bindings,
+`view` and `component` remain later work.
 
 | Fact | Source |
 |---|---|
-| The core's only embedded text is the raw template region: a statement `[export] [server\|client\|hybrid] view [name [(…)]] {` opens it, recognised lexically with no knowledge of the enclosing declaration; the lexer takes the text to the balancing `}` (every brace counted, `${…}` included) and hands it to the Web UI kit unlexed, as one token. | LR 16 |
-| Recognition is the lexer's; permission is the kit's: it validates where a region appears, inside a `component` body or as a standalone `view` head. Where the `view` is a declaration, its group must be a parameter list. Template syntax is the kit's; a template adds no core token. | LR 16 |
-| Elsewhere, another language's text is a string (`StringView` or `String`). Interpolation never escapes for HTML, SQL or any context: bind or escape values through a library. | LR 3.5, LR 3.6 |
-| Fenced embedded-language blocks with typed holes, `embed … from`, embedding bindings and their verifiers are not in Language 1.0 (a later edition, X-145). Do not write them: they are not syntax (LR 3.2). | X-145 |
+| Import `fortis.web.ssr` to use the `html` tag. The tag names a binding, not a function or string. | LR 3.8 |
+| A fence is three or more backticks; its close has exactly the same maximal length. Inline blocks need a separating space and close on their line. Multi-line blocks remove the closing fence's exact margin. | LR 3.8 |
+| Holes contain one expression, run once left to right, take read loans and cannot be fallible or suspend. They contain no line end, comment or backtick fence. | LR 3.8 |
+| A mark `$$` directly after the tag makes `$${…}` a hole and `${…}` text; longer marks follow the same rule. | LR 3.8 |
+| `Html[Phrasing]` converts to `Html[Flow]`, then `Html[Body]`. `Items` fits a list; `Rows` fits a table section. A form requires `Body`, and accepts no `Body` fragment beneath it. | LR 16.1 |
+| Text and ordinary attributes take escaped scalars, strings, optionals and lists. URL attributes take `SafeUrl`. A fitting fragment may enter text; a CSRF token calls its trusted markup member. | LR 16.1 |
+| Holes cannot supply tag or attribute names, comments, script, style, event handlers or part of an unquoted value. | LR 16.1 |
+| `Html` stores private markup. Neither a constructor call nor copied elaborated code grants access to it. | LR 16.1 |
+
+## Corrections (LR 3.8, LR 16.1)
+
+| Code | Correction | LR |
+|---|---|---|
+| `E-SYN-010` | Add a lowercase tag or the closing fence. An inline close belongs on the opening line.  LR 3.8 |
+| `E-SYN-011` | Prefix every non-blank content line with the closing fence's exact spaces and tabs.  LR 3.8 |
+| `E-SYN-012` | Use a lowercase tag, no mark or at least two dollar signs, and one separating space before inline text.  LR 3.8 |
+| `E-SYN-013` | Keep one expression on one line without comments or backtick runs. For literal `${…}`, lengthen the mark and intended openers.  LR 3.8 |
+| `E-EMB-001` | Import `fortis.web.ssr` and use `html`; v0.4 has no other installed binding.  LR 16.1 |
+| `E-EMB-002` | Close and nest tags explicitly, remove duplicate attributes and obey the parent's content model.  LR 16.1 |
+| `E-EMB-003` | Move the value into text or a permitted whole attribute value. Never weaken escaping.  LR 16.1 |
+| `E-EMB-004` | Supply the expected scalar or fragment category; parse a dynamic URL as `SafeUrl` before the block; use `Body` for forms.  LR 16.1 |

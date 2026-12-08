@@ -1,0 +1,2 @@
+// accept
+property "ordinary" forall (n: Int) { expect n == n }

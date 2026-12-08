@@ -18,7 +18,7 @@ class IntrinsicInventory(unittest.TestCase):
             actual = derive()
         self.assertEqual(parsed.call_count, len(MODULES),
                          'audit each core body once with the generated parser')
-        self.assertEqual(json.loads(PATH.read_text()), actual,
+        self.assertEqual(json.loads(PATH.read_text(encoding='utf-8')), actual,
                          "regenerate: python3 -I checker/intrinsic_audit.py --write")
         self.assertGreaterEqual(len(actual['operations']), 190)
         self.assertTrue(all(row['interpreter_registered'] for row in actual['operations']))

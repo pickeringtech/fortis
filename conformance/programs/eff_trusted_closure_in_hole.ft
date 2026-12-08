@@ -1,0 +1,16 @@
+// reject: E-EFF-001, E-TYP-040 (at the marked lines)
+// covers: LANG-11-04
+// D-1768: `trusted` on a lambda or a function type is E-EFF-001 outside the standard packages (D-1760), and an
+// interpolation hole is no exception: the check walks each hole's tree, and a hole's holes, at their place in the file.
+// Before, both checkers accepted a trusted lambda written inside a hole.
+import fortis.host { Console }
+
+func apply(g: pure fn(Int) Int) Int => g(4)
+
+func apply2(h: fn(fn(Int) Int) Int) Int => h(fn(m: Int) Int => m)
+
+func main(console: Console) {
+  console.print("${apply(trusted pure fn(n: Int) Int => n)}")    // reject: E-EFF-001 — a lambda in a hole
+  console.print("${"inner ${apply(trusted pure fn(n: Int) Int => n)}"}")    // reject: E-EFF-001 — in a hole's hole
+  console.print("${apply2(fn(g: trusted fn(Int) Int) Int => g(1))}")    // reject: E-EFF-001 E-TYP-040 — a function type
+}

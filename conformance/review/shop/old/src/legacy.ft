@@ -1,0 +1,2 @@
+// A helper nothing calls any more.
+func legacyRound(pence: Int) Int => pence

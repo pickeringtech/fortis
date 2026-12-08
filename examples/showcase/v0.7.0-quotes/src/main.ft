@@ -1,0 +1,15 @@
+import fortis.host { Network, FileSystem, Environment }
+import fortis.config { Config }
+import fortis.http.client { Client }
+import showcase.quotes.service { Quotes, QuoteService }
+
+class Settings {
+  port: Int<1..65535> = 8080
+  north: String = "http://127.0.0.1:8081"
+  south: String = "http://127.0.0.1:8082"
+}
+
+try func main(network: Network, files: FileSystem, environment: Environment) {
+  let settings: Settings = Config.load(environment, files, List.of()) or fail
+  QuoteService.run(network, port: settings.port, state: Quotes.create(Client.create(network), settings.north, settings.south)) or fail
+}

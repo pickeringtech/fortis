@@ -76,13 +76,15 @@ fn check(d: &Json, expected: &Json) {
     let mut audit = Audit::default();
     let names = HashMap::new();
     let mut g = FnGen::new(&p, &f, &mut audit, &names);
+    // line 0, a generated expression: the table pins the intrinsic's own code, which a program line would wrap in
+    // `rt::failure::placed` for a fallible intrinsic (D-57.3; tests/failure_origin.rs)
     let e = Expr::new(
         ExprKind::Call {
             callee: Callee::Intrinsic(format!("{}.{}", s("type"), s("method"))),
             args,
         },
         ret,
-        1,
+        0,
     );
     assert_eq!(g.expr(&e, Want::Value), expected.as_str().unwrap());
     assert!(g.errors.is_empty());

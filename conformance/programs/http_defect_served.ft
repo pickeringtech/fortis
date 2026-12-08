@@ -1,0 +1,30 @@
+// accept
+// covers: PLAT-04-01, LANG-10-06
+// v0.3 (D-1039, LR 10.8): a handler that stops on a defect ends its request's task. On the interpreter and the VM the
+// host answers that request with a 500 problem, `runtime.defect`, and goes on serving; natively the defect aborts the
+// process (LR 10.8's native column). tests/cases/http/serve.json serves it on each backend.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, operations }
+
+export class Gauge {
+  level: Int
+
+  @get("/level")
+  export PublicApi func read(self) Int => self.level
+
+  @get("/broken")
+  export PublicApi func broken(self) Int {
+    injectDefect("contract_violation")
+  }
+}
+
+application Probe {
+  state: Gauge
+  routes: [Gauge.read, Gauge.broken, operations]
+}
+
+func fresh() Gauge => Gauge(level: 7)
+
+try func main(network: Network) {
+  Probe.run(network, state: fresh()) or fail
+}

@@ -1,0 +1,20 @@
+// execute: 127.0.0.1|0|true|0s|true
+// requires: runtime
+// covers: LANG-11-07
+// LR 15: Host supplies the core authorities; waiting host calls are synchronous here.
+import fortis.host { Host, Path }
+try func main() {
+  let caps = Host.capabilities()
+  caps.console.print(caps.network.resolve("localhost") or fail)
+  let status = caps.process.run("true", List[String].default()) or fail
+  caps.console.print("${status}")
+  let path = Path.parse("inventory.txt") or fail
+  caps.fileSystem.writeAll(path, "inventory") or fail
+  let contents = caps.fileSystem.readText(path) or fail
+  caps.console.print("${contents == "inventory"}")
+  let clock = caps.clock.frozen(Timestamp.epoch())
+  let elapsed = clock.elapsedSince(Timestamp.epoch()) or fail
+  caps.console.print("${elapsed}")
+  let random = caps.random.seeded(7)
+  caps.console.print("${random.below(10) < 10}")
+}

@@ -1,0 +1,4 @@
+// accept
+import fortis.data { Database }
+export func price() Int { let held: Database? = null
+  return 1 }

@@ -1,0 +1,63 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-08-04, LANG-06-02
+// A function type's result refinement is part of the type (8.4; D-1870, X-1273): a call through a function value
+// has the interval of its type's result (6.3), so a callable whose result is wider, or unrefined, is not the type,
+// wherever the value flows. Before the fix both checkers accepted every marked line, and `f(1)` printed 9 as an
+// `Int<0..5>` on the interpreter and the VM.
+import fortis.host { Console }
+
+pure func small(x: Int) Int<0..5> {
+  return 3
+}
+
+pure func other(x: Int) Int<0..10> {
+  return 9
+}
+
+pure func plain(x: Int) Int {
+  return 99
+}
+
+func apply(f: fn(Int) Int<0..5>) Int<0..5> {
+  return f(1)
+}
+
+func pick() fn(Int) Int<0..5> {
+  let g = other
+  return move g      // reject: E-TYP-040 — a returned value
+}
+
+class Holder {
+  f: fn(Int) Int<0..5>
+}
+
+func main(console: Console) {
+  let mut f: fn(Int) Int<0..5> = small
+  let g = other
+  f = move g      // reject: E-TYP-040 — an assignment
+  let mut inferred = small
+  let g1 = other
+  inferred = move g1      // reject: E-TYP-040 — an inferred binding keeps its result's range
+  let h: fn(Int) Int<0..5> = plain      // reject: E-TYP-040 — an unrefined result
+  let a = apply(other)      // reject: E-TYP-040 — an argument
+  let g2 = other
+  let held = Holder(f: move g2)      // reject: E-TYP-040 — a field
+  let s1 = small
+  let mut fs: List[fn(Int) Int<0..5>] = List.of(move s1)
+  let g3 = other
+  fs.push(move g3)      // reject: E-TYP-040 — a collection's element
+  let g4 = other
+  let t: (fn(Int) Int<0..5>, Int) = (move g4, 1)      // reject: E-TYP-040 — a tuple's element
+  let g5 = other
+  let o: (fn(Int) Int<0..5>)? = move g5      // reject: E-TYP-040 — an optional
+  let w: Int<0..10> = 9
+  let l: fn(Int) Int<0..5> = fn[w](x: Int) Int<0..10> => w      // reject: E-TYP-040 — a lambda's written result
+  let mut c: fn(Int) Int<0..5> = small
+  let mut set = fn mut[editable c]() {
+    let g6 = other
+    c = move g6      // reject: E-TYP-040 — through an editable capture
+  }
+  set()
+  let r: Int<0..5> = f(1)
+  console.print("${r}")
+}

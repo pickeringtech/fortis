@@ -1,0 +1,8 @@
+// accept
+// Tests inspect returned markup through the host harness, keeping content private in Fortis.
+import fortis.web.ssr { Html, Rows }
+
+pure func render() Html[Rows] {
+  let value: String? = null
+  return ```html <tr><td>${value}</td><td>${42}</td></tr>```
+}

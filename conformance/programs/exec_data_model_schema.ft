@@ -1,0 +1,36 @@
+// execute: stock|tea|1
+// requires: runtime
+import fortis.data
+import fortis.data { BadRow }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+error Missing {
+  code: "test.missing"
+}
+
+export model Item { table: "items"
+  key id: Int
+  stock: String
+}
+export model Changed { table: "items"
+  key id: Int
+  stock: Int
+}
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "schema.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  Item.createTable(editable db) or fail
+  let row = Item.create(editable db, id: 1, stock: "tea") or fail
+  Changed.createTable(editable db) catch e {
+    recover match move e {
+      is BadRow(column: column, message: detail) => console.print(column)
+      otherwise(other) => fail move other
+    }
+  }
+  let stored = Item.find(db, 1) or fail
+  console.print((stored or fail Missing()).stock)
+  let observed1 = Item.where().count(db) or fail
+  console.print("${observed1}")
+}

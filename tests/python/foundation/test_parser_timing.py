@@ -21,14 +21,14 @@ class ParserTiming(unittest.TestCase):
             grammar.symlink_to(ROOT / "reference/grammar/fortis.ebnf")
             generated = root / "conformance/generated"
             generated.mkdir(parents=True)
-            (root / "sample.ft").write_text("// accept\nfunc f() {}\n")
+            (root / "sample.ft").write_text("// accept\nfunc f() {}\n", encoding="utf-8", newline="")
             (root / "conformance/results.json").write_text(json.dumps({"results": [
                 {"id": "sample", "path": "sample.ft", "detail": "module"}
-            ]}))
+            ]}), encoding="utf-8", newline="")
             ambiguity = root / "ambiguity"
             if defect == "ambiguity":
                 ambiguity.mkdir()
-                (ambiguity / "choice.ft").write_text("// accept\nfunc f() {}\n")
+                (ambiguity / "choice.ft").write_text("// accept\nfunc f() {}\n", encoding="utf-8", newline="")
             real_parse = genparser_check.gen_parse
 
             def parse(tokens, start):
@@ -48,7 +48,7 @@ class ParserTiming(unittest.TestCase):
                  patch.object(genparser_check.time, "perf_counter", side_effect=[0, milliseconds / 1000] * 20), \
                  patch.dict(os.environ, {"FORTIS_PARSER_TIMING": timing}), redirect_stdout(output):
                 code = genparser_check.main([])
-            return code, json.loads((generated / "check.json").read_text()), output.getvalue()
+            return code, json.loads((generated / "check.json").read_text(encoding="utf-8")), output.getvalue()
 
     def test_slow_parse_is_recorded_without_failing_before_v1(self):
         code, report, output = self.run_check()

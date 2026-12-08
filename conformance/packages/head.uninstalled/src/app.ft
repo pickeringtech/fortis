@@ -8,13 +8,14 @@ explore Pricing {                       // reject: E-NAM-034 — the Developer t
   }
 }
 
-export model Customer {                 // reject: E-NAM-034 — the Data kit
+export model Customer {                 // The Data kit is installed in v0.3.1.
   table: "customers"
+  key id: Int
 }
 
-application Billing {                   // reject: E-NAM-034 — the Runtime host kit
-  entry: app.main
-}
+// v0.3 installs the Runtime host kit, so an `application` head is judged by its validator instead
+// (Platform 2.3, X-895; conformance/programs/app_head_*.ft); the lines it took are kept, so no
+// other record moves.
 
 server component Badge(label: String) { // reject: E-NAM-034 — the Web UI kit
   state { shown: Bool }

@@ -1,0 +1,23 @@
+// execute: kept|cleanup k|end
+// requires: runtime
+// covers: LANG-07-07
+// D-1604: `let me = move self` hands an `owned self` on: the method's exit destroys nothing, and the cleanup runs
+// when the caller drops the value.
+import fortis.host { Console }
+class Res { export console: Shared[Console]
+  export label: String
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") } }
+class Box {
+  export k: Res
+  func keep(owned self) Box {
+    let me = move self
+    return move me
+  }
+}
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let b = Box(k: Res(console: console.retain(), label: "k")).keep()
+  console.print("kept")
+  discard move b
+  console.print("end")
+}

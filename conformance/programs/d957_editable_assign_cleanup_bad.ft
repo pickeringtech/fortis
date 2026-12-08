@@ -5,33 +5,35 @@
 import fortis.host { Console }
 
 class Resource {
-    label: String
-    console: Shared[Console]
-    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
 }
 
 class Pair {
-    r: Resource
-    n: Int
+  r: Resource
+  n: Int
 }
 
 pure func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())
 
 pure func replaceElement(src: Resource, xs: editable List[Resource]) {
+  if 0 < xs.count() {
     xs[0] = mk(src, "new element")  // reject: E-EFF-001
+  }
 }
 
 pure func replaceField(src: Resource, p: editable Pair) {
-    p.r = mk(src, "new field")  // reject: E-EFF-001
+  p.r = mk(src, "new field")  // reject: E-EFF-001
 }
 
 func main(out: Console) {
-    let console = Shared.create(move out)
-    let src = Resource(label: "src", console: console.retain())
-    let mut xs = List.of(mk(src, "old element"))
-    replaceElement(src, editable xs)
-    console.print("-- element ${xs.count()}")
-    let mut p = Pair(r: mk(src, "old field"), n: 1)
-    replaceField(src, editable p)
-    console.print("-- field ${p.n}")
+  let console = Shared.create(move out)
+  let src = Resource(label: "src", console: console.retain())
+  let mut xs = List.of(mk(src, "old element"))
+  replaceElement(src, editable xs)
+  console.print("-- element ${xs.count()}")
+  let mut p = Pair(r: mk(src, "old field"), n: 1)
+  replaceField(src, editable p)
+  console.print("-- field ${p.n}")
 }

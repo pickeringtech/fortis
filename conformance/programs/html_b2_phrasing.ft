@@ -1,0 +1,8 @@
+// accept
+// Tests inspect returned markup through the host harness, keeping content private in Fortis.
+import fortis.web.ssr { Html, Phrasing }
+
+pure func render() Html[Phrasing] {
+  let value: String = "<em> & \"quoted\" 😀"
+  return ```html <span>${value}</span>```
+}

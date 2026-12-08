@@ -1,0 +1,23 @@
+// reject: E-NAM-001 (at the marked line)
+// covers: LANG-04-05, LANG-10-02
+// D-941: the handler of a `catch` whose left operand passes a lambda with a block body is resolved and checked as
+// the handler: an undeclared name in it is refused (both resolvers took the lambda's body for the handler and never
+// looked at the handler itself).
+import fortis.host { Console }
+
+export error A {
+  code: "rv.a"
+}
+
+try func settle(work: try fn(Int) Int, x: Int) Int {
+  let n = work(x) or fail
+  return n
+}
+
+func main(console: Console) {
+  let bad = settle(try fn(x: Int) Int { return x }, 7) catch e {
+    report e
+    recover missing   // reject: E-NAM-001 — `missing` is declared nowhere
+  }
+  console.print("${bad}")
+}

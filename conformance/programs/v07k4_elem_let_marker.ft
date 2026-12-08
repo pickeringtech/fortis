@@ -1,0 +1,20 @@
+// reject: E-OWN-001
+// covers: LANG-12-05
+// D-1593: an owned element is a place: binding it bare would make a second owner, so it needs a marker (`copy t[0]`).
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+func eat(w: owned Word) Int => w.s.scalarCount()
+async func main(console: Console) {
+  let t = (Word(s: "abc"), 0)
+  let a = t.0
+  let b = eat(move a)
+  let c = move t
+  console.print("${b} ${c.0.s}")
+}

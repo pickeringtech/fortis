@@ -1,0 +1,3 @@
+// accept
+import shop.adapters { forward }
+func main() { forward() }

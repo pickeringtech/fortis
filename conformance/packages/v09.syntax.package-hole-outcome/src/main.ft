@@ -1,0 +1,10 @@
+// reject: E-SYN-000
+// a package module's interpolation holes are judged as a lone file's are: a hole may not handle an outcome, so the
+// call is bound first (LR 3.6; D-1764, D-1767)
+import fortis.host { Console }
+
+try func total(n: Int) Int => n * 2
+
+try func main(console: Console) {
+  console.print("stock value: ${total(3) or fail} cents")
+}

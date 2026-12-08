@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-07
+export func receive[T](value: T) {}
+export class Boxed[T] { export value: T }

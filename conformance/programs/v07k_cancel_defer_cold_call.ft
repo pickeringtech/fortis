@@ -1,0 +1,7 @@
+// accept
+async func later() Int { checkpoint()
+  return 1 }
+func probe() Future[Int] {
+  defer { discard later() }
+  return later()
+}

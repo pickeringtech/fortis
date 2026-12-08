@@ -1,0 +1,11 @@
+import fortis.data { Database }
+import fortis.http.server { PublicApi }
+import data.authored.models.rows { Row }
+class State {
+  database: Database
+  export PublicApi try func count(self) Int {
+    let db = self.database.connect() or fail
+    return Row.authored(db) or fail
+  }
+}
+func main() {}

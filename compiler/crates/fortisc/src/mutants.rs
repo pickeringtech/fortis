@@ -1,6 +1,7 @@
 //! `fortisc test --mutants TARGET [--mutants-min N] [--mutants-limit N]` (R29; X-852 to X-854): each mutant is
 //! checked and tested by this command's own `test`, on a private copy of the target, as `fortis test --mutants`
 //! does with the interpreter (interpreter/mutants.py). The mutants, verdicts and report are fortis_vm::mutants'.
+use fortis_diag::paths::{canonical, shown};
 use fortis_diag::Json;
 use fortis_vm::mutants as m;
 use std::collections::BTreeMap;
@@ -22,13 +23,13 @@ impl Drop for Scratch {
 
 /// (package directory, the file's path relative to it) for a file under a package's src/ or tests/, else None.
 fn enclosing_package(path: &Path) -> Option<(PathBuf, String)> {
-    let ap = std::fs::canonicalize(path).ok()?;
+    let ap = canonical(path).ok()?;
     let mut d = ap.parent()?.to_path_buf();
     loop {
         if d.join("project.yaml").is_file() {
             for folder in ["src", "tests"] {
                 if ap.starts_with(d.join(folder)) {
-                    return Some((d.clone(), ap.strip_prefix(&d).ok()?.to_string_lossy().replace('\\', "/")));
+                    return Some((d.clone(), shown(ap.strip_prefix(&d).ok()?)));
                 }
             }
             return None;
@@ -47,7 +48,7 @@ fn sources(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
         if kind.is_dir() {
             sources(&path, base, out);
         } else if !path.is_dir() && path.extension().is_some_and(|x| x == "ft") {
-            out.push((path.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/"), path));
+            out.push((shown(path.strip_prefix(base).unwrap()), path));
         }
     }
 }
@@ -58,7 +59,7 @@ fn sources(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
 fn layout(target: &str) -> (Option<PathBuf>, String, Vec<(String, String, PathBuf)>) {
     let p = Path::new(target);
     if p.is_dir() {
-        let pkg = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let pkg = canonical(p).unwrap_or_else(|_| p.to_path_buf());
         let mut found = Vec::new();
         sources(&pkg.join("src"), &pkg, &mut found);
         found.sort();
@@ -67,11 +68,11 @@ fn layout(target: &str) -> (Option<PathBuf>, String, Vec<(String, String, PathBu
     }
     if let Some((pkg, rel)) = enclosing_package(p) {
         let name = pkg.file_name().unwrap().to_string_lossy().into_owned();
-        let files = if rel.starts_with("tests/") { vec![] } else { vec![(rel.clone(), rel.clone(), std::fs::canonicalize(p).unwrap())] };
+        let files = if rel.starts_with("tests/") { vec![] } else { vec![(rel.clone(), rel.clone(), canonical(p).unwrap())] };
         return (Some(pkg), format!("{name}/{rel}"), files);
     }
     let name = p.file_name().unwrap().to_string_lossy().into_owned();
-    (None, name.clone(), vec![(target.to_string(), name, std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()))])
+    (None, name.clone(), vec![(target.to_string(), name, canonical(p).unwrap_or_else(|_| p.to_path_buf()))])
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -81,6 +82,14 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
         if src.is_dir() { copy_dir(&src, &dst)? } else { std::fs::copy(&src, &dst).map(|_| ())? }
     }
     Ok(())
+}
+
+/// Unix keeps dependency links; Windows copies them without requiring the symlink privilege.
+fn link_or_copy(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    { std::os::unix::fs::symlink(from, to) }
+    #[cfg(not(unix))]
+    { if from.is_dir() { copy_dir(from, to) } else { std::fs::copy(from, to).map(|_| ()) } }
 }
 
 /// A private copy for one worker: the package's project.yaml, src/ and tests/ copied, every other entry of the
@@ -101,7 +110,7 @@ fn workspace(tmp: &Path, i: usize, pkg: &Option<PathBuf>, target: &str) -> std::
     if let Some(parent) = pkg.parent() {
         for e in std::fs::read_dir(parent)?.flatten() {
             if e.file_name() != name {
-                let _ = std::os::unix::fs::symlink(e.path(), w.join(e.file_name()));
+                link_or_copy(&e.path(), &w.join(e.file_name()))?;
             }
         }
     }
@@ -113,7 +122,7 @@ fn workspace(tmp: &Path, i: usize, pkg: &Option<PathBuf>, target: &str) -> std::
             Some("project.yaml" | "src" | "tests") => {
                 if src.is_dir() { copy_dir(&src, &dst)? } else { std::fs::copy(&src, &dst).map(|_| ())? }
             }
-            _ => std::os::unix::fs::symlink(&src, &dst)?,
+            _ => link_or_copy(&src, &dst)?,
         }
     }
     Ok(w)
@@ -220,7 +229,7 @@ pub fn main(args: &[String], as_json: bool) -> ExitCode {
     let mut mutants = Vec::new();
     let mut rels = Vec::new();
     for (shown, rel, path) in &files {
-        let src = std::fs::read_to_string(path).unwrap_or_default();
+        let src = crate::read_source_or_exit(path);
         // a module that does not parse: the unmutated run reports it
         for mu in m::enumerate_source(&src, shown).unwrap_or_default() {
             mutants.push(mu);
@@ -245,7 +254,8 @@ pub fn main(args: &[String], as_json: bool) -> ExitCode {
         return ExitCode::from(1);
     }
     let coverage = covered_lines(&out);
-    let timeout = took * 3 + Duration::from_secs(2);
+    // a backstop only: the step allowance below ends every runaway mutant alike, so load never decides a verdict (D-1069)
+    let timeout = Duration::from_millis(m::mutant_millis(took.as_millis().min(u64::MAX as u128) as u64));
     // a mutant's whole run may take twice the steps the unmutated run took, plus a margin: one that never ends
     // runs out of them, on every runner alike, well before the time limit (X-870)
     let allowance = m::mutant_steps(m::steps_taken(&err)).to_string();
@@ -310,6 +320,26 @@ pub fn main(args: &[String], as_json: bool) -> ExitCode {
 mod tests {
     use super::*;
     use std::ffi::OsStr;
+
+    #[test]
+    fn linked_or_copied_worker_keeps_dependencies_and_private_sources() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../build")
+            .join(format!("mutants-portable-{}", std::process::id()));
+        let scratch = Scratch(base.clone());
+        let app = base.join("packages/app");
+        std::fs::create_dir_all(app.join("src")).unwrap();
+        std::fs::write(app.join("project.yaml"), "name: app\n").unwrap();
+        std::fs::write(app.join("src/main.ft"), "func main() {}\n").unwrap();
+        std::fs::create_dir_all(base.join("packages/dep")).unwrap();
+        std::fs::write(base.join("packages/dep/project.yaml"), "name: dep\n").unwrap();
+        std::fs::write(app.join("asset.txt"), "asset").unwrap();
+        let w = workspace(&base.join("workers"), 0, &Some(app.clone()), "app").unwrap();
+        assert_eq!(std::fs::read_to_string(w.join("dep/project.yaml")).unwrap(), "name: dep\n");
+        assert_eq!(std::fs::read_to_string(w.join("app/asset.txt")).unwrap(), "asset");
+        std::fs::write(w.join("app/src/main.ft"), "changed").unwrap();
+        assert_eq!(std::fs::read_to_string(app.join("src/main.ft")).unwrap(), "func main() {}\n");
+        drop(scratch);
+    }
 
     fn env(allowance: Option<(&str, &str)>) -> Vec<(String, Option<String>)> {
         let mut cmd = Command::new("true");

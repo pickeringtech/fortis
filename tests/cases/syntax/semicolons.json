@@ -1,0 +1,214 @@
+[
+  {
+    "name": "semicolon_ending_a_statement_is_deleted",
+    "input": {
+      "source": "func main() {\n  let x = 1;\n}\n",
+      "line": 2,
+      "column": 12
+    },
+    "expect": {
+      "kind": "delete the semicolon",
+      "end_column": 13,
+      "replacement": "",
+      "fixed": "func main() {\n  let x = 1\n}\n"
+    }
+  },
+  {
+    "name": "semicolon_before_a_comment_is_deleted",
+    "input": {
+      "source": "func main() {\n  let x = 1;   // one\n}\n",
+      "line": 2,
+      "column": 12
+    },
+    "expect": {
+      "kind": "delete the semicolon",
+      "end_column": 13,
+      "replacement": "",
+      "fixed": "func main() {\n  let x = 1   // one\n}\n"
+    }
+  },
+  {
+    "name": "semicolon_between_two_statements_breaks_the_line",
+    "input": {
+      "source": "func main() {\n  let x = 1; let y = 2\n  discard x\n  discard y\n}\n",
+      "line": 2,
+      "column": 12
+    },
+    "expect": {
+      "kind": "break the line at the semicolon",
+      "end_column": 14,
+      "replacement": "\n  ",
+      "fixed": "func main() {\n  let x = 1\n  let y = 2\n  discard x\n  discard y\n}\n"
+    }
+  },
+  {
+    "name": "semicolon_without_a_blank_after_it_breaks_the_line",
+    "input": {
+      "source": "func main() {\n\tlet x = 1;discard x\n}\n",
+      "line": 2,
+      "column": 11
+    },
+    "expect": {
+      "kind": "break the line at the semicolon",
+      "end_column": 12,
+      "replacement": "\n\t",
+      "fixed": "func main() {\n\tlet x = 1\n\tdiscard x\n}\n"
+    }
+  },
+  {
+    "name": "semicolon_alone_at_the_start_is_deleted",
+    "input": {
+      "source": "func main() {\n  ; let x = 1\n  discard x\n}\n",
+      "line": 2,
+      "column": 3
+    },
+    "expect": {
+      "kind": "delete the semicolon",
+      "end_column": 4,
+      "replacement": "",
+      "fixed": "func main() {\n   let x = 1\n  discard x\n}\n"
+    }
+  },
+  {
+    "name": "semicolon_before_a_crlf_is_deleted",
+    "input": {
+      "source": "func main() {\r\n  let x = 1;\r\n  discard x\r\n}\r\n",
+      "line": 2,
+      "column": 12
+    },
+    "expect": {
+      "kind": "delete the semicolon",
+      "end_column": 13,
+      "replacement": "",
+      "fixed": "func main() {\r\n  let x = 1\r\n  discard x\r\n}\r\n"
+    }
+  },
+  {
+    "name": "semicolon_after_wide_characters_counts_characters",
+    "input": {
+      "source": "func main() {\n  let s = \"éé\"; discard s\n}\n",
+      "line": 2,
+      "column": 15
+    },
+    "expect": {
+      "kind": "break the line at the semicolon",
+      "end_column": 17,
+      "replacement": "\n  ",
+      "fixed": "func main() {\n  let s = \"éé\"\n  discard s\n}\n"
+    }
+  },
+  {
+    "name": "semicolon_in_an_argument_list_has_no_correction",
+    "input": {
+      "source": "func f(a: Int, b: Int) Int => a\n\nfunc main() {\n  discard f(1; 2)\n}\n",
+      "line": 4,
+      "column": 14
+    },
+    "expect": {
+      "kind": null,
+      "end_column": null,
+      "replacement": null,
+      "fixed": null
+    }
+  },
+  {
+    "name": "semicolon_ending_a_line_in_an_argument_list_has_no_correction",
+    "input": {
+      "source": "func f(a: Int, b: Int) Int => a\n\nfunc main() {\n  discard f(1;\n    2)\n}\n",
+      "line": 4,
+      "column": 14
+    },
+    "expect": {
+      "kind": null,
+      "end_column": null,
+      "replacement": null,
+      "fixed": null
+    }
+  },
+  {
+    "name": "semicolon_in_a_list_has_no_correction",
+    "input": {
+      "source": "func main() {\n  let xs = [1; 2]\n  discard xs\n}\n",
+      "line": 2,
+      "column": 14
+    },
+    "expect": {
+      "kind": null,
+      "end_column": null,
+      "replacement": null,
+      "fixed": null
+    }
+  },
+  {
+    "name": "semicolon_before_a_block_has_no_correction",
+    "input": {
+      "source": "func main() {\n  if true; {\n  }\n}\n",
+      "line": 2,
+      "column": 10
+    },
+    "expect": {
+      "kind": null,
+      "end_column": null,
+      "replacement": null,
+      "fixed": null
+    }
+  },
+  {
+    "name": "semicolon_after_an_earlier_mistake_has_no_correction",
+    "input": {
+      "source": "func main( {\n  let a = 1; let b = 2\n}\n",
+      "line": 2,
+      "column": 12
+    },
+    "expect": {
+      "kind": null,
+      "end_column": null,
+      "replacement": null,
+      "fixed": null
+    }
+  },
+  {
+    "name": "semicolon_after_a_lambda_statement_breaks_the_line",
+    "input": {
+      "source": "func main() {\n  let g = fn(n: Int) Int => n; discard g(1)\n}\n",
+      "line": 2,
+      "column": 30
+    },
+    "expect": {
+      "kind": "break the line at the semicolon",
+      "end_column": 32,
+      "replacement": "\n  ",
+      "fixed": "func main() {\n  let g = fn(n: Int) Int => n\n  discard g(1)\n}\n"
+    }
+  },
+  {
+    "name": "semicolon_before_another_breaks_the_line",
+    "input": {
+      "source": "func main() {\n  let a = 1; let b = 2; let c = 3\n  discard a + b + c\n}\n",
+      "line": 2,
+      "column": 12
+    },
+    "expect": {
+      "kind": "break the line at the semicolon",
+      "end_column": 14,
+      "replacement": "\n  ",
+      "fixed": "func main() {\n  let a = 1\n  let b = 2; let c = 3\n  discard a + b + c\n}\n",
+      "fixed_parses": false
+    }
+  },
+  {
+    "name": "semicolon_before_a_broken_statement_breaks_the_line",
+    "input": {
+      "source": "func main() {\n  let a = 1; let = 2\n}\n",
+      "line": 2,
+      "column": 12
+    },
+    "expect": {
+      "kind": "break the line at the semicolon",
+      "end_column": 14,
+      "replacement": "\n  ",
+      "fixed": "func main() {\n  let a = 1\n  let = 2\n}\n",
+      "fixed_parses": false
+    }
+  }
+]

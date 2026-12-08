@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-07
+import shop.domain { OrderStore }
+export func checkout(store: dynamic OrderStore) Int => store.price()

@@ -1,0 +1,211 @@
+[
+  {
+    "name": "parameter",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc receive(c: Console) {}"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "field",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Holder { export c: Shared[Console] }"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "result",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc identity(c: owned Console) Console => move c"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "nested",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc receive(c: List[Shared[Console]]?) {}"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "function_type",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc receive(callback: fn(Console) Void) {}"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "local_annotation",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc local() { let value: Console? = null }"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "local_inferred",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc maybe() Console? => null\nfunc local() { let value = maybe() }"
+    },
+    "expect": {
+      "authority": true,
+      "subject": "local"
+    }
+  },
+  {
+    "name": "capture",
+    "input": {
+      "source": "import fortis.host { Console }\nfunc receive(c: Console) { let callback = fn[alias c]() { c.print(\"hello\") }\n callback() }"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "test_capability",
+    "input": {
+      "source": "import fortis.host { Console }\ntest \"capability\"(c: Console) { c.print(\"test\") }"
+    },
+    "expect": {
+      "authority": false
+    }
+  },
+  {
+    "name": "nominal_spelling",
+    "input": {
+      "source": "class Console { export value: Int }\nfunc receive(c: Console) {}"
+    },
+    "expect": {
+      "authority": false
+    }
+  },
+  {
+    "name": "shared_domain_type",
+    "input": {
+      "source": "class Order { export total: Int }\nfunc total(order: Order) Int => order.total"
+    },
+    "expect": {
+      "authority": false
+    }
+  },
+  {
+    "name": "generic_plain",
+    "input": {
+      "source": "func receive[T](value: T) {}"
+    },
+    "expect": {
+      "authority": false
+    }
+  },
+  {
+    "name": "generic_bound",
+    "input": {
+      "source": "func receive[T](value: T) where T implements Authority {}"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "dynamic_authority",
+    "input": {
+      "source": "func receive(value: dynamic Authority) {}"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "implementation_local",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Item {}\ninterface Port { func work(self) }\nimplement Port for Item { func work(self) { let value: Console? = null } }"
+    },
+    "expect": {
+      "authority": true,
+      "subject": "implement Port for Item"
+    }
+  },
+  {
+    "name": "property_local",
+    "input": {
+      "source": "import fortis.host { Console }\nproperty \"local\" forall (n: Int) { let value: Console? = null\n expect true }"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "property_lambda",
+    "input": {
+      "source": "import fortis.host { Console }\nproperty \"lambda\" forall (n: Int) { let callback = fn(c: Console) {}\n expect true }"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "examples_property",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Order {}\nexamples { property \"local\" forall (n: Int) { let value: Console? = null\n expect true } }"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "examples_test",
+    "input": {
+      "source": "import fortis.host { Console }\nclass Order {}\nexamples { test \"local\"(c: Console) { c.print(\"x\") } }"
+    },
+    "expect": {
+      "authority": false
+    }
+  },
+  {
+    "name": "requires_direct",
+    "input": {
+      "source": "interface Cap requires Authority { func name(self) String }\nfunc take(value: dynamic Cap) {}"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "requires_transitive",
+    "input": {
+      "source": "interface Cap requires Authority { func name(self) String }\ninterface More requires Cap {}\nfunc take(value: dynamic More) {}"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "requires_bound",
+    "input": {
+      "source": "interface Cap requires Authority {}\nfunc take[T](value: T) where T implements Cap {}"
+    },
+    "expect": {
+      "authority": true
+    }
+  },
+  {
+    "name": "requires_spelling",
+    "input": {
+      "source": "interface Authority {}\ninterface Cap requires Authority {}\nfunc take(value: dynamic Cap) {}"
+    },
+    "expect": {
+      "authority": false
+    }
+  }
+]

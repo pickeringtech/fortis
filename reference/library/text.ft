@@ -15,4 +15,8 @@ export class Scalar {
 export trusted pure func graphemes(text: StringView) Int
 export class Text {
   export trusted pure func words(text: StringView) List[String]
+  export trusted pure func upper(text: StringView) String
+  export trusted pure func lower(text: StringView) String
+  export trusted pure func nfc(text: StringView) String
+  export trusted pure func nfd(text: StringView) String
 }

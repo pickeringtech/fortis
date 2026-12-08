@@ -1,0 +1,12 @@
+// X-1292: after. A default given where there was none is compatible; one removed or changed is breaking, for a
+// parameter and a field alike.
+export func given(x: Int = 1) Int => x
+
+export func dropped(x: Int) Int => x
+
+export func moved(x: Int = 2) Int => x
+
+export class Box {
+  export size: Int
+  export count: Int = 0
+}

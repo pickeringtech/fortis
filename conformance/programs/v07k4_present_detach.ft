@@ -1,0 +1,26 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+// D-1840: `present(v)` of a loan where an owned optional is expected stays a loan, so the future holds it.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+async func szo(w: Word?, console: Console) {
+  match w {
+    present(x) => { console.print("count ${x.s.scalarCount()}") }
+    null => { console.print("null") }
+  }
+}
+async func main(console: Console, supervisor: Supervisor) {
+  let mut w = Word(s: "abc")
+  scope tasks {
+    let v = w.lent()
+    tasks.detach(tasks.launch(szo(present(v), console)), supervisor)
+  }
+  w.set("zzzzz")
+}

@@ -1,0 +1,13 @@
+// execute: true|false|9|true|false
+// requires: runtime
+// covers: LANG-12-05
+import fortis.host { Console }
+func main(console: Console) {
+  let cell = AtomicInt.create(4)
+  let first = cell.compareExchange(expected: 4, new: 9)
+  let second = cell.compareExchange(expected: 4, new: 2, order: Acquire)
+  let flag = AtomicBool.create(false)
+  let swapped = flag.compareExchange(expected: false, new: true, order: Release)
+  let mismatch = flag.compareExchange(expected: false, new: true, order: SeqCst)
+  console.print("${first}|${second}|${cell.load()}|${swapped}|${mismatch}")
+}

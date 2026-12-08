@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "conformance", "tools"))
 
 import elaboration  # noqa: E402
 import lexer  # noqa: E402
+import project  # noqa: E402
 import tree  # noqa: E402
 from tree import tokens  # noqa: E402
 
@@ -37,6 +38,8 @@ class LinkedModule:
         self.property_domains: dict = {}
         self.test_capabilities: dict = {}
         self.optional_actions: dict = {}
+        self.local_paths: set = set()
+        self.page_endpoints: set = set()
 
 
 class Link:
@@ -74,6 +77,7 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
     out = Link()
     by_package: Dict[int, Dict[str, LinkedModule]] = {}
     from checker import check
+    from checker.decls import root_relative
     from interpreter.type_facts import array_sizes, property_domains, optional_actions, test_capabilities
     libs, session = check.package_libs(ps)
     entry: Optional[LinkedModule] = None
@@ -81,9 +85,11 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
     for p in ps.packages.values():
         for mpath, m in p.modules.items():
             key = f"{p.name}.{mpath}" + (f"@{p.version}" if counts[p.name] > 1 else "")
-            src = open(m.file, encoding="utf-8").read()
-            if elaboration.uses_di(src):     # run as checked: elaborated (D-90; fortis-di `source`)
-                src = elaboration.elaborate(os.path.relpath(m.file, elaboration.ROOT))[0]
+            src = open(m.file, encoding="utf-8", newline="").read()
+            # Replay the same package graph used to fix model statements at check time.
+            with project.with_model_packages(ps.packages.values()):
+                # relative to the checkout with `/`, absolute on another drive (Windows has no relative path there)
+                src = elaboration.read(root_relative(m.file), src)[0]
             from checker import check
             t = rec.parse(lexer.lex(src), "module")
             if not p.include_tests:
@@ -92,9 +98,11 @@ def link(ps, rec, entry_module: str) -> Tuple[Link, LinkedModule]:
             t = check.elaborate_captures(t, m.file)
             lm = LinkedModule(key, m.file, t, p)
             lm.array_sizes = array_sizes(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps))
-            lm.optional_actions = optional_actions(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps))
+            lm.optional_actions = optional_actions(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps), local_paths=lm.local_paths, page_endpoints=lm.page_endpoints)
             lm.property_domains = property_domains(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps))
             lm.test_capabilities = test_capabilities(t, libs[p.identity], m.file, f"{p.name}.{mpath}", p.identity, session, check.entry_key(ps))
+            from checker.html import apply_expansions
+            apply_expansions(t, m.file)
             out.modules[key] = lm
             by_package.setdefault(id(p), {})[mpath] = lm
             if p is ps.root and mpath == entry_module:
@@ -148,7 +156,7 @@ def rename_types(lm: LinkedModule, rec):
     segment's text cannot carry it)."""
     ts = tokens(lm.tree)
     for i, t in enumerate(ts):
-        if t.kind == "UPPER":
+        if t.kind == "UPPER" and not getattr(t, "_html_origin", None):
             k = renamed(lm, ts, i)
             if k is not None:
                 t.text = k

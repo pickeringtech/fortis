@@ -65,7 +65,7 @@ class Runner(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / 'input.json'
             for text in ('{"protocol": 1, "protocol": 1}', '[' * 129 + '0' + ']' * 129):
-                path.write_text(text)
+                path.write_text(text, encoding='utf-8', newline='')
                 with self.assertRaises(ValueError): t.read_replay(path)
 
     def test_array_decoder_keeps_array_representation(self):
@@ -100,7 +100,7 @@ class Runner(unittest.TestCase):
         from types import SimpleNamespace
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / 'large.json'
-            path.write_text(' ' * (1048576 + 1))
+            path.write_text(' ' * (1048576 + 1), encoding='utf-8', newline='')
             o, _ = t.options(['--replay', str(path)])
             records = []
             it = SimpleNamespace(tests=[], emit=records.append, flush_records=lambda: None)

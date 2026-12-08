@@ -1,0 +1,33 @@
+// execute: true|7
+// requires: runtime
+// covers: PLAT-05-01, LANG-06-10
+// D-1208: generated derivations and every helper avoid authored names.
+import fortis.host { Console }
+
+class Codec {}
+class Equatable {}
+class Encodable {}
+class Decodable {}
+class FortisDataItemRow {}
+class FortisDataItemColumn0 {}
+class FortisDataItemColumn1 {}
+class FortisDataItemCount {}
+class FortisDataItemQueryNone {}
+class FortisDataItemQuery0 {}
+class FortisDataItemConnectionType {}
+const fortisDataKit = 1
+const fortisDataKit1Prelude = 2
+
+model Item {
+  table: "items"
+  key id: Int
+  label: String
+}
+
+try func main(console: Console) {
+  let query = Item.where(id: 7).limit(1)
+  let item = Item(id: 7, label: "tea")
+  let decoded = Item.fromText(item.toText()) or fail
+  console.print("${item == decoded}")
+  console.print("${decoded.id}")
+}

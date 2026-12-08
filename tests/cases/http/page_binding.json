@@ -1,0 +1,1716 @@
+[
+ {
+  "name": "page_ignores_next",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page?next=%2Fbooks",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<p>Page</p>",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "page_ignores_tracking",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page?utm_source=x&utm_source=y",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<p>Page</p>",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "head_page_ignores_next",
+  "input": {
+   "routes": [
+    {
+     "method": "HEAD",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "HEAD",
+    "target": "/page?next=%2Fbooks",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<p>Page</p>",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "csrf_only_body",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded; charset=UTF-8"
+     ]
+    ],
+    "body": "_csrf=token"
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<p>Page</p>",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "csrf_only_encoded_key",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded; charset=UTF-8"
+     ]
+    ],
+    "body": "%5Fcsrf=a%2Bb"
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<p>Page</p>",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "csrf_extra_field",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded"
+     ]
+    ],
+    "body": "_csrf=t&extra=x"
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"r-0\"}",
+   "failure": "codec.invalid",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "csrf_other_field",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded"
+     ]
+    ],
+    "body": "other=x"
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"r-0\"}",
+   "failure": "codec.invalid",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "csrf_duplicate",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded"
+     ]
+    ],
+    "body": "_csrf=t&_csrf=t"
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"r-0\"}",
+   "failure": "codec.invalid",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "csrf_malformed",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded"
+     ]
+    ],
+    "body": "_csrf=%ff"
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"r-0\"}",
+   "failure": "codec.invalid",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "empty_form_body",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded"
+     ]
+    ],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<p>Page</p>",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "json_endpoint_csrf_only",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded"
+     ]
+    ],
+    "body": "_csrf=t"
+   },
+   "fresh_id": "r-0",
+   "page": false
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<p>Page</p>",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "json_query_stays_strict",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page?next=x",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": false
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.unknown_field\",\"requestId\":\"r-0\",\"parameter\":\"next\"}",
+   "failure": "codec.unknown_field",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "page_post_query_stays_strict",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page?next=x",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded"
+     ]
+    ],
+    "body": "_csrf=t"
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.unknown_field\",\"requestId\":\"r-0\",\"parameter\":\"next\"}",
+   "failure": "codec.unknown_field",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "page_bad_query_stays_invalid",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page?next=%ff",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 400,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_query\",\"requestId\":\"r-0\"}",
+   "failure": "http.bad_query",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "get_page_declared_query",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "count",
+       "place": "query",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page?count=2&utm_source=x",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<p>Page</p>",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "get_page_invalid_query",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "count",
+       "place": "query",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page?count=no&utm_source=x",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"r-0\",\"parameter\":\"count\"}",
+   "failure": "codec.invalid",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "get_page_repeated_query",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "count",
+       "place": "query",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page?count=2&count=3&utm_source=x",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"r-0\",\"parameter\":\"count\"}",
+   "failure": "codec.invalid",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "get_page_missing_query",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "count",
+       "place": "query",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page?utm_source=x",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"r-0\",\"parameter\":\"count\"}",
+   "failure": "codec.invalid",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "head_page_declared_query",
+  "input": {
+   "routes": [
+    {
+     "method": "HEAD",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "count",
+       "place": "query",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "HEAD",
+    "target": "/page?count=2&utm_source=x",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<p>Page</p>",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "head_page_invalid_query",
+  "input": {
+   "routes": [
+    {
+     "method": "HEAD",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "count",
+       "place": "query",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "HEAD",
+    "target": "/page?count=no&utm_source=x",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"r-0\",\"parameter\":\"count\"}",
+   "failure": "codec.invalid",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "head_page_repeated_query",
+  "input": {
+   "routes": [
+    {
+     "method": "HEAD",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "count",
+       "place": "query",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "HEAD",
+    "target": "/page?count=2&count=3&utm_source=x",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"r-0\",\"parameter\":\"count\"}",
+   "failure": "codec.invalid",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "head_page_missing_query",
+  "input": {
+   "routes": [
+    {
+     "method": "HEAD",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "count",
+       "place": "query",
+       "scalar": "int",
+       "optional": false,
+       "whole": false,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "HEAD",
+    "target": "/page?utm_source=x",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 422,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"r-0\",\"parameter\":\"count\"}",
+   "failure": "codec.invalid",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "get_page_form_type_body_ignored",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded"
+     ]
+    ],
+    "body": "x=1"
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<p>Page</p>",
+   "failure": null,
+   "route": "/page"
+  }
+ }
+]

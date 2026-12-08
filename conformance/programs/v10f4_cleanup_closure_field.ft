@@ -1,0 +1,81 @@
+// execute: end
+// execute-trace: launch box_closure#1|suspend main|start box_closure#1|complete box_closure#1|time 2ms|resume main|join box_closure#1|loans-end|launch box_nested#2|suspend main|start box_nested#2|complete box_nested#2|time 4ms|resume main|join box_nested#2|loans-end|launch box_both#3|suspend main|start box_both#3|complete box_both#3|time 6ms|resume main|join box_both#3|loans-end|launch box_closure#4|suspend main|start box_closure#4|complete box_closure#4|time 8ms|resume main|detach box_closure#4|suspend main|time 13ms
+// reports: log:message=CASE closure-box|log:message=closure-box|runtime-failure:code=probe.bad,reported_by=abandoned|log:message=END closure-box|log:message=CASE nested|log:message=nested|runtime-failure:code=probe.bad,reported_by=abandoned|log:message=END nested|log:message=CASE both|log:message=both|runtime-failure:code=probe.bad,reported_by=abandoned|runtime-failure:code=probe.bad,reported_by=abandoned|log:message=END both|log:message=CASE detach|task-completion:task=box_closure#4,outcome=Completed|log:message=closure-box|runtime-failure:code=probe.bad,reported_by=supervisor|log:message=END detach
+// requires: runtime
+// covers: LANG-07-07, LANG-12-04
+// D-1841: a class with a `cleanup` whose field is a closure holding a failure: the owned-result consumer runs the
+// cleanup and then walks the closure's captures, reporting the failure once, by abandon, nesting and supervisor.
+import fortis.host { Console, Clock, Supervisor }
+
+error Bad {
+  code: "probe.bad"
+}
+
+try func failer() Int { fail Bad() }
+
+class ClosureBox {
+  export item: fn once() Outcome[Int]
+  cleanup(editable self) { log.info("closure-box") }
+}
+
+class Inner {
+  export item: fn once() Outcome[Int]
+}
+
+class Nested {
+  export inner: Inner
+  cleanup(editable self) { log.info("nested") }
+}
+
+class Both {
+  export item: fn once() Outcome[Int]
+  export extra: Outcome[Int]
+  cleanup(editable self) { log.info("both") }
+}
+
+func one() fn once() Outcome[Int] {
+  let bad = failer()
+  return fn once[move bad]() Outcome[Int] {
+    log.info("body")
+    return move bad
+  }
+}
+
+async func box_closure() ClosureBox { return ClosureBox(item: one()) }
+
+async func box_nested() Nested { return Nested(inner: Inner(item: one())) }
+
+async func box_both() Both { return Both(item: one(), extra: failer()) }
+
+async func main(console: Console, clock: Clock, sup: Supervisor) {
+  log.info("CASE closure-box")
+  scope tasks {
+    let t = tasks.launch(box_closure())
+    await clock.sleep(2ms)
+    move t.abandon()
+  }
+  log.info("END closure-box")
+  log.info("CASE nested")
+  scope tasks {
+    let t = tasks.launch(box_nested())
+    await clock.sleep(2ms)
+    move t.abandon()
+  }
+  log.info("END nested")
+  log.info("CASE both")
+  scope tasks {
+    let t = tasks.launch(box_both())
+    await clock.sleep(2ms)
+    move t.abandon()
+  }
+  log.info("END both")
+  log.info("CASE detach")
+  scope tasks {
+    let t = tasks.launch(box_closure())
+    await clock.sleep(2ms)
+    tasks.detach(move t, sup)
+  }
+  await clock.sleep(5ms)
+  log.info("END detach")
+  console.print("end")
+}

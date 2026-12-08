@@ -1,0 +1,6 @@
+// reject: E-SYN-011
+func broken() {
+  discard ```html
+ x
+    ```
+}

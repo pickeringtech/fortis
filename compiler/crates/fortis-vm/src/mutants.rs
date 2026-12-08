@@ -466,6 +466,14 @@ pub fn steps_taken(stderr: &str) -> u64 {
     stderr.lines().rev().find_map(|l| l.trim_start_matches("record: ").strip_prefix("fortis-test-steps: ")).and_then(|n| n.trim().parse().ok()).unwrap_or(0)
 }
 
+/// The wall-clock limit of one mutant's test run, in milliseconds, from the unmutated run's: twenty times as long,
+/// plus two minutes. The step allowance ends a mutant that never finishes on every runner alike (X-870, X-879), so
+/// this is only a backstop for a run the steps cannot bound; at three times plus two seconds, a loaded machine turned
+/// verdicts into timeouts (D-1069).
+pub fn mutant_millis(base_millis: u64) -> u64 {
+    base_millis.saturating_mul(MUTANT_TIME_FACTOR).saturating_add(MUTANT_TIME_MARGIN_MS)
+}
+
 /// A mutant's whole test run may take twice the steps of the unmutated run, plus 10,000 (X-870).
 pub fn mutant_steps(base: u64) -> u64 {
     base.saturating_mul(2).saturating_add(MUTANT_STEP_MARGIN)
@@ -486,5 +494,8 @@ pub fn mutant_ceiling(region: u64) -> u64 {
 
 /// The steps a mutant's run may take beyond twice the unmutated run's (X-870).
 pub const MUTANT_STEP_MARGIN: u64 = 10_000;
+/// A mutant's wall-clock backstop: this many times the unmutated run, plus the margin (D-1069).
+pub const MUTANT_TIME_FACTOR: u64 = 20;
+pub const MUTANT_TIME_MARGIN_MS: u64 = 120_000;
 /// Options that take a value, forwarded with it to every run.
 pub const VALUED: [&str; 13] = ["--test", "--case", "--seed", "--cases", "--shrink-budget", "--lint-level", "--lint", "--api-baseline", "--budget", "--corpus", "--replay", "--coverage-min", "--coverage-out"];

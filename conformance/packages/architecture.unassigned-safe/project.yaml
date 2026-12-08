@@ -1,0 +1,10 @@
+name: shop
+version: 1.0.0
+entry: main
+dependencies:
+  architecture.dep_unassigned_safe: "1.0.0"
+architecture:
+  style: hexagonal
+  domain: [shop.domain, architecture.dep_unassigned_safe.api]
+  application: [shop.application]
+  adapters: [shop.adapters]

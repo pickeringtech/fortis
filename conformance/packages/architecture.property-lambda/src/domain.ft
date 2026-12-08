@@ -1,0 +1,6 @@
+// accept
+import fortis.host { Console }
+property "hidden" forall (n: Int<0..1>) {
+  let callback = fn(console: Console) { console.print("x") }
+  expect true
+}

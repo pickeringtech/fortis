@@ -1,0 +1,3 @@
+conformance/programs/html_b2_reject_margin.ft:4:1: error E-SYN-011 [LANG-03-02] (Syntax, violated): text does not start with the closing fence margin
+    expected_tokens: []
+    found_token: ""

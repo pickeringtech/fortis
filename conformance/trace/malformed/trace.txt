@@ -1,0 +1,42 @@
+orders  (conformance/trace/malformed/specs/orders.md)
+  ORD-01  An order           not implemented  not verified
+  ORD-01  The same ID again  not implemented  not verified
+
+refunds  (conformance/trace/malformed/specs/refunds.md)
+
+conformance/trace/malformed/project.yaml:4:1: error E-TRC-004 [PROG-PRD-45] (Tracing, violated): `specs` names `docs/missing`, which is not a directory of the package
+    features: []
+    item: ""
+    subject: "docs/missing"
+conformance/trace/malformed/project.yaml:6:3: error E-TRC-004 [PROG-PRD-45] (Tracing, violated): feature `orders`: module prefix `billing` matches no module of the package
+    features: ["orders"]
+    item: ""
+    subject: "billing"
+conformance/trace/malformed/project.yaml:7:3: error E-TRC-004 [PROG-PRD-45] (Tracing, violated): feature `refunds`: its spec `specs/refunds.md` does not exist
+    features: ["refunds"]
+    item: ""
+    subject: "specs/refunds.md"
+conformance/trace/malformed/specs/orders.md:3:1: warning E-TRC-002 [PROG-PRD-45] (Tracing, violated): item ORD-01 has no `implements` line naming it
+    features: ["orders"]
+    item: "ORD-01"
+    subject: "conformance/trace/malformed/specs/orders.md"
+conformance/trace/malformed/specs/orders.md:5:1: warning E-TRC-002 [PROG-PRD-45] (Tracing, violated): item ORD-01 has no `implements` line naming it
+    features: ["orders"]
+    item: "ORD-01"
+    subject: "conformance/trace/malformed/specs/orders.md"
+conformance/trace/malformed/specs/orders.md:5:1: error E-TRC-004 [PROG-PRD-45] (Tracing, violated): item ORD-01 is also at conformance/trace/malformed/specs/orders.md:3
+    features: ["orders"]
+    item: "ORD-01"
+    subject: "conformance/trace/malformed/specs/orders.md"
+conformance/trace/malformed/src/orders.ft:1:4: error E-TRC-004 [PROG-PRD-45] (Tracing, violated): `verifies` on func orders.total, which is not a test
+    features: ["orders", "refunds"]
+    item: "ORD-01"
+    subject: "orders.total"
+conformance/trace/malformed/src/orders.ft:2:13: warning E-TRC-003 [PROG-PRD-45] (Tracing, violated): exported func orders.total has no `implements` line
+    features: ["orders", "refunds"]
+    item: ""
+    subject: "orders.total"
+conformance/trace/malformed/src/orders.ft:4:4: error E-TRC-004 [PROG-PRD-45] (Tracing, violated): `implements` on test "a total": a test verifies items and implements none
+    features: ["orders", "refunds"]
+    item: "ORD-01"
+    subject: "orders.\"a total\""

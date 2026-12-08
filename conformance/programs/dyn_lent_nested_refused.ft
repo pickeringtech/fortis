@@ -1,0 +1,52 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-09-07
+// DQ5 (X-889, X-894; D-996): a loan makes no new value, so a lent place converts to `dynamic` only as a whole: an
+// element of a lent tuple, or the inside of a lent optional, cannot. A fresh value converts where it is made.
+import fortis.host { Console }
+
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+func use(t: (dynamic Getter, Int)) Int => t.0.get()
+
+func maybe(g: dynamic Getter?) Int => g?.get() ?? 0
+
+func main(console: Console) {
+  let x = (Plain(k: 1), 2)
+  let p: Plain? = Plain(k: 3)
+  console.print("v ${use(x)}")                                                        // reject: E-TYP-040 — an element of a lent tuple
+  console.print("v ${maybe(p)}")                                                      // reject: E-TYP-040 — inside a lent optional
+}

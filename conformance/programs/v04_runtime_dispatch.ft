@@ -1,0 +1,48 @@
+// accept
+// covers: PLAT-04-06
+// D-1280, D-1281, D-1283: review probes on all three backends.
+import fortis.host { Network }
+import fortis.http.client { Header }
+import fortis.http.server { PublicApi, HttpLimits, HttpMethod, get, post, http }
+import fortis.web.ssr { Flow, Html, Page }
+
+class Pages {
+  @post("/go")
+  export PublicApi func go(self) Page => Page.redirect("/item")
+
+  @post("/zero", limits: HttpLimits(bodyBytes: 0))
+  export PublicApi func zero(self) Page => Page.redirect("/item")
+
+  @get("/item", status: 201)
+  export PublicApi func item(self) Html[Flow] => ```html <p>GET</p>```
+
+  @http(method: HttpMethod.HEAD, path: "/item", status: 202)
+  export PublicApi func head(self) Html[Flow] => ```html <p>HEAD</p>```
+}
+
+application Shop {
+  state: Pages
+  routes: [Pages.go, Pages.zero, Pages.item, Pages.head]
+}
+
+try func main(network: Network) {
+  Shop.run(network, state: Pages()) or fail
+}
+
+test "unicode whitespace text body" (network: Network) {
+  let server = Shop.start(network, state: Pages())
+  let client = server.client().withMaxRedirects(0)
+  expect client.send("POST", "/go", List.of(Header.of("Content-Type", "text/plain")), " ").status == 422
+}
+
+test "json body over the route limit" (network: Network) {
+  let server = Shop.start(network, state: Pages())
+  let client = server.client().withMaxRedirects(0)
+  expect client.send("POST", "/zero", List.of(Header.of("Content-Type", "application/json")), "{}").status == 413
+}
+
+test "head route beside a get page" (network: Network) {
+  let server = Shop.start(network, state: Pages())
+  let client = server.client().withMaxRedirects(0)
+  expect client.send("HEAD", "/item", List.of(), "").status == 202
+}

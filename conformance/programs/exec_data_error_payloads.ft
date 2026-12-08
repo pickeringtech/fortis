@@ -1,0 +1,14 @@
+// execute: active: flag|stored value is invalid
+// requires: runtime
+// Declared BadRow payload survives matching. Engine-produced columns are tested at the private intrinsic boundary.
+import fortis.host { Console }
+import fortis.data { BadRow }
+recovers func main(console: Console) {
+  let problem = BadRow(column: "active: flag", message: "stored value is invalid")
+  match move problem {
+    is BadRow(column: column, message: message) => {
+      console.print(column)
+      console.print(message)
+    }
+  }
+}

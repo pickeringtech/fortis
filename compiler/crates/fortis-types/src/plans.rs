@@ -6,6 +6,7 @@
 //! with `noalloc` at that policy site (E-EFF-030). `check` remains plan-independent;
 //! `build`, `vm`, `native` and `test` check this before producing or running code.
 
+use fortis_diag::paths::shown;
 use fortis_diag::{Json, Record};
 use fortis_syntax::Parsed;
 
@@ -83,7 +84,7 @@ pub fn check_path(p: &std::path::Path) -> Vec<Record> {
         // module's context cannot see a sibling's types (an alias of `Int`) and would wrongly hold its fields
         // allocating. All loaded packages use the application's plan. A package
         // that does not load falls to the per-file walk below (its manifest's records belong to `check`).
-        let search = p.parent().unwrap_or(std::path::Path::new("."));
+        let search = &fortis_names::project::search_dir(&p);
         if let Ok(ps) = fortis_names::resolve::PackageSet::load(p, search) {
             // Every dependency is lowered under this application's plan too.
             let (_, planned) = crate::check::check_package_set_typed(&ps, |ty, _, _, _| plan_records(ty));
@@ -113,7 +114,7 @@ pub fn check_path(p: &std::path::Path) -> Vec<Record> {
     for f in files {
         let src = fortis_di::source(std::path::Path::new(&f)).unwrap_or_default();
         if let Ok(parsed) = fortis_syntax::parse_module(&src) {
-            out.extend(check(&parsed, &f.display().to_string()));
+            out.extend(check(&parsed, &shown(&f)));
         }
     }
     out

@@ -1,0 +1,19 @@
+// execute: 3 abc
+// requires: runtime
+// covers: LANG-12-05
+// D-1593: a cooperative launch may borrow a tuple's element of a binding the scope outlives, and the element is read again after the join.
+import fortis.host { Console }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+}
+async func main(console: Console) {
+  let t = (Word(s: "abc"), 0)
+  scope tasks {
+    let j = tasks.launch(t.0.size())
+    let n = await j
+    console.print("${n} ${t.0.s}")
+  }
+}

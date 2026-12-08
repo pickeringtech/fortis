@@ -9,70 +9,70 @@
 import fortis.host { Console }
 
 export error Bad {
-    code: "demo.bad"
+  code: "demo.bad"
 }
 
 func show1(x: Int?) String {
-    return match x {
-        present(n) => "p(${n})"
-        null => "null"
-    }
+  return match x {
+    present(n) => "p(${n})"
+    null => "null"
+  }
 }
 
 func show2(x: (Int?)?) String {
-    return match x {
-        present(y) => "p(${show1(y)})"
-        null => "null"
-    }
+  return match x {
+    present(y) => "p(${show1(y)})"
+    null => "null"
+  }
 }
 
 func show3(x: ((Int?)?)?) String {
-    return match x {
-        present(y) => "p(${show2(y)})"
-        null => "null"
-    }
+  return match x {
+    present(y) => "p(${show2(y)})"
+    null => "null"
+  }
 }
 
 try func one(k: Int) Int {
-    if k > 0 {
-        return k
-    }
-    fail Bad()
+  if k > 0 {
+    return k
+  }
+  fail Bad()
 }
 
 try func opt(k: Int) Int? {
-    if k > 0 {
-        return k
-    }
-    if k == 0 {
-        return null
-    }
-    fail Bad()
+  if k > 0 {
+    return k
+  }
+  if k == 0 {
+    return null
+  }
+  fail Bad()
 }
 
 try func deepTry[T](x: owned T?) (T?)? => present(move x)
 try func deepTryInt(x: owned Int?) (Int?)? => present(move x)
 
 recovers func main(out: Console) {
-    let a: Int? = one(1) or recover null
-    let b: Int? = one(0) or recover null
-    out.print("shallow ${a} ${b}")
-    let c: (Int?)? = opt(0) or recover null
-    let d: (Int?)? = opt(-1) or recover null
-    let e: (Int?)? = opt(2) or recover null
-    out.print("recover ${show2(c)} ${show2(d)} ${show2(e)}")
-    let f: (Int?)? = opt(0) catch err {
-        recover null
-    }
-    let g: (Int?)? = opt(-1) catch err {
-        recover null
-    }
-    out.print("catch ${show2(f)} ${show2(g)}")
-    let n: Int? = null
-    let h: ((Int?)?)? = deepTry(n) or recover null
-    let i: ((Int?)?)? = deepTryInt(n) or recover null
-    let j: ((Int?)?)? = deepTryInt(n) catch err {
-        recover null
-    }
-    out.print("deep ${show3(h)} ${show3(i)} ${show3(j)}")
+  let a: Int? = one(1) or recover null
+  let b: Int? = one(0) or recover null
+  out.print("shallow ${a} ${b}")
+  let c: (Int?)? = opt(0) or recover null
+  let d: (Int?)? = opt(-1) or recover null
+  let e: (Int?)? = opt(2) or recover null
+  out.print("recover ${show2(c)} ${show2(d)} ${show2(e)}")
+  let f: (Int?)? = opt(0) catch err {
+    recover null
+  }
+  let g: (Int?)? = opt(-1) catch err {
+    recover null
+  }
+  out.print("catch ${show2(f)} ${show2(g)}")
+  let n: Int? = null
+  let h: ((Int?)?)? = deepTry(n) or recover null
+  let i: ((Int?)?)? = deepTryInt(n) or recover null
+  let j: ((Int?)?)? = deepTryInt(n) catch err {
+    recover null
+  }
+  out.print("deep ${show3(h)} ${show3(i)} ${show3(j)}")
 }

@@ -1,0 +1,36 @@
+// execute: end
+// reports: log:message=slow deferred|log:message=destroyed
+
+// execute-trace: launch both#1|suspend main|start both#1|launch fast#2|launch slow#3|suspend both#1|start fast#2|suspend fast#2|start slow#3|suspend slow#3|time 1ms|resume fast#2|complete fast#2|resume both#1|join fast#2|suspend both#1|time 5ms|resume main|cancel both#1|suspend main|resume both#1|cancel slow#3|suspend both#1|resume slow#3|cancelled slow#3|loans-end|defer|complete slow#3|resume both#1|cancelled both#1|complete both#1|resume main|join both#1|loans-end
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1535: review round 1 regression.
+import fortis.host { Console, Clock }
+class Res {
+  cleanup(editable self) {
+    log.info("destroyed")
+  }
+}
+async func fast(clock: Clock) Res {
+  await clock.sleep(1ms)
+  return Res()
+}
+async func slow(clock: Clock) Int {
+  defer { log.info("slow deferred") }
+  await clock.sleep(20ms)
+  return 2
+}
+async func both(clock: Clock) Int {
+  let pair = await join(fast(clock), slow(clock))
+  let (res, n) = move pair
+  discard res
+  return n
+}
+async func main(console: Console, clock: Clock) {
+  scope tasks {
+    let t = tasks.launch(both(clock))
+    await clock.sleep(5ms)
+    move t.abandon()
+  }
+  console.print("end")
+}

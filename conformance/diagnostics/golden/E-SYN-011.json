@@ -1,0 +1,15 @@
+{
+  "class": "Syntax",
+  "code": "E-SYN-011",
+  "column": 1,
+  "fields": {
+    "expected_tokens": [],
+    "found_token": ""
+  },
+  "file": "conformance/programs/html_b2_reject_margin.ft",
+  "line": 4,
+  "message": "text does not start with the closing fence margin",
+  "rule": "LANG-03-02",
+  "severity": "error",
+  "status": "violated"
+}

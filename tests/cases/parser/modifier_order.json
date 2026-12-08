@@ -1,0 +1,110 @@
+[
+ {
+  "name": "two_words_reversed",
+  "input": "export try pure func parse(text: StringView) Int => 1\n",
+  "expect": {
+   "code": "E-SYN-014",
+   "line": 1,
+   "column": 12,
+   "found": "pure",
+   "canonical": "pure try",
+   "edit": [
+    1,
+    8,
+    1,
+    16
+   ],
+   "message": "modifier 'pure' is out of the canonical order 'pure try'"
+  }
+ },
+ {
+  "name": "a_word_written_twice",
+  "input": "pure pure func one() Int => 1\n",
+  "expect": {
+   "code": "E-SYN-014",
+   "line": 1,
+   "column": 6,
+   "found": "pure",
+   "canonical": "pure",
+   "edit": [
+    1,
+    1,
+    1,
+    10
+   ],
+   "message": "modifier 'pure' is written twice; write 'pure'"
+  }
+ },
+ {
+  "name": "contracts_stay_first",
+  "input": "contract Fast {\n  pure\n}\n\nFast async noalloc func run() Int => 1\n",
+  "expect": {
+   "code": "E-SYN-014",
+   "line": 5,
+   "column": 12,
+   "found": "noalloc",
+   "canonical": "noalloc async",
+   "edit": [
+    5,
+    6,
+    5,
+    19
+   ],
+   "message": "modifier 'noalloc' is out of the canonical order 'noalloc async'"
+  }
+ },
+ {
+  "name": "three_words_reordered",
+  "input": "func f() {\n  let g = try async pure fn() Int => 1\n  discard g\n}\n",
+  "expect": {
+   "code": "E-SYN-014",
+   "line": 2,
+   "column": 15,
+   "found": "async",
+   "canonical": "pure async try",
+   "edit": [
+    2,
+    11,
+    2,
+    25
+   ],
+   "message": "modifier 'async' is out of the canonical order 'pure async try'"
+  }
+ },
+ {
+  "name": "recovers_before_try",
+  "input": "export recovers try func f() Int => 1\n",
+  "expect": {
+   "code": "E-SYN-014",
+   "line": 1,
+   "column": 17,
+   "found": "try",
+   "canonical": "try recovers",
+   "edit": [
+    1,
+    8,
+    1,
+    20
+   ],
+   "message": "modifier 'try' is out of the canonical order 'try recovers'"
+  }
+ },
+ {
+  "name": "function_type",
+  "input": "func take(f: noalloc pure fn() Int) Int => f()\n",
+  "expect": {
+   "code": "E-SYN-014",
+   "line": 1,
+   "column": 22,
+   "found": "pure",
+   "canonical": "pure noalloc",
+   "edit": [
+    1,
+    14,
+    1,
+    26
+   ],
+   "message": "modifier 'pure' is out of the canonical order 'pure noalloc'"
+  }
+ }
+]

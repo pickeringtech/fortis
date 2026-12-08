@@ -1,0 +1,15 @@
+export error Missing {
+  code: "a.missing"
+}
+
+export class Unit {
+  export n: Int
+}
+
+export interface Port {
+  func get(self) Int
+}
+
+export contract Audited {
+  pure
+}

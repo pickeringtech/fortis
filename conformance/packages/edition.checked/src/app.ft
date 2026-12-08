@@ -1,0 +1,9 @@
+// A package that states edition 1 checks with a dependency that states none, each module judged by its own
+// package's edition (Language Reference 4.1, 4.8); edition.stated runs the same shape.
+import fortis.host { Console }
+import edition.unstated.greeting { greeting }
+
+func main(console: Console) {
+  let text = greeting("checked")
+  console.print(text)
+}

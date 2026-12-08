@@ -1,0 +1,31 @@
+import fortis.host { Console, Environment, Secret, SecretAccess, reveal }
+import exec.reveal.locations.aaa
+import exec.reveal.locations.bbb
+import exec.reveal.locations.hooks { watch }
+func show(secret: Secret[String], cap: SecretAccess) {
+  aaa.show(secret, cap)
+  discard reveal(secret, cap)
+}
+func main(console: Console, environment: Environment, secretAccess: SecretAccess) {
+  match environment.get("PATH") {
+    present(secret) => {
+      bbb.show(secret, secretAccess)
+      bbb.parse(secret, secretAccess)
+      let box = bbb.Box()
+      box.open(secret, secretAccess)
+      bbb.wrapped(secret, secretAccess)
+      bbb.indirect(secret, secretAccess)
+      show(secret, secretAccess)
+      hooked(secret, secretAccess)
+      Watcher().open(secret, secretAccess)
+    }
+    null => {}
+  }
+  console.print("done")
+}
+@watch
+func hooked(secret: Secret[String], cap: SecretAccess) {}
+class Watcher {
+  @watch
+  func open(self, secret: Secret[String], cap: SecretAccess) {}
+}

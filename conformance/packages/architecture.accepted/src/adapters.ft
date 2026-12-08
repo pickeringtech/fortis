@@ -1,0 +1,9 @@
+// accept
+// covers: LANG-04-07
+import fortis.data { Database }
+import shop.domain { OrderStore }
+export class DatabaseOrders implements OrderStore {
+  export database: Shared[Database]
+  export func price(self) Int => 7
+}
+export class MemoryOrders implements OrderStore { export func price(self) Int => 7 }

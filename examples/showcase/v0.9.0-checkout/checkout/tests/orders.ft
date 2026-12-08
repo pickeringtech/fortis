@@ -1,0 +1,23 @@
+import showcase.checkout.orders { Line, linePrice, total, discounted, EmptyCart }
+
+// verifies CHK-01
+test "a line costs its price times its quantity" {
+  expect linePrice(Line(pence: 250, quantity: 2)) == 500
+}
+
+// verifies CHK-01
+test "a cart costs the sum of its lines" {
+  expect total(List.of(Line(pence: 250, quantity: 2), Line(pence: 120, quantity: 3))) == 860
+}
+
+// verifies CHK-02
+test "a discount is rounded down, and can take everything" {
+  expect discounted(860, 10) == 774
+  expect discounted(999, 50) == 499
+  expect discounted(860, 100) == 0
+}
+
+// verifies CHK-03
+test "an empty cart cannot be totalled" {
+  expect total(List.of()) fails EmptyCart
+}

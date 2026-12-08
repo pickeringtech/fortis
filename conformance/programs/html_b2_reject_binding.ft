@@ -1,0 +1,2 @@
+// reject: E-EMB-001
+func broken() { discard ```other <p>x</p>``` } // reject: E-EMB-001

@@ -1,0 +1,31 @@
+// reject: E-OBL-003 (at the marked lines)
+// covers: LANG-10-02
+// D-1660 (X-1181): every collection operation that may drop an element is refused at a linear type for that
+// element (LR 10.7): `set` replaces and drops, `remove` drops the stored key, `add` drops a member already present.
+func mapValue(xs: editable Map[Int, Outcome[Int]]) {
+  xs.set(1, Outcome.success(1))  // reject: E-OBL-003
+}
+
+func mapKey[K](xs: editable Map[K, Int], key: K) where K: linear, K implements Hashable {
+  discard xs.remove(key)  // reject: E-OBL-003
+}
+
+func orderedValue(xs: editable OrderedMap[Int, Outcome[Int]]) {
+  xs.set(1, Outcome.success(1))  // reject: E-OBL-003
+}
+
+func orderedKey[K](xs: editable OrderedMap[K, Int], key: owned K) where K: linear, K implements Comparable {
+  xs.set(move key, 1)  // reject: E-OBL-003
+}
+
+func setMember[T](xs: editable Set[T], item: owned T) where T: linear, T implements Hashable {
+  discard xs.add(move item)  // reject: E-OBL-003
+}
+
+try func listElement(xs: editable List[Outcome[Int]]) {
+  xs.set(0, Outcome.success(1)) or fail  // reject: E-OBL-003
+}
+
+func arrayElement(xs: editable Array[Outcome[Int], 2]) {
+  xs.set(0, Outcome.success(1))  // reject: E-OBL-003
+}

@@ -1,0 +1,1 @@
+{"verdict": "reject", "codes": ["E-NAM-004", "E-REF-001", "E-TYP-040"], "covers": ["LANG-04-09"], "at": ["bad.kc.const.private/src/main.ft:5", "bad.kc.const.private/src/main.ft:6", "bad.kc.const.private/src/main.ft:7", "bad.kc.const.private/src/main.ft:8"]}

@@ -1,0 +1,11 @@
+// X-1292: defaults and initialisers are part of a head, before.
+export func given(x: Int) Int => x
+
+export func dropped(x: Int = 1) Int => x
+
+export func moved(x: Int = 1) Int => x
+
+export class Box {
+  export size: Int = 3
+  export count: Int
+}

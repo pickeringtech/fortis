@@ -1,0 +1,36 @@
+// accept
+// execute: 0 true -1 -1|5 5 5|10|10|[10, 10]|true|21|11|true 11|true|true
+// requires: runtime
+// covers: LANG-06-07
+import fortis.host { Console }
+class Key derive Equatable, Codec { export n: Int }
+noalloc func snapshot(xs: FixedList[Int, 2]) FixedList[Int, 2] => copy xs
+func total(xs: ListView[Int]) Int => xs.fold(0, fn(a, b) => Int.wrappingAdd(a, b))
+try func main(console: Console) {
+  let mut xs: FixedList[Int, 2] = FixedList.default()
+  console.print("${xs.count()} ${xs.isEmpty()} ${xs.first() ?? -1} ${xs.pop() ?? -1}")
+  xs.push(5) or fail
+  xs.push(5) or fail
+  let last = xs.at(1) or fail
+  console.print("${xs.first() ?? -1} ${xs.get(1) ?? -1} ${last}")
+  let mut sum = 0
+  xs.each(fn mut[editable sum](x: Int) Void { sum = Int.wrappingAdd(sum, x) })
+  console.print("${sum}")
+  console.print("${total(xs.asView())}")
+  console.print("${xs.asView().map(fn(x: Int) Int => Int.wrappingMul(x, 2))}")
+  let copyOf = snapshot(xs)
+  console.print("${copyOf == xs}")
+  let mut m: FixedMap[Key, Int, 2] = FixedMap.default()
+  m.set(Key(n: 1), 10) or fail
+  m.set(Key(n: 2), 20) or fail
+  m.set(Key(n: 2), 21) or fail
+  console.print("${m.get(Key(n: 2)) ?? 0}")
+  let mut words: FixedMap[String, Int, 2] = FixedMap.default()
+  words.set("x", 11) or fail
+  words.each(fn(k: String, v: Int) Void { console.print("${v}") })
+  console.print("${words.containsKey("x")} ${words.remove("x") ?? 0}")
+  let roundtrip = FixedList[Int, 0x2].fromBytes(xs.toBytes()) or fail
+  console.print("${roundtrip.toText() == xs.toText()}")
+  let maps = FixedMap[Key, Int, 0b10].fromBytes(m.toBytes()) or fail
+  console.print("${maps.toText() == m.toText()}")
+}

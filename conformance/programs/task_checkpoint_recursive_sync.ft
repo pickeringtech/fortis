@@ -1,0 +1,13 @@
+// execute: 7
+// requires: runtime
+// covers: LANG-12-03, LANG-12-05, LANG-11-02
+// D-1531: preserve the synchronous, allocation-free convention for recursive cooperative helpers.
+import fortis.host { Console }
+noalloc func leaf() Int { checkpoint()
+  return 7 }
+noalloc func recursive(n: Int) Int {
+  checkpoint()
+  if n > 0 { return recursive(n - 1) }
+  return leaf()
+}
+func main(console: Console) { console.print("${recursive(3)}") }

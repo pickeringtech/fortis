@@ -1,0 +1,11 @@
+// accept
+// Lists, optional scalars and checked fragment values retain context escaping.
+import fortis.web.ssr { Html, Flow, Phrasing }
+pure func render() Html[Flow] {
+  let child: Html[Phrasing] = ```html <b>${"<&"}</b>```
+  let children: List[Html[Phrasing]] = List.of(copy child, copy child)
+  let absent: String? = null
+  let shown: String? = "<&"
+  let texts: List[String] = List.of("<a>", "&")
+  return ```html <div>${children}${absent}${shown}${texts}</div>```
+}

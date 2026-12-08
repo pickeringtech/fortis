@@ -31,3 +31,22 @@ What each one measures:
   (X-119).
 - **strings** measures the lowering and native interpolation. The Rust program writes digits directly into a sized
   string, as the runtime does, rather than using `format!`.
+
+## The v1.0 run
+
+`python3 -I benchmarks/v1_quiet.py [--smoke]` runs every performance criterion of the v1.0 release check in one
+pass on a quiet machine and records the conditions beside the figures: the benchmarks above, the formatter and
+checker benchmarks, the VM applications' start, and the CRUD comparisons in `crud/`. There one service is written
+five ways (Fortis on the VM and natively, plain PHP, plain Ruby on Puma, and Rust compiled as `fortisc build`
+compiles a program, against the native runtime's own builds of the libraries they share); `crud/crud_bench.py build`
+builds every binary first, under one declared environment, and `crud/crud_bench.py` checks that every service answers
+the same requests the same way, writes the same records and metrics and runs with the same settings before it
+measures any, checks every timed unit against the plan it replays itself, and attributes the work disk's traffic in
+each unit to its own processes (`/proc/PID/io`), refusing a unit whose disk carried anyone else's beyond the file
+system's writeback tolerance. Each figure is judged end to end. The
+floor, a responder that does no work (`crud/load`'s `crud-floor`), and PHP's shared registry's cost are measured and
+published beside it, and where taking them away would put a latency ratio on the other side of its budget, the
+verdict is inconclusive. `--calibrate` runs the CRUD calibrations the preregistration requires before it is final,
+and freezes the work disk's envelope every judged unit is held to, only when each calibration unit's traffic was
+attributed to the apparatus and lies within an operational allowance that no run sets and close to its siblings'. Every run is an attempt kept in a directory
+of its own, judged step by step as each ends. `--smoke` only proves that the apparatus works, and judges nothing.

@@ -1,0 +1,45 @@
+// execute: r -1
+// execute-trace: launch work#1 on blocking|launch work#2 on blocking|suspend main|start work#1|complete work#1|resume main|join work#1|loans-end|cancel work#2|suspend main|cancelled work#2|complete work#2|resume main|join work#2
+// requires: runtime
+// records: ordered
+// reports: log:message=a done|task-lifecycle:state=not_started
+// covers: LANG-10-06, LANG-12-03, LANG-12-05
+// D-2093 (10.8, 12.3; X-1321): `b`, which the logical schedule never starts, would end in a defect. On every backend
+// the run completes: natively a speculative start of `b` on the pool, while the scheduler waits for `a`, is dropped
+// with its log and its defect, and `b` records `not_started`.
+import fortis.host { Console, FileSystem, Path }
+
+try func slowFail(fs: FileSystem) Int {
+  let p = Path.parse("pool.txt") or fail
+  let mut i = 0
+  while i < 40 {
+    fs.writeAll(p, "step ${i}") or fail
+    discard fs.readText(p) or fail
+    i = i + 1
+  }
+  log.info("a done")
+  return "x" as Int or fail
+}
+
+func doomed() Int {
+  log.info("b ran")
+  injectDefect("contract_violation")
+  return 1
+}
+
+async try func run(fs: owned FileSystem) Int {
+  scope s {
+    let a = s.launchBlocking(fn once[move fs]() Outcome[Int] => slowFail(fs))
+    let b = s.launchBlocking(fn once() Int => doomed())
+    let x = await a or fail
+    let y = await b
+    return Int.saturatingAdd(x, y)
+  }
+}
+
+async recovers func main(fs: FileSystem, console: Console) {
+  let r = await run(move fs) catch e {
+    recover -1
+  }
+  console.print("r ${r}")
+}

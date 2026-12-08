@@ -1,0 +1,9 @@
+// accept
+// D-1355: an invalid target's private path and query stay out of both failure records.
+import fortis.host { Network }
+import fortis.http.client { Client }
+try func main(network: Network) {
+  let client = Client.create(network)
+  let response = client.get("http://127.0.0.1:28741/PRIVATE_PATH?secret=PRIVATE_QUERY bad") or fail
+  discard response
+}

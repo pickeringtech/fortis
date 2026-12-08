@@ -51,7 +51,30 @@ pub(crate) fn complete(written: &[&Token], anchor: &Token, want: &BTreeSet<Strin
 
 /// The facts to reprint, with the module's records; empty when the module has records.
 pub fn inferred(parsed: &Parsed, file: &str) -> (Vec<Record>, Vec<Insertion>) {
-    let (records, mut ins) = crate::check::check_parsed_with(parsed, file, |ty| {
+    let (records, mut ins) = crate::check::check_parsed_with(parsed, file, |ty| contract_facts(parsed, ty));
+    if !records.is_empty() {
+        ins.clear();
+    }
+    (records, ins)
+}
+
+/// `inferred` for the module whose text is `src`, checked as `unit` says (D-59.5, X-1218): a module of a package is
+/// checked in its package, so one whose imports resolve only there has its facts printed back too. The facts are
+/// printed only when the check gives no record, the package's other modules included.
+pub fn inferred_in(parsed: &Parsed, src: &str, unit: crate::check::Unit) -> (Vec<Record>, Vec<Insertion>) {
+    if let crate::check::Unit::Alone(file) = unit {
+        return inferred(parsed, file);
+    }
+    let (records, ins) = crate::check::check_unit_with(parsed, src, unit, |ty| contract_facts(parsed, ty));
+    match ins {
+        Some(ins) if records.is_empty() => (records, ins),
+        _ => (records, vec![]),
+    }
+}
+
+/// The single-word modifiers each named contract on a head expands to, where they are not written.
+fn contract_facts(parsed: &Parsed, ty: &crate::typer::Typer) -> Vec<Insertion> {
+    {
         let mut out = Vec::new();
         let root = N::new(&parsed.root, &parsed.toks);
         for n in root.walk() {
@@ -76,11 +99,7 @@ pub fn inferred(parsed: &Parsed, file: &str) -> (Vec<Record>, Vec<Insertion>) {
             }
         }
         out
-    });
-    if !records.is_empty() {
-        ins.clear();
     }
-    (records, ins)
 }
 
 /// The source with the insertions applied (columns count characters, as the lexer's do).

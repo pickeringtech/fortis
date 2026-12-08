@@ -20,7 +20,11 @@ run), `expected/` (the hand-verified output), `negatives/` (one module variant p
   6. applies each mutant (a control on the tests' power): the mutated package must check clean (a rejected
      mutant does not count) and the named test must fail, or the run's output must differ;
   7. writes `<app>/run-log.json`: evidence_integrity (sha256 of every input and output), execution_attestation
-     (each command, where and when it ran, its exit status) and semantic_correctness (each check's result)."""
+     (each command, where and when it ran, its exit status) and semantic_correctness (each check's result).
+
+The commands of independent pieces of work (the check, the run, each backend's runs, the tests, each negative, each
+mutant) run up to N at once (`--jobs N`, else the gate's FORTIS_JOBS, else every core), each in a copy or a fresh
+directory of its own; the log keeps their commands and checks in the order above."""
 from __future__ import annotations
 
 import datetime
@@ -34,8 +38,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "conformance", "tools"))
+import parallel  # noqa: E402
 # the corpus reads captured values, so it runs under the permit-all telemetry plan (Language Reference 15; D-25)
 os.environ.setdefault("FORTIS_TELEMETRY", "permit-all")
 FORTIS = os.path.join(ROOT, "bin", "fortis")
@@ -51,6 +58,7 @@ CLASSES = {"Type": "E-TYP", "Ownership": "E-OWN", "Obligation": "E-OBL", "Effect
 WITHOUT_PRODUCER = {"Resource limit": "E-LIM", "Internal defect": "E-INT"}
 MAX_CHANGE = 8
 NEAR = 6               # a record may point at the use, binding or next token rather than the edited line itself
+WAIT_SECONDS = 1200    # the longest a piece waits for the run or the build it needs (each command has its own 600 s deadline)
 
 
 def sha(path: str) -> str:
@@ -66,7 +74,16 @@ def files_under(rel: str):
         dirs[:] = sorted(d for d in dirs if d != "__pycache__")
         for f in sorted(files):
             if not f.endswith(".pyc"):
-                yield os.path.relpath(os.path.join(base, f), ROOT)
+                # a key of the committed run log's digests: `/` on every host (D-2200)
+                yield os.path.relpath(os.path.join(base, f), ROOT).replace(os.sep, "/")
+
+
+def shown_arg(a):
+    """A command's argument as the run log names it: a path in the checkout relative to it, and any absolute path
+    with `/` on every host (D-2200), which `relative` then writes `<tmp>/...` under the temporary directory."""
+    if not os.path.isabs(a):
+        return a
+    return os.path.relpath(a, ROOT).replace(os.sep, "/") if a.startswith(ROOT) else a.replace(os.sep, "/")
 
 
 def class_of(code: str) -> str:
@@ -83,14 +100,27 @@ def relative(value):
     directory written `<tmp>`, in every string: the log is committed, so it names no local directory (a temporary
     directory under build/ stays `build/tmp/...`)."""
     if isinstance(value, str):
-        value = value.replace(ROOT + os.sep, "").replace(ROOT, ".")
+        # either spelling of a directory: the host's, and the `/` one a record or a step's argument names (D-2200);
+        # on POSIX they are one
+        root = ROOT.replace(os.sep, "/")
+        value = value.replace(ROOT + os.sep, "").replace(root + "/", "").replace(ROOT, ".").replace(root, ".")
         tmp = tempfile.gettempdir()
-        return value.replace(tmp + os.sep, "<tmp>/") if tmp not in ("/", "") else value
+        if tmp in ("/", ""):
+            return value
+        return value.replace(tmp + os.sep, "<tmp>/").replace(tmp.replace(os.sep, "/") + "/", "<tmp>/")
     if isinstance(value, list):
         return [relative(v) for v in value]
     if isinstance(value, dict):
         return {k: relative(v) for k, v in value.items()}
     return value
+
+
+class Piece:
+    """What one piece of the harness's work recorded (its commands, outputs, checks, printed lines and the harness
+    attributes it set), kept apart so that pieces can run at once and be taken into the log in the harness's order."""
+
+    def __init__(self):
+        self.steps, self.outputs, self.checks, self.lines, self.attrs, self.result = [], {}, [], [], {}, None
 
 
 class Harness:
@@ -99,6 +129,46 @@ class Harness:
         self.dir = os.path.join(ROOT, "acceptance", app)
         self.spec = json.load(open(os.path.join(self.dir, "spec.json"), encoding="utf-8"))
         self.steps, self.outputs, self.checks = [], {}, []
+        self._local = threading.local()
+        # set when the application's run has given its output (a mutant's run is compared with it), and when the
+        # native build has ended (the native runs use its executable)
+        self.ran, self.built = threading.Event(), threading.Event()
+
+    # ---- where a piece of work records ------------------------------------------
+    def _piece(self):
+        return getattr(getattr(self, "_local", None), "piece", None)
+
+    def _steps(self):
+        piece = self._piece()
+        return self.steps if piece is None else piece.steps
+
+    def _set(self, name, value):
+        """Set a harness attribute that later checks read: at once, or, from a piece, when the piece is taken in."""
+        piece = self._piece()
+        if piece is None:
+            setattr(self, name, value)
+        else:
+            piece.attrs[name] = value
+
+    def in_piece(self, work):
+        """Run `work()` recording into a Piece of its own, and return the Piece, with what `work` returned."""
+        piece = Piece()
+        self._local.piece = piece
+        try:
+            piece.result = work()
+        finally:
+            self._local.piece = None
+        return piece
+
+    def take(self, piece):
+        """Take a piece's records into the harness, in its order, and print its lines."""
+        self.steps += piece.steps
+        self.outputs.update(piece.outputs)
+        self.checks += piece.checks
+        for name, value in piece.attrs.items():
+            setattr(self, name, value)
+        for line in piece.lines:
+            print(line)
 
     # ---- execution attestation ------------------------------------------------
     def run(self, label: str, argv, env_extra=None, cwd=ROOT, python=True):
@@ -106,24 +176,31 @@ class Harness:
         env.update(env_extra or {})
         start = datetime.datetime.now(datetime.timezone.utc)
         prefix = [sys.executable, "-I"] if python else []
-        p = subprocess.run(prefix + argv, capture_output=True, text=True, cwd=cwd, env=env, timeout=600)
+        p = subprocess.run(prefix + argv, capture_output=True, text=True, cwd=cwd, env=env, timeout=600, encoding="utf-8")
         end = datetime.datetime.now(datetime.timezone.utc)
-        self.steps.append({"step": label, "argv": (["python3", "-I"] if python else []) + [os.path.relpath(a, ROOT) if os.path.isabs(a) and a.startswith(ROOT) else a for a in argv],
-                           "cwd": os.path.relpath(cwd, ROOT) or ".", "env": {k: v for k, v in (env_extra or {}).items()},
+        # a path in the log is written with `/` on every host (D-2200)
+        self._steps().append({"step": label, "argv": (["python3", "-I"] if python else []) + [shown_arg(a) for a in argv],
+                           "cwd": os.path.relpath(cwd, ROOT).replace(os.sep, "/") or ".","env": {k: v for k, v in (env_extra or {}).items()},
                            "started": start.isoformat(timespec="milliseconds"), "duration_ms": int((end - start).total_seconds() * 1000), "exit": p.returncode})
         return p
 
     def output(self, label: str, text: str):
-        self.outputs[label] = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        piece = self._piece()
+        (self.outputs if piece is None else piece.outputs)[label] = hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     def check(self, name: str, ok: bool, detail):
-        self.checks.append({"check": name, "passed": bool(ok), "detail": detail})
-        print(f"{'PASS' if ok else 'FAIL'} {name}" + (f": {detail}" if not ok or isinstance(detail, str) else ""))
+        piece = self._piece()
+        (self.checks if piece is None else piece.checks).append({"check": name, "passed": bool(ok), "detail": detail})
+        line = f"{'PASS' if ok else 'FAIL'} {name}" + (f": {detail}" if not ok or isinstance(detail, str) else "")
+        if piece is None:
+            print(line)
+        else:
+            piece.lines.append(line)
         return ok
 
     # ---- the steps -------------------------------------------------------------
     def copy_package(self, into: str) -> str:
-        name = re.search(r"^name: (\S+)", open(os.path.join(self.dir, "project.yaml")).read(), re.M).group(1)
+        name = re.search(r"^name: (\S+)", open(os.path.join(self.dir, "project.yaml"), encoding="utf-8").read(), re.M).group(1)
         dst = os.path.join(into, name)
         shutil.copytree(self.dir, dst, ignore=shutil.ignore_patterns("negatives", "expected", "run-log.json", "spec.json"))
         return dst
@@ -148,13 +225,17 @@ class Harness:
                    {"errors": len(errors), "findings": len(findings), "codes": sorted({f["code"] for f in findings})})
 
     def run_app(self):
-        root = tempfile.mkdtemp(prefix=f"acceptance-{self.app}-")
-        shutil.copytree(os.path.join(self.dir, self.spec["data"]), root, dirs_exist_ok=True)
-        p = self.run("run", [FORTIS, "run", self.dir, "--inventory", "--format", "json"], {"FORTIS_DEV_ROOT": root, **self.spec.get("env", {})})
-        self.steps[-1]["env"] = {"FORTIS_DEV_ROOT": f"<fresh copy of acceptance/{self.app}/{self.spec['data']}>"}
-        self.output("run.stdout", p.stdout)
-        self.output("run.stderr", p.stderr)
-        self.stdout = p.stdout
+        try:
+            root = tempfile.mkdtemp(prefix=f"acceptance-{self.app}-")
+            shutil.copytree(os.path.join(self.dir, self.spec["data"]), root, dirs_exist_ok=True)
+            p = self.run("run", [FORTIS, "run", self.dir, "--inventory", "--format", "json"], {"FORTIS_DEV_ROOT": root, **self.spec.get("env", {})})
+            self._steps()[-1]["env"] = {"FORTIS_DEV_ROOT": f"<fresh copy of acceptance/{self.app}/{self.spec['data']}>"}
+            self.output("run.stdout", p.stdout)
+            self.output("run.stderr", p.stderr)
+            self.stdout = p.stdout
+        finally:
+            if hasattr(self, "ran"):
+                self.ran.set()
         expected = open(os.path.join(self.dir, self.spec["expected_stdout"]), encoding="utf-8").read()
         diff = list(difflib.unified_diff(expected.splitlines(), p.stdout.splitlines(), "expected", "observed", lineterm="", n=0))
         self.check("run exits 0", p.returncode == 0, {"exit": p.returncode})
@@ -204,7 +285,7 @@ class Harness:
             # are not pool threads)
             trace = next((l[len("trace: "):] for l in p.stdout.splitlines() if l.startswith("trace: ")), "")
             ev = trace.split("|") if trace else []
-            self.vm_pools = {"blocking": sum(1 for x in ev if x.endswith("on blocking")), "parallel": sum(1 for x in ev if x.endswith("on parallel"))}
+            self._set("vm_pools", {"blocking": sum(1 for x in ev if x.endswith("on blocking")), "parallel": sum(1 for x in ev if x.endswith("on parallel"))})
             p = subprocess.CompletedProcess(p.args, 1 if fail else 0, stdout, stderr)
         else:
             p = self.run(f"{label} natively", [self.native_exe], {**e, "FORTIS_TRACE": "1"}, python=False)
@@ -212,13 +293,13 @@ class Harness:
             for r in self.records(stderr):
                 if r.get("kind") == "executor-trace":
                     ev = r.get("events", [])
-                    self.native_pools = {"blocking": sum(1 for x in ev if x.endswith("on blocking")), "parallel": sum(1 for x in ev if x.endswith("on parallel"))}
+                    self._set("native_pools", {"blocking": sum(1 for x in ev if x.endswith("on blocking")), "parallel": sum(1 for x in ev if x.endswith("on parallel"))})
         expected = open(os.path.join(self.dir, expected_path), encoding="utf-8").read()
         failures = {}
         for r in self.records(stderr):
             if r.get("kind") == "runtime-failure":
                 failures[r["code"]] = failures.get(r["code"], 0) + 1
-        duration = self.steps[-1]["duration_ms"] / 1000
+        duration = self._steps()[-1]["duration_ms"] / 1000
         # The start-time budget is a performance check, judged only when FORTIS_ACCEPTANCE_TIMING=1 (the v1.0 release
         # check, on a quiet machine). Otherwise the duration is recorded but not judged.
         timed = os.environ.get("FORTIS_ACCEPTANCE_TIMING") == "1"
@@ -227,20 +308,40 @@ class Harness:
                    stdout == expected and p.returncode == want_exit and failures == want_failures and (not timed or duration <= self.spec.get("start_within_s", 2.0)),
                    {"exit": p.returncode, "failures": failures, "seconds": duration, "diff": list(difflib.unified_diff(expected.splitlines(), stdout.splitlines(), lineterm="", n=0))[:10]})
 
-    def run_backends(self):
-        backends = self.spec.get("backends", [])
-        if not backends:
-            return
-        if "native" in backends:
-            exe = os.path.join(tempfile.mkdtemp(prefix=f"acceptance-{self.app}-bin-"), self.app)
+    def native_build(self):
+        try:
+            exe = os.path.join(tempfile.mkdtemp(prefix=f"acceptance-{self.app}-bin-"), self.app + (".exe" if os.name == "nt" else ""))  # by the host's executable name: Windows runs no name without .exe (D-2218)
             b = self.run("native build", [FORTISC, "build", "--format", "json", "--out", exe, self.dir], python=False)
             self.check("the application builds natively", b.returncode == 0, {"exit": b.returncode, "tail": (b.stdout + b.stderr)[-300:]})
             self.native_exe = exe
+        finally:
+            if hasattr(self, "built"):
+                self.built.set()
+
+    def native_run(self, cfg):
+        """A run of the native build, once it has ended; none when it built nothing."""
+        if hasattr(self, "built"):
+            self.built.wait(WAIT_SECONDS)
+        if os.path.exists(getattr(self, "native_exe", "")):
+            self.run_backend("native", *cfg)
+
+    def backend_work(self):
+        """run_backends's commands as pieces of work, in its order: the native build, then every configuration on
+        every backend (a native run waits for the build). Each run has a fresh copy of its data."""
+        backends = self.spec.get("backends", [])
+        work = [self.native_build] if "native" in backends else []
         for backend in backends:
-            if backend == "native" and not os.path.exists(getattr(self, "native_exe", "")):
-                continue
             for cfg in self.configs():
-                self.run_backend(backend, *cfg)
+                work.append((lambda cfg=cfg: self.native_run(cfg)) if backend == "native" else (lambda backend=backend, cfg=cfg: self.run_backend(backend, *cfg)))
+        return work
+
+    def run_backends(self):
+        for work in self.backend_work():
+            work()
+        self.pool_checks()
+
+    def pool_checks(self):
+        backends = self.spec.get("backends", [])
         want = self.spec.get("pool_threads")
         if want and "vm" in backends:
             self.check("VM: pools as requested (executor trace)", getattr(self, "vm_pools", None) == want, {"observed": getattr(self, "vm_pools", None), "requested": want})
@@ -252,13 +353,14 @@ class Harness:
         self.output("test.stdout", p.stdout)
         self.output("test.stderr", p.stderr)
         summary = next((json.loads(l) for l in p.stdout.splitlines() if '"test-summary"' in l), {})
-        self.tests = {}
+        tests = {}
         for r in self.records(p.stderr):
             if r.get("kind") == "test-result":
-                self.tests.setdefault(r["test"], []).append(r["status"])
+                tests.setdefault(r["test"], []).append(r["status"])
+        self._set("tests", tests)
         exp = self.spec["expected_tests"]
         self.check("tests pass", summary.get("passed") == exp["passed"] and summary.get("failed") == exp["failed"] and p.returncode == 0,
-                   {"passed": summary.get("passed"), "failed": summary.get("failed"), "tests": len(self.tests)})
+                   {"passed": summary.get("passed"), "failed": summary.get("failed"), "tests": len(tests)})
         if "vm" in self.spec.get("backends", []):
             v = self.run("test on the VM", [FORTISC, "test", "--format", "json", self.dir], python=False)
             vs = next((json.loads(l) for l in v.stdout.splitlines() if '"test-summary"' in l), {})
@@ -294,88 +396,126 @@ class Harness:
     def substitute(self, rel: str, text: str):
         d = tempfile.mkdtemp(prefix=f"acceptance-{self.app}-variant-")
         pkg = self.copy_package(d)
-        open(os.path.join(pkg, rel), "w", encoding="utf-8").write(text)
+        open(os.path.join(pkg, rel), "w", encoding="utf-8", newline="").write(text)
         return pkg
 
-    def check_negatives(self):
+    def negative_files(self):
+        """The negatives to check, in order; None when the specification has none."""
         if self.spec.get("negatives") is False:
+            return None
+        return sorted(os.listdir(os.path.join(self.dir, "negatives")))
+
+    def check_negatives(self):
+        files = self.negative_files()
+        if files is None:
             return
         seen = {}
-        for f in sorted(os.listdir(os.path.join(self.dir, "negatives"))):
-            src = open(os.path.join(self.dir, "negatives", f), encoding="utf-8").read()
-            head, _, body = src.partition("\n// change:")
-            base = re.search(r"^// base: (\S+)", src, re.M).group(1)
-            cls_prefix = re.search(r"^// class: (\S+)", src, re.M).group(1)
-            change = body.split("\n", 1)[0].strip()
-            variant = body.split("\n", 1)[1]
-            original = open(os.path.join(self.dir, base), encoding="utf-8").read()
-            sm = difflib.SequenceMatcher(None, original.splitlines(), variant.splitlines())
-            touched, changed = set(), 0
-            for tag, i1, i2, j1, j2 in sm.get_opcodes():
-                if tag != "equal":
-                    changed += max(i2 - i1, j2 - j1)
-                    touched |= set(range(j1 + 1, max(j2, j1 + 1) + 1))      # 1-based lines of the variant, and the line after a deletion
-            pkg = self.substitute(base, variant)
-            p = self.run(f"negative {f}", [FORTIS, "check", pkg, "--format", "json"])
-            recs = [json.loads(l) for l in p.stdout.splitlines() if l.strip().startswith("{")]
-            codes = sorted({r["code"] for r in recs})
-            want_class = class_of(cls_prefix + ("-001" if not cls_prefix.endswith("090") else ""))
-            at_change = [r for r in recs if class_of(r["code"]) == want_class and isinstance(r.get("line"), int)
-                         and min(abs(r["line"] - t) for t in touched) <= NEAR]
-            only_class = all(class_of(r["code"]) == want_class for r in recs)
-            ok = bool(at_change) and only_class and changed <= MAX_CHANGE
-            seen.setdefault(want_class, []).append(f)
-            self.check(f"negative {f} ({want_class})", ok, {"change": change, "base": base, "changed_lines": changed,
-                                                           "changed_at": sorted(touched)[:MAX_CHANGE + 1],
-                                                           "codes": codes, "near_change": [f"{r['code']}@{r['line']}" for r in at_change]})
+        for f in files:
+            seen.setdefault(self.negative(f), []).append(f)
+        self.negative_classes(seen)
+
+    def negative_classes(self, seen):
         missing = [c for c in CLASSES if c not in seen]
         self.check("one negative per diagnostic class with a producer", not missing,
                    {"classes": {c: seen.get(c, []) for c in CLASSES}, "missing": missing, "without_producer": WITHOUT_PRODUCER})
 
+    def negative(self, f):
+        """Check one negative in a copy of the package; return its diagnostic class."""
+        src = open(os.path.join(self.dir, "negatives", f), encoding="utf-8").read()
+        head, _, body = src.partition("\n// change:")
+        base = re.search(r"^// base: (\S+)", src, re.M).group(1)
+        cls_prefix = re.search(r"^// class: (\S+)", src, re.M).group(1)
+        change = body.split("\n", 1)[0].strip()
+        variant = body.split("\n", 1)[1]
+        original = open(os.path.join(self.dir, base), encoding="utf-8").read()
+        sm = difflib.SequenceMatcher(None, original.splitlines(), variant.splitlines())
+        touched, changed = set(), 0
+        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+            if tag != "equal":
+                changed += max(i2 - i1, j2 - j1)
+                touched |= set(range(j1 + 1, max(j2, j1 + 1) + 1))      # 1-based lines of the variant, and the line after a deletion
+        pkg = self.substitute(base, variant)
+        p = self.run(f"negative {f}", [FORTIS, "check", pkg, "--format", "json"])
+        recs = [json.loads(l) for l in p.stdout.splitlines() if l.strip().startswith("{")]
+        codes = sorted({r["code"] for r in recs})
+        want_class = class_of(cls_prefix + ("-001" if not cls_prefix.endswith("090") else ""))
+        at_change = [r for r in recs if class_of(r["code"]) == want_class and isinstance(r.get("line"), int)
+                     and min(abs(r["line"] - t) for t in touched) <= NEAR]
+        only_class = all(class_of(r["code"]) == want_class for r in recs)
+        ok = bool(at_change) and only_class and changed <= MAX_CHANGE
+        self.check(f"negative {f} ({want_class})", ok, {"change": change, "base": base, "changed_lines": changed,
+                                                       "changed_at": sorted(touched)[:MAX_CHANGE + 1],
+                                                       "codes": codes, "near_change": [f"{r['code']}@{r['line']}" for r in at_change]})
+        return want_class
+
     def check_mutants(self):
         for i, m in enumerate(self.spec["mutants"], 1):
-            original = open(os.path.join(self.dir, m["file"]), encoding="utf-8").read()
-            if original.count(m["old"]) != 1:
-                self.check(f"mutant {i} ({m['file']})", False, "its target text no longer occurs exactly once")
+            self.mutant(i, m)
+
+    def mutant(self, i, m):
+        """Apply mutant i in a copy of the package and check that it is killed (a run's output is compared with the
+        application's run, once that has given it)."""
+        original = open(os.path.join(self.dir, m["file"]), encoding="utf-8").read()
+        if original.count(m["old"]) != 1:
+            self.check(f"mutant {i} ({m['file']})", False, "its target text no longer occurs exactly once")
+            return
+        pkg = self.substitute(m["file"], original.replace(m["old"], m["new"]))
+        c = self.run(f"mutant {i} check", [FORTIS, "check", pkg, "--format", "json"])
+        if c.returncode != 0:
+            self.check(f"mutant {i} ({m['file']})", False, "the mutant is rejected by the checker, so it cannot count as killed")
+            return
+        if m["killed_by"] == "test":
+            p = self.run(f"mutant {i} test", [FORTIS, "test", pkg, "--format", "json"])
+            statuses = [r["status"] for r in self.records(p.stderr) if r.get("kind") == "test-result" and r.get("test") == m["test"]]
+            killed = p.returncode != 0 and any(s != "pass" for s in statuses)
+            detail = {"mutation": f"{m['old'].strip()}  ->  {m['new'].strip()}", "killed_by": f"test `{m['test']}`", "statuses": statuses}
+        else:
+            root = tempfile.mkdtemp(prefix=f"acceptance-{self.app}-mutant-")
+            shutil.copytree(os.path.join(self.dir, self.spec["data"]), root, dirs_exist_ok=True)
+            p = self.run(f"mutant {i} run", [FORTIS, "run", pkg, "--format", "json"], {"FORTIS_DEV_ROOT": root})
+            self._steps()[-1]["env"] = {"FORTIS_DEV_ROOT": f"<fresh copy of acceptance/{self.app}/{self.spec['data']}>"}
+            if hasattr(self, "ran"):
+                self.ran.wait(WAIT_SECONDS)
+            killed = p.stdout != self.stdout
+            detail = {"mutation": f"{m['old'].strip()}  ->  {m['new'].strip()}", "killed_by": "run output differs"}
+        self.check(f"mutant {i} killed ({m['file']})", killed, detail)
+
+    def checked(self, jobs):
+        """Every check, in the order the log keeps: the commands of each piece of work run up to `jobs` at once, each
+        in a copy or fresh directory of its own, and their records are taken in that order; the checks that only read
+        what earlier pieces found (the features, the imports, the pools, the classes of the negatives) are made
+        here, in their places."""
+        seen = {}           # diagnostic class -> its negatives, in order
+        work = [("piece", self.check_package, None), ("piece", self.run_app, None)] + [("piece", w, None) for w in self.backend_work()]
+        work += [("here", self.pool_checks, None), ("piece", self.run_tests, None), ("here", self.check_features, None),
+                 ("here", self.check_imports, None)]
+        negatives = self.negative_files()
+        if negatives is not None:
+            work += [("piece", lambda f=f: self.negative(f), f) for f in negatives]
+            work += [("here", lambda: self.negative_classes(seen), None)]
+        work += [("piece", lambda i=i, m=m: self.mutant(i, m), None) for i, m in enumerate(self.spec["mutants"], 1)]
+        pieces = parallel.ordered(self.in_piece, [w for kind, w, _ in work if kind == "piece"], jobs)
+        for kind, w, negative in work:
+            if kind == "here":
+                w()
                 continue
-            pkg = self.substitute(m["file"], original.replace(m["old"], m["new"]))
-            c = self.run(f"mutant {i} check", [FORTIS, "check", pkg, "--format", "json"])
-            if c.returncode != 0:
-                self.check(f"mutant {i} ({m['file']})", False, "the mutant is rejected by the checker, so it cannot count as killed")
-                continue
-            if m["killed_by"] == "test":
-                p = self.run(f"mutant {i} test", [FORTIS, "test", pkg, "--format", "json"])
-                statuses = [r["status"] for r in self.records(p.stderr) if r.get("kind") == "test-result" and r.get("test") == m["test"]]
-                killed = p.returncode != 0 and any(s != "pass" for s in statuses)
-                detail = {"mutation": f"{m['old'].strip()}  ->  {m['new'].strip()}", "killed_by": f"test `{m['test']}`", "statuses": statuses}
-            else:
-                root = tempfile.mkdtemp(prefix=f"acceptance-{self.app}-mutant-")
-                shutil.copytree(os.path.join(self.dir, self.spec["data"]), root, dirs_exist_ok=True)
-                p = self.run(f"mutant {i} run", [FORTIS, "run", pkg, "--format", "json"], {"FORTIS_DEV_ROOT": root})
-                self.steps[-1]["env"] = {"FORTIS_DEV_ROOT": f"<fresh copy of acceptance/{self.app}/{self.spec['data']}>"}
-                killed = p.stdout != self.stdout
-                detail = {"mutation": f"{m['old'].strip()}  ->  {m['new'].strip()}", "killed_by": "run output differs"}
-            self.check(f"mutant {i} killed ({m['file']})", killed, detail)
+            piece = next(pieces)
+            self.take(piece)
+            if negative is not None:
+                seen.setdefault(piece.result, []).append(negative)
 
     # ---- the log -----------------------------------------------------------------
-    def main(self) -> int:
+    def main(self, jobs=1) -> int:
         inputs = {}
-        for rel in [os.path.relpath(os.path.join(self.dir, x), ROOT) for x in ("project.yaml", "spec.json")] + \
+        for rel in [os.path.relpath(os.path.join(self.dir, x), ROOT).replace(os.sep, "/") for x in ("project.yaml", "spec.json")] + \
                    list(files_under(f"acceptance/{self.app}/src")) + list(files_under(f"acceptance/{self.app}/data")) + \
                    list(files_under(f"acceptance/{self.app}/expected")) + list(files_under(f"acceptance/{self.app}/negatives")):
             inputs[rel] = sha(os.path.join(ROOT, rel))
         toolchain = {rel: sha(os.path.join(ROOT, rel)) for t in TOOLCHAIN for rel in files_under(t)}
-        self.check_package()
-        self.run_app()
-        self.run_backends()
-        self.run_tests()
-        self.check_features()
-        self.check_imports()
-        self.check_negatives()
-        self.check_mutants()
-        commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+        self.checked(jobs)
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout.strip()
         dirty = subprocess.run(["git", "status", "--porcelain", "--", "acceptance", "checker", "interpreter", "library", "reference", "bin", "conformance/tools"],
-                               capture_output=True, text=True, cwd=ROOT).stdout.strip()
+                               capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout.strip()
         dirty = "\n".join(l for l in dirty.splitlines() if not l.endswith("/run-log.json"))      # the log is this run's output
         digest = hashlib.sha256(json.dumps({"inputs": inputs, "toolchain": toolchain, "outputs": self.outputs}, sort_keys=True).encode()).hexdigest()
         failed = [c["check"] for c in self.checks if not c["passed"]]
@@ -389,10 +529,13 @@ class Harness:
             "semantic_correctness": {"passed": not failed, "checks": self.checks, "failed": failed},
         }
         out = os.path.join(self.dir, "run-log.json")
-        json.dump(relative(log), open(out, "w", encoding="utf-8"), indent=1)
-        print(f"\n{len(self.checks)} checks, {len(failed)} failed; {len(self.steps)} commands; run log {os.path.relpath(out, ROOT)} (digest {digest[:16]})")
+        json.dump(relative(log), open(out, "w", encoding="utf-8", newline=""), indent=1)
+        print(f"\n{len(self.checks)} checks, {len(failed)} failed; {len(self.steps)} commands; run log {os.path.relpath(out, ROOT).replace(os.sep, '/')} (digest {digest[:16]})")
         return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    sys.exit(Harness(sys.argv[1] if len(sys.argv) > 1 else "a").main())
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "conformance", "tools"))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
+    sys.exit(Harness(sys.argv[1] if len(sys.argv) > 1 else "a").main(parallel.jobs(sys.argv[2:])))

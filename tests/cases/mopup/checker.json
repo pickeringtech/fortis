@@ -479,8 +479,8 @@
       ],
       "message": "Sample.read does not satisfy Reader.read: return main.Bool widens prelude.Bool",
       "fields": {
-        "expected_type": "func read(self, ) prelude.Bool",
-        "actual_type": "func read(self, ) main.Bool",
+        "expected_type": "func read(self) prelude.Bool",
+        "actual_type": "func read(self) main.Bool",
         "primary_span": "read"
       }
     }

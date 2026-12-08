@@ -1,0 +1,8 @@
+// accept
+// the annotation gives `item` the authority type T, which then reaches the domain (expect.json: E-ARC-003)
+import shop.domain { receive }
+
+export func forward[T](value: T) where T implements Authority {
+  let send: fn(T) Void = fn(item) { receive(item) }
+  send(value)
+}

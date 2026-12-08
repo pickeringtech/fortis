@@ -1,0 +1,108 @@
+// execute: 6 0|AB ab|7|-1|13|9|45|14|2 104|10|5|9
+// requires: runtime
+// covers: LANG-08-04, LANG-06-11
+// X-1323, D-2099: a function type nested in another type at a generic function's boundary (a `VariantMap` and an
+// optional one, a list lent, moved, edited and returned, a tuple) is not adapted: the generic function is instantiated
+// at the call's types, so each container passes as it is, on every backend. An instantiation reaches the generic
+// functions it calls (`outer` calls `apply`, which calls itself) and the lambdas it makes (`makeAll`, `addOne`).
+import fortis.host { Console }
+
+enum Op {
+  Up
+  Down
+}
+
+func run[T](m: VariantMap[Op, fn(T) T], op: Op, x: T) T {
+  let h = m.get(op)
+  return h(x)
+}
+
+func size[T](m: VariantMap[Op, fn(T) Int]?, op: Op, x: T) Int {
+  let h = m?.get(op)
+  if h == null {
+    return -1
+  }
+  return 7
+}
+
+func total[T](fs: List[dynamic fn(T) Int], x: T) Int {
+  let mut sum = 0
+  for f in fs {
+    sum = Int.wrappingAdd(sum, f(x))
+  }
+  return sum
+}
+
+func runAll[T](fs: owned List[dynamic fn(T) Int], x: T) Int {
+  let mut sum = 0
+  for f in fs {
+    sum = Int.wrappingAdd(sum, f(x))
+  }
+  return sum
+}
+
+func makeAll[T](k: Int) List[dynamic fn(T) Int] {
+  return List.of(fn[copy k](item: T) Int => k, fn(item: T) Int => 2)
+}
+
+func addOne[T](fs: editable List[dynamic fn(T) Int]) {
+  fs.push(fn(x: T) Int => 100)
+}
+
+func apply[T](fs: List[dynamic fn(T) Int], i: Int, x: T, acc: Int) Int {
+  if i < 0 {
+    return acc
+  }
+  if i >= fs.count() {
+    return acc
+  }
+  return apply(fs, Int.wrappingAdd(i, 1), x, Int.wrappingAdd(acc, fs[i](x)))
+}
+
+func outer[T](fs: List[dynamic fn(T) Int], x: T) Int => apply(fs, 0, x, 0)
+
+func both[T](pair: owned (fn(T) T, fn(T) T), x: T) T {
+  let (f, g) = move pair
+  return g(f(x))
+}
+
+func main(console: Console) {
+  let k = 5
+  let ints: VariantMap[Op, fn(Int) Int] = { Up: fn[copy k](x: Int) Int => Int.wrappingAdd(x, k), Down: fn(x: Int) Int => Int.wrappingSub(x, 1) }
+  console.print("${run(ints, Up, 1)} ${run(ints, Down, 1)}")
+  let texts: VariantMap[Op, fn(String) String] = { Up: fn(s: String) String => s.asciiUpper(), Down: fn(s: String) String => s.asciiLower() }
+  console.print("${run(texts, Up, String.from("aB"))} ${run(texts, Down, String.from("aB"))}")
+  let counts: VariantMap[Op, fn(String) Int]? = { Up: fn(s: String) Int => s.byteCount(), Down: fn(s: String) Int => 0 }
+  console.print("${size(counts, Up, String.from("abc"))}")
+  let none: VariantMap[Op, fn(String) Int]? = null
+  console.print("${size(none, Up, String.from("abc"))}")
+  let lengths: List[dynamic fn(String) Int] = List.of(fn(s: String) Int => s.byteCount(), fn(s: String) Int => 10)
+  console.print("${total(lengths, String.from("abc"))}")
+  let doubled: List[dynamic fn(Int) Int] = List.of(fn(n: Int) Int => Int.wrappingMul(n, 2), fn(n: Int) Int => 1)
+  console.print("${total(doubled, 4)}")
+  let given: List[dynamic fn(Int) Int] = List.of(fn(n: Int) Int => Int.wrappingAdd(n, 1), fn(n: Int) Int => Int.wrappingMul(n, 10))
+  console.print("${runAll(move given, 4)}")
+  let made: List[dynamic fn(Int) Int] = makeAll(7)
+  let mut sum = 0
+  for f in made {
+    sum = Int.wrappingAdd(sum, f(1))
+  }
+  let madeText: List[dynamic fn(String) Int] = makeAll(3)
+  for t in madeText {
+    sum = Int.wrappingAdd(sum, t("x"))
+  }
+  console.print("${sum}")
+  let mut edited: List[dynamic fn(String) Int] = List.of(fn(s: String) Int => s.byteCount())
+  addOne(editable edited)
+  let mut edits = 0
+  for f in edited {
+    edits = Int.wrappingAdd(edits, f("abcd"))
+  }
+  console.print("${edited.count()} ${edits}")
+  let steps: List[dynamic fn(Int) Int] = List.of(fn(n: Int) Int => Int.wrappingAdd(n, 1), fn(n: Int) Int => Int.wrappingMul(n, 2))
+  console.print("${outer(steps, 3)}")
+  let words: List[dynamic fn(String) Int] = List.of(fn(s: String) Int => s.byteCount())
+  console.print("${outer(words, String.from("hello"))}")
+  let pair: (fn(Int) Int, fn(Int) Int) = (fn(n: Int) Int => Int.wrappingAdd(n, 1), fn(n: Int) Int => Int.wrappingMul(n, 3))
+  console.print("${both(move pair, 2)}")
+}

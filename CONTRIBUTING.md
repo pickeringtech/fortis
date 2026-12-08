@@ -7,7 +7,8 @@ check your change, and what a change needs before it can merge.
 ## What you need
 
 - Rust, stable, with Cargo (`rustup` is the easy way to get it).
-- Python 3.12 or later. The reference tools use only the standard library.
+- Python 3.12 or later. The reference tools use only the standard library. The interpreter's SQLite kit also
+  needs SQLite 3.37 or later through Python's standard sqlite3 module.
 - Pillow (`python3 -m pip install Pillow`), only if you build the website.
 - Linux, to run the whole gate: some of its checks sandbox the tools with Linux namespaces and seccomp, so they need
   unprivileged user namespaces to be allowed.
@@ -20,6 +21,32 @@ cd compiler && cargo build --release
 
 That builds `fortisc`, the production toolchain, into `compiler/target/release/`. The reference toolchain needs no
 build: `bin/fortis` runs the reference checker and the definitional interpreter.
+
+Every build is offline. The toolchain vendors the HTTP stack (Tokio, hyper and rustls on ring) under
+`fortis-runtime`'s `http` feature and bundled SQLite 3.54.1 (rusqlite 0.41.1 over libsqlite3-sys 0.39.1) under its
+`data` feature. `fortisc` turns both features on by default; its VM serves an `application` (X-931); `cargo build --release --no-default-features` builds a toolchain without the stack, whose VM
+refuses an HTTP program. A native build turns the feature on only for a program that imports `fortis.http`. The
+crates are vendored in `compiler/vendor`, with the two reviewed manifest/build-script patches in
+`conformance/tools/vendor_patches.py`, and `.cargo/config.toml`
+points Cargo there. The active Windows graph keeps `windows-link` and `windows-sys` whole too; unused target crates remain stubs.
+`python3 -I conformance/tools/vendor_tree.py` checks the tree against the published checksums, and its docstring
+says how to update it. A new or changed crate needs a licence and advisory review.
+
+The tier-1 hosts are Linux x86-64, Linux ARM64 and macOS ARM64; Windows is not one, though the toolchain is kept
+building for it. Preparation runs without downloads: `python3 -I conformance/tools/tier1.py --mode probe` checks macOS
+ARM64, Linux ARM64 and Windows x86-64 (MSVC) with the locally installed Rust standard libraries, C compilers and
+SDKs. It writes logs and a report under `build/tier1/`; exit 2 means evidence is unavailable, not that a build
+passed. If qemu-aarch64 and an ARM64 fortisc are present it also runs a checker/VM smoke test. The host runs are
+`--mode build` (Cargo build and tests) and `--mode quick` (the quick gate, including Cargo tests). Windows needs
+the Visual Studio developer environment for `link.exe`; `FORTIS_LINKER` can name an explicit linker executable,
+and should name MSVC's under Git Bash, whose own `link.exe` comes first on its PATH. On Windows the gate runs each
+step in Git for Windows' bash (`FORTIS_BASH` names another) and runs its own interpreter for `python3`.
+Cargo's tests start Python as `PYTHON` names it, else the first `python3` or `python` on `PATH`; on Windows the gate
+and `tier1.py` set `PYTHON` to their own interpreter.
+`.github/workflows/tier1.yml` runs the two hosts beside Linux x86-64, only by hand or at a `v1.*` tag: Linux ARM64 in
+the quick mode, macOS ARM64 in the build mode. The release workflow requires both passing reports at the same commit.
+Cross-checks do not replace them.
+At a release's tag whose candidate sits on the same commit, tier1.yml runs no host: the candidate's reports stand.
 
 ```bash
 bin/fortis check examples/01_hello.ft
@@ -55,17 +82,19 @@ everything else to fix.
 2. Run `python3 -I conformance/tools/gate.py --tier quick --changed origin/master` locally, and fix what it finds.
    It prints the classes, steps and reasons for the changes since the merge base, including staged and unstaged
    edits and new files. Add new files to git before the final run, because some checks read tracked files only.
-3. When it passes, mark the pull request ready (`gh pr ready`). CI uses the same plan against the pull request's
-   base. It runs what the change can affect, split across machines.
-4. When CI and the review agree, the maintainers take it in.
+3. When it passes, put the gate's summary line in the pull request's description and leave it a draft. The
+   maintainers take ready changes into an integration pull request (a branch `integrate/*`), and CI runs there, once
+   for the batch: it uses the same plan against the batch's base and runs what the changes can affect, split across
+   machines. CI does not run on any other pull request, because Actions minutes are budgeted (10,000 a month).
+4. When CI and the review agree, the maintainers merge the batch, and its pull requests show as merged.
 
 The shared path table is `PATH_RULES` in `conformance/tools/ci_plan.py`. Named process Markdown runs the docs
 checks (`plan`, `cite`, `terms`, `hygiene`, with `syntax` first), without building the compiler. Documentation
 whose examples or rendered pages are checked also builds the toolchain and runs `docs`, `docset`, `website`,
-`site`, `libref` and `limitations`, plus the showcase and ownership-shape checks (with their checker prerequisite).
-Test files run Python units and the Rust tests, adding the docs checks when
-Markdown cites them. A change spanning classes runs their union. Every unrecognised path runs the whole quick
-tier, including new areas and tools kept under documentation directories. Both names of a renamed file count,
+`site`, `libref`, `limitations` and `stability` (the diagnostic codes are in the stability baseline), plus the
+showcase and ownership-shape checks (with their checker prerequisite). Test files run Python units and the Rust
+tests, adding the docs checks when Markdown cites them. A change spanning classes runs their union. Every
+unrecognised path runs the whole quick tier, including new areas and tools kept under documentation directories. Both names of a renamed file count,
 as do deleted files. An empty diff or a manual CI run uses the whole quick tier.
 
 Rendered pages take precedence over process prose: this includes the Delivery Programme in the offline site
@@ -76,7 +105,8 @@ and shards start, when the plan selects it. The shards repeat only prerequisites
 as syntax; the combined verdict requires the separate passing
 unit report from the same commit and tier. Release CI uses the same rule. The unit step runs its modules
 across worker processes under a five-minute deadline (X-827, amending X-808 and X-778). The separate line coverage job keeps its instrumented workload. Without
-`--changed`, the local gate runs as before. The release mop-up and every tag run everything.
+`--changed`, the local gate runs as before. The release mop-up and every release candidate's tag run everything;
+a release is tagged on the commit of a candidate that passed, and is then published without running it all again.
 
 The public repository, [pickeringtech/fortis](https://github.com/pickeringtech/fortis), receives one commit per
 release: the release's whole tree, tagged with its version. The maintainers develop Fortis in a working repository

@@ -1,0 +1,44 @@
+// execute: true false true
+// requires: runtime
+// covers: LANG-09-06, LANG-09-07
+// D-960: a mixin's bodies resolve names in the mixin's declaring module (9.6), so the applying class's type
+// parameters are not in scope there. With the applier `Box[Blue]`, the mixin's bare `Blue` is still the variant its
+// expected type gives, on both checkers and every backend, and `fortis fmt` writes the same bare form whichever
+// classes apply the mixin.
+import fortis.host { Console }
+
+enum Colour derive Equatable {
+  Red
+  Blue
+}
+
+mixin Check {
+  requires func colour(self) Colour
+
+  export func isBlue(self) Bool => self.colour() == Blue
+
+  export func wantsBlue(self) Bool {
+    let wanted: Colour = Blue
+    return self.colour() == wanted
+  }
+}
+
+class Box[Blue] with Check {
+  c: Colour
+  item: Blue
+
+  export func colour(self) Colour => self.c
+}
+
+class Crate[T] with Check {
+  c: Colour
+  item: T
+
+  export func colour(self) Colour => self.c
+}
+
+func main(console: Console) {
+  let b = Box(c: Blue, item: 3)
+  let r = Crate(c: Red, item: 2.5)
+  console.print("${b.isBlue()} ${r.isBlue()} ${b.wantsBlue()}")
+}

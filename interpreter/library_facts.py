@@ -28,8 +28,10 @@ def fingerprint():
         'conformance/generated/fortis_parser.py',
         'reference/grammar/fortis.ebnf'))
     digest = hashlib.sha256()
-    for path in sorted(paths):
-        digest.update(str(path.relative_to(ROOT)).encode() + b'\0')
+    # each file by its names below the root, compared name by name as a POSIX path sorts, and hashed with `/`: the
+    # committed fingerprint is the same on every host (a Windows path sorts case-blind, with `\`; D-2200)
+    for path in sorted(paths, key=lambda p: p.relative_to(ROOT).parts):
+        digest.update(path.relative_to(ROOT).as_posix().encode() + b'\0')
         digest.update(path.read_bytes())
     return digest.hexdigest()
 
@@ -67,7 +69,7 @@ def main(argv):
         return 2
     data = generate()
     if argv == ['--write']:
-        CACHE.write_text(json.dumps(data, indent=1) + '\n', encoding='utf-8')
+        CACHE.write_text(json.dumps(data, indent=1) + '\n', encoding='utf-8', newline='')
         print(f'wrote {CACHE.relative_to(ROOT)}')
         return 0
     actual = json.loads(CACHE.read_text(encoding='utf-8')) if CACHE.exists() else None
@@ -79,4 +81,8 @@ def main(argv):
 
 
 if __name__ == '__main__':
+    import os
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'conformance', 'tools'))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

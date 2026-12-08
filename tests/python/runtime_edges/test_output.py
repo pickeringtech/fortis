@@ -51,13 +51,14 @@ class OutputTests(unittest.TestCase):
         seen = []
         scheduler = Scheduler.__new__(Scheduler)
         scheduler.it = SimpleNamespace(
-            not_started=lambda _: seen.append(('not_started', getattr(output._local, 'depth', 0))),
+            not_started=lambda _, where: seen.append(('not_started', getattr(output._local, 'depth', 0))),
             task_completion=lambda _: seen.append(('completion', getattr(output._local, 'depth', 0))))
         scheduler.trace = lambda _: None
+        scheduler.progress = 0
         scheduler._pick_next = lambda _: None
         wake = threading.Event()
         wake.set()
-        task = SimpleNamespace(wake=wake, cancelled=True, future=object(), name='cancelled', detached=True)
+        task = SimpleNamespace(wake=wake, cancelled=True, future=object(), name='cancelled', detached=True, trace_context=None, deadline=None)
         scheduler._body(task)
         self.assertEqual([name for name, _ in seen], ['not_started', 'completion'])
         self.assertTrue(all(depth > 0 for _, depth in seen), seen)

@@ -18,10 +18,13 @@ import names  # noqa: E402
 import resolve  # noqa: E402
 import tree  # noqa: E402
 
-from checker.decls import DeclChecker, Session  # noqa: E402
+from checker import heads  # noqa: E402
+from checker.decls import DeclChecker, Session, root_relative  # noqa: E402
 from checker.typer import Typer  # noqa: E402
 
 CODES = {
+    "E-ARC-001", "E-ARC-002", "E-ARC-003", "E-ARC-004",
+    "E-EMB-001", "E-EMB-002", "E-EMB-003", "E-EMB-004",
     "E-NAM-008", "E-NAM-011",  # test-only package paths and ignored-source warning (R24)
     "E-NAM-007",  # baseline/strict unused-import lint, collected separately (X-809)
     "E-NAM-001", "E-NAM-003", "E-NAM-004", "E-NAM-010",                       # names and visibility (DEL-06, DEL-07)
@@ -51,8 +54,12 @@ CODES = {
     "E-ASY-003",                                                              # DEL-24: pool launches
     "E-OWN-090",                                                              # DEL-25: unsupported ownership shapes (C.2)
     "E-NAM-034",                                                              # a head whose kit is not installed (LR 16; D-90, X-231)
+    "E-FORM-001",
+    "E-HTTP-001", "E-HTTP-002", "E-HTTP-003", "E-HTTP-004", "E-HTTP-005",                   # the HTTP kit's validator (Platform 4.1, 4.5; v0.3 X-900)
     "E-MAT-004",                                                              # a `let` pattern that can fail to match (LR 5.1; D-243)
     "E-MAT-005",                                                              # a range pattern that is not well formed (LR 9.8; X-517)
+    "E-DATA-001", "E-DATA-002", "E-DATA-003", "E-DATA-004", "E-DATA-005", "E-DATA-006", "E-DATA-007", # model validation (Platform 5.1)
+    "E-APP-001", "E-APP-002", "E-APP-003", "E-APP-004",                       # the `application` head (Platform 2.3; v0.3 R2, X-895, X-930)
 }
 # Codes the checker judges only for the forms a layer has reached: a fixture expecting one is PASS when
 # the checker produces it at the marked lines, INFO ("not judged at this layer") when it produces
@@ -64,6 +71,7 @@ INFERRED_HEADS = {}
 LAMBDA_MODES = {}
 LAMBDA_MODIFIERS = {}
 FUNCTION_MODIFIERS = {}
+ASPECT_BINDINGS = {}
 
 
 def elaborate_captures(mtree, file: str):
@@ -88,8 +96,108 @@ def elaborate_captures(mtree, file: str):
     return mtree
 
 
-def check_tree(lib: names.Library, mtree, file: str, module: str = "main", package: str = "", session: Optional[Session] = None, entry: Optional[str] = "main") -> List[dict]:
+# ---- the last check, for the one consumer that would check the same module again (D-2238) ---------------------------
+# A check's effects are the tree's annotations (the typer's inferred lambda heads), the module-level facts above keyed
+# by its file, and LAST_TYPER/LAST_DC. A process that checks a program and then starts the interpreter on the same text
+# (execute_check's static check, `fortis run|test`'s records) checked it twice: the interpreter now takes the checked
+# tree of the last check when that check was of an equal module with equal settings, nothing has been checked since,
+# and the tree has not changed since (take_checked_tree). Its own check would have written the same facts again.
+_LAST_CHECK: Dict[str, object] = {}
+REUSE_VERIFY_ENV = "FORTIS_CHECK_REUSE_VERIFY"
+
+
+def tree_print(node) -> str:
+    """A hash of a tree's whole content: every node's name and shape, every token's every attribute, and the nodes
+    the checker adds (an inferred lambda head, an inferred parameter mode). Equal for two parses of one text."""
+    import hashlib
+    from lexer import Token
+    digest = hashlib.blake2b(digest_size=20)
+    parts = []
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, tuple):
+            payload = n[1] if len(n) > 1 else None
+            if isinstance(payload, list):
+                parts.append(f"({n[0]!r} {len(payload)}")
+                stack.extend(reversed(payload))
+            elif isinstance(payload, tuple):
+                parts.append(f"({n[0]!r} node")
+                stack.append(payload)
+            else:
+                parts.append(f"({n[0]!r} {payload!r}")
+        elif isinstance(n, Token):
+            parts.append(repr(sorted(vars(n).items(), key=lambda kv: kv[0])))
+        else:
+            parts.append(repr(n))
+        if len(parts) > 4096:
+            digest.update("\n".join(parts).encode("utf-8", "surrogatepass"))
+            parts = []
+    digest.update("\n".join(parts).encode("utf-8", "surrogatepass"))
+    return digest.hexdigest()
+
+
+def _check_key(lib, mtree, file, module, package, session, entry, architecture_enabled):
+    """What a check of `mtree` depends on beyond the process's code; None when it is not known (a package check's
+    session, a library of modules that are not the shared signature modules)."""
+    fingerprint = getattr(lib, "fingerprint", None)
+    lib_print = fingerprint() if fingerprint is not None else None
+    if session is not None or lib_print is None:
+        return None
+    import project
+    return (lib_print, tree_print(mtree), file, module, package, entry, architecture_enabled, RECORD_TYPES,
+            project.test_modules_enabled(), tuple(id(p) for p in project.model_packages()))
+
+
+def take_checked_tree(lib, mtree, file: str, module: str = "main", package: str = "", entry: Optional[str] = "main"):
+    """The checked tree of the last check, for a consumer about to check `mtree` (a fresh parse) only for the check's
+    effects and its annotated tree, ignoring its records: that tree, when the last check was of a module equal to
+    `mtree` with equal settings, nothing has been checked since, its tree has not changed since and nobody has taken
+    it; None otherwise, and the consumer checks `mtree` itself. FORTIS_CHECK_REUSE_VERIFY=1 never takes it."""
+    last = _LAST_CHECK.get("entry")
+    if last is None or last["taken"] or os.environ.get(REUSE_VERIFY_ENV) == "1" or LAST_TYPER is not last["typer"]:
+        return None
+    if last["key"] != _check_key(lib, mtree, file, module, package, None, entry, False):
+        return None
+    if tree_print(last["tree"]) != last["after"]:
+        return None
+    last["taken"] = True
+    return last["tree"]
+
+
+def last_typer_of(lib, src: str, file: str, module: str = "main", package: str = "", entry: Optional[str] = "main"):
+    """The typer of the last check when `check_source(lib, src, file, ...)` would check an equal module with equal
+    settings and nothing has been checked since, for a consumer that reads only the typer's facts (the interpreter's
+    implied `or fail` positions); None otherwise, and the consumer checks. FORTIS_CHECK_REUSE_VERIFY=1 gives None."""
+    last = _LAST_CHECK.get("entry")
+    if last is None or LAST_TYPER is not last["typer"] or os.environ.get(REUSE_VERIFY_ENV) == "1":
+        return None
+    e = heads.elaborate(src, file)
+    if e.problems:
+        return None
+    try:
+        mtree = lib.rec.parse(lexer.lex(e.text), "module")
+    except Exception:  # noqa: BLE001  (a text that does not parse is checked, and refused, by check_source)
+        return None
+    if last["key"] != _check_key(lib, mtree, file, module, package, None, entry, False):
+        return None
+    return last["typer"]
+
+
+def check_tree(lib: names.Library, mtree, file: str, module: str = "main", package: str = "", session: Optional[Session] = None, entry: Optional[str] = "main", architecture_enabled: bool = False) -> List[dict]:
     """One module. `entry` is the module key of the program's entry module (4.6): a single file is its own ("main")."""
+    _LAST_CHECK.pop("entry", None)
+    key = _check_key(lib, mtree, file, module, package, session, entry, architecture_enabled)
+    records = _check_tree(lib, mtree, file, module, package, session, entry, architecture_enabled)
+    if key is not None:
+        _LAST_CHECK["entry"] = {"key": key, "tree": mtree, "after": tree_print(mtree), "taken": False, "typer": LAST_TYPER}
+    heap = sys.modules.get("interpreter.heap")       # a `fortis` command's process settles what it built (D-2239)
+    if heap is not None:
+        heap.settle()
+    return records
+
+
+def _check_tree(lib, mtree, file, module, package, session, entry, architecture_enabled) -> List[dict]:
     # a module of a package (a non-empty `package`) is judged by the manifest's entry (resolve.py `check_entry`);
     # a module checked on its own is its package's entry module (LR 4.6, D-51.2)
     r = names.Resolver(lib, file, entry=not package)
@@ -99,18 +207,22 @@ def check_tree(lib: names.Library, mtree, file: str, module: str = "main", packa
     dc = DeclChecker(lib, file, module, package, session, entry)
     dc.load(mtree)
     dc.check()
+    heads.validate(dc, mtree)                   # the `application` head's entries (Platform 2.3; v0.3 R2)
     from checker import snapshots
     snapshots.records(dc, mtree)                # snapshot names and places (14, X-858)
     ty = Typer(dc)
+    ty.architecture_enabled = architecture_enabled
     if RECORD_TYPES:
         ty.node_types = {}
     ty.run(mtree)
+    heads.route_conflicts(ty, mtree)            # the routes the `application` head lists (Platform 4.1; X-901)
     records += r.finish_bare_variants(ty.bare_variant_uses, ty.compared_variants)
     records += r.finish_class_patterns(ty.class_pattern_uses)
     INFERRED_HEADS[os.path.abspath(file)] = dict(ty.inferred_heads)
     LAMBDA_MODES[os.path.abspath(file)] = dict(ty.lambda_modes)
     LAMBDA_MODIFIERS[os.path.abspath(file)] = dict(ty.lambda_modifiers)
     FUNCTION_MODIFIERS[os.path.abspath(file)] = dict(ty.function_modifiers)
+    ASPECT_BINDINGS[os.path.abspath(file)] = dict(ty.aspect_bindings)
     for decl in dc.table.decls.values():
         path = file if decl.module == module else getattr(lib.modules.get(decl.module), 'file', None)
         if path is None:
@@ -128,7 +240,17 @@ def check_tree(lib: names.Library, mtree, file: str, module: str = "main", packa
     for key in [key for key in MIXIN_CONVERSIONS if key[1] == os.path.abspath(file)]:
         del MIXIN_CONVERSIONS[key]
     MIXIN_CONVERSIONS.update(ty.mixin_conversions)
-    return records + dc.records
+    return portable_corrections(records + dc.records)
+
+
+def portable_corrections(records: List[dict]) -> List[dict]:
+    """The records, each correction's edits naming their file as the record does, with `/` on every host (D-2200):
+    an edit is made with the checker's own spelling of the file, which on Windows is written with `\\`."""
+    for record in records:
+        for edit in (record.get("correction") or {}).get("edits", []):
+            if isinstance(edit.get("file"), str):
+                edit["file"] = edit["file"].replace(os.sep, "/")
+    return records
 
 
 MIXIN_CONVERSIONS: Dict[tuple, dict] = {}  # lexical file, applying file and class -> per-application conversion facts
@@ -142,7 +264,14 @@ LAST_DC = None
 
 
 def check_source(lib: names.Library, src: str, file: str, module: str = "main", package: str = "", entry: Optional[str] = "main") -> List[dict]:
-    return check_tree(lib, lib.rec.parse(lexer.lex(src), "module"), file, module, package, entry=entry)
+    # the `application` head is elaborated before the check, and a malformed one reported by its records alone, as
+    # every reader of a module does (elaboration.read; fortis-di `source`)
+    e = heads.elaborate(src, file)
+    if e.problems:
+        import diagnostics
+        return [diagnostics.make(p["code"], p["message"], p["rule"], file, p["line"], p["column"], p["fields"]) for p in e.problems]
+    records = names.collect_import_lints(lambda: check_tree(lib, lib.rec.parse(lexer.lex(e.text), "module"), file, module, package, entry=entry))
+    return elaboration.remap(records, e.origins, e.source_lines)
 
 
 def entry_key(ps: resolve.PackageSet) -> Optional[str]:
@@ -174,6 +303,7 @@ def package_libs(ps: resolve.PackageSet):
                 lib.modules[f"{q.name}.{m.path}"] = lm
                 if q.root == m.path:
                     lib.modules[q.name] = lm
+    session.web_entry_libraries = tuple(libs.values())  # session checks see the entry head, not its ordinary names
     return libs, session
 
 
@@ -186,7 +316,7 @@ def seed_inferred_consts(ps: resolve.PackageSet, libs, session: Session, entry: 
         before = len(session.inferred_consts)
         for p, m in modules:
             key = f"{p.name}.{m.path}"
-            dc = DeclChecker(libs[p.identity], os.path.relpath(m.file, ROOT), key, p.identity, session, entry)
+            dc = DeclChecker(libs[p.identity], os.path.abspath(m.file), key, p.identity, session, entry)
             dc.load(m.tree)
             Typer(dc).seed_consts(m.tree)
         if len(session.inferred_consts) == before:
@@ -198,12 +328,18 @@ def check_package(ps: resolve.PackageSet, lint_options=None) -> List[dict]:
     records = ps.run()
     if not any(r.get("severity") == "error" for r in records):
         records += check_package_set(ps, lint_options)
+    for record in records:
+        # Name/load records already use repository-relative paths, independent of cwd.
+        if os.path.isabs(record["file"]):
+            record["file"] = resolve.rel(record["file"])
     return records
 
 
 def check_package_set(ps: resolve.PackageSet, lint_options=None) -> List[dict]:
     """Every module of every package in the set, each seeing exactly the packages visible to it."""
-    out: List[dict] = []
+    from checker import architecture
+    policies, out = architecture.policies(ps)
+    architecture_calls = []
     entry = entry_key(ps)
     libs, session = package_libs(ps)
     seed_inferred_consts(ps, libs, session, entry)
@@ -217,20 +353,30 @@ def check_package_set(ps: resolve.PackageSet, lint_options=None) -> List[dict]:
             # Facts use source identity, never the caller-relative diagnostic spelling (D-668).
             source_file = os.path.abspath(m.file)
             display_file = resolve.rel(source_file)
-            if package_options is None:
-                records = check_tree(libs[p.identity], m.tree, source_file, key, p.identity, session, entry)
-            else:
-                from checker import api
-                opts = package_options.with_project(p.lint)
-                records = names.with_import_lints(opts.strict, lambda: check_tree(libs[p.identity], m.tree, source_file, key, p.identity, session, entry))
-                if p is ps.root and not any(r.get("severity") == "error" for r in records):
-                    records += api.lints(LAST_TYPER, m.tree, opts.strict, opts.local)
+            global RECORD_TYPES
+            previous_record_types = RECORD_TYPES
+            RECORD_TYPES = RECORD_TYPES or bool(policies)
+            try:
+                if package_options is None:
+                    records = names.collect_import_lints(lambda: check_tree(libs[p.identity], m.tree, source_file, key, p.identity, session, entry, architecture_enabled=bool(policies)))
+                else:
+                    from checker import api
+                    opts = package_options.with_project(p.lint)
+                    records = names.with_import_lints(opts.strict, lambda: check_tree(libs[p.identity], m.tree, source_file, key, p.identity, session, entry, architecture_enabled=bool(policies)))
+                    if p is ps.root and not any(r.get("severity") == "error" for r in records):
+                        records += api.lints(LAST_TYPER, m.tree, opts.strict, opts.local)
+            finally:
+                RECORD_TYPES = previous_record_types
+            records += architecture.check_module(LAST_TYPER, m.tree, key, policies)
+            architecture_calls.extend(LAST_TYPER.architecture_calls)
             IMPLIED[display_file] = IMPLIED[source_file]
             SNAPSHOT_KINDS[display_file] = SNAPSHOT_KINDS[source_file]
             for record in records:
-                if record.get("file") == source_file:
+                # a record names its file with `/` on every host (diagnostics.make), the source in the host's form
+                if record.get("file") in (source_file, source_file.replace(os.sep, "/")):
                     record["file"] = display_file
             out += records
+    out += architecture.check_calls(architecture_calls, policies)
     # modules that use the Dependency injection kit were read elaborated (project.py); its findings join the
     # core's as fortis-di reports them (D-90)
     return elaboration.report(out, [m for p in ps.packages.values() for m in p.modules.values()])
@@ -248,5 +394,5 @@ def check_package_set_plans(ps: resolve.PackageSet) -> List[dict]:
             if m.tree is None:
                 continue
             key = f"{p.name}.{m.path}"
-            out += plans.check_module(libs[p.identity], m.tree, os.path.relpath(m.file, ROOT), key, p.identity, session, entry)
+            out += plans.check_module(libs[p.identity], m.tree, root_relative(m.file), key, p.identity, session, entry)
     return out

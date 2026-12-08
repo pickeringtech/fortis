@@ -336,7 +336,7 @@
   {
     "name": "list_lookup_layers",
     "input": {
-      "source": "import fortis.host { Console }\nfunc main(console: Console) {\n  let mut xs: List[Int?] = List.of(3)\n  console.print(\"${xs.get(0) ?? 0}\")\n  xs[0] = null\n  console.print(\"${xs.get(0) ?? 0}\")\n  console.print(\"${xs.get(9) ?? 0}\")\n  let a: Array[Int?, 1] = Array.filled(null)\n  console.print(\"${a.get(0) ?? 0}\")\n  console.print(\"${a.asView().get(0) ?? 0}\")\n}\n"
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\n  let mut xs: List[Int?] = List.of(3)\n  console.print(\"${xs.get(0) ?? 0}\")\n  if 0 < xs.count() {\n    xs[0] = null\n  }\n  console.print(\"${xs.get(0) ?? 0}\")\n  console.print(\"${xs.get(9) ?? 0}\")\n  let a: Array[Int?, 1] = Array.filled(null)\n  console.print(\"${a.get(0) ?? 0}\")\n  console.print(\"${a.asView().get(0) ?? 0}\")\n}\n"
     },
     "expect": [
       "3",

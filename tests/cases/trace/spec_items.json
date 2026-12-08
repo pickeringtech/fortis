@@ -1,0 +1,292 @@
+[
+  {
+    "name": "items_run_to_the_next_heading_of_their_level",
+    "input": {
+      "markdown": "# Checkout\n\n## SHOP-CHK-01 Placing an order\nA customer places an order.\n\n## SHOP-CHK-02 An empty cart\nFails.\n\n### Detail\nMore.\n\n## SHOP-CHK-03 Discount codes\nA code.\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "SHOP-CHK-01",
+          "title": "Placing an order",
+          "level": 2,
+          "line": 3,
+          "end_line": 4
+        },
+        {
+          "id": "SHOP-CHK-02",
+          "title": "An empty cart",
+          "level": 2,
+          "line": 6,
+          "end_line": 10
+        },
+        {
+          "id": "SHOP-CHK-03",
+          "title": "Discount codes",
+          "level": 2,
+          "line": 12,
+          "end_line": 13
+        }
+      ]
+    }
+  },
+  {
+    "name": "a_higher_heading_ends_an_item",
+    "input": {
+      "markdown": "### A-1 Deep\nx\n# Top\ny\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "A-1",
+          "title": "Deep",
+          "level": 3,
+          "line": 1,
+          "end_line": 2
+        }
+      ]
+    }
+  },
+  {
+    "name": "nested_items",
+    "input": {
+      "markdown": "## A-1 Outer\nx\n### A-1-1 Inner\ny\n## A-2 Next\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "A-1",
+          "title": "Outer",
+          "level": 2,
+          "line": 1,
+          "end_line": 4
+        },
+        {
+          "id": "A-1-1",
+          "title": "Inner",
+          "level": 3,
+          "line": 3,
+          "end_line": 4
+        },
+        {
+          "id": "A-2",
+          "title": "Next",
+          "level": 2,
+          "line": 5,
+          "end_line": 5
+        }
+      ]
+    }
+  },
+  {
+    "name": "first_word_must_be_an_id",
+    "input": {
+      "markdown": "## Checkout SHOP-1\n## SHOP-1: colon\n## shop-1 lower\n## SHOP1 no hyphen\n## SHOP- empty part\n## 1A-2 digit first\n## A-b lower part\n## SHOP_CHK-1 underscore\n## A-1\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "A-1",
+          "title": "",
+          "level": 2,
+          "line": 9,
+          "end_line": 9
+        }
+      ]
+    }
+  },
+  {
+    "name": "headings_in_fences_are_text",
+    "input": {
+      "markdown": "```markdown\n## A-1 Not an item\n```\n~~~~\n## A-2 Nor this\n~~~\n## A-3 Still fenced\n~~~~\n## A-4 Item\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "A-4",
+          "title": "Item",
+          "level": 2,
+          "line": 9,
+          "end_line": 9
+        }
+      ]
+    }
+  },
+  {
+    "name": "unclosed_fence_runs_to_the_end",
+    "input": {
+      "markdown": "## A-1 Before\n```\n## A-2 Inside\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "A-1",
+          "title": "Before",
+          "level": 2,
+          "line": 1,
+          "end_line": 3
+        }
+      ]
+    }
+  },
+  {
+    "name": "heading_forms",
+    "input": {
+      "markdown": "   ## A-1 Three spaces\n    ## A-2 Four spaces is code\n##A-3 no space\n####### A-4 seven\n# A-5 Closed ##\n#\tA-6 tab\n## A-7 Trailing hashes# kept\n##\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "A-1",
+          "title": "Three spaces",
+          "level": 2,
+          "line": 1,
+          "end_line": 4
+        },
+        {
+          "id": "A-5",
+          "title": "Closed",
+          "level": 1,
+          "line": 5,
+          "end_line": 5
+        },
+        {
+          "id": "A-6",
+          "title": "tab",
+          "level": 1,
+          "line": 6,
+          "end_line": 8
+        },
+        {
+          "id": "A-7",
+          "title": "Trailing hashes# kept",
+          "level": 2,
+          "line": 7,
+          "end_line": 7
+        }
+      ]
+    }
+  },
+  {
+    "name": "trailing_blank_lines_are_not_the_item",
+    "input": {
+      "markdown": "## A-1 One\n\ntext\n\n\n## A-2 Two\n\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "A-1",
+          "title": "One",
+          "level": 2,
+          "line": 1,
+          "end_line": 3
+        },
+        {
+          "id": "A-2",
+          "title": "Two",
+          "level": 2,
+          "line": 6,
+          "end_line": 6
+        }
+      ]
+    }
+  },
+  {
+    "name": "crlf_lines",
+    "input": {
+      "markdown": "## A-1 One\r\nx\r\n## A-2 Two\r\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "A-1",
+          "title": "One",
+          "level": 2,
+          "line": 1,
+          "end_line": 2
+        },
+        {
+          "id": "A-2",
+          "title": "Two",
+          "level": 2,
+          "line": 3,
+          "end_line": 3
+        }
+      ]
+    }
+  },
+  {
+    "name": "no_items",
+    "input": {
+      "markdown": "# Notes\n\nNothing here.\n"
+    },
+    "expect": {
+      "items": []
+    }
+  },
+  {
+    "name": "headings_in_html_comments_are_text",
+    "input": {
+      "markdown": "# Spec\n\n<!--\n## SHOP-OLD-01 Retired\nGone.\n-->\n\n## SHOP-NEW-01 Kept\nText.\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "SHOP-NEW-01",
+          "title": "Kept",
+          "level": 2,
+          "line": 8,
+          "end_line": 9
+        }
+      ]
+    }
+  },
+  {
+    "name": "html_comments_on_one_line_and_indented",
+    "input": {
+      "markdown": "<!-- note -->\n## A-1 First\nx\n   <!-- also --> ## A-9 Not\n<!-->\n## A-2 Second\ny\n    <!--\n## A-3 Third\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "A-1",
+          "title": "First",
+          "level": 2,
+          "line": 2,
+          "end_line": 5
+        },
+        {
+          "id": "A-2",
+          "title": "Second",
+          "level": 2,
+          "line": 6,
+          "end_line": 8
+        },
+        {
+          "id": "A-3",
+          "title": "Third",
+          "level": 2,
+          "line": 9,
+          "end_line": 9
+        }
+      ]
+    }
+  },
+  {
+    "name": "an_unclosed_html_comment_runs_to_the_end",
+    "input": {
+      "markdown": "## C-1 Before\n<!-- open\n## C-2 Hidden\n"
+    },
+    "expect": {
+      "items": [
+        {
+          "id": "C-1",
+          "title": "Before",
+          "level": 2,
+          "line": 1,
+          "end_line": 3
+        }
+      ]
+    }
+  }
+]

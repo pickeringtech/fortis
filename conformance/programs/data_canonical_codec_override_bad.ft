@@ -1,0 +1,23 @@
+// reject: E-MIX-001 (at the marked lines)
+// covers: LANG-06-07, PLAT-05-01
+// D-1211: authored canonical operations cannot capture the generated codec.
+model TextOutput { // reject: E-MIX-001
+  table: "text_output"
+  key id: Int
+  export pure func toText(self) Int => 7
+}
+model TextInput { // reject: E-MIX-001
+  table: "text_input"
+  key id: Int
+  export pure func fromText(input: StringView) Int => 7
+}
+model BytesOutput { // reject: E-MIX-001
+  table: "bytes_output"
+  key id: Int
+  export pure func toBytes(self) Int => 7
+}
+model BytesInput { // reject: E-MIX-001
+  table: "bytes_input"
+  key id: Int
+  export pure func fromBytes(input: BytesView) Int => 7
+}

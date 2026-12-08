@@ -1,0 +1,203 @@
+[
+  {
+    "name": "elem_let_bare",
+    "input": {
+      "source": "class Word {\n  s: String\n}\nfunc main() {\n  let t = (Word(s: \"abc\"), 0)\n  let a = t.0\n  discard a\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "`t[0]` is an existing ownership-bearing place",
+      "replacement": "copy t[0]"
+    }
+  },
+  {
+    "name": "elem_owned_argument",
+    "input": {
+      "source": "class Word {\n  s: String\n}\nfunc eat(w: owned Word) Int => w.s.scalarCount()\nfunc main() {\n  let t = (Word(s: \"abc\"), 0)\n  discard eat(t.0)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "write `move t[0]` or `copy t[0]`",
+      "replacement": "move t[0]"
+    }
+  },
+  {
+    "name": "elem_marked_ok",
+    "input": {
+      "source": "class Word {\n  s: String\n}\nfunc eat(w: owned Word) Int => w.s.scalarCount()\nfunc main() {\n  let t = (Word(s: \"abc\"), 0)\n  let a = copy t[0]\n  let b = alias t[0]\n  discard eat(copy t[0])\n  discard a\n  discard b\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "elem_read_ok",
+    "input": {
+      "source": "class Word {\n  s: String\n  func size(self) Int => self.s.scalarCount()\n}\nfunc read(w: Word) Int => w.s.scalarCount()\nfunc main() {\n  let t = (Word(s: \"abc\"), 1)\n  discard read(t.0) + t.0.size() + t.1\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "present_loan_owned_annotation",
+    "input": {
+      "source": "class Word {\n  s: String\n  func lent(self) alias Word from self => alias self\n}\nfunc main() {\n  let w = Word(s: \"abc\")\n  let o: Word? = present(w.lent())\n  discard o\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "must be owned, but it is a loan"
+    }
+  },
+  {
+    "name": "present_loan_owned_parameter",
+    "input": {
+      "source": "class Word {\n  s: String\n  func lent(self) alias Word from self => alias self\n}\nfunc keep(o: owned Word?) Int => 0\nfunc main() {\n  let w = Word(s: \"abc\")\n  let v = w.lent()\n  discard keep(present(v))\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "must be owned, but it is a loan"
+    }
+  },
+  {
+    "name": "present_loan_read_ok",
+    "input": {
+      "source": "class Word {\n  s: String\n  func lent(self) alias Word from self => alias self\n}\nfunc look(o: Word?) Int => 0\nfunc main() {\n  let w = Word(s: \"abc\")\n  let v = w.lent()\n  discard look(present(v))\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_fn_payload_async_ok",
+    "input": {
+      "source": "enum Slot {\n  Full(job: fn() Int)\n  Empty\n}\nasync func fast() Slot {\n  let c = fn() Int => 1\n  return Slot.Full(job: move c)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_fn_payload_pure_ok",
+    "input": {
+      "source": "enum Slot {\n  Full(job: fn() Int)\n  Empty\n}\npure func make() Slot {\n  return Slot.Full(job: fn() Int => 1)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "owned_self_through_loan",
+    "input": {
+      "source": "class Word {\n  s: String\n  func lent(self) alias Word from self => alias self\n  func take(owned self) Int => self.s.scalarCount()\n}\nfunc main() {\n  let w = Word(s: \"abc\")\n  let v = w.lent()\n  discard v.take()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "`take` takes `owned self`, but `v` is a loan of Word"
+    }
+  },
+  {
+    "name": "owned_self_through_moved_loan",
+    "input": {
+      "source": "class Word {\n  s: String\n  func lent(self) alias Word from self => alias self\n  func take(owned self) Int => self.s.scalarCount()\n}\nfunc main() {\n  let w = Word(s: \"abc\")\n  let v = w.lent()\n  discard move v.take()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "cannot give up the value it borrows"
+    }
+  },
+  {
+    "name": "owned_self_through_chain",
+    "input": {
+      "source": "class Word {\n  s: String\n  func lent(self) alias Word from self => alias self\n  func take(owned self) Int => self.s.scalarCount()\n}\nfunc main() {\n  let w = Word(s: \"abc\")\n  discard w.lent().take()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "takes `owned self`"
+    }
+  },
+  {
+    "name": "owned_self_copy_ok",
+    "input": {
+      "source": "class Word {\n  s: String\n  func lent(self) alias Word from self => alias self\n  func take(owned self) Int => self.s.scalarCount()\n}\nfunc main() {\n  let w = Word(s: \"abc\")\n  let v = w.lent()\n  let c = copy v\n  discard move c.take()\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "owned_self_trivial_loan_ok",
+    "input": {
+      "source": "trivial class P {\n  n: Int\n  func lent(self) alias P from self => alias self\n  func take(owned self) Int => self.n\n}\nfunc main() {\n  let p = P(n: 1)\n  let v = p.lent()\n  discard v.take()\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "lambda_result_type_parameter_ok",
+    "input": {
+      "source": "func seal[T](x: owned T) fn once() T {\n  return fn once[move x]() T => move x\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "lambda_parameter_type_parameter_ok",
+    "input": {
+      "source": "func keep[T](value: T) Int {\n  let count = fn(item: T) Int => 1\n  return count(value)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "lambda_nested_type_parameter_ok",
+    "input": {
+      "source": "func pairUp[T](x: owned T) fn once() (T, Int) {\n  return fn once[move x]() (T, Int) => (move x, 1)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "lambda_dynamic_type_parameter",
+    "input": {
+      "source": "func bad[T](x: owned T) Int {\n  let f = fn(item: dynamic T) Int => 1\n  discard x\n  return 0\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ]
+    }
+  },
+  {
+    "name": "lambda_undeclared_type",
+    "input": {
+      "source": "func bad(x: Int) Int {\n  let f = fn(item: Missing) Int => 1\n  return 0\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "message": "type `Missing` is not declared"
+    }
+  }
+]

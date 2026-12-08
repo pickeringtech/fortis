@@ -1,0 +1,15 @@
+// accept
+// covers: LANG-11-09
+// D-1035: user hooks on methods are checked and woven on all three backends.
+import fortis.host { Console }
+export aspect noisy() {
+  needs console: Console
+  before {
+    console.print("before")
+  }
+}
+export class Box {
+  n: Int
+  @noisy
+  export func show(self, console: Console) Int => self.n
+}

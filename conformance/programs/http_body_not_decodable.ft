@@ -1,0 +1,6 @@
+// reject: E-HTTP-002 (at the marked line)
+// covers: PLAT-04-10
+// Platform 4.5: every request-bound parameter is Decodable; a function value cannot come from a request body.
+import fortis.http.server { PublicApi, post }
+@post("/run")   // reject: E-HTTP-002 — `step` is bound from the body, and a function type is not Decodable
+export PublicApi func run(step: fn(Int) Int) Int => 1

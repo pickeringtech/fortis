@@ -1,0 +1,65 @@
+[
+  {
+    "name": "blocking",
+    "input": {
+      "source": "error Broken {\n  code: \"broken\"\n}\ntry func make(n: Int) Int { if n == 5 { fail Broken() }\n return n }\nasync try func fanout() Int {\nscope tasks {\nlet w = tasks.launchBlocking(fn once() Outcome[Int] { let v = make(5) catch e { return Outcome.failure(move e) }\nreturn Outcome.success(v) })\nreturn await w or fail\n}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parallel",
+    "input": {
+      "source": "error Broken {\n  code: \"broken\"\n}\ntry func make(n: Int) Int { if n == 5 { fail Broken() }\n return n }\nasync try func fanout() Int {\nscope tasks {\nlet w = tasks.launchParallel((async fn() Outcome[Int] { let v = make(5) catch e { return Outcome.failure(move e) }\nreturn Outcome.success(v) })())\nreturn await w or fail\n}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "launch",
+    "input": {
+      "source": "error Broken {\n  code: \"broken\"\n}\ntry func make(n: Int) Int { if n == 5 { fail Broken() }\n return n }\nasync try func fanout() Int {\nscope tasks {\nlet w = tasks.launch((async fn() Outcome[Int] { let v = make(5) catch e { return Outcome.failure(move e) }\nreturn Outcome.success(v) })())\nreturn await w or fail\n}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "success",
+    "input": {
+      "source": "error Broken {\n  code: \"broken\"\n}\ntry func make(n: Int) Int { if n == 5 { fail Broken() }\n return n }\nasync try func fanout() Int {\nscope tasks {\nlet w = tasks.launchBlocking(fn once() Outcome[Int] { return Outcome.success(5) })\nreturn await w or fail\n}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "try_lambda",
+    "input": {
+      "source": "error Broken {\n  code: \"broken\"\n}\ntry func make(n: Int) Int { if n == 5 { fail Broken() }\n return n }\nasync try func fanout() Int {\nscope tasks {\nlet w = tasks.launch((async try fn() Int { return make(5) or fail })())\nreturn await w or fail\n}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic_once",
+    "input": {
+      "source": "error Broken {\n  code: \"broken\"\n}\ntry func make(n: Int) Int { if n == 5 { fail Broken() }\n return n }\npure func invoke[T](work: owned pure fn once() T) T where T: linear { return move work() }\nasync try func fanout() Int {\nscope tasks {\nlet value = invoke(fn once() Outcome[Int] { let v = make(5) catch e { return Outcome.failure(move e) }\nreturn Outcome.success(v) })\nreturn value or fail\n}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "cancelling_outcome",
+    "input": {
+      "source": "func spin() Outcome[Int] { loop { checkpoint() } }\nasync try func run() Int {\n scope tasks {\n  let w = tasks.launchBlocking(fn once() Outcome[Int] { return spin() })\n  return await w or fail\n }\n}\nfunc main() {}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

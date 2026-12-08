@@ -1,0 +1,45 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-09-07
+// D-1004 (X-894): a `dynamic I` value never becomes a class, directly, in a list or in a tuple; the only way out of
+// `dynamic` is a checked `is Class` pattern (9.5, 9.8, DQ1).
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+func asPlain(g: owned dynamic Getter) Plain => move g                                  // reject: E-TYP-040 — a downcast
+
+func asPlains(gs: owned List[dynamic Getter]) List[Plain] => move gs                   // reject: E-TYP-040 — in a type argument
+
+func asPair(t: owned (dynamic Getter, Int)) (Plain, Int) => move t                     // reject: E-TYP-040 — in a tuple

@@ -1,0 +1,187 @@
+[
+  {
+    "name": "database_boundaries",
+    "input": {
+      "events": [
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": -1
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 0
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 1
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 1000000
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 1000001
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 5000000
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 10000000
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 50000000
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 100000000
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 500000000
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 1000000000
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 5000000000
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 10000000000
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 10000000001
+          }
+        }
+      ]
+    },
+    "expect": {
+      "text": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n# HELP db_client_operation_duration_seconds Time for a database operation, by system, operation and collection.\n# TYPE db_client_operation_duration_seconds histogram\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.001\"} 4\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.005\"} 6\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.01\"} 7\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.05\"} 8\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.1\"} 9\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.5\"} 10\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"1\"} 11\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"5\"} 12\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"10\"} 13\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"+Inf\"} 14\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"select\",collection=\"orders\"} 26.667000003\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"select\",collection=\"orders\"} 14\n"
+    }
+  },
+  {
+    "name": "client_errors_and_escaping",
+    "input": {
+      "events": [
+        {
+          "client": {
+            "method": "GET",
+            "host": "service\"\\\n",
+            "status": "error",
+            "duration_ns": 1
+          }
+        },
+        {
+          "client": {
+            "method": "GET",
+            "host": "service\"\\\n",
+            "status": "error",
+            "duration_ns": 2
+          }
+        }
+      ]
+    },
+    "expect": {
+      "text": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n# HELP http_client_request_duration_seconds Time for an HTTP client request, by method, server address and status.\n# TYPE http_client_request_duration_seconds histogram\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.001\"} 2\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.005\"} 2\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.01\"} 2\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.05\"} 2\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.1\"} 2\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.5\"} 2\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"1\"} 2\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"5\"} 2\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"10\"} 2\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"+Inf\"} 2\nhttp_client_request_duration_seconds_sum{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\"} 0.000000003\nhttp_client_request_duration_seconds_count{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\"} 2\n"
+    }
+  },
+  {
+    "name": "family_order",
+    "input": {
+      "events": [
+        {
+          "tracing": true
+        },
+        {
+          "client": {
+            "method": "GET",
+            "host": "service\"\\\n",
+            "status": "error",
+            "duration_ns": 1
+          }
+        },
+        {
+          "db": {
+            "operation": "select",
+            "collection": "orders",
+            "duration_ns": 1
+          }
+        },
+        {
+          "record": "Event",
+          "fields": []
+        }
+      ]
+    },
+    "expect": {
+      "text": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n# HELP event_total Events recorded.\n# TYPE event_total counter\nevent_total 1\n# HELP db_client_operation_duration_seconds Time for a database operation, by system, operation and collection.\n# TYPE db_client_operation_duration_seconds histogram\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.001\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.005\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.01\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.05\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"0.5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"1\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"5\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"10\"} 1\ndb_client_operation_duration_seconds_bucket{system=\"sqlite\",operation=\"select\",collection=\"orders\",le=\"+Inf\"} 1\ndb_client_operation_duration_seconds_sum{system=\"sqlite\",operation=\"select\",collection=\"orders\"} 0.000000001\ndb_client_operation_duration_seconds_count{system=\"sqlite\",operation=\"select\",collection=\"orders\"} 1\n# HELP http_client_request_duration_seconds Time for an HTTP client request, by method, server address and status.\n# TYPE http_client_request_duration_seconds histogram\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.001\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.005\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.01\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.05\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.1\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"0.5\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"1\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"5\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"10\"} 1\nhttp_client_request_duration_seconds_bucket{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\",le=\"+Inf\"} 1\nhttp_client_request_duration_seconds_sum{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\"} 0.000000001\nhttp_client_request_duration_seconds_count{method=\"GET\",server_address=\"service\\\"\\\\\\n\",status=\"error\"} 1\n# HELP telemetry_spans_dropped_total Spans dropped before export.\n# TYPE telemetry_spans_dropped_total counter\ntelemetry_spans_dropped_total 0\n"
+    }
+  },
+  {
+    "name": "tracing_zero_and_drops",
+    "input": {
+      "events": [
+        {
+          "tracing": true
+        },
+        {
+          "dropped": 3
+        },
+        {
+          "dropped": 2
+        }
+      ]
+    },
+    "expect": {
+      "text": "# HELP http_requests_total Requests answered, by method, route template and status.\n# TYPE http_requests_total counter\n# HELP http_request_duration_seconds Time to answer a request, by method and route template.\n# TYPE http_request_duration_seconds histogram\n# HELP http_requests_in_flight Requests being answered, by route template.\n# TYPE http_requests_in_flight gauge\n# HELP http_request_failures_total Requests that failed, by route template and failure code.\n# TYPE http_request_failures_total counter\n# HELP telemetry_spans_dropped_total Spans dropped before export.\n# TYPE telemetry_spans_dropped_total counter\ntelemetry_spans_dropped_total 5\n"
+    }
+  }
+]

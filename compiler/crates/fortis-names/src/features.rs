@@ -77,8 +77,7 @@ pub fn check_imports(parsed: &fortis_syntax::Parsed, file: &str, target: &str) -
     let root = fortis_syntax::view::N::new(&parsed.root, &parsed.toks);
     let mut out = Vec::new();
     for imp in root.find_all("import") {
-        let path: Vec<String> = imp.child_node("dottedPath").map(|m| m.tokens().iter().filter(|t| t.text != ".").map(|t| t.text.clone()).collect()).unwrap_or_default();
-        let module = path.join(".");
+        let module = import_path(&imp);
         if let Some(need) = module_feature(&module) {
             if !have.contains(need) {
                 let tok = imp.first_token();
@@ -97,6 +96,31 @@ pub fn check_imports(parsed: &fortis_syntax::Parsed, file: &str, target: &str) -
     out
 }
 
+/// The dotted module path an `import` names (`fortis.http.server`).
+fn import_path(imp: &fortis_syntax::view::N) -> String {
+    imp.child_node("dottedPath").map(|m| m.tokens().iter().filter(|t| t.text != ".").map(|t| t.text.clone()).collect::<Vec<_>>().join(".")).unwrap_or_default()
+}
+
+/// The modules a module imports, in source order.
+pub fn imported_modules(parsed: &fortis_syntax::Parsed) -> Vec<String> {
+    fortis_syntax::view::N::new(&parsed.root, &parsed.toks).find_all("import").iter().map(import_path).collect()
+}
+
+/// The kit whose import turns on the native HTTP stack (v0.3 R14; PROG-CMP-06 as X-930 reads it): a program with a
+/// module importing it, or a module under it, links the runtime built with the vendored Tokio, hyper and rustls, and
+/// may run their four build scripts; every other program links none of them and runs no build script.
+pub const HTTP_KIT: &str = "fortis.http";
+
+/// Whether `module` is `kit` or a module under it: `fortis.http.server` is under `fortis.http`, `fortis.httpx` is not.
+pub fn within(module: &str, kit: &str) -> bool {
+    module == kit || module.strip_prefix(kit).map_or(false, |rest| rest.starts_with('.'))
+}
+
+/// Whether a module imports the HTTP kit or a module under it (X-898).
+pub fn imports_http(parsed: &fortis_syntax::Parsed) -> bool {
+    imported_modules(parsed).iter().any(|m| within(m, HTTP_KIT))
+}
+
 fn fields(target: &str, module: &str, have: Vec<String>) -> Json {
     Json::obj([("name", Json::str(module)), ("candidates", Json::strs(have)), ("target", Json::str(target)), ("feature_set", Json::str(module_feature(module).unwrap_or("")))])
 }
@@ -112,6 +136,41 @@ mod tests {
         assert_eq!(module_feature("fortis.web.spa"), Some("browser"));
         assert_eq!(module_feature("fortis.web.ssr"), Some("web"));
         assert_eq!(module_feature("acme.billing"), None);
+    }
+
+    #[test]
+    fn a_module_is_within_a_kit_only_at_a_dot() {
+        assert!(within("fortis.http", HTTP_KIT));
+        assert!(within("fortis.http.server", HTTP_KIT));
+        assert!(within("fortis.http.client.pool", HTTP_KIT));
+        assert!(!within("fortis.httpx", HTTP_KIT));
+        assert!(!within("fortis.htt", HTTP_KIT));
+        assert!(!within("fortis", HTTP_KIT));
+        assert!(!within("acme.fortis.http", HTTP_KIT));
+        assert!(!within("", HTTP_KIT));
+    }
+
+    #[test]
+    fn the_imported_modules_are_listed_in_source_order() {
+        let p = fortis_syntax::parse_module("import fortis.text { Text }\nimport fortis.http.server { RequestContext }\nimport fortis.time\n").unwrap();
+        assert_eq!(imported_modules(&p), vec!["fortis.text", "fortis.http.server", "fortis.time"]);
+    }
+
+    #[test]
+    fn only_an_import_of_the_http_kit_turns_on_the_http_stack() {
+        for (src, want) in [
+            ("import fortis.http.server { RequestContext }\n", true),
+            ("import fortis.http\n", true),
+            ("import fortis.text\nimport fortis.http.client\n", true),
+            ("import fortis.text { Text }\nimport fortis.time\n", false),
+            ("import fortis.host { Host }\n", false),
+            ("func main() {\n  discard \"fortis.http\"\n}\n", false),
+            ("// import fortis.http.server\nfunc main() {\n}\n", false),
+            ("", false),
+        ] {
+            let p = fortis_syntax::parse_module(src).unwrap();
+            assert_eq!(imports_http(&p), want, "{src:?}");
+        }
     }
 
     #[test]

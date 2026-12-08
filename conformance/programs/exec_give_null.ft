@@ -1,0 +1,33 @@
+// execute: null|null|null|null
+// requires: runtime
+// D-1215: optional null is a block's given value, including an owning error arm.
+import fortis.host { Console }
+
+error Boom {
+  code: "test.boom"
+}
+
+try func maybe(ok: Bool) Int? {
+  if ok { return 1 }
+  fail Boom()
+}
+
+func returned() Int? { return null }
+
+try recovers func main(console: Console) {
+  let caught: Int? = maybe(false) catch e {
+    recover match move e {
+      is Boom => { give null }
+      otherwise(other) => fail move other
+    }
+  }
+  if caught == null { console.print("null") } else { console.print("wrong") }
+  let matched: Int? = match true {
+    true => { give null }
+    false => 1
+  }
+  if matched == null { console.print("null") } else { console.print("wrong") }
+  let branched: Int? = if true { give null } else { give 1 }
+  if branched == null { console.print("null") } else { console.print("wrong") }
+  if returned() == null { console.print("null") } else { console.print("wrong") }
+}

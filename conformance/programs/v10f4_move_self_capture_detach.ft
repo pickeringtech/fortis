@@ -1,0 +1,32 @@
+// execute: end
+// execute-trace: launch fast#1|suspend main|start fast#1|complete fast#1|time 5ms|resume main|detach fast#1|suspend main|time 10ms
+// reports: task-completion:task=fast#1,outcome=Completed|log:message=k|runtime-failure:code=probe.a,reported_by=supervisor
+// requires: runtime
+// covers: LANG-07-07, LANG-12-04
+// D-1604 variant: a generic method moves `self` into a closure that a detached task returns; the supervisor walks
+// it, so the failure inside is reported once.
+import fortis.host { Console, Clock, Supervisor }
+error A {
+  code: "probe.a"
+}
+try func fa() Int { fail A() }
+class Res { export label: String
+  cleanup(editable self) { log.info(self.label) } }
+class Box[T] where T: linear {
+  export k: Res
+  export v: T
+  func seal(owned self) fn once() Box[T] {
+    let me = move self
+    return fn once[move me]() => move me
+  }
+}
+async func fast() fn once() Box[Outcome[Int]] { return Box[Outcome[Int]](k: Res(label: "k"), v: fa()).seal() }
+async func main(console: Console, clock: Clock, sup: Supervisor) {
+  scope tasks {
+    let t = tasks.launch(fast())
+    await clock.sleep(5ms)
+    tasks.detach(move t, sup)
+  }
+  await clock.sleep(5ms)
+  console.print("end")
+}

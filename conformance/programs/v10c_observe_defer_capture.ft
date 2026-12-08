@@ -1,0 +1,27 @@
+// execute: 1|0
+// requires: runtime
+// reports: observation-frame:function=work,outcome=success,value=7|observation-frame:function=work,outcome=failure,value=7
+// covers: LANG-13-02, LANG-12-01
+// D-1449: a deferred block's `capture` takes effect where the block runs, so it counts at every exit that runs it,
+// a `return` and a `fail` alike.
+import fortis.host { Console }
+observation Seen {
+  value: Int      required: all
+}
+error Broken {
+  code: "test.broken"
+}
+@observe(Seen)
+try func work(c: Bool) Int {
+  defer { capture value = 7 }
+  if c {
+    fail Broken()
+  }
+  return 1
+}
+recovers func main(console: Console) {
+  let a = work(false) or recover -1
+  console.print("${a}")
+  let b = work(true) or recover 0
+  console.print("${b}")
+}

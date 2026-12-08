@@ -1,0 +1,299 @@
+[
+ {
+  "name": "zero",
+  "input": {
+   "text": "0"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "minus_zero",
+  "input": {
+   "text": "-0"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "digits",
+  "input": {
+   "text": "12"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "negative",
+  "input": {
+   "text": "-1"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "fraction",
+  "input": {
+   "text": "1.5"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "zero_fraction",
+  "input": {
+   "text": "0.5"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "exponent",
+  "input": {
+   "text": "1e9"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "signed_exponent",
+  "input": {
+   "text": "1E+5"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "negative_exponent",
+  "input": {
+   "text": "2e-3"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "zero_exponent",
+  "input": {
+   "text": "0e0"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "full_form",
+  "input": {
+   "text": "-0.0E+2"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "array_of_numbers",
+  "input": {
+   "text": "[0, 10, -20, 3.25]"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "object_member_zero",
+  "input": {
+   "text": "{\"stock\":0}"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "object_member_ten",
+  "input": {
+   "text": "{\"stock\":10}"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "leading_zero",
+  "input": {
+   "text": "01"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "double_zero",
+  "input": {
+   "text": "00"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "negative_leading_zero",
+  "input": {
+   "text": "-01"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "leading_zero_fraction",
+  "input": {
+   "text": "01.5"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "plus_sign",
+  "input": {
+   "text": "+1"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "trailing_point",
+  "input": {
+   "text": "1."
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "leading_point",
+  "input": {
+   "text": ".5"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "point_before_exponent",
+  "input": {
+   "text": "1.e5"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "empty_exponent",
+  "input": {
+   "text": "1e"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "signed_empty_exponent",
+  "input": {
+   "text": "1e+"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "minus_alone",
+  "input": {
+   "text": "-"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "double_minus",
+  "input": {
+   "text": "--1"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "two_points",
+  "input": {
+   "text": "1.2.3"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "hex",
+  "input": {
+   "text": "0x10"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "leading_zero_in_array",
+  "input": {
+   "text": "[1, 02]"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "plus_in_array",
+  "input": {
+   "text": "[1, +2]"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "leading_zero_member",
+  "input": {
+   "text": "{\"stock\":01}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "double_zero_member",
+  "input": {
+   "text": "{\"stock\":00}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "leading_zero_nested",
+  "input": {
+   "text": "{\"a\":{\"b\":[007]}}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ }
+]

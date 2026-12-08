@@ -9,23 +9,23 @@
 import fortis.host { Console }
 
 class Resource {
-    label: String
-    console: Shared[Console]
-    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
-    func size(self) Int => 1
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+  func size(self) Int => 1
 }
 
 class Pair {
-    r: Resource
-    n: Int
+  r: Resource
+  n: Int
 }
 
 class Maker {
-    src: Resource
-    func pairN(self) Int => mkPair(self.src, "method").n
-    func pairN2(self) Int {
-        return mkPair(self.src, "method2").n
-    }
+  src: Resource
+  func pairN(self) Int => mkPair(self.src, "method").n
+  func pairN2(self) Int {
+    return mkPair(self.src, "method2").n
+  }
 }
 
 func mk(src: Resource, label: String) Resource => Resource(label: copy label, console: src.console.retain())
@@ -33,24 +33,24 @@ func mkPair(src: Resource, label: String) Pair => Pair(r: mk(src, label), n: 1)
 
 func probe(src: Resource) Int => mkPair(src, "pair").n
 func probe2(src: Resource) Int {
-    return mkPair(src, "pair2").n
+  return mkPair(src, "pair2").n
 }
 func sized(src: Resource) Int => mk(src, "sized").size()
 func passed(src: Resource) Resource => mk(src, "passed")
 
 func main(out: Console) {
-    let console = Shared.create(move out)
-    let src = Resource(label: "src", console: console.retain())
-    console.print("after ${probe(src)}")
-    console.print("after2 ${probe2(src)}")
-    console.print("sized ${sized(src)}")
-    let kept = passed(src)
-    console.print("passed ${kept.label}")
-    let m = Maker(src: mk(src, "maker"))
-    console.print("method ${m.pairN()}")
-    console.print("method2 ${m.pairN2()}")
-    let f = fn(s: Resource) Int => mkPair(s, "lambda").n
-    console.print("lambda ${f(src)}")
-    let g = fn(s: Resource) Int => mk(s, "lambda-sized").size()
-    console.print("lambda sized ${g(src)}")
+  let console = Shared.create(move out)
+  let src = Resource(label: "src", console: console.retain())
+  console.print("after ${probe(src)}")
+  console.print("after2 ${probe2(src)}")
+  console.print("sized ${sized(src)}")
+  let kept = passed(src)
+  console.print("passed ${kept.label}")
+  let m = Maker(src: mk(src, "maker"))
+  console.print("method ${m.pairN()}")
+  console.print("method2 ${m.pairN2()}")
+  let f = fn(s: Resource) Int => mkPair(s, "lambda").n
+  console.print("lambda ${f(src)}")
+  let g = fn(s: Resource) Int => mk(s, "lambda-sized").size()
+  console.print("lambda sized ${g(src)}")
 }

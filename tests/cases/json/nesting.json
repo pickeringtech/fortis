@@ -1,0 +1,128 @@
+[
+ {
+  "name": "arrays_128_deep_are_read",
+  "input": {
+   "prefix": "",
+   "open": "[",
+   "depth": 128,
+   "inner": "",
+   "close": "]",
+   "suffix": ""
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "arrays_129_deep_are_invalid",
+  "input": {
+   "prefix": "",
+   "open": "[",
+   "depth": 129,
+   "inner": "",
+   "close": "]",
+   "suffix": ""
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "objects_128_deep_are_read",
+  "input": {
+   "prefix": "",
+   "open": "{\"a\":",
+   "depth": 127,
+   "inner": "{}",
+   "close": "}",
+   "suffix": ""
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "objects_129_deep_are_invalid",
+  "input": {
+   "prefix": "",
+   "open": "{\"a\":",
+   "depth": 128,
+   "inner": "{}",
+   "close": "}",
+   "suffix": ""
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "a_body_holding_arrays_128_deep_is_read",
+  "input": {
+   "prefix": "{\"item\":",
+   "open": "[",
+   "depth": 127,
+   "inner": "",
+   "close": "]",
+   "suffix": ",\"quantity\":2}"
+  },
+  "expect": {
+   "ok": true
+  }
+ },
+ {
+  "name": "a_body_holding_arrays_129_deep_is_invalid",
+  "input": {
+   "prefix": "{\"item\":",
+   "open": "[",
+   "depth": 128,
+   "inner": "",
+   "close": "]",
+   "suffix": ",\"quantity\":2}"
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "arrays_40000_deep_are_invalid_not_a_crash",
+  "input": {
+   "prefix": "",
+   "open": "[",
+   "depth": 40000,
+   "inner": "",
+   "close": "]",
+   "suffix": ""
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "objects_40000_deep_are_invalid_not_a_crash",
+  "input": {
+   "prefix": "",
+   "open": "{\"a\":",
+   "depth": 40000,
+   "inner": "1",
+   "close": "}",
+   "suffix": ""
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ },
+ {
+  "name": "a_bad_text_inside_the_bound_is_still_invalid",
+  "input": {
+   "prefix": "",
+   "open": "[",
+   "depth": 10,
+   "inner": "tru",
+   "close": "]",
+   "suffix": ""
+  },
+  "expect": {
+   "error": "codec.invalid"
+  }
+ }
+]

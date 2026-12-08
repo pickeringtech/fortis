@@ -1,0 +1,18 @@
+// reject: E-APP-002 (at the marked line)
+// covers: PLAT-02-07
+// The state is a class or enum, whose methods are the routes (Platform 2.3; MM-Q2): an error is neither.
+import fortis.host { Network }
+
+export error Broken {
+  code: "tally.broken"
+}
+
+func about() String => "1.0"
+
+application Counter {
+  state: Broken                 // reject: E-APP-002 — an error
+  routes: [about]
+}
+
+func main(network: Network) {
+}

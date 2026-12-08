@@ -1,0 +1,3 @@
+name: architecture.dep_unassigned_kit
+version: 1.0.0
+exports: [api]

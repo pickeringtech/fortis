@@ -1,0 +1,14 @@
+// reject: E-EFF-001
+// covers: LANG-11-03
+// D-1509: `make` returns a closure that allocates. Its callback argument is a lambda literal, but that literal is not
+// the closure `f` holds, so calling `f` imports what `fn once() String` permits, allocation included (11.3).
+func make(cb: owned fn() Void) fn once() String {
+  return fn once[move cb]() String { cb()
+    return "allocated" }
+}
+noalloc func bad() {
+  let f = make(fn() {})
+  let s = move f()
+  discard s.scalarCount()
+}
+func main() { bad() }

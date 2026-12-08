@@ -1,0 +1,11 @@
+// reject: E-OBS-012
+// covers: LANG-13-01
+import fortis.host { Console }
+observation Seen { value: Bool required: none }
+@observe(Seen)
+func visit() Int {
+  let f = fn() { capture value = true }
+  discard f()
+  return 7
+}
+func main(console: Console) { console.print("n ${visit()}") }

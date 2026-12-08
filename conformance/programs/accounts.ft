@@ -1,6 +1,6 @@
-// reject: E-NAM-034 — src/accounts.ft in package acme.bank
-// Domain declarations imported by async_transfer.ft. The syntax layer accepts the `model` head (LR 16); the checker
-// rejects it, since the Data kit is not installed (E-NAM-034; D-90, X-231).
+// reject: E-DATA-003 — src/accounts.ft in package acme.bank
+// Domain declarations imported by async_transfer.ft. The v0.3.1 SQLite model validator accepts the head (LR 16),
+// but Money has no supported column representation in this slice (Platform 5.2; X-973).
 import fortis.data { Connection }
 import fortis.money { Money }
 import fortis.time { Timestamp }
@@ -15,7 +15,7 @@ export class Receipt derive Codec {
 }
 
 export model Account {
+  table: "accounts"
   key id: AccountId
   balance: Money
-  timestamps
 }

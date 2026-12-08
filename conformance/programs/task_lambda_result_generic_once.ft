@@ -1,0 +1,23 @@
+// execute: -1
+// requires: runtime
+// covers: LANG-08-02, LANG-12-04
+// D-1500: a declared lambda result provides return context.
+import fortis.host { Console }
+error Broken {
+  code: "broken"
+}
+try func make(n: Int) Int { if n == 5 { fail Broken() }
+  return n }
+pure func invoke[T](work: owned pure fn once() T) T where T: linear { return move work() }
+async try func fanout() Int {
+  scope tasks {
+    let value = invoke(fn once() Outcome[Int] { let v = make(5) catch e { return Outcome.failure(move e) }
+      return Outcome.success(v) })
+    return value or fail
+  }
+}
+
+async recovers func main(console: Console) {
+  let n = await fanout() or recover -1
+  console.print("${n}")
+}

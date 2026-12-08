@@ -1,0 +1,114 @@
+[
+ {
+  "name": "plain",
+  "input": {
+   "text": "1e2"
+  },
+  "expect": "\"1e2\""
+ },
+ {
+  "name": "empty",
+  "input": {
+   "text": ""
+  },
+  "expect": "\"\""
+ },
+ {
+  "name": "double_quote",
+  "input": {
+   "text": "a\"b"
+  },
+  "expect": "\"a\\\"b\""
+ },
+ {
+  "name": "single_quote",
+  "input": {
+   "text": "nope's"
+  },
+  "expect": "\"nope's\""
+ },
+ {
+  "name": "backslash",
+  "input": {
+   "text": "a\\b"
+  },
+  "expect": "\"a\\\\b\""
+ },
+ {
+  "name": "newline",
+  "input": {
+   "text": "a\nb"
+  },
+  "expect": "\"a\\nb\""
+ },
+ {
+  "name": "carriage_return",
+  "input": {
+   "text": "a\rb"
+  },
+  "expect": "\"a\\rb\""
+ },
+ {
+  "name": "tab",
+  "input": {
+   "text": "a\tb"
+  },
+  "expect": "\"a\\tb\""
+ },
+ {
+  "name": "backspace",
+  "input": {
+   "text": "a\bb"
+  },
+  "expect": "\"a\\bb\""
+ },
+ {
+  "name": "form_feed",
+  "input": {
+   "text": "a\fb"
+  },
+  "expect": "\"a\\fb\""
+ },
+ {
+  "name": "other_control",
+  "input": {
+   "text": "a\u0001b"
+  },
+  "expect": "\"a\\u0001b\""
+ },
+ {
+  "name": "unit_separator",
+  "input": {
+   "text": "\u001f"
+  },
+  "expect": "\"\\u001f\""
+ },
+ {
+  "name": "delete_is_kept",
+  "input": {
+   "text": ""
+  },
+  "expect": "\"\""
+ },
+ {
+  "name": "accented",
+  "input": {
+   "text": "é"
+  },
+  "expect": "\"é\""
+ },
+ {
+  "name": "astral",
+  "input": {
+   "text": "😀"
+  },
+  "expect": "\"😀\""
+ },
+ {
+  "name": "line_separator_kept",
+  "input": {
+   "text": " "
+  },
+  "expect": "\" \""
+ }
+]

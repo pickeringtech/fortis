@@ -1,0 +1,188 @@
+[
+  {
+    "name": "link_then_parent",
+    "input": {
+      "dirs": [
+        "real/sub",
+        "real/app",
+        "alias"
+      ],
+      "links": {
+        "alias/link": "real/sub"
+      },
+      "path": "alias/link/../app"
+    },
+    "expect": {
+      "resolved": "real/app",
+      "search": "real"
+    }
+  },
+  {
+    "name": "two_parents_below_a_link",
+    "input": {
+      "dirs": [
+        "real/sub/x",
+        "real/app",
+        "alias"
+      ],
+      "links": {
+        "alias/link": "real/sub"
+      },
+      "path": "alias/link/x/../../app"
+    },
+    "expect": {
+      "resolved": "real/app",
+      "search": "real"
+    }
+  },
+  {
+    "name": "a_link_deeper_in_the_path",
+    "input": {
+      "dirs": [
+        "real/sub",
+        "real/app",
+        "alias/deep/er"
+      ],
+      "links": {
+        "alias/deep/er/link": "real/sub"
+      },
+      "path": "alias/deep/er/link/../app"
+    },
+    "expect": {
+      "resolved": "real/app",
+      "search": "real"
+    }
+  },
+  {
+    "name": "parent_of_a_directory_below_a_link",
+    "input": {
+      "dirs": [
+        "real/sub/inner",
+        "real/sub/app",
+        "alias"
+      ],
+      "links": {
+        "alias/link": "real/sub"
+      },
+      "path": "alias/link/inner/../app"
+    },
+    "expect": {
+      "resolved": "real/sub/app",
+      "search": "real/sub"
+    }
+  },
+  {
+    "name": "a_linked_package_keeps_its_spelling",
+    "input": {
+      "dirs": [
+        "real/app",
+        "alias"
+      ],
+      "links": {
+        "alias/app": "real/app"
+      },
+      "path": "alias/app"
+    },
+    "expect": {
+      "resolved": "alias/app",
+      "search": "alias"
+    }
+  },
+  {
+    "name": "a_linked_package_below_a_dot",
+    "input": {
+      "dirs": [
+        "real/app",
+        "alias"
+      ],
+      "links": {
+        "alias/app": "real/app"
+      },
+      "path": "alias/./app/."
+    },
+    "expect": {
+      "resolved": "alias/app",
+      "search": "alias"
+    }
+  },
+  {
+    "name": "parent_of_a_linked_package",
+    "input": {
+      "dirs": [
+        "real/app",
+        "real/dep",
+        "alias"
+      ],
+      "links": {
+        "alias/app": "real/app"
+      },
+      "path": "alias/app/../dep"
+    },
+    "expect": {
+      "resolved": "real/dep",
+      "search": "real"
+    }
+  },
+  {
+    "name": "parent_with_no_link_stays_lexical",
+    "input": {
+      "dirs": [
+        "pkgs/sub",
+        "pkgs/app"
+      ],
+      "links": {},
+      "path": "pkgs/sub/../app"
+    },
+    "expect": {
+      "resolved": "pkgs/app",
+      "search": "pkgs"
+    }
+  },
+  {
+    "name": "parent_from_a_package_s_src",
+    "input": {
+      "dirs": [
+        "pkgs/app/src"
+      ],
+      "links": {},
+      "path": "pkgs/app/src/.."
+    },
+    "expect": {
+      "resolved": "pkgs/app",
+      "search": "pkgs"
+    }
+  },
+  {
+    "name": "a_link_beside_its_target_changes_nothing",
+    "input": {
+      "dirs": [
+        "alias/sub",
+        "alias/app"
+      ],
+      "links": {
+        "alias/link": "alias/sub"
+      },
+      "path": "alias/link/../app"
+    },
+    "expect": {
+      "resolved": "alias/app",
+      "search": "alias"
+    }
+  },
+  {
+    "name": "a_dangling_link_collapses_lexically",
+    "input": {
+      "dirs": [
+        "alias/app"
+      ],
+      "links": {
+        "alias/broken": "missing"
+      },
+      "path": "alias/broken/../app"
+    },
+    "expect": {
+      "resolved": "alias/app",
+      "search": "alias"
+    }
+  }
+]

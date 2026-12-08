@@ -1,0 +1,18 @@
+// execute: 10 3 premium 40 40x10 40x2
+// requires: runtime
+// covers: LANG-08-02
+// D-859: a call or construction in this module that omits an argument or a field takes the default its declaring
+// module wrote, which names that module's declarations: a private constant, an enum this module does not import, a
+// constant computed from another, and a method's default. Every backend builds it in the declaring module's scope.
+import fortis.host { Console }
+import exec.default.home.price { price, label, Order }
+
+func main(console: Console) {
+  let order = Order(item: "pens")
+  console.print("${price()} ${price(3)} ${label()} ${order.quantity} ${order.total()} ${order.total(each: 2)}")
+}
+
+test "a default names its own module's constant" {
+  expect price() == 10
+  expect Order(item: "ink").total() == "40x10"
+}

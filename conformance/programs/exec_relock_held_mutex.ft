@@ -1,0 +1,38 @@
+// execute: again mutex.deadlock|relocked false|held 1|free 2
+// reports: runtime-failure:mutex.deadlock
+// requires: runtime
+// covers: LANG-12-07, LANG-10-08
+// D-1066 (X-917): a second `lockBlocking()` on a mutex the task already holds is an expected condition, so it is an
+// outcome (12.7, 10.8): it fails with `mutex.deadlock`, which a `catch` handles, on every backend, and the first
+// guard still holds the lock; once it is dropped the mutex is free. The interpreter and the VM halted on a dynamic
+// check.
+import fortis.host { Console }
+
+func relocks(m: Shared[Mutex[Int]], console: Console) Bool {
+  let again = m.lockBlocking() catch e {
+    console.print("again ${e.code}")
+    report e
+    return false
+  }
+  discard again
+  return true
+}
+
+func main(console: Console) {
+  let m = Shared.create(Mutex.create(1))
+  {
+    let g = m.lockBlocking() catch e {
+      report e
+      return
+    }
+    let relocked = relocks(m, console)
+    console.print("relocked ${relocked}")
+    console.print("held ${g.get()}")
+    g.set(2)
+  }
+  let free = m.lockBlocking() catch e {
+    report e
+    return
+  }
+  console.print("free ${free.get()}")
+}

@@ -1,0 +1,268 @@
+[
+  {
+    "name": "roots_and_directories",
+    "input": {
+      "files": [
+        "src/a.ft",
+        "src/b/c.ft",
+        "tests/t.ft"
+      ]
+    },
+    "expect": {
+      "error": null,
+      "modules": [
+        [
+          "a",
+          "src/a.ft",
+          false
+        ],
+        [
+          "b.c",
+          "src/b/c.ft",
+          false
+        ],
+        [
+          "tests.t",
+          "tests/t.ft",
+          true
+        ]
+      ]
+    }
+  },
+  {
+    "name": "dotted_name_and_directory",
+    "input": {
+      "files": [
+        "src/a.b.ft",
+        "src/a/b.ft",
+        "src/app.ft"
+      ]
+    },
+    "expect": {
+      "error": "module path a.b is given by two files, src/a.b.ft and src/a/b.ft; a module path names one file",
+      "modules": null
+    }
+  },
+  {
+    "name": "dotted_name_and_directory_in_tests",
+    "input": {
+      "files": [
+        "tests/a.b.ft",
+        "tests/a/b.ft"
+      ]
+    },
+    "expect": {
+      "error": "module path tests.a.b is given by two files, tests/a.b.ft and tests/a/b.ft; a module path names one file",
+      "modules": null
+    }
+  },
+  {
+    "name": "three_files_one_path",
+    "input": {
+      "files": [
+        "src/a/b/c.ft",
+        "src/a/b.c.ft",
+        "src/a.b.c.ft"
+      ]
+    },
+    "expect": {
+      "error": "module path a.b.c is given by two files, src/a.b.c.ft and src/a/b.c.ft",
+      "modules": null
+    }
+  },
+  {
+    "name": "first_module_path_reported",
+    "input": {
+      "files": [
+        "src/z.y.ft",
+        "src/z/y.ft",
+        "src/a.b.ft",
+        "src/a/b.ft"
+      ]
+    },
+    "expect": {
+      "error": "module path a.b is given by two files, src/a.b.ft and src/a/b.ft",
+      "modules": null
+    }
+  },
+  {
+    "name": "test_path_from_a_dotted_source_name",
+    "input": {
+      "files": [
+        "src/tests.t.ft",
+        "tests/t.ft"
+      ]
+    },
+    "expect": {
+      "error": "test-only module path tests.t also belongs to src/: tests/t.ft and src/tests.t.ft",
+      "modules": null
+    }
+  },
+  {
+    "name": "src_tests_beside_tests",
+    "input": {
+      "files": [
+        "src/tests/x.ft",
+        "tests/y.ft"
+      ]
+    },
+    "expect": {
+      "error": "`tests/` and `src/tests/` cannot coexist",
+      "modules": null
+    }
+  },
+  {
+    "name": "empty_src_tests_beside_tests",
+    "input": {
+      "files": [
+        "tests/y.ft"
+      ],
+      "dirs": [
+        "src/tests"
+      ]
+    },
+    "expect": {
+      "error": "`tests/` and `src/tests/` cannot coexist",
+      "modules": null
+    }
+  },
+  {
+    "name": "src_tests_alone",
+    "input": {
+      "files": [
+        "src/tests/x.ft",
+        "src/main.ft"
+      ]
+    },
+    "expect": {
+      "error": null,
+      "modules": [
+        [
+          "main",
+          "src/main.ft",
+          false
+        ],
+        [
+          "tests.x",
+          "src/tests/x.ft",
+          false
+        ]
+      ]
+    }
+  },
+  {
+    "name": "source_module_named_tests",
+    "input": {
+      "files": [
+        "src/tests.ft",
+        "tests/a.ft"
+      ]
+    },
+    "expect": {
+      "error": null,
+      "modules": [
+        [
+          "tests",
+          "src/tests.ft",
+          false
+        ],
+        [
+          "tests.a",
+          "tests/a.ft",
+          true
+        ]
+      ]
+    }
+  },
+  {
+    "name": "nested_package_not_walked",
+    "input": {
+      "files": [
+        "src/a.ft",
+        "src/inner/b.ft",
+        "src/inner/src/x.ft",
+        "tests/kit/t.ft"
+      ],
+      "nested": [
+        "src/inner",
+        "tests/kit"
+      ]
+    },
+    "expect": {
+      "error": null,
+      "modules": [
+        [
+          "a",
+          "src/a.ft",
+          false
+        ]
+      ]
+    }
+  },
+  {
+    "name": "only_named_source_files",
+    "input": {
+      "files": [
+        "src/.ft",
+        "src/x/.ft",
+        "src/a.ft",
+        "src/notes.md",
+        "src/b.ft.txt"
+      ]
+    },
+    "expect": {
+      "error": null,
+      "modules": [
+        [
+          "a",
+          "src/a.ft",
+          false
+        ]
+      ]
+    }
+  },
+  {
+    "name": "dot_names_keep_their_dots",
+    "input": {
+      "files": [
+        "src/.hidden.ft",
+        "src/v1..ft"
+      ]
+    },
+    "expect": {
+      "error": null,
+      "modules": [
+        [
+          ".hidden",
+          "src/.hidden.ft",
+          false
+        ],
+        [
+          "v1.",
+          "src/v1..ft",
+          false
+        ]
+      ]
+    }
+  },
+  {
+    "name": "files_outside_the_roots",
+    "input": {
+      "files": [
+        "scripts/tool.ft",
+        "src/main.ft",
+        "docs/x.ft"
+      ]
+    },
+    "expect": {
+      "error": null,
+      "modules": [
+        [
+          "main",
+          "src/main.ft",
+          false
+        ]
+      ]
+    }
+  }
+]

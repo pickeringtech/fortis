@@ -1,0 +1,31 @@
+{
+ "env": {},
+ "args": [],
+ "stdout": [
+  "done"
+ ],
+ "exit": 0,
+ "absent": [],
+ "metrics": [
+  "# HELP http_requests_total Requests answered, by method, route template and status.",
+  "# TYPE http_requests_total counter",
+  "# HELP http_request_duration_seconds Time to answer a request, by method and route template.",
+  "# TYPE http_request_duration_seconds histogram",
+  "# HELP http_requests_in_flight Requests being answered, by route template.",
+  "# TYPE http_requests_in_flight gauge",
+  "# HELP http_request_failures_total Requests that failed, by route template and failure code.",
+  "# TYPE http_request_failures_total counter",
+  "# HELP heartbeat_total Events recorded.",
+  "# TYPE heartbeat_total counter",
+  "heartbeat_total 2",
+  "# HELP order_placed_total Events recorded.",
+  "# TYPE order_placed_total counter",
+  "order_placed_total{size=\"Large\",express=\"false\",priority=\"1\"} 1",
+  "order_placed_total{size=\"Large\",express=\"true\",priority=\"1\"} 1",
+  "order_placed_total{size=\"Small\",express=\"false\",priority=\"1\"} 1",
+  "order_placed_total{size=\"Small\",express=\"true\",priority=\"1\"} 2"
+ ],
+ "skip": {
+  "native": "a program with an application head does not build natively until the host lowers serve and start (stream H, R1); the interpreter and the VM run it"
+ }
+}

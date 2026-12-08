@@ -1,0 +1,26 @@
+// execute: 42
+// requires: runtime
+// covers: LANG-12-05
+import fortis.host { Console }
+class Published {
+  value: AtomicInt
+  ready: AtomicBool
+}
+async func publish(state: owned Shared[Published]) {
+  state.value.store(42)
+  state.ready.store(true, order: Release)
+}
+async func consume(state: owned Shared[Published]) Int {
+  while !state.ready.load(order: Acquire) { checkpoint() }
+  return state.value.load()
+}
+async func main(console: Console) {
+  let state = Shared.create(Published(value: AtomicInt.create(0), ready: AtomicBool.create(false)))
+  scope tasks {
+    let writer = tasks.launchParallel(publish(state.retain()))
+    let reader = tasks.launchParallel(consume(state.retain()))
+    await writer
+    let result = await reader
+    console.print("${result}")
+  }
+}

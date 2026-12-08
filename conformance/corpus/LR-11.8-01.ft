@@ -5,7 +5,7 @@ export aspect http[R](
   method: HttpMethod,
   path: StringView,
   responses: VariantMap[R, HttpStatus],
-  auth: dynamic Authorisation? = null,
+  auth: dynamic Authorisation[Identity]? = null,
   fallback: (fn(PublicProblem) R)? = null,
   limits: HttpLimits = HttpLimits.default(),
 ) {

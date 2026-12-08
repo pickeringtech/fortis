@@ -1,0 +1,96 @@
+// accept
+// covers: LANG-14-06, PLAT-02-07
+// v0.3 R13 (MM-Q9, X-932): a test starts the application with the call `main` makes, on the loopback `Network` the
+// runner gives it, and asks the running server for a client, which sends real HTTP requests to it over loopback. The
+// server stops, and the state it served with is destroyed, when `server` is destroyed at the end of the test.
+// tests/python/http_kit/test_loopback.py runs these tests on the interpreter; on the VM and natively they wait for
+// the HTTP adapters there (W, v0.3 R5, R6), and this fixture then becomes `// tests: run`.
+import fortis.host { Network }
+import fortis.http.client { Header }
+import fortis.http.server { PublicApi, get, operations, post }
+
+export error NoSuchOrder {
+  code: "orders.no_such_order"
+  payload { id: Int }
+}
+
+export class OrderBook {
+  limit: Int<1..1000>
+  quantities: Mutex[Map[Int, Int]]
+
+  export func create(limit: Int<1..1000>) OrderBook => OrderBook(limit: limit, quantities: Mutex.create(Map.default()))
+
+  @get("/orders/{id}", failures: { NoSuchOrder: 404 })
+  export PublicApi try func getOrder(self, id: Int<1..>) Int {
+    let guard = self.quantities.lockBlocking() or fail
+    let quantities = guard.get()
+    return quantities.get(id) or fail NoSuchOrder(id: id)
+  }
+
+  @post("/orders", status: 201)
+  export PublicApi try func placeOrder(self, quantity: Int<1..1000>) Int {
+    let guard = self.quantities.lockBlocking() or fail
+    let mut quantities = guard.get()
+    let id = quantities.count() + 1 or fail
+    quantities.set(id, quantity)
+    guard.set(move quantities)
+    return id
+  }
+
+  export func loaded(self) Bool => true
+}
+
+application Orders {
+  state: OrderBook
+  routes: [OrderBook.getOrder, OrderBook.placeOrder, operations]
+  readiness: [OrderBook.loaded]
+}
+
+try func main(network: Network) {
+  Orders.run(network, state: OrderBook.create(100)) or fail
+}
+
+test "an order can be placed and read back" (network: Network) {
+  let server = Orders.start(network, port: 0, state: OrderBook.create(100))
+  let client = server.client()
+  let placed = client.post("/orders", json: "{\"quantity\":2}")
+  expect placed.status == 201
+  expect placed.text() == "1"
+  let read = client.get("/orders/${placed.text()}")
+  expect read.status == 200
+  expect read.body == "2"
+  expect read.header("content-type") == "application/json"
+}
+
+test "a missing order and a bad body are problems" (network: Network) {
+  let server = Orders.start(network, state: OrderBook.create(100))
+  let client = server.client()
+  let missing = client.get("/orders/7")
+  expect missing.status == 404
+  expect missing.header("Content-Type") == "application/problem+json"
+  expect client.post("/orders", json: "{\"quantity\":\"two\"}").status == 422
+  expect client.post("/orders", json: "{\"quantity\":2,\"note\":1}").status == 422
+}
+
+test "the operational routes and the request ID" (network: Network) {
+  let server = Orders.start(network, state: OrderBook.create(100))
+  let client = server.client()
+  expect client.get("/health").status == 200
+  expect client.get("/ready").status == 200
+  let sent = client.send("GET", "/health", List.of(Header.of("X-Request-Id", "order-test-1")), "")
+  expect sent.header("x-request-id") == "order-test-1"
+  expect client.delete("/orders/1").status == 405
+}
+
+test "a server no one holds stops at the end of its statement" (network: Network) {
+  let client = Orders.start(network, state: OrderBook.create(100)).client()
+  expect client.get("/health") fails
+}
+
+test "a request the client cannot send" (network: Network) {
+  let server = Orders.start(network, state: OrderBook.create(100))
+  let client = server.client()
+  expect client.get("orders") fails
+  expect client.send("GE T", "/orders", List.of(), "") fails
+  expect client.send("GET", "/health", List.of(Header.of("X-Bad", "a\nb")), "") fails
+}

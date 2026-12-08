@@ -2,7 +2,8 @@
 conformance/names/results.json (backend `names`). Judgement: an accept fixture must produce no
 E-NAM record; a reject fixture whose code is E-NAM-xxx must produce it; any other fixture must
 produce no E-NAM record (its rejection is another layer's). Illustrative blocks are reported only.
-Fragments are resolved as statement sequences when they are not modules."""
+Fragments are resolved as statement sequences when they are not modules. The fixtures are resolved in worker processes,
+`--jobs=N` at once (by default the gate's FORTIS_JOBS, else every core; conformance/tools/parallel.py), in order."""
 import hashlib
 import json
 import os
@@ -12,6 +13,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lexer      # noqa: E402
 import names      # noqa: E402
+sys.path.insert(0, names.ROOT)
+from checker import heads  # noqa: E402
 import parser     # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -19,30 +22,60 @@ MANIFEST = os.path.join(ROOT, "conformance", "corpus", "manifest.json")
 SYNTAX_RESULTS = os.path.join(ROOT, "conformance", "results.json")
 
 
+_LIB = []
+
+
+def library():
+    """The resolver's library, built once in a process: before the workers fork, so that they share it."""
+    if not _LIB:
+        _LIB.append(names.Library(parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))))
+    return _LIB[0]
+
+
+def skipped(sr):
+    """A fixture with nothing to resolve: one that did not parse, a template, a list, or a correct syntax rejection."""
+    return sr["status"] not in ("PASS", "INFO") or sr["detail"].startswith("template") or sr["detail"].startswith("parses as a list") \
+        or any(c.startswith("E-SYN") for c in sr.get("codes", []))
+
+
+def resolved(case):
+    """One fixture's resolution records (a worker's case): `case` is its path and start rule."""
+    path, start = case
+    src = open(os.path.join(ROOT, path), encoding="utf-8").read()
+    # a module is resolved as the checkers read it: its `application` head elaborated, and a malformed head
+    # reported by the kit's records alone, which leave the names nothing to judge (Platform 2.3; D-90)
+    el = heads.elaborate(src, path) if start == "module" else None
+    try:
+        if el is not None and el.problems:
+            return []
+        return names.resolve_source(library(), el.text if el is not None else "{ " + src + "\n}\n", path, start)
+    except Exception as e:  # noqa: BLE001
+        return [{"code": "E-INT-000", "message": f"resolver failure: {e}", "line": 1}]
+
+
 def main(argv):
-    rec = parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))
-    lib = names.Library(rec)
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    import parallel
+    library()
+    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout.strip()
     syntax = {r["id"]: r for r in json.load(open(SYNTAX_RESULTS, encoding="utf-8"))["results"]}
     only = [a for a in argv if not a.startswith("--")]
     results, failures, counts = [], 0, {"PASS": 0, "FAIL": 0, "INFO": 0, "SKIP": 0}
+    start_of = lambda sr: "module" if "statements" not in (sr.get("detail") or "") else "block"  # noqa: E731
+    cases = [(sr["path"], start_of(sr)) for fid, sr in syntax.items() if not (only and fid not in only) and not skipped(sr)]
+    # every fixture resolved in worker processes (`--jobs=N`, by default the gate's FORTIS_JOBS), in order
+    found = parallel.ordered(resolved, cases, parallel.jobs([a for a in argv if a.startswith("--jobs=")]), processes=True)
     for fid, sr in syntax.items():
         if only and fid not in only:
             continue
         path = sr["path"]
         src = open(os.path.join(ROOT, path), encoding="utf-8").read()
         v = sr["verdict"]
-        form = sr.get("observed") if sr.get("status") in ("PASS", "INFO") else None
-        if sr["status"] not in ("PASS", "INFO") or sr["detail"].startswith("template") or sr["detail"].startswith("parses as a list") \
-                or any(c.startswith("E-SYN") for c in sr.get("codes", [])):     # a correct syntax rejection has nothing to resolve
+        if skipped(sr):     # a correct syntax rejection has nothing to resolve
             counts["SKIP"] += 1
             continue
-        start = "module" if "statements" not in (sr.get("detail") or "") else "block"
+        start = start_of(sr)
         fragment = start == "block"
-        try:
-            records = names.resolve_source(lib, src if start == "module" else "{ " + src + "\n}\n", path, start)
-        except Exception as e:  # noqa: BLE001
-            records = [{"code": "E-INT-000", "message": f"resolver failure: {e}", "line": 1}]
+        records = next(found)
         nam = [r for r in records if r["code"].startswith("E-NAM")]
         codes = sorted({r["code"] for r in nam})
         # resolution codes (E-NAM-005 and E-NAM-006: the entry main's parameters, X-345; E-NAM-034: a head whose kit is
@@ -69,10 +102,13 @@ def main(argv):
         results.append({"id": fid, "path": path, "verdict": v, "codes": sr.get("codes", []), "stage": sr.get("stage"), "packages": sr.get("packages", []),
                         "status": status, "backend": "names", "commit": commit, "sha256": hashlib.sha256(src.encode("utf-8")).hexdigest(),
                         "command": "python3 -I conformance/tools/names_check.py", "expected": expected, "observed": observed, "diagnostics": records})
-    json.dump({"results": results}, open(os.path.join(ROOT, "conformance", "names", "results.json"), "w", encoding="utf-8"), indent=2)
+    found.close()
+    json.dump({"results": results}, open(os.path.join(ROOT, "conformance", "names", "results.json"), "w", encoding="utf-8", newline=""), indent=2)
     print(f"\nnames: {counts}")
     return 1 if failures else 0
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

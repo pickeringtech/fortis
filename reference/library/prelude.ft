@@ -56,7 +56,7 @@ export class Decimal {
   export trusted pure try func mul(a: Decimal, b: Decimal) Decimal
   export trusted pure try func div(a: Decimal, b: Decimal) Decimal
   export trusted pure try func rem(a: Decimal, b: Decimal) Decimal
-  export trusted pure func round(value: Decimal, scale: Int<0..28>, mode: RoundingMode) Decimal
+  export trusted pure try func round(value: Decimal, scale: Int<0..28>, mode: RoundingMode) Decimal
   export trusted pure try func fromFloat(x: Float, scale: Int<0..28>, mode: RoundingMode) Decimal
   export trusted pure func scale(self) Int<0..28>
 }
@@ -250,7 +250,18 @@ export class Map[K, V] {
   export trusted pure func keys(self) List[K] where K implements Hashable, K implements Copyable
   export trusted pure func values(self) List[V] where K implements Hashable, V implements Copyable
 }
-export class OrderedMap[K, V] {}
+export class OrderedMap[K, V] {
+  export trusted pure func default() OrderedMap[K, V] where K implements Comparable
+  export trusted pure func get(self, key: K) (alias V from self)?
+  export trusted func set(editable self, key: owned K, value: owned V)
+  export trusted pure func count(self) Int
+  export trusted pure func containsKey(self, key: K) Bool
+  export trusted func remove(editable self, key: K) V?
+  export trusted pure func isEmpty(self) Bool where K implements Comparable
+  export trusted func each(self, visit: editable fn mut(K, V) Void) where K implements Comparable
+  export trusted pure func keys(self) List[K] where K implements Comparable, K implements Copyable
+  export trusted pure func values(self) List[V] where K implements Comparable, V implements Copyable
+}
 export class Set[T] {
   export trusted pure func default() Set[T] where T implements Hashable
   export trusted func add(editable self, item: owned T) Bool
@@ -263,9 +274,54 @@ export class Set[T] {
   export trusted pure func intersection(self, other: Set[T]) Set[T] where T implements Hashable, T implements Copyable
   export trusted pure func difference(self, other: Set[T]) Set[T] where T implements Hashable, T implements Copyable
 }
-export class FixedList[T, N] {}
-export class FixedMap[K, V, N] {}
-export class VariantMap[E, V] {}
+export class FixedList[T, N] {
+  // intrinsic: empty inline storage with capacity N; O(N)
+  export trusted pure func default() FixedList[T, N]
+  // intrinsic: append or fail collection.full without changing the list; O(1)
+  export trusted try func push(editable self, item: owned T)
+  // intrinsic: remove the last item, null when empty; O(1)
+  export trusted func pop(editable self) T?
+  // intrinsic: read loan, null outside the occupied elements; O(1)
+  export trusted pure func get(self, index: Int) (alias T from self)?
+  // intrinsic: read loan or collection.index, with inline index payload; O(1)
+  export trusted pure try func at(self, index: Int) (alias T from self)
+  // intrinsic: replace an occupied element or fail collection.index; O(1)
+  export trusted try func set(editable self, index: Int, value: owned T)
+  // intrinsic: occupied element count; O(1)
+  export trusted pure func count(self) Int
+  // intrinsic: a view of the occupied elements, no copy; O(1)
+  export trusted pure func asView(self) ListView[T] from self
+  export pure noalloc func isEmpty(self) Bool => self.count() == 0
+  export pure noalloc func first(self) (alias T from self)? => self.get(0)
+  export func each(self, visit: editable fn mut(T) Void) {
+    for item in self { visit(item) }
+  }
+}
+export class FixedMap[K, V, N] {
+  // intrinsic: empty inline storage; O(N)
+  export trusted pure func default() FixedMap[K, V, N] where K implements Equatable
+  // intrinsic: read loan by linear key equality, null when absent; O(n)
+  export trusted pure func get(self, key: K) (alias V from self)?
+  // intrinsic: replace in place, or insert; a new key beyond capacity fails collection.full; O(n)
+  export trusted try func set(editable self, key: owned K, value: owned V)
+  // intrinsic: occupied entry count; O(1)
+  export trusted pure func count(self) Int
+  // intrinsic: linear key equality; O(n)
+  export trusted pure func containsKey(self, key: K) Bool
+  // intrinsic: remove and return the value, preserving remaining order; O(n)
+  export trusted func remove(editable self, key: K) V?
+  export pure noalloc func isEmpty(self) Bool where K implements Equatable => self.count() == 0
+  export func each(self, visit: editable fn mut(K, V) Void) where K implements Equatable {
+    for entry in self { visit(entry.0, entry.1) }
+  }
+  // intrinsic: copies keys into inline storage of the same capacity; O(N) plus element copying
+  export trusted pure func keys(self) FixedList[K, N] where K implements Equatable, K implements Copyable
+  // intrinsic: copies values into inline storage of the same capacity; O(N) plus element copying
+  export trusted pure func values(self) FixedList[V, N] where K implements Equatable, V implements Copyable
+}
+export class VariantMap[E, V] {
+  export trusted pure func get(self, variant: E) (alias V from self)
+}
 
 // ---- optional values (6.8) ----
 export class Optional {
@@ -325,16 +381,31 @@ export class MutexGuard[T] {
   export trusted func set(self, value: owned T)
   export trusted func replace(self, value: owned T) T
 }
+export enum LoadOrder {
+  SeqCst
+  Acquire
+}
+export enum StoreOrder {
+  SeqCst
+  Release
+}
+export enum UpdateOrder {
+  SeqCst
+  Acquire
+  Release
+}
 export class AtomicInt {
   export trusted pure func create(value: Int) AtomicInt
-  export trusted func load(self) Int
-  export trusted func store(self, value: Int)
-  export trusted func fetchAdd(self, delta: Int) Int
+  export trusted func load(self, order: LoadOrder = LoadOrder.SeqCst) Int
+  export trusted func store(self, value: Int, order: StoreOrder = StoreOrder.SeqCst)
+  export trusted func fetchAdd(self, delta: Int, order: UpdateOrder = UpdateOrder.SeqCst) Int
+  export trusted func compareExchange(self, expected: Int, new: Int, order: UpdateOrder = UpdateOrder.SeqCst) Bool
 }
 export class AtomicBool {
   export trusted pure func create(value: Bool) AtomicBool
-  export trusted func load(self) Bool
-  export trusted func store(self, value: Bool)
+  export trusted func load(self, order: LoadOrder = LoadOrder.SeqCst) Bool
+  export trusted func store(self, value: Bool, order: StoreOrder = StoreOrder.SeqCst)
+  export trusted func compareExchange(self, expected: Bool, new: Bool, order: UpdateOrder = UpdateOrder.SeqCst) Bool
 }
 export class Scope {
   export trusted func launch[T](self, work: owned Future[T]) Task[T] where T: linear

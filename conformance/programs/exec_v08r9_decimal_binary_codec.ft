@@ -1,0 +1,33 @@
+// execute: max true 21|third true 21|edge true true|class true|map 2 1 true
+// requires: runtime
+// covers: LANG-06-10, LANG-06-04
+// 6.10 (D-1686): the binary codec reads back every `Decimal` it writes. A coefficient takes up to 96 bits, 14 LEB128
+// groups (FORMAT.md), so 2^96 - 1, `1d / 3d` and the coefficients on either side of 2^77 decode on every backend, alone,
+// in a class and as a `Map` key.
+import fortis.host { Console }
+
+class Price derive Equatable, Codec {
+  export amount: Decimal
+}
+
+try func main(console: Console) {
+  let max = 79228162514264337593543950335d
+  let maxBack = Decimal.fromBytes(max.toBytes()) or fail
+  console.print("max ${maxBack == max && maxBack.scale() == 0} ${max.toBytes().byteCount()}")
+  let third = 1d / 3d or fail
+  let thirdBack = Decimal.fromBytes(third.toBytes()) or fail
+  console.print("third ${thirdBack == third && thirdBack.scale() == 28} ${third.toBytes().byteCount()}")
+  let below = 151115727451828646838271d
+  let at = 151115727451828646838272d
+  let belowBack = Decimal.fromBytes(below.toBytes()) or fail
+  let atBack = Decimal.fromBytes(at.toBytes()) or fail
+  console.print("edge ${belowBack == below} ${atBack == at}")
+  let price = Price(amount: third)
+  let priceBack = Price.fromBytes(price.toBytes()) or fail
+  console.print("class ${priceBack == price}")
+  let mut m: Map[Decimal, Int] = Map.default()
+  m.set(max, 1)
+  m.set(third, 2)
+  let mapBack = Map[Decimal, Int].fromBytes(m.toBytes()) or fail
+  console.print("map ${mapBack.count()} ${mapBack.get(max) ?? 0} ${mapBack == m}")
+}

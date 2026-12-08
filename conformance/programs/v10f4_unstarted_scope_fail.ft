@@ -1,0 +1,28 @@
+// execute: end -1
+// execute-trace: launch hold#1|loans-end|cancel hold#1|suspend main|cancelled hold#1|complete hold#1|resume main|join hold#1
+// reports: task-lifecycle:function=hold|runtime-failure:code=probe.bad,reported_by=abandoned
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1603: a scope left by `fail` before its launched call starts: the call's owned failure is reported as abandoned.
+import fortis.host { Console }
+error Bad {
+  code: "probe.bad"
+}
+error Other {
+  code: "probe.other"
+}
+try func failer() Int { fail Bad() }
+async func hold(r: owned Outcome[Int]) Outcome[Int] {
+  log.info("polled unexpectedly")
+  return move r
+}
+async try func inner() Int {
+  scope tasks {
+    let t = tasks.launch(hold(failer()))
+    fail Other()
+  }
+}
+async recovers func main(console: Console) {
+  let v = await inner() or recover -1
+  console.print("end ${v}")
+}

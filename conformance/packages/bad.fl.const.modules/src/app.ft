@@ -1,0 +1,18 @@
+// Across modules (4.4, 5.1, 9.3; X-1333, X-1335): a constant reaches what a derived `default()` and a string's holes
+// read in another module; another module's constant cannot change through its alias or its type; and a private
+// associated constant read through a value is E-NAM-004 with no correction, since `Box.secret` is not visible either.
+import fortis.host { Console }
+import bad.fl.const.modules.shapes
+import bad.fl.const.modules.shapes { Box, B }
+
+export class A derive Default { b: B }
+export const root: A = A.default()
+export const word: String = "w${shapes.echo}"
+
+func main(console: Console) {
+  let x = Box(n: 1)
+  let s = x.secret
+  shapes.ys.push(3)
+  Box.xs.push(3)
+  console.print("${s}")
+}

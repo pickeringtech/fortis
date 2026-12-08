@@ -20,24 +20,34 @@ import lexer        # noqa: E402
 import reading      # noqa: E402
 import tree         # noqa: E402
 import project      # noqa: E402
+
+# The import the `application` head's elaboration writes so that a test reads what a running server's client answers
+# (checker/heads.py CLIENT_ALIAS; R13, X-932). The generated class does not name it, so it is never reported unused.
+ELABORATED_IMPORTS = frozenset({("fortis.http.client", "fortisApplicationClient")})
 from tree import children, name, tokens, direct_tokens, find, find_all  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 LIB = os.path.join(ROOT, "reference", "library")
-CORE_MODULES = ["prelude", "text", "collections", "numeric", "time", "money", "host"]
+CORE_MODULES = ["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security"]
 # the entry point's modifiers (LR 4.6): the four forms, each of which may also carry `recovers` (X-155); the
 # grammar's modifier order is async, try, recovers
 ENTRY_FORMS = {"", "async", "try", "async try", "recovers", "async recovers", "try recovers", "async try recovers"}
 ENTRY_SIGNATURE = "( args : List [ String ] ) Void"
 # the declaration heads whose kit this toolchain does not install (LR 16, Platform 1.2; X-231): head word ->
-# (kit, the package that defines it). The Dependency injection kit's `context` is installed (fortis-di).
+# (kit, the package that defines it). The Dependency injection kit's `context` is installed (fortis-di), and so is
+# the Runtime host kit's `application` (checker/heads.py; v0.3 R2, X-895).
 UNINSTALLED_HEADS = {
-    "application": ("Runtime host", "fortis.runtime"),
     "model": ("Data", "fortis.data"),
     "explore": ("Developer tooling", ""),
     "view": ("Web UI", "fortis.web.ssr"),
     "component": ("Web UI", "fortis.web.components"),
 }
+
+
+def is_application(d) -> bool:
+    """A top-level `application` head (Platform 2.3), whose name the class it elaborates to declares."""
+    # the `application` head's word is a direct token of the head (X-891)
+    return d.get("kind") == "head" and any(t.text == "application" for t in direct_tokens(d["node"]))
 
 
 _IMPORT_LINTS = ContextVar('import_lints', default=None)
@@ -48,9 +58,19 @@ def with_import_lints(strict, check):
     token = _IMPORT_LINTS.set((strict, records))
     try:
         errors = check()
-        return errors if any(r.get("severity") == "error" for r in errors) else errors + records
+        if any(r.get("severity") == "error" and r.get("code") != "E-NAM-007" for r in errors):
+            # A nested module collection may already have returned mapped lints.
+            # A later module's semantic failure suppresses those too.
+            return [r for r in errors if r.get("code") != "E-NAM-007"]
+        return errors + records
     finally:
         _IMPORT_LINTS.reset(token)
+
+
+def collect_import_lints(check):
+    """Return this check's pending lints so its source mapping covers them too."""
+    lint = _IMPORT_LINTS.get()
+    return check() if lint is None else with_import_lints(lint[0], check)
 
 
 class LibraryModule:
@@ -59,7 +79,7 @@ class LibraryModule:
         self.path = path
         self.package = package
         if tree_ is None:
-            src = open(path, encoding="utf-8").read()
+            src = open(path, encoding="utf-8", newline="").read()
             tree_ = rec.parse(lexer.lex(src), "module")
         self.tree = tree_
         self.decls: Dict[str, dict] = {}
@@ -104,7 +124,62 @@ def members_of(node) -> Set[str]:
                 out.add("default")
             if any(t.text in ("From", "convert") for t in direct_tokens(kids[i + 1])):
                 out.add("from")
+        # the JSON format's mixins provide `toJson` and the associated `fromJson` (6.10; X-903): the typer checks that
+        # the name is `fortis.codec.json`'s mixin
+        if isinstance(k, lexer.Token) and k.text == "with" and i + 1 < len(kids):
+            listed = [t.text for t in (tokens(kids[i + 1]) if not isinstance(kids[i + 1], lexer.Token) else [kids[i + 1]])]
+            if "JsonSerialised" in listed:
+                out.add("toJson")
+            if "JsonDeserialised" in listed:
+                out.add("fromJson")
     return out
+
+
+# The signature modules every Library reads, built once per process for each (path, source, grammar, package) and
+# shared by every Library built after (D-2232): a Library's own tables (`modules`, `test_modules`) are fresh, and no
+# reader changes a signature module (its tree, its tokens or its declarations); FORTIS_LIBRARY_VERIFY=1 rebuilds each
+# shared module on every use and fails if it differs from the one shared.
+_SHARED_MODULES: Dict[tuple, LibraryModule] = {}
+_SHARED_IDS: Set[int] = set()            # ids of the shared modules, which live as long as the process
+LIBRARY_VERIFY_ENV = "FORTIS_LIBRARY_VERIFY"
+
+
+def module_print(lm: LibraryModule) -> str:
+    """Everything a reader of a signature module can see: its path, package, tree (names, shape and every token's
+    attributes) and declarations (kind, export, members and node)."""
+    out = [repr((lm.path, lm.package))]
+    nodes = {}
+    stack = [lm.tree]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, tuple):
+            nodes[id(n)] = len(nodes)
+            out.append(repr((n[0], len(n[1]) if isinstance(n[1], list) else n[1])))
+            if isinstance(n[1], list):
+                stack.extend(reversed(n[1]))
+        else:
+            out.append(repr(sorted(vars(n).items())) if hasattr(n, "__dict__") else repr(n))
+    for k, d in sorted(lm.decls.items()):
+        out.append(repr((k, d["kind"], d["exported"], sorted(d["members"]), nodes.get(id(d["node"])))))
+    return "\n".join(out)
+
+
+def shared_module(path: str, rec, package: str = "fortis") -> LibraryModule:
+    """The signature module at `path` (LibraryModule(path, rec, package=package)), shared within the process."""
+    grammar_key = getattr(rec, "grammar_key", None)
+    if grammar_key is None:                        # a stand-in grammar (a unit test's): nothing is shared
+        return LibraryModule(path, rec, package=package)
+    src = open(path, encoding="utf-8", newline="").read()
+    key = (path, src, grammar_key(), package)
+    lm = _SHARED_MODULES.get(key)
+    if lm is None:
+        lm = _SHARED_MODULES[key] = LibraryModule(path, rec, rec.parse(lexer.lex(src), "module"), package)
+        _SHARED_IDS.add(id(lm))
+    elif os.environ.get(LIBRARY_VERIFY_ENV) == "1":
+        fresh = LibraryModule(path, rec, rec.parse(lexer.lex(src), "module"), package)
+        if module_print(fresh) != module_print(lm):
+            raise AssertionError(f"the shared signature module {path} differs from a fresh one: a reader changed it")
+    return lm
 
 
 class Library:
@@ -115,14 +190,60 @@ class Library:
         for m in CORE_MODULES:
             p = os.path.join(LIB, m + ".ft")
             if os.path.exists(p):
-                self.modules["fortis." + m] = LibraryModule(p, rec)
+                self.modules["fortis." + m] = shared_module(p, rec)
         for sub in ("kits", "examples"):              # kit signature fixtures; the reference examples' illustrative dependencies
             d = os.path.join(LIB, sub)
             if os.path.isdir(d):
                 for f in sorted(os.listdir(d)):
                     if f.endswith(".ft"):
-                        self.modules[f[:-3]] = LibraryModule(os.path.join(d, f), rec, package=("fortis" if sub == "kits" else f[:-3].rsplit(".", 1)[0] + "@0.0.0"))
+                        self.modules[f[:-3]] = shared_module(os.path.join(d, f), rec, package=("fortis" if sub == "kits" else f[:-3].rsplit(".", 1)[0] + "@0.0.0"))
         self.prelude = self.modules.get("fortis.prelude")
+        try:
+            from interpreter import heap                 # what a process builds once, it settles (D-2239)
+        except ImportError:                              # a tool without the checkout's root on its path
+            heap = None
+        if heap is not None:
+            heap.settle_first("signature modules")
+            heap.settle()
+
+    def fingerprint(self):
+        """What a check reads of this library, as a value equal for two libraries that hold the same modules: each
+        key with its shared signature module (alive for the process, so its id is its identity), the test modules and
+        the prelude; None when a module is not a shared one (a package's, a stand-in grammar's), whose content the
+        id does not stand for (D-2238)."""
+        shared = _SHARED_IDS
+        if any(id(lm) not in shared for lm in self.modules.values()) or (self.prelude is not None and id(self.prelude) not in shared):
+            return None
+        return (tuple((k, id(lm)) for k, lm in self.modules.items()), frozenset(self.test_modules),
+                id(self.prelude) if self.prelude is not None else None)
+
+
+def levenshtein(a: str, b: str) -> int:
+    """The edit distance between two names (fortis-names `levenshtein`)."""
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] * (len(b) + 1)
+        for j in range(1, len(b) + 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (0 if a[i - 1] == b[j - 1] else 1))
+        prev = cur
+    return prev[len(b)]
+
+
+def closest(scope, name: str) -> Optional[str]:
+    """The name visible from `scope` nearest `name`, within two edits and nearer than every other (fortis-names
+    `closest`); None when there is none or a tie."""
+    seen = []
+    s = scope
+    while s is not None:
+        for k in s.names:
+            if k not in seen:
+                seen.append(k)
+        s = s.parent
+    best = sorted((levenshtein(name, k), k) for k in seen if k != name)
+    best = [b for b in best if b[0] <= 2]
+    if best and (len(best) == 1 or best[1][0] > best[0][0]):
+        return best[0][1]
+    return None
 
 
 class Scope:
@@ -156,7 +277,9 @@ class Resolver:
         self.test_module = False
         self.defer_import_lints = False
         self.class_patterns = []
-        self.bare_names = []             # undeclared bare names the typer may read as variants of their expected enum
+        # bare names the typer may read as variants of their expected enum (9.7): each with whether a variant of an enum
+        # in scope declared the name, which the typer may still read as another enum's (D-905, D-917)
+        self.bare_names = []
 
     def use(self, scope, name, tok=None):
         info = scope.lookup(name)
@@ -247,6 +370,8 @@ class Resolver:
 
     # ---- module level -----------------------------------------------------
     def resolve_module(self, mtree):
+        from checker import models
+        models.validate_intrinsic_tree(self.file, mtree)
         mod = Scope()
         self.module_scope = mod
         self.enum_variants: Set[str] = set()
@@ -258,18 +383,25 @@ class Resolver:
                     self.enum_variants |= d["members"]
         # imports
         bound: Dict[str, str] = {}           # the names the imports bind: importing one name twice is an error (LR 4.3, D-51.4)
+        # a file beside a package, outside its `src/` and `tests/`, is no module of it (4.2): its imports of the package
+        # or of a dependency of the package can never resolve (X-1293; D-1954)
+        outside = project.outside_package(self.file) if self.file else None
         for imp in tree.imports(mtree):
             path = ".".join(imp["path"])
             libmod = self.lib.modules.get(path)
             test_only = path in getattr(self.lib, "test_modules", ())
             # a program projection strips the test bodies that use a test-only import, and program code may not use
             # one (E-TYP-120), so it is not linted there: the full check judges it (D-914)
-            linted = not (test_only and not project.test_modules_included())
+            linted = not (test_only and not project.test_modules_included()) and (path, imp["alias"]) not in ELABORATED_IMPORTS
             if libmod is None and not test_only and imp["path"][0] == "fortis":
                 # every program depends on the standard library, and the toolchain holds all of it: a module path in the
                 # `fortis` package that names none of its modules imports nothing (4.3; D-953, X-863)
                 self.rec("E-NAM-001", f"there is no module {path}: the fortis package does not declare it (4.3)", "LANG-04-03", imp["token"],
                          {"name": path, "candidates": sorted(k for k in self.lib.modules if k.startswith("fortis."))})
+            owner = project.outside_import(imp["path"], outside) if outside and libmod is None and not test_only else None
+            if owner:
+                self.rec("E-NAM-001", f"{path} is in package {owner}, which this file cannot import: the file lies outside the `src/` and `tests/` of package {outside[0]}, so it is no module of it (4.2)",
+                         "LANG-04-01", imp["token"], {"name": path, "candidates": []})
             if imp["members"] is None:
                 alias = imp["alias"] or imp["path"][-1]
                 self.bind_import(bound, alias, path, imp["token"])
@@ -290,7 +422,7 @@ class Resolver:
         # declarations
         self.decls = tree.declarations(mtree)
         for d in self.decls:
-            if d["name"]:
+            if d["name"] and not is_application(d):     # the class the head elaborates to declares its name (Platform 2.3)
                 if d["name"] in mod.names and mod.names[d["name"]].get("origin") not in ("prelude",):
                     self.rec("E-NAM-001", f"{d['name']} is declared twice or collides with an import", "LANG-04-03", d["token"], {"name": d["name"], "candidates": []})
                 mod.declare(d["name"], {"kind": d["kind"], "members": members_of(d["node"]), "origin": "module", "node": d["node"]})
@@ -316,8 +448,18 @@ class Resolver:
         or `!=` (`compared`) takes its enum from the other operand, so it is declared whether or not this module
         imports the enum (D-905)."""
         before = len(self.records)
-        for at, record in self.bare_names:
-            if at not in compared:
+        for at, record, in_scope in self.bare_names:
+            if at in compared:
+                continue
+            if not in_scope:
+                self.records.append(record)
+            elif at in resolved and not self.binds_enum(*resolved[at]):
+                # an enum in scope declares the name, but the typer read it as a variant of the expected enum, which this
+                # module neither declares nor imports: 9.7 lets the bare form out only where that enum is in scope (D-917)
+                module, enum = resolved[at]
+                n = record["fields"]["name"]
+                record["message"] = f"`{n}` is read as a variant of {enum}, the expected type, but {enum} is not declared or imported here: import {enum} from {module} (9.7)"
+                record["fields"] = {"name": n, "candidates": [f"{module}.{enum}"]}
                 self.records.append(record)
         self.bare_names = []
         enums = set(resolved.values())
@@ -327,6 +469,22 @@ class Resolver:
                 if n == enum and (path == module or (bound is not None and bound is self.lib.modules.get(module))):
                     info["used"] = True
         return self.records[before:]
+
+    def binds_enum(self, module, enum):
+        """The module scope binds the enum `module`.`enum` by its name: this module declares it, the prelude does, or an
+        import binds it, by identity (9.7, D-917). An import of a module the library does not hold is already an error."""
+        info = self.module_scope.names.get(enum)
+        if info is None:
+            return False
+        kind, origin = info.get("kind"), info.get("origin")
+        if kind == "imported":
+            return True
+        if kind != "enum":
+            return False
+        if origin in ("module", "prelude"):
+            return True
+        bound = self.lib.modules.get(origin)
+        return origin == module or (bound is not None and bound is self.lib.modules.get(module))
 
     def finish_class_patterns(self, resolved):
         """The typed walk distinguishes a class destructure from an enum variant (D-855)."""
@@ -354,7 +512,7 @@ class Resolver:
         if lp is not None:
             scope.declare(tokens(lp)[2].text, {"kind": "lifetime"})
         if kind == "head":
-            self.check_head(node)
+            self.check_head(node, scope)
             return                                  # opaque body, kit-validated (LR 16)
         if kind in ("class", "enum", "interface", "mixin", "implement"):
             self.check_types_in(node, scope, skip_rules={"classMember", "enumMember", "interfaceMember", "mixinMember", "implementMember"})
@@ -415,15 +573,24 @@ class Resolver:
             rest = after[end + 1:]
             if nm not in payload:
                 name_ = next((t for t in ts if t.kind == "UPPER"), None)
-                self.rec("E-NAM-001", f"the message of error {name_.text if name_ else ''} names `${{{nm}}}`, which is not a payload field: a message template may name only the payload's fields (10.3)", "LANG-04-05", tok,
+                self.rec("E-NAM-001", f"the message of error {name_.text if name_ else ''} names `${{{nm}}}`, which is not a payload field: a message template may name only the payload's fields (10.3)", "LANG-04-08", tok,
                          {"name": nm, "candidates": payload})
 
-    def check_head(self, node):
+    def check_head(self, node, scope=None):
         """A head whose kit this toolchain does not install cannot be validated or elaborated, so it is rejected,
         naming the kit (LR 16, E-NAM-034; D-90, X-231). `context` is the Dependency injection kit's, which
-        the toolchain elaborates before the check (fortis-di)."""
+        the toolchain elaborates before the check (fortis-di); `application` is the Runtime host kit's, whose names
+        are resolved here and whose entries its validator judges (checker/heads.py)."""
         hw = find(node, "headWord")
-        word = tokens(hw)[0] if hw is not None else None
+        # Structured heads have direct head-word tokens (application: X-891; model: X-970).
+        word = tokens(hw)[0] if hw is not None else next((t for t in direct_tokens(node) if t.text in ("application", "model")), None)
+        if word is not None and word.text == "application":
+            if scope is not None:
+                self.resolve_application(node, scope)
+            return
+        if word is not None and word.text == "model":
+            # The installed model validator runs before ordinary name checking.
+            return
         prefix = next((t for t in direct_tokens(node) if t.text in ("server", "client", "hybrid")), None)
         if word is not None and word.text == "context" and prefix is not None:
             # the installed kit defines `context` without a prefix, and elaborates only that form
@@ -438,14 +605,36 @@ class Resolver:
         self.rec("E-NAM-034", f"`{word.text}` is a head of the {kit} kit{where}, which this toolchain does not install: the declaration can be "
                  f"neither validated nor elaborated, so it is not accepted (LR 16)", "PROG-DEL-04", word, {"name": word.text, "candidates": [package] if package else []})
 
+    def resolve_application(self, node, scope):
+        """The names an `application` head writes (Platform 2.3): its state's type, its routes and its readiness
+        checks and its counted schemas (X-930), each a use of the declaration, import or module alias it starts with."""
+        if ROOT not in sys.path:
+            sys.path.insert(0, ROOT)
+        from checker import heads
+        for h in heads.heads_of_node(node):
+            for r in ([h.state] if h.state is not None else []) + ([h.caller] if h.caller is not None else []) + h.routes + h.readiness + h.metrics:
+                self.check_root(lexer.Token("UPPER" if r.parts[0][:1].isupper() else "LOWER", r.parts[0], r.line, r.col), scope)
+
     def use_aspect(self, node, scope):
         # Aspect validity belongs to the declaration checker; resolve its imported head and arguments here.
+        route = False
         for tok in direct_tokens(node):
             if tok.kind == 'LOWER':
-                self.use(scope, tok.text, tok)
+                binding = self.use(scope, tok.text, tok)
+                route = (binding is not None and binding.get('origin') == 'fortis.http.server'
+                         and tok.text in {'http', 'get', 'post', 'put', 'patch', 'delete'})
                 break
         for arg in find_all(node, 'arg'):
             self.resolve_expr(arg, scope)
+            # HTTP failure-map keys name errors; ordinary record labels name no binding (D-1200).
+            ts = direct_tokens(arg)
+            if route and ts and ts[0].text == 'failures':
+                record = find(arg, 'recordLit')
+                if record is not None:
+                    for key in children(record):
+                        if name(key) == 'ident':
+                            tok = tokens(key)[0]
+                            self.use(scope, tok.text, tok)
 
     def resolve_member(self, m, scope):
         for aspect in children(m):
@@ -499,6 +688,7 @@ class Resolver:
 
     def resolve_aspect(self, node, scope):
         s = Scope(scope)
+        s.declare("self", {"kind": "param"})  # receiver checked at each application (LR 11.8)
         ap = find(node, "aspectParams")
         if ap is not None:
             self.declare_params(ap, s)
@@ -516,6 +706,11 @@ class Resolver:
             for b in [c for c in children(part) if name(c) == "block"]:
                 self.resolve_block(b, s2)
         # specialisation: aspectDecl "=" lowerIdent ... "(" argList ")"
+        ts = direct_tokens(node)
+        for i, tok in enumerate(ts[:-1]):
+            if tok.text == '=':
+                self.use(scope, ts[i + 1].text, ts[i + 1])
+                break
         for al in [c for c in children(node) if name(c) == "argList"]:
             self.resolve_expr(al, s)
 
@@ -553,7 +748,7 @@ class Resolver:
         mods = find(head, "modifiers")
         for t in (tokens(mods) if mods is not None else []):
             if t.kind == "UPPER" and self.use(scope, t.text, t) is None:     # a named contract in the modifier position (11.5)
-                self.rec("E-NAM-001", f"contract `{t.text}` is not declared", "LANG-04-05", t, {"name": t.text, "candidates": []})
+                self.rec("E-NAM-001", f"contract `{t.text}` is not declared", "LANG-04-08", t, {"name": t.text, "candidates": []})
         if sig is not None:
             rt = find(sig, "returnType")
             if rt is not None:
@@ -711,7 +906,7 @@ class Resolver:
         root = ts[0]
         if root.text == "self":
             if scope.lookup("self") is None:
-                self.rec("E-NAM-001", "`self` outside a method", "LANG-04-05", root, {"name": "self", "candidates": []})
+                self.rec("E-NAM-001", "`self` outside a method", "LANG-04-08", root, {"name": "self", "candidates": []})
             return
         info = self.check_root(root, scope)
         kids = children(place)
@@ -735,8 +930,8 @@ class Resolver:
         d = info["module"].decls.get(tok.text)
         if d is None:
             self.rec("E-NAM-001", f"{info['path']} declares no {tok.text}", "LANG-04-03", tok, {"name": tok.text, "candidates": exported(info["module"])})
-        elif not d["exported"]:
-            self.rec("E-NAM-004", f"{info['path']} does not export `{tok.text}`", "LANG-04-05", tok, {"name": tok.text, "candidates": exported(info["module"])})
+        elif not d["exported"] and not __import__("checker.models", fromlist=["intrinsic_allowed"]).intrinsic_allowed(self.file, tok, info["path"], tok.text):
+            self.rec("E-NAM-004", f"{info['path']} does not export `{tok.text}`", "LANG-04-09", tok, {"name": tok.text, "candidates": exported(info["module"])})
 
     def check_root(self, tok, scope, members: Optional[List] = None):
         info = self.use(scope, tok.text, tok)
@@ -752,7 +947,14 @@ class Resolver:
                 self.rec("E-FUN-011", f"`{tok.text}` is not in the lambda's capture list", "LANG-08-03", tok, {"violation": "uncaptured name", "capture_span": tok.text, "use_span": tok.text})
                 return None
             cands = sorted(k for k in self.module_scope.names if k.lower().startswith(tok.text[:1].lower()))[:6]
-            self.rec("E-NAM-001", f"`{tok.text}` is not declared", "LANG-04-05", tok, {"name": tok.text, "candidates": cands})
+            self.rec("E-NAM-001", f"`{tok.text}` is not declared", "LANG-04-08", tok, {"name": tok.text, "candidates": cands})
+            best = closest(scope, tok.text)
+            if best is not None and self.records and self.records[-1]["code"] == "E-NAM-001":
+                # the one name in scope within two edits, nearer than any other: fortisc's correction (D-1895). Its
+                # edit names the file as its record does, with `/` on every host (diagnostics.make; D-2200)
+                self.records[-1]["correction"] = {"kind": f"rename to `{best}`", "edits": [{
+                    "file": self.records[-1]["file"], "line": tok.line, "column": tok.col, "end_line": tok.line,
+                    "end_column": tok.col + len(tok.text), "replacement": best}]}
             return None
         return info
 
@@ -776,7 +978,15 @@ class Resolver:
 
     def check_types_in(self, node, scope, skip_rules: Set[str] = frozenset()):
         """Every typeRef root (and origin) under node must resolve to a type-like name."""
+        # A lambda's written types name the enclosing generic function's type parameters, as its body's values have
+        # them (8.2; D-1438, D-1610); `dynamic T` of one is then E-TYP-172, not an undeclared name.
         for tr in self.typerefs(node, skip_rules):
+            outer = self.lambda_outer(scope)
+            ts = direct_tokens(tr)
+            if outer is not None and len(ts) == 1 and scope.lookup(ts[0].text) is None:
+                info = outer.lookup(ts[0].text)
+                if info is not None and info.get("kind") == "typeparam":
+                    continue
             self.check_typeref(tr, scope)
         self.check_refinements(node, scope, skip_rules)
         self.check_origins(node, scope, skip_rules)
@@ -808,8 +1018,19 @@ class Resolver:
         up = next((t for t in ts if t.kind == "UPPER"), None)
         if up is not None and up.text != "Self":
             info = self.use(scope, up.text, up)
-            if info is None:
-                self.rec("E-NAM-001", f"type `{up.text}` is not declared", "LANG-04-05", up, {"name": up.text, "candidates": []})
+            if info is None and not self.outer_type_param(scope, up.text):
+                self.rec("E-NAM-001", f"type `{up.text}` is not declared", "LANG-04-08", up, {"name": up.text, "candidates": []})
+
+    def outer_type_param(self, scope, n: str) -> bool:
+        """`n` names a type parameter of the function around the lambda `scope` is in: a lambda is not generic, and the
+        types written in it may name the enclosing function's type parameters, as its omitted ones do (8.2; D-1438)."""
+        outer = self.lambda_outer(scope)
+        while outer is not None:
+            info = outer.lookup(n)
+            if info is not None:
+                return info.get("kind") == "typeparam"
+            outer = self.lambda_outer(outer)
+        return False
 
     def check_origins(self, node, scope, skip_rules: Set[str] = frozenset()):
         for org in self.find_all_skipping(node, "origin", skip_rules):
@@ -857,6 +1078,25 @@ class Resolver:
 
     def resolve_expr(self, node, scope):
         """Walk an expression; check roots; handle lambdas, matches, if-expressions, blocks."""
+        if isinstance(node, lexer.Token) and node.kind == "BLOCK":
+            block = lexer.scan_block(node.text, line=node.line, col=node.col)
+            if block.tag == 'html':
+                bindings = [(n, info) for n, path, _at, info in self.import_bindings if path == 'fortis.web.ssr']
+                if bindings:
+                    # The binding uses its import. Prefer the imported Html name;
+                    # other selected members retain their own unused-import lint.
+                    next((info for n, info in bindings if n == 'Html'), bindings[0][1])['used'] = True
+            for src, line, col in node.interps:
+                try:
+                    toks = lexer.lex(src)
+                    for t in toks:
+                        t.col += col - 1 if t.line == 1 else 0
+                        t.line += line - 1
+                    hole = self.lib.rec.parse(toks, "expr")
+                except Exception:
+                    continue  # the binding reports E-SYN-013
+                self.resolve_expr(hole, scope)
+            return
         if isinstance(node, lexer.Token) and node.kind == "STR" and "${" in node.text:
             places = list(getattr(node, "interps", None) or [])
             for src, hole in self.interpolation_holes(node):     # names inside interpolations resolve like any other (3.6)
@@ -864,14 +1104,15 @@ class Resolver:
                 self.resolve_expr(hole, scope)
                 for r in self.records[before:]:
                     r["line"], r["column"] = node.line, node.col
+                    r.pop("correction", None)       # its edit would name the hole's own positions; fortisc gives none
                 # the typer reads a hole's tokens moved to the hole's place in the file (typer `hole_tokens`, D-143)
                 at = next((k for k, p in enumerate(places) if p[0] == src), None)
                 line, col = (places[at][1], places[at][2]) if at is not None else (node.line, node.col)
                 del places[:0 if at is None else at + 1]
                 for k in range(deferred, len(self.bare_names)):
-                    (l, c), r = self.bare_names[k]
+                    (l, c), r, in_scope = self.bare_names[k]
                     r["line"], r["column"] = node.line, node.col
-                    self.bare_names[k] = ((l + line - 1, c + (col - 1 if l == 1 else 0)), r)
+                    self.bare_names[k] = ((l + line - 1, c + (col - 1 if l == 1 else 0)), r, in_scope)
             return
         if node is None or isinstance(node, lexer.Token):
             return
@@ -951,7 +1192,7 @@ class Resolver:
                 s = Scope(scope)
                 ident = next(k for k in kids if isinstance(k, lexer.Token) and k.kind == "LOWER")
                 self.declare_binding(ident, s, "catch")
-                self.resolve_block(find(node, "block"), s)
+                self.resolve_block(tree.child(node, "block"), s)      # the handler, not a lambda's block (D-941)
             else:
                 for k in kids[1:]:
                     self.resolve_expr(k, scope)
@@ -978,21 +1219,20 @@ class Resolver:
                             break
                     if info is None:
                         # a bare enum variant in a position where the enum is known (LR 9.7)
-                        if member is None and up.text in self.enum_variants:
-                            pass
-                        else:
-                            record = diagnostics.make("E-NAM-001", f"`{up.text}` is not declared", "LANG-04-05", self.file, up.line, up.col,
-                                                      {"name": up.text, "candidates": sorted(v for v in self.enum_variants if v.startswith(up.text[:1]))[:6]})
-                            if member is None and self.defer_import_lints:
-                                # the expected type may name an enum this module does not import (9.7, D-905): the typer decides
-                                self.bare_names.append(((up.line, up.col), record))
-                            else:
-                                self.records.append(record)
+                        in_scope = member is None and up.text in self.enum_variants
+                        record = diagnostics.make("E-NAM-001", f"`{up.text}` is not declared", "LANG-04-08", self.file, up.line, up.col,
+                                                  {"name": up.text, "candidates": sorted(v for v in self.enum_variants if v.startswith(up.text[:1]))[:6]})
+                        if member is None and self.defer_import_lints:
+                            # the expected type may name an enum this module does not import (9.7, D-905), or another
+                            # enum than the one in scope that declares the name (D-917): the typer decides
+                            self.bare_names.append(((up.line, up.col), record, in_scope))
+                        elif not in_scope:
+                            self.records.append(record)
                     elif member is not None and info.get("members") and member.text not in info["members"] and info.get("kind") in ("class", "enum") and info.get("origin") in ("prelude", "module") or (member is not None and info.get("members") and member.text not in info["members"] and str(info.get("origin", "")).startswith("fortis.")):
                         # Eligibility and identity are checked by the typer: `from` may be supplied by an
                         # implement block outside the declaration's own member list (6.13, X-552).
                         if member.text not in ("validate", "fromText", "fromBytes", "from"):
-                            self.rec("E-NAM-001", f"`{up.text}` has no member `{member.text}`", "LANG-04-05", member, {"name": f"{up.text}.{member.text}", "candidates": sorted(info["members"])[:8]})
+                            self.rec("E-NAM-001", f"`{up.text}` has no member `{member.text}`", "LANG-04-08", member, {"name": f"{up.text}.{member.text}", "candidates": sorted(info["members"])[:8]})
                 # type arguments and refinements inside the typeRef, each once
                 for sub in find_all(tr, "typeRef"):
                     if sub is not tr:

@@ -25,6 +25,8 @@ rule text in the LR is the rule.
 | LANG-04-04 | Two versions of a package, and two modules, never share a nominal type. | LR 4.1 | [Modules and packages](04-modules.md) |
 | LANG-04-05 | A `let` may not shadow a visible binding. | LR 4.5 | [Modules and packages](04-modules.md) |
 | LANG-04-06 | The program starts at the `main` of the manifest's entry module, exported or not, in one of four forms; the runtime supplies each of its parameters, `List[String]` or a capability type, by type. | LR 4.6 | [Modules and packages](04-modules.md) |
+| LANG-04-07 | An opted-in package obeys its hexagonal layers, inward imports, kits at the edge and authority-free inner declarations. | LR 4.7 | [Modules and packages](04-modules.md#checked-architecture) |
+| LANG-04-11 | A package may state its edition, and without one it is edition 1; an unknown edition is refused, and each module is checked under its own package's edition. | LR 4.8 | [Modules and packages](04-modules.md#packages-and-their-manifest) |
 
 ## Statements and types
 

@@ -1,0 +1,10 @@
+// D-2021: an enum's constants and conversions are members, as a class's are, before.
+export enum Colour {
+  Red
+  Green
+  export const count = 2
+  export const limit = 10
+  export const shown = 1
+
+  export convert to Int(self) => 1
+}

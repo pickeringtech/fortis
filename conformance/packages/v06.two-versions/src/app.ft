@@ -1,0 +1,9 @@
+// accept
+import fortis.host { Console }
+import acme.billing.invoices { Invoice }
+import acme.util { Helper }
+
+try func main(console: Console) {
+  let helper = Helper(name: "fortis")
+  console.print(helper.greet())
+}

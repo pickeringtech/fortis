@@ -1,0 +1,9 @@
+// reject: E-SYN-001
+// a `;` in a package module is E-SYN-001 with its correction, as in a lone file, never a bare E-SYN-000 (LR 3.2;
+// D-1767)
+import fortis.host { Console }
+
+func main(console: Console) {
+  let a = 1; let b = 2
+  console.print("${a + b}")
+}

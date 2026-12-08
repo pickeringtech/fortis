@@ -1,0 +1,9 @@
+{
+ "dev_root": "fresh",
+ "umask": "022",
+ "env": {},
+ "args": [],
+ "stdout": ["loaded"],
+ "exit": 0,
+ "absent": ["written-by-the-program"]
+}

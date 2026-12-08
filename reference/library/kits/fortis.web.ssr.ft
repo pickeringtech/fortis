@@ -1,2 +1,33 @@
-// Kit signature fixture (DEL-06).
+// Kit module `fortis.web.ssr` (Platform 7.1; v0.4 R2 to R4; X-1000).
+import fortis.http.server { LocalPath }
+
+// Retained for source compatibility with the earlier kit signature.
 export class SafeHtml {}
+export interface HtmlCategory {}
+export class Flow implements HtmlCategory {}
+export class Phrasing implements HtmlCategory {}
+export class Items implements HtmlCategory {}
+export class Rows implements HtmlCategory {}
+export class Body implements HtmlCategory {}
+
+/// A checked fragment. Only the binding and the kit can construct it (LR 9.2).
+export class Html[C] {
+  content: String
+}
+/// A URL admitting http, https, mailto and relative references.
+/// A network-path reference (//host/…) is relative but may name another site; a link that must stay on the site takes a LocalPath.
+export class SafeUrl {
+  value: String
+  /// Parses a safe URL; fails path.invalid for an unsafe reference.
+  export trusted pure try func parse(text: StringView) SafeUrl
+}
+/// A whole HTML document or a local 303 redirect.
+export class Page {
+  body: String
+  title: String?
+  location: String?
+  /// A document whose null title uses the application's name.
+  export trusted pure func html(body: Html[Body], title: String<scalars: 1..200>? = null) Page
+  /// A 303 See Other response to a local path.
+  export trusted pure func redirect(to: LocalPath) Page
+}

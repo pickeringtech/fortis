@@ -1,0 +1,434 @@
+[
+  {
+    "name": "untyped_class_const_string_as_int",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const s = \"hello\"\n}\nfunc main() {\n  let n: Int = Box.s\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "expected Int"
+    }
+  },
+  {
+    "name": "untyped_enum_const_into_range",
+    "input": {
+      "source": "enum Shape {\n  Dot\n  const big = 1000\n}\nfunc main() {\n  let n: Int<0..100> = Shape.big\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "message": "[1000, 1000]"
+    }
+  },
+  {
+    "name": "untyped_const_folds_typed_one",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const limit: Int<0..100> = 90\n  const over = Box.limit + 20\n}\nfunc main() {\n  let n: Int<0..100> = Box.over\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "message": "[110, 110]"
+    }
+  },
+  {
+    "name": "annotated_const_folds_in_constant",
+    "input": {
+      "source": "enum Shape {\n  Dot\n  const limit: Int<0..100> = 90\n  const over: Int<0..100> = Shape.limit + 20\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "message": "[110, 110]"
+    }
+  },
+  {
+    "name": "untyped_const_aspect_argument",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const s = \"text\"\n}\naspect lim(n: Int<0..5>) {\n  before {}\n}\n@lim(n: Box.s)\nfunc work() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "untyped_consts_accepted",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const label = \"box\"\n  const limit = 40\n  const twice = Box.limit * 2\n  const items = List.of(1, 2, 3)\n  const flag = true\n}\nenum Shape {\n  Dot\n  Line(length: Int)\n  const unit = Shape.Line(length: 1)\n  const longest = Box.twice + 1\n}\nfunc main() {\n  let s = \"${Box.label}\"\n  let n: Int<0..100> = Box.limit\n  let t: Int<80..80> = Box.twice\n  let k: Int<81..81> = Shape.longest\n  let u: Shape = Shape.unit\n  let c = Box.items.count()\n  let f: Bool = Box.flag\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "untyped_list_const_as_string",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const items = List.of(1, 2, 3)\n}\nfunc main() {\n  let b: String = Box.items\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001",
+        "E-TYP-040"
+      ],
+      "message": "List[Int]"
+    }
+  },
+  {
+    "name": "generic_class_const_typed",
+    "input": {
+      "source": "class Pair[T] {\n  a: T\n  const size = 2\n  const tag: String = \"pair\"\n}\nfunc main() {\n  let n: Int<0..5> = Pair.size\n  let s: Int = Pair.tag\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001",
+        "E-TYP-040"
+      ],
+      "message": "expected Int"
+    }
+  },
+  {
+    "name": "through_value_class",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const limit: Int<0..100> = 90\n}\nfunc main() {\n  let b = Box(n: 1)\n  let s: String = b.limit\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "message": "read as `Box.limit`",
+      "edits": [
+        [
+          7,
+          19,
+          26,
+          "Box.limit"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "through_self_class_method",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const limit: Int<0..100> = 90\n  func lim(self) Int<0..100> => self.limit\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "message": "associated constant of Box",
+      "edits": [
+        [
+          4,
+          33,
+          43,
+          "Box.limit"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "through_self_enum_method",
+    "input": {
+      "source": "enum Shape {\n  Dot\n  const limit: Int<0..100> = 90\n  func lim(self) Int<0..100> => self.limit\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "message": "read as `Shape.limit`",
+      "edits": [
+        [
+          4,
+          33,
+          43,
+          "Shape.limit"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "through_path_of_fields",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const limit: Int = 7\n}\nclass Holder {\n  inner: Box\n  func get(self) Int => self.inner.limit\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "edits": [
+        [
+          7,
+          25,
+          41,
+          "Box.limit"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "through_call_result_no_correction",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const limit: Int = 7\n}\nfunc make() Box => Box(n: 1)\nfunc main() {\n  let k: Int = make().limit\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "edits": []
+    }
+  },
+  {
+    "name": "through_spaced_receiver_no_correction",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const limit: Int = 7\n}\nfunc main() {\n  let b = Box(n: 1)\n  let k: Int = b .limit\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "edits": []
+    }
+  },
+  {
+    "name": "through_value_interface_constant",
+    "input": {
+      "source": "interface Sized {\n  const size: Int\n}\nclass Box implements Sized {\n  n: Int\n  const size = 4\n}\nfunc main() {\n  let b = Box(n: 1)\n  let n: Int = b.size\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "edits": [
+        [
+          10,
+          16,
+          22,
+          "Box.size"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "through_type_accepted",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const limit: Int<0..100> = 90\n  func lim(self) Int<0..100> => Box.limit\n}\nfunc main() {\n  let k: Int<0..100> = Box(n: 1).lim()\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "cycle_module",
+    "input": {
+      "source": "const a: Int = b\nconst b: Int = a\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "constant `a` is built from itself (`a` -> `b` -> `a`)"
+    }
+  },
+  {
+    "name": "cycle_class",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const a: Int = Box.b\n  const b: Int = Box.a\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "(`Box.b` -> `Box.a` -> `Box.b`)"
+    }
+  },
+  {
+    "name": "cycle_enum",
+    "input": {
+      "source": "enum Shape {\n  Dot\n  const a: Int = Shape.b\n  const b: Int = Shape.a\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "constant `Shape.a` is built from itself"
+    }
+  },
+  {
+    "name": "cycle_self",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const a: Int = Box.a\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "(`Box.a` -> `Box.a`)"
+    }
+  },
+  {
+    "name": "cycle_untyped",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const x = Box.y\n  const y = Box.x\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "(`Box.x` -> `Box.y` -> `Box.x`)"
+    }
+  },
+  {
+    "name": "cycle_module_class_enum",
+    "input": {
+      "source": "const m: Int = Box.a\nclass Box {\n  n: Int\n  const a: Int = Shape.b\n}\nenum Shape {\n  Dot\n  const b: Int = m\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "(`m` -> `Box.a` -> `Shape.b` -> `m`)"
+    }
+  },
+  {
+    "name": "cycle_through_record_and_parens",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const a = { x: Box.b, y: 1 }\n  const b = (Box.a)\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "(`Box.a` -> `Box.b` -> `Box.a`)"
+    }
+  },
+  {
+    "name": "chain_without_cycle_accepted",
+    "input": {
+      "source": "const base: Int<0..10> = 2\nclass Box {\n  n: Int\n  const a = base + 1\n}\nenum Shape {\n  Dot\n  const b = Box.a * 2\n}\nconst top = Shape.b + Box.a\nfunc main() {\n  let k: Int<9..9> = top\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "depends_on_cycle",
+    "input": {
+      "source": "const a: Int = b\nconst b: Int = a\nconst c: Int<0..5> = 1\nconst d: Int<0..9> = c + a\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001",
+        "E-REF-002",
+        "E-TYP-040"
+      ],
+      "message": "constant `b` is built from itself"
+    }
+  },
+  {
+    "name": "private_const_in_own_module_accepted",
+    "input": {
+      "source": "class Box {\n  n: Int\n  const hidden: Int = 3\n}\nenum Shape {\n  Dot\n  const secret = \"s\"\n}\nfunc main() {\n  let k: Int = Box.hidden\n  let s: String = Shape.secret\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "exported_const_names_private_type",
+    "input": {
+      "source": "class Plain {\n  n: Int\n}\nexport class Leaky {\n  n: Int\n  export const p: Plain = Plain(n: 1)\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-030"
+      ],
+      "message": "Leaky.p"
+    }
+  },
+  {
+    "name": "exported_untyped_const_names_private_type",
+    "input": {
+      "source": "class Plain {\n  n: Int\n}\nexport enum Leaky {\n  Dot\n  export const p = Plain(n: 1)\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-030"
+      ],
+      "message": "Leaky.p"
+    }
+  },
+  {
+    "name": "private_const_private_type_accepted",
+    "input": {
+      "source": "class Plain {\n  n: Int\n}\nexport class Sealed {\n  n: Int\n  const p: Plain = Plain(n: 1)\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "cycle_through_derived_default",
+    "input": {
+      "source": "class P derive Default {\n  x: Int = 1\n  q: Int = k\n}\nconst d: P = P.default()\nconst k: Int = 2\nconst ring: P2 = P2.default()\nclass P2 derive Default {\n  y: Int = 1\n  back: P2? = ring\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "(`ring` -> `P2.default()` -> `P2.back` -> `ring`)"
+    }
+  },
+  {
+    "name": "cycle_through_constructor_default",
+    "input": {
+      "source": "class P {\n  x: Int = 1\n  q: P? = top\n}\nconst top: P = P(x: 3)\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "(`top` -> `P.q` -> `top`)"
+    }
+  },
+  {
+    "name": "constructor_given_field_breaks_no_cycle",
+    "input": {
+      "source": "class P {\n  x: Int = 1\n  q: P? = null\n  r: P? = top\n}\nconst top: P = P(x: 3, r: null)\nconst q: P? = null\nconst other: P = P(q)\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "constant_field_read_refused",
+    "input": {
+      "source": "class P {\n  export x: Int\n}\nconst dd: P = P(x: 3)\nconst k: String = dd.x\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "`dd.x` reads a part of the constant `dd`"
+    }
+  },
+  {
+    "name": "through_self_in_mixin_no_correction",
+    "input": {
+      "source": "mixin Limited {\n  requires func level(self) Int\n  func over(self) Bool => self.level() > self.limit\n}\nclass Box with Limited {\n  n: Int\n  const limit: Int = 7\n  export func level(self) Int => self.n\n}\nfunc main() {\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-001"
+      ],
+      "message": "read as `Box.limit`",
+      "edits": []
+    }
+  }
+]

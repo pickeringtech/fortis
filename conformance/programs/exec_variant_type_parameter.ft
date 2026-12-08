@@ -19,5 +19,5 @@ func pick[Blue](x: Blue) Colour {
 func other[T](c: Colour, x: T) Bool => c == Blue
 
 func main(console: Console) {
-  console.print("${same(Colour.Red, 1)} ${same(Colour.Blue, "s")} ${pick(1) == Colour.Blue} ${other(Colour.Blue, 2)}")
+  console.print("${same(Red, 1)} ${same(Blue, "s")} ${pick(1) == Blue} ${other(Blue, 2)}")
 }

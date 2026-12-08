@@ -9,6 +9,9 @@
 //! - **Symbols**: the full text of the declarations with a given name (`Name` or `Type.member`).
 //! - **Queries**: structural questions text search cannot answer, each defined on the parse tree (`QUERIES`).
 
+pub mod review;
+
+use fortis_diag::paths::{canonical, shown};
 use fortis_syntax::lexer::{lex, Kind, Token};
 use fortis_syntax::tree::Parsed;
 use fortis_syntax::view::{C, N};
@@ -274,6 +277,26 @@ fn join_tokens(toks: &[&Token]) -> String {
     fortis_fmt::render(toks)
 }
 
+/// The type an `implement` block is for, named by its type's first upper-case token (`Box` in `implement Port for
+/// Box`, `implement Port for things.Box[T]`): the block's own name, and the owner of its members, which are the
+/// type's (X-1200; D-1951). `conformance/tools/trace_check.py`'s oracle names it the same way.
+fn implement_target<'a>(body: N<'a>) -> Option<&'a Token> {
+    let kids = body.kids();
+    let at = kids.iter().position(|k| k.text_is("for"))?;
+    kids.get(at + 1)?.tokens().into_iter().find(|t| t.kind == Kind::Upper)
+}
+
+/// The name token of a declaration with no function head: the token after its keyword (`class Box`), or, for an
+/// `implement` block, the type it is for.
+fn name_token<'a>(body: N<'a>, kind: &str) -> Option<&'a Token> {
+    if kind == "implement" {
+        return implement_target(body);
+    }
+    let toks = body.direct_tokens();
+    let at = toks.iter().position(|t| t.text == kind || (kind == "func" && t.text == "func"));
+    at.and_then(|i| toks.get(i + 1).copied()).or_else(|| toks.iter().find(|t| matches!(t.kind, Kind::Upper | Kind::Lower | Kind::Str)).copied())
+}
+
 /// Every declaration of a module and every member of its classes, in source order.
 pub fn declarations(text: &str, src: &Source) -> Vec<Decl> {
     let root = N::new(&src.parsed.root, &src.parsed.toks);
@@ -287,11 +310,7 @@ pub fn declarations(text: &str, src: &Source) -> Vec<Decl> {
         let kind = DECL_RULES.iter().find(|(r, _)| *r == body.name()).map(|(_, k)| *k).unwrap_or("declaration");
         let (head_node, name_tok) = match body.child_node("funcHead") {
             Some(h) => (Some(h), head_name(h)),
-            None => (None, {
-                let toks = body.direct_tokens();
-                let at = toks.iter().position(|t| t.text == kind || (kind == "func" && t.text == "func"));
-                at.and_then(|i| toks.get(i + 1).copied()).or_else(|| toks.iter().find(|t| matches!(t.kind, Kind::Upper | Kind::Lower | Kind::Str)).copied())
-            }),
+            None => (None, name_token(body, kind)),
         };
         let Some(name_tok) = name_tok else { continue };
         let modifiers = head_node.map_or(vec![], head_modifiers);
@@ -364,13 +383,56 @@ pub fn declarations(text: &str, src: &Source) -> Vec<Decl> {
     out
 }
 
+/// The data members of every declaration, each with its owner: its fields (an `inject` slot is one, kind `field`)
+/// and its constants (`const`), in source order. A member's `start_line` is its own first line after its aspects, and
+/// `aspects` its aspects' text. `declarations` lists methods, and a constant only when it has examples; `fortis
+/// trace` and `view --why` read these too (X-1209, D-1926).
+pub fn data_members(text: &str, src: &Source) -> Vec<Decl> {
+    let root = N::new(&src.parsed.root, &src.parsed.toks);
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut out = Vec::new();
+    for d in root.child_nodes("declaration") {
+        let Some(body) = d.kids().into_iter().filter_map(|c| c.node()).find(|n| DECL_RULES.iter().any(|(r, _)| *r == n.name())) else { continue };
+        let kind = DECL_RULES.iter().find(|(r, _)| *r == body.name()).map(|(_, k)| *k).unwrap_or("declaration");
+        let Some(owner) = name_token(body, kind) else { continue };
+        for member in body.walk().into_iter().filter(|n| n.name() == "classMember") {
+            let Some(decl) = ["fieldDecl", "injectDecl", "constDecl"].iter().find_map(|r| member.child_node(r)) else { continue };
+            let dt = decl.direct_tokens();
+            let (kind, name_tok) = match decl.name() {
+                "fieldDecl" => ("field", dt.first().copied()),
+                "injectDecl" => ("field", dt.iter().copied().find(|t| t.kind == Kind::Lower)),
+                _ => ("const", dt.iter().position(|t| t.text == "const").and_then(|i| dt.get(i + 1).copied())),
+            };
+            let Some(name_tok) = name_tok else { continue };
+            let all = decl.tokens();
+            let name = name_tok.text.clone();
+            // its own first line: the first token after its aspects
+            let own = member.kids().into_iter().filter(|c| c.name() != Some("aspectUse")).flat_map(|c| c.tokens()).find(|t| !matches!(t.kind, Kind::Nl | Kind::Newline));
+            let first = own.map_or(name_tok.line, |t| t.line);
+            let (_, last) = line_span(member);
+            let (line, col) = pos(name_tok, src.shift);
+            let head: Vec<&Token> = all.into_iter().take_while(|t| t.text != "{").filter(|t| !matches!(t.kind, Kind::Nl | Kind::Newline)).collect();
+            out.push(Decl {
+                kind: kind.into(), name, line, col,
+                exported: member.direct_tokens().iter().any(|t| t.text == "export"),
+                modifiers: vec![], contracts: vec![],
+                aspects: member.child_nodes("aspectUse").iter().map(|a| join_tokens(&a.tokens())).collect(),
+                doc: doc_above(&lines, first), examples: member.child_node("examplesBlock").map_or(String::new(), |e| join_tokens(&e.tokens())),
+                head: join_tokens(&head), member_of: Some(owner.text.clone()), start_line: first, end_line: last,
+            });
+        }
+    }
+    out.sort_by_key(|d| (d.line, d.col));
+    out
+}
+
 /// The span classes of the highlighting.
 pub fn class_of(t: &Token) -> &'static str {
     match t.kind {
         Kind::Kw => "keyword",
         Kind::Upper => "type",
         Kind::Lower => "name",
-        Kind::Str | Kind::Raw | Kind::Bytes | Kind::Template => "string",
+        Kind::Block | Kind::Str | Kind::Raw | Kind::Bytes | Kind::Template => "string",
         Kind::Int | Kind::Float | Kind::Dec | Kind::Dur => "number",
         _ => "punctuation",
     }
@@ -496,6 +558,15 @@ pub fn glob_match(pattern: &str, path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fenced_blocks_are_preserved_and_highlighted_as_text() {
+        let source = "func page() {\n  let value = ```html\n  <p>😀 ${name}</p>\n  ```\n}\n";
+        let rendered = super::lines(source);
+        assert_eq!(rendered[2].text, "  <p>😀 ${name}</p>");
+        assert_eq!(rendered[2].spans, vec![(1,18,"string")]);
+        assert!(super::parse(source).is_some());
+    }
+
     use super::*;
 
     const SRC: &str = "@get(\"/x\")\nexport async try func load(editable self, xs: owned List[Int]) Int {\n  defer { discard 1 }\n  let v = g() or fail\n  return v\n}\n";
@@ -510,6 +581,36 @@ mod tests {
         assert_eq!(query("editable-params", &s).unwrap()[0].text, "self");
         assert_eq!(query("aspect:get", &s).unwrap()[0].text, "@get");
         assert!(query("nonsense", &s).is_err());
+    }
+
+    /// D-1926: the data members, fields (an `inject` slot among them) and constants, each with its owner, its own
+    /// first line after its aspects, and its span; `declarations` leaves them out (`view --decls` is unchanged).
+    #[test]
+    fn data_members_are_fields_and_constants() {
+        let src = "export class Box {\n  // its size\n  @mark\n  export size: Int\n\n  const limit = 10\n\n  func n(self) Int => 1\n}\n\nexport enum E {\n  A\n  export const top = 3\n}\n";
+        let s = parse(src).unwrap();
+        let got: Vec<(String, String, usize, usize, bool, Option<String>, usize, usize)> = data_members(src, &s).into_iter().map(|d| (d.kind, d.name, d.line, d.col, d.exported, d.member_of, d.start_line, d.end_line)).collect();
+        assert_eq!(got, vec![
+            ("field".into(), "size".into(), 4, 10, true, Some("Box".into()), 4, 4),
+            ("const".into(), "limit".into(), 6, 9, false, Some("Box".into()), 6, 6),
+            ("const".into(), "top".into(), 13, 16, true, Some("E".into()), 13, 13),
+        ]);
+        assert_eq!(data_members(src, &s)[0].aspects, vec!["@mark"]);
+        assert!(declarations(src, &s).iter().all(|d| d.kind != "field" && d.name != "limit"));
+    }
+
+    /// D-1951 (X-1200): an `implement` block is named by the type it is for, whose members its methods are.
+    #[test]
+    fn an_implement_block_is_named_by_its_type() {
+        let src = "interface Port { func get(self) Int }\nclass Box {}\nimplement Port for Box {\n  func get(self) Int => 1\n}\nimplement Port for things.Crate[Int] {\n  func get(self) Int => 2\n}\n";
+        let s = parse(src).unwrap();
+        let got: Vec<(String, String, Option<String>)> = declarations(src, &s).into_iter().filter(|d| d.line > 2).map(|d| (d.kind, d.name, d.member_of)).collect();
+        assert_eq!(got, vec![
+            ("implement".into(), "Box".into(), None),
+            ("method".into(), "get".into(), Some("Box".into())),
+            ("implement".into(), "Crate".into(), None),
+            ("method".into(), "get".into(), Some("Crate".into())),
+        ]);
     }
 
     #[test]
@@ -560,26 +661,43 @@ mod example_tests {
 
 
 /// Escaping failure identities for declaration views, inferred in the source's own module (X-805).
-/// A malformed or unchecked source never presents a closed proof.
+/// An unchecked fallible declaration never presents a closed proof; non-try signatures cannot fail.
 pub fn failure_sets(text: &str, src: &Source, file: &str, package: Option<&std::path::Path>) -> std::collections::BTreeMap<String, fortis_types::types::FailureSet> {
     use fortis_types::{check::{self, Unit}, types::FailureSet, typer::Typer};
-    fn collect(ty: &Typer<'_>) -> std::collections::BTreeMap<String, FailureSet> {
+    fn collect(ty: &Typer<'_>) -> (std::collections::BTreeMap<String, FailureSet>, std::collections::BTreeSet<String>) {
         let mut out = std::collections::BTreeMap::new();
+        let mut fallible = std::collections::BTreeSet::new();
         for (_, d) in ty.dc.table.decls.iter().filter(|(_, d)| d.module == ty.module) {
             if let Some(sig) = &d.sig {
                 let label = ty.function_label(d);
+                if sig.has_mod("try") { fallible.insert(label.clone()); }
                 out.insert(label.clone(), ty.callee_summary(Some(d), sig, &label).failures);
             }
             for (name, sig) in d.methods.iter() {
                 let label = ty.method_label(d, name);
+                if sig.has_mod("try") { fallible.insert(label.clone()); }
                 out.insert(label.clone(), ty.callee_summary(Some(d), sig, &label).failures);
             }
         }
-        out
+        (out, fallible)
     }
     let path = std::path::Path::new(file);
-    let core = std::fs::canonicalize(path).ok().and_then(|p| p.strip_prefix(fortis_names::library::repo_root().join("library")).ok().map(|r| r.with_extension("").to_string_lossy().replace(std::path::MAIN_SEPARATOR, ".")));
-    let (records, mut out) = if let Some(module) = core {
+    let core = canonical(path).ok().and_then(|p| {
+        // the root compared canonical, as the path is: a toolchain root named through `..` or a link read a core
+        // module as a single program and qualified its failures' identities (X-1341)
+        let root = fortis_names::library::repo_root();
+        let root = canonical(&root).unwrap_or(root);
+        p.strip_prefix(root.join("library")).ok()
+            .map(|r| shown(r.with_extension("")).replace('/', "."))
+            .or_else(|| {
+                // Installed kit signatures belong to the standard package too (D-1205).
+                // Checking them as user code rejects trusted declarations and widens every failure set.
+                (p.parent() == Some(root.join("reference/library/kits").as_path()))
+                    .then(|| p.file_stem()?.to_str().filter(|name| name.starts_with("fortis.")).map(str::to_owned))
+                    .flatten()
+            })
+    });
+    let (records, (mut out, fallible)) = if let Some(module) = core {
         // The core package permits structural API results. Use its package identity, as the library gate does.
         let libs = fortis_names::Libraries { libs: vec![fortis_names::Library::new()] };
         let session = fortis_types::decls::Session::new(&libs);
@@ -597,7 +715,9 @@ pub fn failure_sets(text: &str, src: &Source, file: &str, package: Option<&std::
         (records, values.unwrap_or_default())
     };
     if records.iter().any(|r| r.severity == "error") {
-        for value in out.values_mut() { value.open = true; }
+        for (label, value) in &mut out {
+            if fallible.contains(label) { value.open = true; }
+        }
     }
     out
 }

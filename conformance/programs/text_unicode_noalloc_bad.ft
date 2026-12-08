@@ -1,0 +1,28 @@
+// reject: E-EFF-001 (at the marked lines)
+// covers: LANG-11-04, LANG-06-06
+// v0.8 R2 and R3, LR 6.6: `Text.upper`, `Text.lower`, `Text.nfc` and `Text.nfd` return an owned `String`, which may
+// be longer than the text, so each carries the `alloc` effect (the effect data of `fortis.text` lists them) and a
+// `noalloc` function cannot call one: a program that must not allocate maps or normalises its text before the
+// `noalloc` code runs. The record is at the call, as for any allocation.
+import fortis.host { Console }
+import fortis.text { Text }
+
+noalloc func shout(text: StringView) Int {
+  return Text.upper(text).byteCount()           // reject: E-EFF-001 — upper allocates its result
+}
+
+noalloc func quiet(text: StringView) Int {
+  return Text.lower(text).byteCount()           // reject: E-EFF-001 — and so does lower
+}
+
+noalloc func composed(text: StringView) Int {
+  return Text.nfc(text).scalarCount()           // reject: E-EFF-001 — nfc allocates the normal form
+}
+
+noalloc func decomposed(text: StringView) Int {
+  return Text.nfd(text).scalarCount()           // reject: E-EFF-001 — and so does nfd
+}
+
+func main(console: Console) {
+  console.print("never runs")
+}

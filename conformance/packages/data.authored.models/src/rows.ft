@@ -1,0 +1,6 @@
+import fortis.data { Db }
+export model Row {
+  table: "rows"
+  key id: Int
+  export try func authored(db: Db) Int => Row.where().count(db) or fail
+}

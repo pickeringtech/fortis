@@ -1,0 +1,20 @@
+// execute: done|defect:contract_violation
+// reports-last: defect:class=contract_violation
+// requires: runtime
+// covers: LANG-10-06
+// A defect's record is never dropped past the reporter's 1,000-record bound (LR 15; D-1871, X-1274): it is written
+// when it happens and is not counted, and the overflow record follows when the run ends (1199 events: 999 kept, 200
+// dropped with the held one). Every backend once wrote only the overflow record and exited 3.
+import fortis.host { Console }
+
+observation Sample {
+  value: Int                         required: all
+}
+
+func main(console: Console) {
+  for i in 1..1200 {
+    record Sample(value: i)
+  }
+  console.print("done")
+  injectDefect("contract_violation")
+}

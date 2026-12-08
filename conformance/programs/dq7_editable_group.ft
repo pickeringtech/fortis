@@ -1,0 +1,27 @@
+// reject: E-APP-002 (at the marked line)
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): an endpoint of the state's type that takes `editable self` is refused where it
+// is declared, so no route group can list it either (D-1027).
+import fortis.host { Network }
+import fortis.http.server { PublicApi, Routes, post }
+
+export class Tally {
+  hits: Int
+
+  @post("/hits")
+  export PublicApi func hit(editable self) Int {      // reject: E-APP-002 — an endpoint of the state reads it through `self`
+    self.hits = Int.wrappingAdd(self.hits, 1)
+    return self.hits
+  }
+}
+
+const counting: Routes = Routes.of(Tally.hit)
+
+application Counter {
+  state: Tally
+  routes: [counting]
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally(hits: 0)) or fail
+}

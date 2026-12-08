@@ -113,6 +113,19 @@ impl Duration {
     }
 }
 
+/// Unary `-` (LR 15) is total: negating the minimum count is a defect on every backend, as the unit constructors'
+/// overflow is (10.8; D-1687).
+impl std::ops::Neg for Duration {
+    type Output = Duration;
+    #[inline]
+    fn neg(self) -> Duration {
+        match self.0.checked_neg() {
+            Some(n) => Duration(n),
+            None => crate::defect("numeric.overflow"),
+        }
+    }
+}
+
 /// `Timestamp` (15): nanoseconds since the Unix epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct Timestamp(pub i64);

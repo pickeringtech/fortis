@@ -1,0 +1,13 @@
+func list(xs: List[Int<0..100>]) Int => 1
+
+func call(g: fn(Int<0..100>) Int) Int => 1
+
+func pair(p: (Int<0..100>, Int)) Int => 1
+
+func maybe(n: Int<0..100>?) Int => 1
+
+export func shared(xs: List[Int<0..100>]) Int => 1
+
+export func made() List[Int<0..100>] => List.of(1)
+
+func main() {}

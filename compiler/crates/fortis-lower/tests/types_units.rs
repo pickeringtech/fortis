@@ -119,5 +119,8 @@ fortis_testkit::case_tests!("native_lower/types.json",check;
     c1_type_map_bool,
     c1_type_variantmap_int,
     c1_type_variantmap_string,
-    c1_type_variantmap_bool
+    c1_type_variantmap_bool,
+    c1_type_orderedmap_string,
+    c1_type_fixedlist_int,
+    c1_type_fixedmap_string
 );

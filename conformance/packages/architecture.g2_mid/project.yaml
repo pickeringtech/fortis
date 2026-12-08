@@ -1,0 +1,5 @@
+name: architecture.g2_mid
+version: 1.0.0
+exports: [api]
+dependencies:
+  architecture.g2_edged: "1.0.0"

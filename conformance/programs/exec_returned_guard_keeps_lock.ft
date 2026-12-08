@@ -1,0 +1,70 @@
+// execute: returned second mutex.deadlock|returned free 9|moved second mutex.deadlock|moved free 8|recovered second mutex.deadlock|recovered free 7
+// reports: runtime-failure:mutex.deadlock|runtime-failure:mutex.deadlock|runtime-failure:mutex.deadlock|runtime-failure:mutex.deadlock
+// requires: runtime
+// covers: LANG-12-07
+// D-1140 (12.7): a guard a function returns (`return g`), or moves on (`let again = move g`, `recover move g`), is
+// the guard itself handed on: the lock travels with it to the caller and is held until that final owner drops it, so
+// a second lock fails `mutex.deadlock` while it lives and succeeds after. The VM unlocked at the function's exit,
+// when the local `g` ended, and native code returned an alias of `g` and dropped `g` itself.
+import fortis.host { Console }
+
+try func returned(m: Mutex[Int]) MutexGuard[Int] from m {
+  let g = m.lockBlocking() or fail
+  return g
+}
+
+try func moved(m: Mutex[Int]) MutexGuard[Int] from m {
+  let g = m.lockBlocking() or fail
+  let again = move g
+  return again
+}
+
+try func recovered(m: Mutex[Int]) MutexGuard[Int] from m {
+  let g = m.lockBlocking() or fail
+  let again = m.lockBlocking() catch e {
+    report e
+    recover move g
+  }
+  return again
+}
+
+func second(m: Mutex[Int], label: String, console: Console) {
+  let other = m.lockBlocking() catch e {
+    console.print("${label} second ${e.code}")
+    report e
+    return
+  }
+  console.print("${label} second took the lock")
+  discard other
+}
+
+func free(m: Mutex[Int], label: String, console: Console) {
+  let later = m.lockBlocking() catch e {
+    console.print("${label} still held ${e.code}")
+    report e
+    return
+  }
+  console.print("${label} free ${later.get()}")
+}
+
+try func main(console: Console) {
+  let m = Mutex.create(1)
+  {
+    let held = returned(alias m) or fail
+    held.set(9)
+    second(alias m, "returned", console)
+  }
+  free(alias m, "returned", console)
+  {
+    let held = moved(alias m) or fail
+    held.set(8)
+    second(alias m, "moved", console)
+  }
+  free(alias m, "moved", console)
+  {
+    let held = recovered(alias m) or fail
+    held.set(7)
+    second(alias m, "recovered", console)
+  }
+  free(alias m, "recovered", console)
+}

@@ -2,22 +2,21 @@
 //! interpreter) list the same mutants with the same verdicts, records, report and exit status, on a module, a
 //! package and one module of a package (conformance/testing/mutants). The cases run one after another, so the two
 //! runners' time limits are measured on an unshared machine.
+use std::ffi::OsStr;
 use std::process::Command;
+use std::time::Duration;
+
+use fortis_testkit::process::{output_within, python};
 
 fn root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
-fn run(program: &str, prefix: &[&str], args: &[&str]) -> (Option<i32>, String, String) {
-    let out = Command::new("timeout")
-        .arg("600s")
-        .arg(program)
-        .args(prefix)
-        .args(["test", "--mutants"])
-        .args(args)
-        .current_dir(root())
-        .output()
-        .unwrap();
+fn run(program: impl AsRef<OsStr>, prefix: &[&str], args: &[&str]) -> (Option<i32>, String, String) {
+    let out = output_within(
+        Command::new(program).args(prefix).args(["test", "--mutants"]).args(args).current_dir(root()),
+        Duration::from_secs(600),
+    );
     (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
 }
 
@@ -35,7 +34,7 @@ fn both_runners_give_the_same_mutants_verdicts_and_report() {
     ];
     for (args, code) in cases {
         let vm = run(env!("CARGO_BIN_EXE_fortisc"), &[], args);
-        let interpreter = run("python3", &["-I", fortis.to_str().unwrap()], args);
+        let interpreter = run(python(), &["-I", fortis.to_str().unwrap()], args);
         assert_eq!(vm.0, Some(code), "fortisc {args:?}: {}", vm.2);
         assert_eq!(interpreter.0, Some(code), "fortis {args:?}: {}", interpreter.2);
         assert_eq!(vm.1, interpreter.1, "{args:?}: the runners disagree");

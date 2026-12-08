@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-06-04
+import fortis.numeric.math { sin, hypot }
+export pure noalloc func distance(x: Float, y: Float) Float { return hypot(sin(x), y) }

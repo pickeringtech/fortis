@@ -1,0 +1,97 @@
+shop.adapters.MemoryOrders          src/adapters.ft:5      exported, breaking
+  authority     + Console
+shop.adapters.MemoryOrders.latest   src/adapters.ft:7      exported, breaking
+  effects       + io
+shop.audit                          src/audit.ft:1
+  architecture  + adapters
+shop.legacy                         old/src/legacy.ft:1
+  architecture  - domain
+shop.domain.discount                src/domain.ft:21       exported, compatible
+  refinements   ~ widened percent: Int<0..50> → percent: Int<0..100>
+shop.domain.roundPence              src/domain.ft:24       exported, compatible
+  visibility    ~ internal → exported
+shop.audit.audit                    src/audit.ft:5         exported, compatible
+  api           + export func audit(console: Console, order: Order)
+shop.domain.keep                    src/domain.ft:27       exported, compatible
+  api           + export func keep(orders: editable List[Order], order: owned Order)
+shop.domain.orderTotal              old/src/domain.ft:27   exported, breaking
+  api           - export pure try func orderTotal(order: Order) Int
+
+9 changed, 3 breaking: authority 1, effects 1, architecture 2, refinements 1, visibility 1, api 3
+
+project.yaml
+@@ -3,6 +3,6 @@
+ entry: main
+ architecture:
+   style: hexagonal
+-  domain: [shop.domain, shop.legacy]
++  domain: [shop.domain]
+   application: [shop.application]
+-  adapters: [shop.adapters]
++  adapters: [shop.adapters, shop.audit]
+
+src/adapters.ft
+@@ -1,6 +1,11 @@
++import fortis.host { Console }
+ import shop.domain { Order, OrderStore }
+ 
+-// Orders kept in memory, for tests and demonstrations.
++// Orders kept in memory, each read logged to the console.
+ export class MemoryOrders implements OrderStore {
+-  export func latest(self) Order => Order(lines: List.of(120, 80))
++  export console: Console
++  export func latest(self) Order {
++    self.console.print("reading the latest order")
++    return Order(lines: List.of(120, 80))
++  }
+ }
+
+src/audit.ft (new file)
+@@ -0,0 +1,9 @@
++import fortis.host { Console }
++import shop.domain { Order }
++
++// Writes an order's lines to the console.
++export func audit(console: Console, order: Order) {
++  for line in order.lines {
++    console.print("line ${line}")
++  }
++}
+
+src/domain.ft
+@@ -17,11 +17,13 @@
+   return sum
+ }
+ 
+-// A discount of at most half, in percent.
+-export pure func discount(percent: Int<0..50>) Int => percent
++// A discount of up to the whole price, in percent.
++export pure func discount(percent: Int<0..100>) Int => percent
+ 
+ // Pence, rounded to the nearest ten.
+-pure func roundPence(pence: Int) Int => pence / 10 * 10
++export pure func roundPence(pence: Int) Int => pence / 10 * 10
+ 
+-// The old name of `total`.
+-export pure try func orderTotal(order: Order) Int => total(order) or fail
++// Keeps an order with the others.
++export func keep(orders: editable List[Order], order: owned Order) {
++  orders.push(move order)
++}
+
+src/legacy.ft (deleted)
+@@ -1,2 +0,0 @@
+-// A helper nothing calls any more.
+-func legacyRound(pence: Int) Int => pence
+
+src/main.ft
+@@ -3,7 +3,7 @@
+ import shop.adapters { MemoryOrders }
+ 
+ try func main(console: Console) {
+-  let store = MemoryOrders()
++  let store = MemoryOrders(console: move console)
+   let sum = latestTotal(store) or fail
+-  console.print("${sum}")
++  store.console.print("${sum}")
+ }

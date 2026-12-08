@@ -1,0 +1,3 @@
+// accept
+export interface Cap requires Authority { func name(self) String }
+export func receive[T](value: T) where T implements Cap {}

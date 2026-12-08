@@ -1,0 +1,69 @@
+// execute: {p9: critical, p5: normal, p1: low}|true false|{Small: 1, Medium: 2, Large: 3}|{Point(x: 1, y: 5): a, Point(x: 2, y: 0): c, Point(x: 2, y: 1): b}|true|false|{a: {}, z: {1: false, 2: true}}
+// requires: runtime
+// covers: LANG-06-06
+// 6.7 (X-1174): an OrderedMap orders its keys by their `compare`: a hand-written one (here descending), an enum's
+// variant order, a class's fields in order; equality finds each key by `compare`; an OrderedMap nests.
+import fortis.host { Console }
+
+// ordered by priority descending: a hand-written compare
+class Priority implements Equatable, Comparable, Displayable {
+  level: Int
+  export pure func equals(self, other: Priority) Bool => self.level == other.level
+  export pure func compare(self, other: Priority) Ordering {
+    if self.level > other.level {
+      return Less
+    }
+    if self.level < other.level {
+      return Greater
+    }
+    return Equal
+  }
+  export pure func display(self, into: editable Builder) {
+    into.append("p${self.level}")
+  }
+}
+
+enum Size derive Equatable, Comparable, Displayable {
+  Small
+  Medium
+  Large
+}
+
+class Point derive Equatable, Comparable, Displayable {
+  x: Int
+  y: Int
+}
+
+func main(console: Console) {
+  let mut jobs: OrderedMap[Priority, String] = OrderedMap.default()
+  jobs.set(Priority(level: 1), "low")
+  jobs.set(Priority(level: 9), "urgent")
+  jobs.set(Priority(level: 5), "normal")
+  jobs.set(Priority(level: 9), "critical")
+  console.print("${jobs}")
+  console.print("${jobs.containsKey(Priority(level: 5))} ${jobs.containsKey(Priority(level: 4))}")
+  let mut sizes: OrderedMap[Size, Int] = OrderedMap.default()
+  sizes.set(Large, 3)
+  sizes.set(Small, 1)
+  sizes.set(Medium, 2)
+  console.print("${sizes}")
+  let mut points: OrderedMap[Point, String] = OrderedMap.default()
+  points.set(Point(x: 2, y: 1), "b")
+  points.set(Point(x: 1, y: 5), "a")
+  points.set(Point(x: 2, y: 0), "c")
+  console.print("${points}")
+  let mut other: OrderedMap[Size, Int] = OrderedMap.default()
+  other.set(Medium, 2)
+  other.set(Small, 1)
+  other.set(Large, 3)
+  console.print("${sizes == other}")
+  other.set(Large, 4)
+  console.print("${sizes == other}")
+  let mut nested: OrderedMap[String, OrderedMap[Int, Bool]] = OrderedMap.default()
+  let mut inner: OrderedMap[Int, Bool] = OrderedMap.default()
+  inner.set(2, true)
+  inner.set(1, false)
+  nested.set("z", move inner)
+  nested.set("a", OrderedMap.default())
+  console.print("${nested}")
+}

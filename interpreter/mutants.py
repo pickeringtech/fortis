@@ -5,7 +5,8 @@ fixed table in reference/mutants.json, which `fortisc test --mutants` reads too.
 by running this command's own `test` on a copy of the package, so the mutant meets the same checker and the same
 runner as the program. A mutant is killed when a test fails or errors, survives when every test passes,
 is stillborn when the checker refuses it (it is discarded), has no coverage when its line never runs under the
-tests (it is not run), and times out when it runs longer than three times the unmutated run plus two seconds.
+tests (it is not run), and times out when it runs longer than twenty times the unmutated run plus two minutes, a
+backstop behind the step allowance (D-1069).
 """
 import json
 import os
@@ -32,6 +33,9 @@ REFUSED = ('--coverage', '--coverage-min', '--coverage-out', '--fuzz', '--replay
            '--update-snapshots')
 # a mutant's whole test run may take twice the steps the unmutated run took, plus this margin (X-870)
 MUTANT_STEP_MARGIN = 10_000
+# a mutant's wall-clock backstop: this many times the unmutated run, plus the margin (D-1069)
+MUTANT_TIME_FACTOR = 20
+MUTANT_TIME_MARGIN_MS = 120_000
 VALUED = ('--test', '--case', '--seed', '--cases', '--shrink-budget', '--lint-level', '--lint', '--api-baseline',
           '--budget', '--corpus', '--replay', '--coverage-min', '--coverage-out')
 JOBS = 8
@@ -393,7 +397,7 @@ def layout(target):
     if enc is not None:
         pkg, rel = enc
         files = [] if rel.startswith('tests/') else [(rel, rel, os.path.realpath(target))]
-        return pkg, os.path.join(os.path.basename(pkg), rel), files
+        return pkg, f'{os.path.basename(pkg)}/{rel}', files   # as shown, with `/` on every host (D-2200)
     name = os.path.basename(target)
     return None, name, [(target, name, os.path.realpath(target))]
 
@@ -434,6 +438,14 @@ def steps_taken(stderr):
         if line.startswith('fortis-test-steps: ') and line[len('fortis-test-steps: '):].strip().isdigit():
             return int(line[len('fortis-test-steps: '):])
     return 0
+
+
+def mutant_millis(base_millis):
+    """The wall-clock limit of one mutant's test run, in milliseconds, from the unmutated run's: twenty times as long,
+    plus two minutes. The step allowance ends a mutant that never finishes on every runner alike (X-870, X-879), so
+    this is only a backstop for a run the steps cannot bound; at three times plus two seconds, a loaded machine turned
+    verdicts into timeouts (D-1069)."""
+    return base_millis * MUTANT_TIME_FACTOR + MUTANT_TIME_MARGIN_MS
 
 
 def mutant_steps(base):
@@ -479,7 +491,7 @@ def run_tests(runner, w, target, args, timeout=None, coverage=False, allowance=N
     cmd = runner + ['test', target, '--format', 'json'] + (['--coverage'] if coverage else []) + args
     start = time.monotonic()
     try:
-        r = subprocess.run(cmd, cwd=w, capture_output=True, text=True, timeout=timeout, env=run_env(allowance, ceiling))
+        r = subprocess.run(cmd, cwd=w, capture_output=True, text=True, timeout=timeout, env=run_env(allowance, ceiling), encoding='utf-8')
     except subprocess.TimeoutExpired as e:
         return None, e.stdout or '', e.stderr or '', time.monotonic() - start
     return r.returncode, r.stdout, r.stderr, time.monotonic() - start
@@ -553,7 +565,8 @@ def main(rest, as_json, runner=None, command='fortis test', jobs=None):
             sys.stderr.write(f'{command}: the tests do not pass before any mutation; run `{command} {target}` and fix them first\n')
             return 1
         coverage = covered_lines(out)
-        timeout = 3 * seconds + 2
+        # a backstop only: the step allowance ends every runaway mutant alike, so load never decides a verdict (D-1069)
+        timeout = mutant_millis(int(seconds * 1000)) / 1000
         # one that never ends runs out of its steps, on every runner alike, well before the time limit (X-870)
         allowance = mutant_steps(steps_taken(err))
         ceiling = mutant_ceiling(region_taken(err))      # each region the budget does not count (X-879)

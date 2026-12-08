@@ -1,0 +1,5 @@
+// accept
+import fortis.data { Tx }
+func tick() { checkpoint() }
+func probe(x: owned Tx) Tx { defer { tick() }
+  return move x }

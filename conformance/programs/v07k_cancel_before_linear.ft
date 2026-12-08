@@ -1,0 +1,6 @@
+// reject: E-OBL-005
+class Must { value: Future[Int] }
+async func later() Int => 1
+aspect wrap() { before { checkpoint() } }
+@wrap
+func probe(x: owned Must) Must { return move x }

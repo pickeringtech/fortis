@@ -1,0 +1,19 @@
+pricing  (conformance/trace/broken-link/specs/pricing.md)
+  PRC-01  A price  implemented by pricing.price  not verified
+
+conformance/trace/broken-link/src/pricing.ft:3:23: error E-TRC-001 [PROG-PRD-45] (Tracing, violated): `implements PRC-07`: no spec of the package has an item PRC-07
+    features: ["pricing"]
+    item: "PRC-07"
+    subject: "pricing.price"
+conformance/trace/broken-link/src/pricing.ft:4:22: error E-TRC-001 [PROG-PRD-45] (Tracing, violated): `implements and`: `and` is not an item ID
+    features: ["pricing"]
+    item: "and"
+    subject: "pricing.price"
+conformance/trace/broken-link/src/pricing.ft:4:26: error E-TRC-001 [PROG-PRD-45] (Tracing, violated): `implements more`: `more` is not an item ID
+    features: ["pricing"]
+    item: "more"
+    subject: "pricing.price"
+conformance/trace/broken-link/src/pricing.ft:7:13: error E-TRC-001 [PROG-PRD-45] (Tracing, violated): `verifies PRC-99`: no spec of the package has an item PRC-99
+    features: ["pricing"]
+    item: "PRC-99"
+    subject: "pricing.\"a price\""

@@ -1,0 +1,52 @@
+// execute: 0|tea|3
+// requires: runtime
+// covers: PLAT-05-01, PLAT-05-02
+import fortis.data { Db }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+export type ItemId = Int<1..>
+
+error Missing {
+  code: "test.missing"
+}
+
+export model Item {
+  table: "items"
+  key id: ItemId
+  name: String
+  stock: Int = 0
+}
+
+try func readItem(db: Db, id: ItemId) Item? {
+  return Item.find(db, id) or fail
+}
+
+try func createItems(db: editable Db) {
+  Item.createTable(editable db) or fail
+  let mut item = Item.create(editable db, name: "tea", stock: 3) or fail
+  item.stock = 4
+  item.save(editable db) or fail
+  move item.delete(editable db) or fail
+}
+
+try func queryItems(db: Db) Int {
+  let found = Item.where(stock: 3).limit(5).all(db) or fail
+  let first = Item.where(name: "tea", stock: 3).first(db) or fail
+  return Item.where(stock: 3).count(db) or fail
+}
+
+try func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "members.db") or fail
+  let mut db = database.connect() or fail
+  createItems(editable db) or fail
+  let observed1 = queryItems(db) or fail
+  console.print("${observed1}")
+  let made = Item.create(editable db, name: "tea", stock: 3) or fail
+  let found = readItem(db, made.id) or fail
+  console.print((found or fail Missing()).name)
+  let more = Item.create(editable db, name: "tea", stock: 3) or fail
+  let last = Item.create(editable db, name: "coffee", stock: 3) or fail
+  let observed2 = queryItems(db) or fail
+  console.print("${observed2}")
+}

@@ -1,0 +1,220 @@
+[
+  {
+    "name": "large_integer_division",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int = 9007199254740995 / 1\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "9007199254740995"
+    }
+  },
+  {
+    "name": "negative_division",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int = -7 / 3\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "-2"
+    }
+  },
+  {
+    "name": "negative_dividend_remainder",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int = -7 % 3\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "-1"
+    }
+  },
+  {
+    "name": "negative_divisor_remainder",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int = 7 % -3\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "1"
+    }
+  },
+  {
+    "name": "negative_float_remainder",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Float = -7.5 % 3.0\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ],
+      "sql_default": null
+    }
+  },
+  {
+    "name": "nul_unicode_string",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: String = \"a\\0茶\"\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "(CAST(X'6100E88CB6' AS TEXT))"
+    }
+  },
+  {
+    "name": "literal_unicode_escape",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: String = \"\\u0041\\x41\"\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "'u0041x41'"
+    }
+  },
+  {
+    "name": "raw_backslash",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: String = \"\"\"a\\n\"\"\"\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "'a\\n'"
+    }
+  },
+  {
+    "name": "escaped_interpolation",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: String = \"\\${value}\"\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "'${value}'"
+    }
+  },
+  {
+    "name": "quoted_string",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: String = \"O'Brien\"\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "'O''Brien'"
+    }
+  },
+  {
+    "name": "float_exponent",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Float = 1e20\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "100000000000000000000.0"
+    }
+  },
+  {
+    "name": "float_negative_exponent",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Float = 1e-7\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "0.0000001"
+    }
+  },
+  {
+    "name": "float_infinity",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Float = 1e999\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "1e999"
+    }
+  },
+  {
+    "name": "float_negative_infinity",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Float = -1e999\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "-1e999"
+    }
+  },
+  {
+    "name": "float_nan_refused",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Float = 1e999 - 1e999\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ],
+      "sql_default": null
+    }
+  },
+  {
+    "name": "boolean_arithmetic_refused",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int = true + 1\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ],
+      "sql_default": null
+    }
+  },
+  {
+    "name": "string_multiplication_refused",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: String = \"a\" * 3\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-004"
+      ],
+      "sql_default": null
+    }
+  },
+  {
+    "name": "nullable_default",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: String? = null\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "NULL"
+    }
+  },
+  {
+    "name": "formfeed_backspace",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: String = \"a\f\bb\"\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "'a\f\bb'"
+    }
+  },
+  {
+    "name": "leading_zero_integer",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int = 007\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "7"
+    }
+  },
+  {
+    "name": "radix_integer_arithmetic",
+    "input": {
+      "source": "import fortis.data\nmodel Item { table: \"items\"\nkey id: Int\nvalue: Int = 0xff + 0b10 + 0o7\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "sql_default": "264"
+    }
+  }
+]

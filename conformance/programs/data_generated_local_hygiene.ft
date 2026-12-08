@@ -1,0 +1,17 @@
+// accept
+// covers: PLAT-05-01
+// D-1209: authored columns cannot capture generated local or failure bindings.
+model Item {
+  table: "items"
+  key id: String
+  caught: Int = 8
+  raw: Int = 1
+  params: Int = 2
+  result: Int = 3
+  item: Int = 4
+  value: Int = 5
+  text: Int = 6
+  other: Int = 7
+  n: Int = 9
+}
+func query() { let q = Item.where(caught: 8) }

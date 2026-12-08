@@ -1,0 +1,31 @@
+// reject: E-ASY-003 (at the marked line)
+// covers: LANG-12-05
+// `detach` takes a task out of its scope, and the scope is what bounds the loans its future holds (12.5; D-1123): a
+// detached task may outlive `run`, which destroys `s2`, so its future holds no loan. `launch` without `detach` may
+// lend, since the scope awaits the task before the block ends.
+import fortis.host { Supervisor }
+
+async func child(m: Shared[Mutex[Int]]) Int {
+  let h = await m.lock() catch e {
+    report e
+    return 0
+  }
+  return h.get()
+}
+
+async func run(supervisor: Supervisor) {
+  let s = Shared.create(Mutex.create(1))
+  let s2 = s.retain()
+  scope tasks {
+    let t = tasks.launch(child(s2))
+    tasks.detach(move t, supervisor)        // reject: E-ASY-003 — the future borrows `s2`, which `run` destroys
+  }
+  scope tasks {
+    let u = tasks.launch(child(s2))
+    discard await u
+  }
+}
+
+async func main(supervisor: Supervisor) {
+  await run(supervisor)
+}

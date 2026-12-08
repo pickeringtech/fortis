@@ -1,0 +1,36 @@
+// reject: E-APP-002 (at the marked line)
+// covers: PLAT-02-07
+// v0.3 R19, AQ1 (X-929): `who` has the type the head's `caller:` names, which `run(authenticate:)` gives every
+// endpoint; an endpoint that takes another caller type is refused at its route.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get }
+import fortis.security { Authorisation, Identity }
+
+export class Caller implements Identity {
+  export account: Int
+}
+
+export class Staff implements Identity {
+  export badge: Int
+}
+
+export enum Access implements Authorisation[Caller] {
+  Read
+  export pure func grantedTo(self, who: Caller) Bool => who.account > 0
+}
+
+export class Book {
+  count: Int
+
+  @get("/orders", auth: Access.Read)
+  export PublicApi func orders(self, who: Caller) Int => self.count
+}
+
+application Orders {
+  state: Book
+  caller: Staff
+  routes: [Book.orders]           // reject: E-APP-002 — the caller is Staff, the endpoint takes Caller
+}
+
+func main(network: Network) {
+}

@@ -70,7 +70,19 @@ fortis_testkit::case_tests!("types/assignability.json", check;
     lr6_ref_base,
     lr6_ref_contains,
     lr6_ref_unknown,
-    lr6_nominal
+    lr6_nominal,
+    h_fn_result_wider,
+    h_fn_result_narrower,
+    h_fn_result_unrefined,
+    h_fn_result_refined_to_plain,
+    h_fn_result_exact_within,
+    h_fn_result_optional_wider,
+    h_fn_result_tuple_wider,
+    h_fn_result_scalars_wider,
+    h_fn_result_scalars_within,
+    h_fn_result_scalars_unrefined,
+    h_fn_result_nested_wider,
+    h_fn_param_refined_must_match
 );
 
 mod f1 {

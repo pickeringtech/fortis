@@ -1,0 +1,30 @@
+// execute: abandoned
+// execute-trace: launch outer#1|suspend main|start outer#1|launch inner#2|suspend outer#1|start inner#2|launch work#3 on blocking|suspend inner#2|start work#3|checkpoint work#3|time 3ms|resume main|cancel outer#1|suspend main|resume outer#1|cancelled outer#1|loans-end|cancel inner#2|suspend outer#1|resume inner#2|cancelled inner#2|loans-end|cancel work#3|suspend inner#2|resume work#3|cancelled work#3|complete work#3|resume inner#2|join work#3|complete inner#2|resume outer#1|join inner#2|complete outer#1|resume main|join outer#1|loans-end
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1831: a pooled loop two scopes down; the main task sleeps, then abandons the outer child, and the
+// cancellation reaches the loop at its checkpoint through both scopes.
+import fortis.host { Console, Clock }
+func forever() Int {
+  loop { checkpoint() }
+}
+async func inner() Int {
+  scope deep {
+    let w = deep.launchBlocking(fn once() Int => forever())
+    return await w
+  }
+}
+async func outer() Int {
+  scope mid {
+    let h = mid.launch(inner())
+    return await h
+  }
+}
+async func main(console: Console, clock: Clock) {
+  scope tasks {
+    let h = tasks.launch(outer())
+    await clock.sleep(3ms)
+    move h.abandon()
+  }
+  console.print("abandoned")
+}

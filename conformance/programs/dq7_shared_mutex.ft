@@ -1,0 +1,40 @@
+// accept
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): a `Shared[Mutex[Int]]` field, and a `Weak` of it upgraded in the route.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+export class Hub {
+  total: Shared[Mutex[Int]]
+  watcher: Weak[Mutex[Int]]
+
+  export func create() Hub {
+    let total = Shared.create(Mutex.create(0))
+    let watcher = total.downgrade()
+    return Hub(total: move total, watcher: move watcher)
+  }
+
+  @post("/add")
+  export PublicApi try func add(self) Int {
+    let guard = self.total.lockBlocking() or fail
+    let next = Int.wrappingAdd(guard.get(), 1)
+    guard.set(next)
+    return next
+  }
+
+  @post("/peek")
+  export PublicApi try func peek(self) Int {
+    let total = self.watcher.upgrade() ?? Shared.create(Mutex.create(0))
+    let guard = total.lockBlocking() or fail
+    return guard.get()
+  }
+}
+
+application Counter {
+  state: Hub
+  routes: [Hub.add, Hub.peek]
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Hub.create()) or fail
+}

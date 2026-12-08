@@ -1,0 +1,98 @@
+[
+  {
+    "name": "empty",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String\n  stock: Int\n  note: String?\n}\nfunc choose() {\n  let query = Item.where()\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "fields": []
+    }
+  },
+  {
+    "name": "one",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String\n  stock: Int\n  note: String?\n}\nfunc choose() {\n  let query = Item.where(name: \"tea\")\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "fields": [
+        1
+      ]
+    }
+  },
+  {
+    "name": "several",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String\n  stock: Int\n  note: String?\n}\nfunc choose() {\n  let query = Item.where(name: \"tea\", stock: 3)\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "fields": [
+        1,
+        2
+      ]
+    }
+  },
+  {
+    "name": "reversed",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String\n  stock: Int\n  note: String?\n}\nfunc choose() {\n  let query = Item.where(stock: 3, name: \"tea\")\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "fields": [
+        1,
+        2
+      ]
+    }
+  },
+  {
+    "name": "optional",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String\n  stock: Int\n  note: String?\n}\nfunc choose() {\n  let query = Item.where(note: \"tea\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-006"
+      ],
+      "fields": []
+    }
+  },
+  {
+    "name": "unknown",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String\n  stock: Int\n  note: String?\n}\nfunc choose() {\n  let query = Item.where(missing: 3)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-006"
+      ],
+      "fields": []
+    }
+  },
+  {
+    "name": "positional",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String\n  stock: Int\n  note: String?\n}\nfunc choose() {\n  let query = Item.where(\"tea\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-006"
+      ],
+      "fields": []
+    }
+  },
+  {
+    "name": "duplicate",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String\n  stock: Int\n  note: String?\n}\nfunc choose() {\n  let query = Item.where(name: \"tea\", name: \"coffee\")\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-006"
+      ],
+      "fields": []
+    }
+  }
+]

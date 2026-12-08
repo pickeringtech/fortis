@@ -1,0 +1,16 @@
+// reject: E-TYP-040
+// Platform 8.2: the cookie-session checks (X-1003).
+import fortis.host { Secret }
+import fortis.data { Database }
+import fortis.http.server { Session, LocalPath, health }
+import fortis.security { Identity, Authenticator, Authenticators, ApiKeys }
+import fortis.security.sessions { Sessions }
+class User derive Codec implements Identity {}
+class Other implements Identity {}
+class State {}
+application Shop {
+  state: State
+  caller: User
+  routes: [health]
+}
+try func login(session: Session) { session.start(Other()) or fail }

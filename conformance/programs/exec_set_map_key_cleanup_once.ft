@@ -1,0 +1,38 @@
+// execute: 1 1 2
+// reports: runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone|runtime-failure:t.gone
+// requires: runtime
+// covers: LANG-07-07
+// D-1001: a Set element and a Map key are destroyed once, as every value is (7.9): a duplicate Set.add rejects, and a
+// key Map.set does not store because the map has one, are destroyed at once; the stored ones with their collection.
+// Natively each key was held twice and cleaned twice; the VM never destroyed a rejected one.
+import fortis.host { Console }
+
+export error Gone {
+  code: "t.gone"
+  payload { n: Int }
+}
+
+func tell(n: Int) Int {
+  report Gone(n: n)
+  return n
+}
+
+class Tag derive Equatable, Hashable {
+  n: Int
+  cleanup(editable self) {
+    discard tell(self.n)
+  }
+}
+
+func main(console: Console) {
+  let mut s: Set[Tag] = Set.default()
+  discard s.add(Tag(n: 1))
+  discard s.add(Tag(n: 1))
+  let mut m: Map[Tag, Int] = Map.default()
+  m.set(Tag(n: 2), 20)
+  m.set(Tag(n: 2), 21)
+  let mut keyed: Map[Tag, Int] = Map.default()
+  keyed.set(Tag(n: 3), 30)
+  keyed.set(Tag(n: 4), 40)
+  console.print("${s.count()} ${m.count()} ${keyed.count()}")
+}

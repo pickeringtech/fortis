@@ -10,7 +10,9 @@ conformance/programs/, lex and parse the source against reference/grammar/fortis
                           sequence, else reported as not parsing; never fails the run
                           unless it is a complete (non-elided) program that does not parse
 
-Exit status is non-zero if any gating fixture fails. --json writes conformance/results.json.
+Exit status is non-zero if any gating fixture fails. --json writes conformance/results.json, one result per line
+in compact JSON (write_report; D-1633, X-1180), so that the report stays under the hygiene check's 2 MB limit and
+a change to one fixture is one changed line; every reader loads it with json.load, so its layout is free.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hashlib    # noqa: E402
 import subprocess # noqa: E402
 
+import characters  # noqa: E402
 import diagnostics  # noqa: E402
 import extract    # noqa: E402
 import lexer      # noqa: E402
@@ -33,7 +36,15 @@ GRAMMAR = os.path.join(ROOT, "reference", "grammar", "fortis.ebnf")
 MANIFEST = os.path.join(ROOT, "conformance", "corpus", "manifest.json")
 PROGRAMS = os.path.join(ROOT, "conformance", "programs")
 _MARKER = re.compile(r"^//\s*(accept|reject|execute|illustrative)\b\s*[:—-]?\s*(.*)$")
-_CODE = re.compile(r"E-[A-Z]{3}-\d{3}")
+_CODE = re.compile(r"[EW]-[A-Z]{3,4}-\d{3}")   # a kit's four-letter class too (E-HTTP, v0.3 X-900)
+
+
+def write_report(grammar: str, results: list) -> str:
+    """The text of conformance/results.json: `{"grammar": …, "results": [ … ]}` with one result per line, each in
+    compact JSON, and a final newline. It reads back with json.load as the indented form did; at 3,063 results it is
+    1.85 MB where the indented form was 2.5 MB, over the hygiene check's 2 MB limit (D-1633)."""
+    rows = ",\n".join(json.dumps(r, separators=(",", ":")) for r in results)
+    return "{" + f'"grammar":{json.dumps(grammar)},"results":[\n' + rows + ("\n" if rows else "") + "]}\n"
 
 
 def _keyword_as_identifier(rec, toks, fail_idx, start):
@@ -78,6 +89,16 @@ def _keyword_as_identifier(rec, toks, fail_idx, start):
 RECORDS = []   # diagnostic records produced during a run (written to conformance/diagnostics.jsonl)
 CURRENT_FILE = [""]
 
+# LR 10.2 has no `try` at a call site: `try name` gets this message, not the generic one (D-57.10, FRICTION 25)
+CALL_SITE_TRY = "a call is not marked `try`; handle its outcome with `or fail`, `or recover`, `catch` or `match`"
+
+
+def _call_site_try(toks, idx):
+    """The parse failed on a name or `await` right after the keyword `try`: a call marked as fallible at its call site."""
+    after = toks[idx]
+    return idx > 0 and toks[idx - 1].kind == "KW" and toks[idx - 1].text == "try" and \
+        (after.kind in ("LOWER", "UPPER") or (after.kind == "KW" and after.text == "await"))
+
 
 def record_syntax(code, message, rule, line, col, fields, correction=None):
     r = diagnostics.make(code, message, rule, CURRENT_FILE[0], line, col, fields, correction=correction)
@@ -85,18 +106,77 @@ def record_syntax(code, message, rule, line, col, fields, correction=None):
     return r
 
 
-def try_parse(rec, src, start="module", line_offset=0):
+def semicolon_correction(rec, file, src, line, col, line_offset=0, start="module"):
+    """E-SYN-001's correction (LR 3.2; D-1747, D-1769; fortis-syntax's `semicolon_correction`): a `;` with nothing after
+    it on its line but blanks or a comment, or nothing before it, is deleted; a `;` between two statements is replaced,
+    with the blanks after it, by a line break and the line's indentation, so that each statement stands on a line of
+    its own. The edit is given only when it holds: the corrected text, read by the same rule (`start`), gets past the
+    first token after the edit. A `;` inside an expression (an argument list, an interpolation hole) separates no
+    statements, no single edit there keeps the program's meaning, and the record carries none (None)."""
+    lines = src.split("\n")
+    text = lines[line - 1] if 0 < line <= len(lines) else ""
+    before, after = text[:col - 1], text[col:]
+    rest = after.lstrip(" \t")
+    at = line + line_offset
+    if not before.strip() or not rest.rstrip("\r") or rest.startswith("//"):
+        kind, end, replacement = "delete the semicolon", col + 1, ""
+    else:
+        indent = text[:len(text) - len(text.lstrip(" \t"))]
+        kind, end, replacement = "break the line at the semicolon", col + 1 + len(after) - len(rest), "\n" + indent
+    if not _correction_holds(rec, src, start, line, col, end, replacement):
+        return None
+    return {"kind": kind, "edits": [{"file": file, "line": at, "column": col, "end_line": at, "end_column": end, "replacement": replacement}]}
+
+
+def _correction_holds(rec, src, start, line, col, end, replacement):
+    """Whether the text with `line`'s columns `col..end` replaced reads, by `start`, past the first token after the
+    edit: whole, or failing only further on (at another `;`, or a later mistake of its own), as fortis-syntax's
+    `correction_holds` judges it."""
+    lines = src.split("\n")
+    if not 0 < line <= len(lines):
+        return False
+    text = lines[line - 1]
+    lines[line - 1] = text[:col - 1] + replacement + text[end - 1:]
+    fixed = "\n".join(lines)
+    # where the edit ends in the corrected text, then the first character past blanks, line breaks and comments
+    breaks = replacement.count("\n")
+    l, c = (line, col + len(replacement)) if not breaks else (line + breaks, len(replacement.rsplit("\n", 1)[-1]) + 1)
+    rows = fixed.split("\n")
+    nxt = None
+    while l <= len(rows):
+        rest = rows[l - 1][c - 1:]
+        word = rest.lstrip(" \t\r")
+        if not word or word.startswith("//"):
+            l, c = l + 1, 1
+            continue
+        nxt = (l, c + len(rest) - len(word))
+        break
+    try:
+        rec.parse(lexer.lex(fixed), start)
+        return True
+    except lexer.LexError as e:
+        failed = (e.line, e.col)
+    except parser.ParseFailure as e:
+        failed = (e.token.line, e.token.col)
+    return nxt is None or failed > nxt
+
+
+def try_parse(rec, src, start="module", line_offset=0, block_hole=False):
     """Returns (ok, detail, code, line, col). Order: lex, parse (a non-sentence is E-SYN-000), E-SYN-004
     on the parse tree, then every string interpolation parsed as an expression (LR 3.6:
     it may not await or handle outcomes)."""
     try:
         toks = lexer.lex(src)
     except lexer.LexError as e:
+        if e.code == "E-LIM-002":
+            record_syntax(e.code, str(e), "PROG-SEC-01", e.line + line_offset, e.col,
+                          {"budget": "nesting depth 256" if "nesting" in str(e) else "2000000 tokens per source file", "operation": "parsing a block hole"})
+            return False, str(e), e.code, e.line + line_offset, e.col
         corr = None
         if e.code == "E-SYN-001":
-            corr = {"kind": "delete the semicolon", "edits": [{"file": CURRENT_FILE[0], "line": e.line + line_offset, "column": e.col, "end_line": e.line + line_offset, "end_column": e.col + 1, "replacement": ""}]}
-        record_syntax(e.code, str(e).split(": ", 1)[1].rsplit(" at ", 1)[0], "LANG-03-01" if e.code == "E-SYN-001" else ("LANG-03-04" if e.code == "E-SYN-002" else "LANG-03-02"),
-                      e.line + line_offset, e.col, {"expected_tokens": [], "found_token": str(e).rsplit(" at ", 1)[0].split("'")[-2] if "'" in str(e) else ""}, corr)
+            corr = semicolon_correction(rec, CURRENT_FILE[0], src, e.line, e.col, line_offset, start)
+        record_syntax(e.code, e.message, "LANG-03-01" if e.code == "E-SYN-001" else ("LANG-03-04" if e.code == "E-SYN-002" else ("LANG-03-06" if e.code == "E-SYN-013" else "LANG-03-02")),
+                      e.line + line_offset, e.col, {"expected_tokens": [], "found_token": e.found}, corr)
         return False, f"lex: {e}", e.code, e.line + line_offset, e.col
     try:
         tree = rec.parse(toks, start)
@@ -108,9 +188,39 @@ def try_parse(rec, src, start="module", line_offset=0):
             record_syntax("E-SYN-002", f"keyword {kw.text!r} used as an identifier", "LANG-03-04", kw.line + line_offset, kw.col,
                           {"expected_tokens": ["lowerIdent"], "found_token": kw.text})
             return False, f"E-SYN-002: keyword {kw.text!r} used as an identifier at {kw.line}:{kw.col}", "E-SYN-002", kw.line + line_offset, kw.col
-        record_syntax("E-SYN-000", f"unexpected {e.token.kind} {e.token.text!r}", "LANG-03-02", e.token.line + line_offset, e.token.col,
+        # the token's text quoted as every message quotes source text (characters.quote; X-1298)
+        message = CALL_SITE_TRY if _call_site_try(toks, toks.index(e.token)) else f"unexpected {e.token.kind} {characters.quote(e.token.text)}"
+        record_syntax("E-SYN-000", message, "LANG-03-02", e.token.line + line_offset, e.token.col,
                       {"expected_tokens": sorted(e.expected)[:12], "found_token": e.token.text})
         return False, why, code, e.token.line + line_offset, e.token.col
+    return judge_tree(rec, tree, toks, line_offset, block_hole)
+
+
+def modifier_order_record(tree, line_offset=0):
+    """LR 8.1 (D-59.4): the first modifier list out of canonical order, or with a word written twice, is E-SYN-014,
+    a canonicalisation error whose correction (and `fortis fmt`) writes the words in canonical order. Records it and
+    returns its (line, column), or None. A package module is judged by this too (resolve.py; D-1757, X-1226), as by
+    fortis-syntax's `module_records`."""
+    disordered = parser.check_modifier_order(tree)
+    if disordered is None:
+        return None
+    bad, first, last, canonical, twice = disordered
+    corr = {"kind": "write the modifiers in canonical order", "edits": [
+        {"file": CURRENT_FILE[0], "line": first.line + line_offset, "column": first.col, "end_line": last.line + line_offset,
+         "end_column": last.col + len(last.text), "replacement": canonical}]}
+    message = f"modifier {bad.text!r} is written twice; write {canonical!r}" if twice else f"modifier {bad.text!r} is out of the canonical order {canonical!r}"
+    record_syntax("E-SYN-014", message, "LANG-08-01",
+                  bad.line + line_offset, bad.col, {"expected_tokens": [canonical], "found_token": bad.text}, corr)
+    return bad.line + line_offset, bad.col
+
+
+def judge_tree(rec, tree, toks, line_offset=0, block_hole=False):
+    """A file's judgements after a successful parse: operator families (E-SYN-004), the modifiers' order (E-SYN-014),
+    then each interpolation hole parsed as an expression. Each gives its first finding, and the one first in source
+    order is the file's (X-1298, for review), with its records; returns try_parse's (ok, detail, code, line, col), as
+    fortis-syntax's `judge_tree`."""
+    start = len(RECORDS)
+    found = []                       # ((line, column), the finding's records, try_parse's result), judgement order
     mixed = parser.check_operator_mixing(tree)
     if mixed is not None:
         bad, first = mixed
@@ -119,20 +229,92 @@ def try_parse(rec, src, start="module", line_offset=0):
             {"file": CURRENT_FILE[0], "line": bad.line + line_offset, "column": bad.col, "end_line": bad.line + line_offset, "end_column": bad.col, "replacement": ") "}]}
         record_syntax("E-SYN-004", f"operator {bad.text!r} mixes operator families in one unparenthesised expression", "LANG-05-06",
                       bad.line + line_offset, bad.col, {"expected_tokens": ["parentheses around one operand"], "found_token": bad.text}, corr)
-        return False, f"E-SYN-004: mixed outcome, ?? and logical operators at {bad.line}:{bad.col}", "E-SYN-004", bad.line + line_offset, bad.col
+        found.append(((bad.line + line_offset, bad.col), RECORDS[start:],
+                      (False, f"E-SYN-004: mixed outcome, ?? and logical operators at {bad.line}:{bad.col}", "E-SYN-004", bad.line + line_offset, bad.col)))
+        del RECORDS[start:]
+    at = modifier_order_record(tree, line_offset)
+    if at is not None:
+        found.append((at, RECORDS[start:], (False, f"E-SYN-014: modifiers out of canonical order at {at[0] - line_offset}:{at[1]}", "E-SYN-014", at[0], at[1])))
+        del RECORDS[start:]
+    hole = _judge_holes(rec, toks, line_offset, block_hole)
+    if not hole[0]:
+        found.append(((hole[3], hole[4]), RECORDS[start:], hole))
+        del RECORDS[start:]
+    if not found:
+        return True, "", None, None, None
+    # the first in source order; of two at one place, the earlier judgement
+    _, records, result = min(found, key=lambda f: f[0])
+    RECORDS.extend(records)
+    return result
+
+
+def _breaks_a_line(record):
+    """Whether a record's correction writes a line break."""
+    return any("\n" in e.get("replacement", "") for e in (record.get("correction") or {}).get("edits", []))
+
+
+def _judge_holes(rec, toks, line_offset, block_hole):
+    """The first interpolation hole, in source order, that breaks a judgement: try_parse's result, its records left in
+    RECORDS; (True, ...) when none does."""
     for t in toks:
-        if t.kind != "STR":
+        if t.kind not in ("STR", "BLOCK", "TEMPLATE"):
             continue
         for isrc, iline, icol in t.interps:
-            ok, why, code, line, col = try_parse(rec, isrc, "expr", line_offset=line_offset + iline - 1)
+            before = len(RECORDS)
+            ok, why, code, line, col = try_parse(rec, isrc, "expr", line_offset=line_offset + iline - 1, block_hole=block_hole or t.kind in ("BLOCK", "TEMPLATE"))
             if not ok:
+                if t.kind in ("BLOCK", "TEMPLATE") or block_hole:
+                    col += icol - 1
+                    if code != "E-LIM-002":
+                        code = "E-SYN-013"
+                    for record in RECORDS[before:]:
+                        record["column"] += icol - 1
+                        record["code"] = code
+                        record["rule"] = "PROG-SEC-01" if code == "E-LIM-002" else "LANG-03-06"
+                        record.pop("correction", None)
+                else:
+                    # a string's hole is on one line: its records, and their corrections, move from the hole's columns
+                    # to the source's, so an edit lands where the hole's text is (D-1758), as fortis-syntax's
+                    # `shift_columns` moves them
+                    col += icol - 1
+                    for record in RECORDS[before:]:
+                        record["column"] += icol - 1
+                        for e in (record.get("correction") or {}).get("edits", []):
+                            e["column"] += icol - 1
+                            e["end_column"] += icol - 1
+                        # and a correction holds only as the whole file reads it, where a line break inside a string's
+                        # hole is refused (LR 3.6): a correction that breaks the line there is none (X-1298; D-1769)
+                        if _breaks_a_line(record):
+                            record.pop("correction", None)
                 return False, f"interpolation `${{{isrc}}}`: {why}", code, line, col
             bad = parser.find_suspend_or_outcome(rec.parse(lexer.lex(isrc), "expr"))
             if bad is not None:
-                record_syntax("E-SYN-000", "an interpolated expression may not await or handle an outcome", "LANG-03-06", iline + line_offset, icol,
+                code = "E-SYN-013" if t.kind in ("BLOCK", "TEMPLATE") or block_hole else "E-SYN-000"
+                column = icol + bad.col - 1 if t.kind in ("BLOCK", "TEMPLATE") or block_hole else icol
+                record_syntax(code, "an interpolated expression may not await or handle an outcome", "LANG-03-06", iline + line_offset, column,
                               {"expected_tokens": [], "found_token": bad.text})
-                return False, f"interpolation `${{{isrc}}}` may not await or handle an outcome (LANG-03-06)", "E-SYN-000", iline + line_offset, icol
+                return False, f"interpolation `${{{isrc}}}` may not await or handle an outcome (LANG-03-06)", code, iline + line_offset, column
     return True, "", None, None, None
+
+
+def _unwrap_column(line, col):
+    """A column of the wrapped first line, in the source's own columns (the wrapper `{ ` is two wide)."""
+    return col - 2 if line == 1 and isinstance(col, int) and col > 2 else col
+
+
+def _module_declaration(rec, src, records):
+    """D-57.8: the function-body reading stopped on a token that the module reading expects where it failed (`func`,
+    `class`, `import` and the other declaration heads). The source is then a module with a statement outside any
+    function, so its module reading is reported, as the reference checker reports a file."""
+    if len(records) != 1 or records[0]["code"] != "E-SYN-000" or not records[0]["message"].startswith("unexpected "):
+        return False
+    try:
+        rec.parse(lexer.lex(src), "module")
+    except parser.ParseFailure as e:
+        return repr(records[0]["fields"]["found_token"]) in e.expected
+    except lexer.LexError:
+        return False
+    return False
 
 
 def judge(rec, src):
@@ -142,14 +324,23 @@ def judge(rec, src):
     ok, why, code, line, col = try_parse(rec, src)
     module_records = RECORDS[len(before):]
     form = "module"
+    if code == "E-SYN-014":
+        return ok, why, code, line, col, form           # the module parsed; only its modifiers' order is wrong (D-59.4)
     if not ok:
         del RECORDS[len(before):]
         ok2, why2, code2, line2, col2 = try_parse(rec, "{ " + src + "\n}\n", "block")
         block_records = RECORDS[len(before):]
+        # the `{ ` wrapper moves the first line two columns right: judge and report in the source's own columns (D-1096)
+        col2 = _unwrap_column(line2, col2)
+        for r in block_records:
+            r["column"] = _unwrap_column(r.get("line"), r.get("column"))
+            for e in (r.get("correction") or {}).get("edits", []):
+                e["column"] = _unwrap_column(e.get("line"), e.get("column"))
+                e["end_column"] = _unwrap_column(e.get("end_line"), e.get("end_column"))
         if ok2:
             ok, form = True, "statements"
             del RECORDS[len(before):]
-        elif (line2 or 0, col2 or 0) > (line or 0, col or 0):
+        elif (line2 or 0, col2 or 0) > (line or 0, col or 0) and not _module_declaration(rec, src, block_records):
             why, code, line, col = why2, code2, line2, col2       # block interpretation got further: keep its records
         else:
             del RECORDS[len(before):]
@@ -165,7 +356,7 @@ def programs():
         if not name.endswith(".ft"):
             continue
         path = os.path.join(PROGRAMS, name)
-        body = open(path, encoding="utf-8").read().split("\n")
+        body = open(path, encoding="utf-8", newline="").read().split("\n")
         m = _MARKER.match(body[0].strip())
         verdict, note = (m.group(1), m.group(2)) if m else ("unmarked", "")
         marked = extract.inline_markers(body)
@@ -177,7 +368,8 @@ def programs():
         out.append({
             "id": "PRG-" + name[:-3], "doc": "conformance/programs", "section": "-", "doc_line": 1,
             "verdict": verdict, "codes": codes, "marked_lines": marked, "note": note,
-            "path": os.path.relpath(path, ROOT), "elided": False,
+            # `/` on every host: the manifest's fixtures, the records' files and results.json spell it so (D-2200)
+            "path": os.path.relpath(path, ROOT).replace(os.sep, "/"), "elided": False,
             "stage": "kit" if packages else "core", "packages": packages,
         })
     return out
@@ -187,14 +379,14 @@ def main(argv):
     rec = parser.load_grammar(GRAMMAR)
     fixtures = json.load(open(MANIFEST, encoding="utf-8"))["fixtures"] + programs()
     try:
-        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip() or None
+        commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT, encoding="utf-8").stdout.strip() or None
     except OSError:
         commit = None
     results = []
     all_records = []
     failures = 0
     for fx in fixtures:
-        src = open(os.path.join(ROOT, fx["path"]), encoding="utf-8").read()
+        src = open(os.path.join(ROOT, fx["path"]), encoding="utf-8", newline="").read()
         v = fx["verdict"]
         CURRENT_FILE[0] = fx["path"]
         del RECORDS[:]
@@ -249,14 +441,15 @@ def main(argv):
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     print("\n" + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
     if "--json" in argv:
-        with open(os.path.join(ROOT, "conformance", "results.json"), "w", encoding="utf-8") as f:
-            json.dump({"grammar": os.path.relpath(GRAMMAR, ROOT), "results": results}, f, indent=2)
-            f.write("\n")
-        with open(os.path.join(ROOT, "conformance", "diagnostics.jsonl"), "w", encoding="utf-8") as f:
+        with open(os.path.join(ROOT, "conformance", "results.json"), "w", encoding="utf-8", newline="") as f:
+            f.write(write_report(os.path.relpath(GRAMMAR, ROOT).replace(os.sep, "/"), results))
+        with open(os.path.join(ROOT, "conformance", "diagnostics.jsonl"), "w", encoding="utf-8", newline="") as f:
             for r in all_records:
                 f.write(diagnostics.to_json_line(r) + "\n")
     return 1 if failures else 0
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

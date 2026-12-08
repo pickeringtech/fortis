@@ -1,0 +1,39 @@
+// execute: -1 4
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// execute-trace: launch work#1 on blocking|launch bad#2|suspend main|start work#1|checkpoint work#1|start bad#2|complete bad#2|resume main|join bad#2|loans-end|cancel work#1|suspend main|resume work#1|cancelled work#1|loans-end|defer|loans-end|defer|loans-end|defer|loans-end|defer|complete work#1|resume main|join work#1
+// D-1851: pool work calls a closure taken out of a class field, which reaches checkpoint() through a recursive helper.
+// Native code cannot follow the closure through the field, so it refuses the build with E-INT-001 naming the call and
+// the closure (D-1611's rule): it never runs a checkpoint that cannot observe cancellation. Workaround: capture the
+// closure itself in the launched work.
+import fortis.host { Console }
+error Broken {
+  code: "stream.stop"
+}
+func recursive(n: Int, count: Shared[AtomicInt]) Int {
+  defer { discard count.fetchAdd(1) }
+  if n > 0 { return recursive(n - 1, count) }
+  loop { checkpoint() }
+}
+async try func bad() Int { fail Broken() }
+class Holder {
+  export f: fn once() Int
+}
+async try func run(count: Shared[AtomicInt]) Int {
+  let ownedCount = count.retain()
+  scope tasks {
+    let work = tasks.launchBlocking(fn once[move ownedCount]() Int {
+      let h = Holder(f: fn once[move ownedCount]() Int => recursive(3, ownedCount))
+      let Holder(f: f) = move h
+      return move f()
+    })
+    let b = tasks.launch(bad())
+    let n = await b or fail
+    return await work
+  }
+}
+async recovers func main(console: Console) {
+  let count = Shared.create(AtomicInt.create(0))
+  let n = await run(count) or recover -1
+  console.print("${n} ${count.load()}")
+}

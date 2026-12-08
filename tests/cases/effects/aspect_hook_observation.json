@@ -1,0 +1,530 @@
+[
+  {
+    "name": "function_before_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before { capture value = true } }\n@observe(Seen)\n@mark\nfunc visit() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "function_before_capture_unobserved",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before { capture value = true } }\n@mark\nfunc visit() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "function_before_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before { record Seen(value: true) } }\n@observe(Seen)\n@mark\nfunc visit() Int => 7\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "function_after_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) { capture value = true } }\n@observe(Seen)\n@mark\nfunc visit() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "function_after_capture_unobserved",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) { capture value = true } }\n@mark\nfunc visit() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "function_after_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) { record Seen(value: true) } }\n@observe(Seen)\n@mark\nfunc visit() Int => 7\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "function_failure_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(f: Failure) Int { capture value = true\n report move f\n return 7 } }\n@observe(Seen)\n@mark\nfunc visit() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "function_failure_capture_unobserved",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(f: Failure) Int { capture value = true\n report move f\n return 7 } }\n@mark\nfunc visit() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "function_failure_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(f: Failure) Int { record Seen(value: true)\n report move f\n return 7 } }\n@observe(Seen)\n@mark\nfunc visit() Int => 7\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "method_before_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before { capture value = true } }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "method_before_capture_unobserved",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before { capture value = true } }\nclass State {\n@mark\nfunc visit(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "method_before_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before { record Seen(value: true) } }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "method_after_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) { capture value = true } }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "method_after_capture_unobserved",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) { capture value = true } }\nclass State {\n@mark\nfunc visit(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "method_after_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) { record Seen(value: true) } }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "method_failure_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(f: Failure) Int { capture value = true\n report move f\n return 7 } }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "method_failure_capture_unobserved",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(f: Failure) Int { capture value = true\n report move f\n return 7 } }\nclass State {\n@mark\nfunc visit(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ]
+    }
+  },
+  {
+    "name": "method_failure_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(f: Failure) Int { record Seen(value: true)\n report move f\n return 7 } }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "function_body_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\n@observe(Seen)\nfunc visit() Int {\nlet f = fn() { capture value = true }\ndiscard f()\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "function_body_helper_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\nfunc helper(f: fn(Int) Void) { discard f(1) }\n@observe(Seen)\nfunc visit() Int {\nhelper(fn(n: Int) { capture value = true\ndiscard n })\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "function_body_nested_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\n@observe(Seen)\nfunc visit() Int {\nlet f = fn() { let g = fn() { capture value = true }\ndiscard g() }\ndiscard f()\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "function_body_lambda_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\n@observe(Seen)\nfunc visit() Int {\nlet f = fn() { record Seen(value: true) }\ndiscard f()\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "function_body_capture_beside_lambda",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\n@observe(Seen)\nfunc visit() Int {\nlet f = fn() Bool => true\nlet value = f()\ncapture value = value\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "function_before_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before {\nlet f = fn() { capture value = true }\ndiscard f()\n} }\n@observe(Seen)\n@mark\nfunc visit() Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "function_before_nested_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before {\nlet f = fn() { let g = fn() { capture value = true }\ndiscard g() }\ndiscard f()\n} }\n@observe(Seen)\n@mark\nfunc visit() Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "function_before_lambda_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before {\nlet f = fn() { record Seen(value: true) }\ndiscard f()\n} }\n@observe(Seen)\n@mark\nfunc visit() Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic_function_before_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before {\nlet f = fn() { capture value = true }\ndiscard f()\n} }\n@observe(Seen)\n@mark\nfunc visit[T](x: T) Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "function_after_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) {\nlet f = fn() { capture value = true }\ndiscard f()\n} }\n@observe(Seen)\n@mark\nfunc visit() Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "function_after_nested_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) {\nlet f = fn() { let g = fn() { capture value = true }\ndiscard g() }\ndiscard f()\n} }\n@observe(Seen)\n@mark\nfunc visit() Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "function_after_lambda_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) {\nlet f = fn() { record Seen(value: true) }\ndiscard f()\n} }\n@observe(Seen)\n@mark\nfunc visit() Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic_function_after_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) {\nlet f = fn() { capture value = true }\ndiscard f()\n} }\n@observe(Seen)\n@mark\nfunc visit[T](x: T) Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "function_failure_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(err: Failure) Int {\nlet f = fn() { capture value = true }\ndiscard f()\nreport move err\nreturn 7\n} }\n@observe(Seen)\n@mark\nfunc visit() Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "function_failure_nested_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(err: Failure) Int {\nlet f = fn() { let g = fn() { capture value = true }\ndiscard g() }\ndiscard f()\nreport move err\nreturn 7\n} }\n@observe(Seen)\n@mark\nfunc visit() Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "function_failure_lambda_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(err: Failure) Int {\nlet f = fn() { record Seen(value: true) }\ndiscard f()\nreport move err\nreturn 7\n} }\n@observe(Seen)\n@mark\nfunc visit() Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic_function_failure_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(err: Failure) Int {\nlet f = fn() { capture value = true }\ndiscard f()\nreport move err\nreturn 7\n} }\n@observe(Seen)\n@mark\nfunc visit[T](x: T) Int {\n\nreturn 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "method_body_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\nclass State {\n@observe(Seen)\nfunc visit(self) Int {\nlet f = fn() { capture value = true }\ndiscard f()\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "method_body_helper_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\nfunc helper(f: fn(Int) Void) { discard f(1) }\nclass State {\n@observe(Seen)\nfunc visit(self) Int {\nhelper(fn(n: Int) { capture value = true\ndiscard n })\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "method_body_nested_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\nclass State {\n@observe(Seen)\nfunc visit(self) Int {\nlet f = fn() { let g = fn() { capture value = true }\ndiscard g() }\ndiscard f()\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "method_body_lambda_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\nclass State {\n@observe(Seen)\nfunc visit(self) Int {\nlet f = fn() { record Seen(value: true) }\ndiscard f()\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "method_body_capture_beside_lambda",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\nclass State {\n@observe(Seen)\nfunc visit(self) Int {\nlet f = fn() Bool => true\nlet value = f()\ncapture value = value\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "method_before_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before {\nlet f = fn() { capture value = true }\ndiscard f()\n} }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int {\n\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "method_before_nested_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before {\nlet f = fn() { let g = fn() { capture value = true }\ndiscard g() }\ndiscard f()\n} }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int {\n\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "method_before_lambda_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { before {\nlet f = fn() { record Seen(value: true) }\ndiscard f()\n} }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int {\n\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "method_after_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) {\nlet f = fn() { capture value = true }\ndiscard f()\n} }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int {\n\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "method_after_nested_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) {\nlet f = fn() { let g = fn() { capture value = true }\ndiscard g() }\ndiscard f()\n} }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int {\n\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "method_after_lambda_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { after(result: Int) {\nlet f = fn() { record Seen(value: true) }\ndiscard f()\n} }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int {\n\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "method_failure_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(err: Failure) Int {\nlet f = fn() { capture value = true }\ndiscard f()\nreport move err\nreturn 7\n} }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int {\n\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "method_failure_nested_lambda_capture",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(err: Failure) Int {\nlet f = fn() { let g = fn() { capture value = true }\ndiscard g() }\ndiscard f()\nreport move err\nreturn 7\n} }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int {\n\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OBS-012"
+      ],
+      "message": "bind the closure's result in the observed function or method body, then `capture` that value"
+    }
+  },
+  {
+    "name": "method_failure_lambda_record",
+    "input": {
+      "source": "observation Seen { value: Bool required: none }\naspect mark() { on failure(err: Failure) Int {\nlet f = fn() { record Seen(value: true) }\ndiscard f()\nreport move err\nreturn 7\n} }\nclass State {\n@observe(Seen)\n@mark\nfunc visit(self) Int {\n\nreturn 7\n}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

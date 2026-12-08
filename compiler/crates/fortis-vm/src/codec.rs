@@ -15,6 +15,11 @@ use crate::value::{display, freeze, shared, EnumVal, FailureVal, Obj, OrderedMap
 
 const MAGIC: &[u8; 4] = b"FTB\x01";
 
+/// LEB128 lengths: an integer, count or code point takes at most 11 seven-bit groups (77 bits, past every integer
+/// type); a `Decimal` coefficient has its own limit, 14 groups (98 bits), checked against 2^96 - 1 (FORMAT.md;
+/// D-1686), as in the interpreter's codec.
+const VARINT_GROUPS: u32 = 11;
+const COEFF_GROUPS: u32 = 14;
 const T_NULL: u8 = 0x00;
 const T_FALSE: u8 = 0x01;
 const T_TRUE: u8 = 0x02;
@@ -182,52 +187,68 @@ fn variant_index(prog: &Program, e: &EnumVal) -> usize {
 }
 
 pub fn to_text(prog: &Program, v: &Value) -> R<String> {
+    text_of(prog, v, false)
+}
+
+/// The JSON wire text of a value (Platform 4.5; X-903): the canonical text with the wire rules of
+/// `fortis_runtime::json` and an enum variant with a payload written `{"kind": "Variant", ...}`.
+pub fn to_json(prog: &Program, v: &Value) -> R<String> {
+    text_of(prog, v, true)
+}
+
+fn text_of(prog: &Program, v: &Value, wire: bool) -> R<String> {
     Ok(match v {
         Value::Null => "null".into(),
         Value::Bool(b) => if *b { "true".into() } else { "false".into() },
-        Value::Int(n) => n.to_string(),
+        Value::Int(n) => if wire { fortis_runtime::json::int_text(*n) } else { n.to_string() },
         Value::Float(x) => float_text(*x),
+        // the shortest digits that read back to the same binary32, as it displays (6.10; D-2003, D-2059)
+        Value::F32(x) if x.is_finite() => fortis_runtime::float::display32(*x),
         Value::F32(x) => float_text(*x as f64),
         Value::Str(s) | Value::Scalar(s) => json_string(s),
         Value::Dec(d) => json_string(&d.to_string()),
-        Value::Dur(ns) => ns.to_string(),
+        Value::Dur(ns) => if wire { fortis_runtime::json::int_text(*ns as i128) } else { ns.to_string() },
         Value::Time(ns) => json_string(&fortis_runtime::time::display_timestamp(*ns)),
-        Value::Bytes(b) => json_string(&base64_encode(b)),
+        Value::Bytes(b) => json_string(&if wire { fortis_runtime::json::base64url_encode(b) } else { base64_encode(b) }),
         Value::Map(m) => {
-            let parts: R<Vec<String>> = m.borrow().entries.iter().map(|(k, x)| Ok(format!("[{},{}]", to_text(prog, k)?, to_text(prog, x)?))).collect();
+            let parts: R<Vec<String>> = m.borrow().entries.iter().map(|(k, x)| Ok(format!("[{},{}]", text_of(prog, k, wire)?, text_of(prog, x, wire)?))).collect();
             format!("[{}]", parts?.join(","))
         }
         Value::Set(m) => {
-            let parts: R<Vec<String>> = m.borrow().entries.iter().map(|(k, _)| to_text(prog, k)).collect();
+            let parts: R<Vec<String>> = m.borrow().entries.iter().map(|(k, _)| text_of(prog, k, wire)).collect();
             format!("[{}]", parts?.join(","))
         }
-        Value::List(items) | Value::Array(items) => {
-            let parts: R<Vec<String>> = items.borrow().iter().map(|x| to_text(prog, x)).collect();
+        Value::List(items) | Value::Array(items) | Value::FixedList(items, _) => {
+            let parts: R<Vec<String>> = items.borrow().iter().map(|x| text_of(prog, x, wire)).collect();
             format!("[{}]", parts?.join(","))
         }
         Value::Tuple(items) => {
-            let parts: R<Vec<String>> = items.iter().map(|x| to_text(prog, x)).collect();
+            let parts: R<Vec<String>> = items.iter().map(|x| text_of(prog, x, wire)).collect();
             format!("[{}]", parts?.join(","))
         }
         Value::Record(fs) => {
-            let parts: R<Vec<String>> = fs.borrow().iter().map(|(k, x)| Ok(format!("{}:{}", json_string(k), to_text(prog, x)?))).collect();
+            let parts: R<Vec<String>> = fs.borrow().iter().map(|(k, x)| Ok(format!("{}:{}", json_string(k), text_of(prog, x, wire)?))).collect();
             format!("{{{}}}", parts?.join(","))
         }
         Value::Obj(o) => {
+            if o.borrow().ty.as_ref() == "PasswordHash" { return text_of(prog, &o.borrow().fields[0].1, wire); }
             let fs = class_fields(prog, &o.borrow());
-            let parts: R<Vec<String>> = fs.iter().map(|(k, x)| Ok(format!("{}:{}", json_string(k), to_text(prog, x)?))).collect();
+            let parts: R<Vec<String>> = fs.iter().map(|(k, x)| Ok(format!("{}:{}", json_string(k), text_of(prog, x, wire)?))).collect();
             format!("{{{}}}", parts?.join(","))
         }
         Value::Enum(e) => {
             let fs = variant_fields(prog, e);
             if fs.is_empty() {
                 json_string(&e.variant)
+            } else if wire {
+                let parts: R<Vec<String>> = fs.iter().map(|(k, x)| Ok(format!(",{}:{}", json_string(k), text_of(prog, x, wire)?))).collect();
+                format!("{{\"kind\":{}{}}}", json_string(&e.variant), parts?.join(""))
             } else {
-                let parts: R<Vec<String>> = fs.iter().map(|(k, x)| Ok(format!("{}:{}", json_string(k), to_text(prog, x)?))).collect();
+                let parts: R<Vec<String>> = fs.iter().map(|(k, x)| Ok(format!("{}:{}", json_string(k), text_of(prog, x, wire)?))).collect();
                 format!("{{{}:{{{}}}}}", json_string(&e.variant), parts?.join(","))
             }
         }
-        Value::Cell(c) => to_text(prog, &c.borrow())?,
+        Value::Cell(c) => text_of(prog, &c.borrow(), wire)?,
         other => return dynamic(format!("{} is not Encodable", other.type_name())),
     })
 }
@@ -299,7 +320,7 @@ fn enc(prog: &Program, v: &Value, out: &mut Vec<u8>) -> R<()> {
                 enc(prog, k, out)?;
             }
         }
-        Value::List(items) | Value::Array(items) => {
+        Value::List(items) | Value::Array(items) | Value::FixedList(items, _) => {
             out.push(T_LIST);
             let items = items.borrow();
             varint(out, items.len() as u128);
@@ -323,6 +344,7 @@ fn enc(prog: &Program, v: &Value, out: &mut Vec<u8>) -> R<()> {
             }
         }
         Value::Obj(o) => {
+            if o.borrow().ty.as_ref() == "PasswordHash" { return enc(prog, &o.borrow().fields[0].1, out); }
             out.push(T_RECORD);
             let fs = class_fields(prog, &o.borrow());
             varint(out, fs.len() as u128);
@@ -363,8 +385,12 @@ enum Desc {
     Timestamp,
     List(Box<Desc>),
     Array(Box<Desc>, usize),
+    FixedList(Box<Desc>, usize),
+    FixedMap(Box<Desc>, Box<Desc>, usize),
     Set(Box<Desc>),
     Map(Box<Desc>, Box<Desc>),
+    /// an `OrderedMap`: a `Map`'s pairs, decoded into key order by `compare` (6.7; X-1174)
+    OrderedMap(Box<Desc>, Box<Desc>),
     Opt(Box<Desc>),
     Tuple(Vec<Desc>),
     Record(Vec<(String, Desc)>),
@@ -386,6 +412,18 @@ fn int_range(name: &str) -> Option<(i128, i128)> {
         "UInt8" | "Byte" => (0, 255),
         _ => return None,
     })
+}
+
+/// The capacity `N` of an `Array[T, N]`, `FixedList[T, N]` or `FixedMap[K, V, N]` at type argument `at`: the integer
+/// its spelling names (`#2`, `#0x10`, `#1_000`; LR 3.5, 6.2), read as the checkers read it, or why the type is not
+/// Decodable. Never a substitute: a capacity read as zero decoded `Array[Decimal, 2]` with no elements (D-2002).
+fn capacity(n: &fortis_types::types::NamedT, at: usize) -> Result<usize, String> {
+    n.args
+        .get(at)
+        .and_then(fortis_types::literals::capacity_value)
+        .and_then(|c| usize::try_from(c).ok())
+        .filter(|c| *c as i128 <= fortis_types::literals::MAX_CAPACITY)
+        .ok_or_else(|| format!("{} has no literal capacity, so it is not Decodable", Type::Named(n.clone()).show()))
 }
 
 fn desc(prog: &Program, t: &Type, tenv: &[(String, Desc)], depth: usize) -> Result<Desc, String> {
@@ -437,13 +475,10 @@ fn desc(prog: &Program, t: &Type, tenv: &[(String, Desc)], depth: usize) -> Resu
                 "List" | "ListView" => Desc::List(Box::new(arg(0)?)),
                 "Set" => Desc::Set(Box::new(arg(0)?)),
                 "Map" => Desc::Map(Box::new(arg(0)?), Box::new(arg(1)?)),
-                "Array" => {
-                    let size = n.args.get(1).and_then(|s| match s {
-                        Type::Named(x) => x.name.parse::<usize>().ok(),
-                        _ => None,
-                    });
-                    Desc::Array(Box::new(arg(0)?), size.unwrap_or(0))
-                }
+                "OrderedMap" => Desc::OrderedMap(Box::new(arg(0)?), Box::new(arg(1)?)),
+                "FixedList" => Desc::FixedList(Box::new(arg(0)?), capacity(n, 1)?),
+                "FixedMap" => Desc::FixedMap(Box::new(arg(0)?), Box::new(arg(1)?), capacity(n, 2)?),
+                "Array" => Desc::Array(Box::new(arg(0)?), capacity(n, 1)?),
                 _ => {
                     let td = match prog.types.iter().find(|t| t.name == name) {
                         Some(t) => t,
@@ -468,6 +503,14 @@ fn desc(prog: &Program, t: &Type, tenv: &[(String, Desc)], depth: usize) -> Resu
     })
 }
 
+fn wire<T>(r: Result<T, fortis_runtime::json::Invalid>) -> D<T> {
+    r.map_err(|e| Invalid { code: e.code, detail: e.detail })
+}
+
+fn bounds(lo: Option<i128>, hi: Option<i128>) -> String {
+    format!("{}..{}", lo.map_or(String::new(), |n| n.to_string()), hi.map_or(String::new(), |n| n.to_string()))
+}
+
 fn check_int(d: &Desc, n: Option<i128>, shown: &str) -> D<i128> {
     let (tlo, thi, rlo, rhi) = match d {
         Desc::Int(a, b, c, e) => (*a, *b, *c, *e),
@@ -475,25 +518,25 @@ fn check_int(d: &Desc, n: Option<i128>, shown: &str) -> D<i128> {
     };
     let n = match n {
         Some(n) => n,
-        None => return bad(format!("{shown} does not fit {}..{}", tlo.map_or(String::new(), |x| x.to_string()), thi.map_or(String::new(), |x| x.to_string()))),
+        None => return bad(format!("{} does not fit {}..{}", fortis_runtime::json::integer_text(shown), tlo.map_or(String::new(), |x| x.to_string()), thi.map_or(String::new(), |x| x.to_string()))),
     };
     if tlo.map_or(false, |l| n < l) || thi.map_or(false, |h| n > h) {
-        return bad(format!("{n} does not fit"));
+        return bad(format!("{n} does not fit {}..{}", tlo.map_or(String::new(), |x| x.to_string()), thi.map_or(String::new(), |x| x.to_string())));
     }
     if rlo.map_or(false, |l| n < l) || rhi.map_or(false, |h| n > h) {
-        return Err(Invalid { code: "refinement.out_of_range", detail: format!("{n} outside its refinement") });
+        return Err(Invalid { code: "refinement.out_of_range", detail: format!("integer outside {}", bounds(rlo, rhi)) });
     }
     Ok(n)
 }
 
 fn sized(lo: Option<i128>, hi: Option<i128>, v: Value) -> D<Value> {
     let n = match &v {
-        Value::List(i) | Value::Array(i) => i.borrow().len(),
+        Value::List(i) | Value::Array(i) | Value::FixedList(i, _) => i.borrow().len(),
         Value::Set(m) | Value::Map(m) => m.borrow().entries.len(),
         _ => 0,
     } as i128;
     if lo.map_or(false, |l| n < l) || hi.map_or(false, |h| n > h) {
-        return Err(Invalid { code: "refinement.out_of_range", detail: format!("{n} elements outside the refinement") });
+        return Err(Invalid { code: "refinement.out_of_range", detail: format!("{n} elements outside {}", bounds(lo, hi)) });
     }
     Ok(v)
 }
@@ -501,13 +544,13 @@ fn sized(lo: Option<i128>, hi: Option<i128>, v: Value) -> D<Value> {
 fn str_count(lo: Option<i128>, hi: Option<i128>, s: &str) -> D<()> {
     let n = s.chars().count() as i128;
     if lo.map_or(false, |l| n < l) || hi.map_or(false, |h| n > h) {
-        return Err(Invalid { code: "refinement.out_of_range", detail: format!("string of {n} scalars outside the refinement") });
+        return Err(Invalid { code: "refinement.out_of_range", detail: format!("string of {n} scalars outside {}", bounds(lo, hi)) });
     }
     Ok(())
 }
 
 fn new_set() -> OrderedMap {
-    OrderedMap { index: Default::default(), entries: vec![] }
+    OrderedMap { capacity: None, index: Default::default(), entries: vec![], sorted: false }
 }
 
 /// Add to a decoded set or map; false for a duplicate key.
@@ -525,7 +568,7 @@ fn insert_unique(m: &mut OrderedMap, key: Value, v: Value) -> D<bool> {
 
 // ---------------------------------------------------------------------------------------------- text decoding
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum J {
     Obj(Vec<(String, J)>),
     Arr(Vec<J>),
@@ -534,12 +577,15 @@ enum J {
     Null,
     /// an integer literal (None: outside i128)
     Int(Option<i128>, String),
-    Float(f64),
+    /// a number with a fraction or an exponent, kept as its text: a `Float` and a `Float32` each round it once (D-2133)
+    Float(String),
 }
 
 struct Reader<'s> {
     s: &'s [char],
     i: usize,
+    /// the arrays and objects open here, at most fortis-runtime's `MAX_NESTING` (D-1162)
+    depth: usize,
 }
 
 impl Reader<'_> {
@@ -562,8 +608,8 @@ impl Reader<'_> {
             None => return bad("unexpected end of input"),
         };
         match c {
-            '{' => self.obj(),
-            '[' => self.arr(),
+            '{' => self.nested(Self::obj),
+            '[' => self.nested(Self::arr),
             '"' => Ok(J::Str(self.string()?)),
             _ if self.starts("true") => {
                 self.i += 4;
@@ -579,6 +625,17 @@ impl Reader<'_> {
             }
             _ => self.number(),
         }
+    }
+    /// An array or object, nested at most `MAX_NESTING` deep: a deeper text is `codec.invalid`, not a recursion
+    /// as deep as the text (D-1162).
+    fn nested(&mut self, open: fn(&mut Self) -> D<J>) -> D<J> {
+        if self.depth >= fortis_runtime::json::MAX_NESTING {
+            return bad(format!("nested more than {} deep", fortis_runtime::json::MAX_NESTING));
+        }
+        self.depth += 1;
+        let v = open(self);
+        self.depth -= 1;
+        v
     }
     fn obj(&mut self) -> D<J> {
         self.i += 1;
@@ -627,12 +684,13 @@ impl Reader<'_> {
             }
         }
     }
+    /// Exactly four hexadecimal digits (from_str_radix alone also takes a sign).
     fn hex4(&self, at: usize) -> Option<u32> {
-        if at + 4 > self.s.len() {
+        let h = self.s.get(at..at + 4)?;
+        if !h.iter().all(char::is_ascii_hexdigit) {
             return None;
         }
-        let h: String = self.s[at..at + 4].iter().collect();
-        u32::from_str_radix(&h, 16).ok()
+        u32::from_str_radix(&h.iter().collect::<String>(), 16).ok()
     }
     fn string(&mut self) -> D<String> {
         if self.at() != Some('"') {
@@ -671,9 +729,10 @@ impl Reader<'_> {
                         None => return bad("bad \\u escape"),
                     };
                     self.i += 6;
+                    // a high surrogate pairs only with a low one; any other surrogate is no scalar (X-951)
                     if (0xD800..0xDC00).contains(&cp) && self.starts("\\u") {
-                        if let Some(lo) = self.hex4(self.i + 2) {
-                            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo.wrapping_sub(0xDC00));
+                        if let Some(lo) = self.hex4(self.i + 2).filter(|lo| (0xDC00..0xE000).contains(lo)) {
+                            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
                             self.i += 6;
                         }
                     }
@@ -699,30 +758,98 @@ impl Reader<'_> {
         }
         let t: String = self.s[self.i..j].iter().collect();
         if t.is_empty() {
-            return bad(format!("unexpected {:?} at {}", self.s[self.i], self.i));
+            return bad(format!("unexpected {} at {}", fortis_runtime::json::quoted(&self.s[self.i].to_string()), self.i));
         }
         self.i = j;
+        // RFC 8259's grammar, one for every backend: `01`, `+1`, `1.` and `.5` are malformed (D-1805)
+        if !fortis_runtime::json::number_ok(&t) {
+            return bad(format!("bad number {}", fortis_runtime::json::quoted(&t)));
+        }
         if t.contains(['.', 'e', 'E']) {
-            return match t.parse::<f64>() {
-                Ok(x) => Ok(J::Float(x)),
-                Err(_) => bad(format!("bad number {t:?}")),
+            return match fortis_runtime::float::of_text(&t) {
+                Some(_) => Ok(J::Float(t)),
+                None => bad(format!("bad number {}", fortis_runtime::json::quoted(&t))),
             };
         }
         // an integer of any size: one past i128 still decodes as a number that does not fit its type
         let digits = t.trim_start_matches(['+', '-']);
         if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) || t[..t.len() - digits.len()].len() > 1 {
-            return bad(format!("bad number {t:?}"));
+            return bad(format!("bad number {}", fortis_runtime::json::quoted(&t)));
         }
         Ok(J::Int(t.parse::<i128>().ok(), t))
+    }
+}
+
+/// Whether `text` is one JSON value as this decoder reads it, before any type is applied: None, or the failure's code
+/// (tests/cases/json/nesting.json, D-1162).
+pub fn read_code(text: &str) -> Option<&'static str> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut rd = Reader { s: &chars, i: 0, depth: 0 };
+    match rd.value() {
+        Ok(_) => {
+            rd.ws();
+            (rd.i != chars.len()).then_some("codec.invalid")
+        }
+        Err(e) => Some(e.code),
     }
 }
 
 /// Values the decoder builds need the VM (class defaults are constant expressions).
 struct Builder<'v, 'p> {
     vm: &'v mut Vm<'p>,
+    /// the JSON wire format of Platform 4.5 (X-903), not the canonical text
+    wire: bool,
+    /// object keys the type does not declare are ignored, at any depth (the `http` property `lenient`)
+    lenient: bool,
 }
 
 impl Builder<'_, '_> {
+    /// Add a decoded pair to an `OrderedMap` at its place in key order, which `compare` gives, so the pairs may come
+    /// in any order; false for a key already there (6.7; X-1174).
+    /// A `FixedMap`'s entry (6.7; X-1176): its keys are found by equality alone, in first-insertion order; false when
+    /// the key is already present.
+    fn fixed_insert(&mut self, m: &crate::value::Shared<OrderedMap>, key: Value, v: Value) -> D<bool> {
+        {
+            let fm = m.borrow();
+            for (k, _) in &fm.entries {
+                if self.vm.equal(k, &key).map_err(|_| Invalid { code: "codec.invalid", detail: "key equality failed".into() })? {
+                    return Ok(false);
+                }
+            }
+        }
+        m.borrow_mut().entries.push((key, v));
+        Ok(true)
+    }
+
+    /// Whether a `Map`'s or `FixedMap`'s decoded key is there already, so its value is not read (D-2004).
+    fn has_key(&mut self, d: &Desc, m: &crate::value::Shared<OrderedMap>, key: &Value) -> D<bool> {
+        if matches!(d, Desc::FixedMap(..)) {
+            let fm = m.borrow();
+            for (k, _) in &fm.entries {
+                if self.vm.equal(k, key).map_err(|_| Invalid { code: "codec.invalid", detail: "key equality failed".into() })? {
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+        let k = match freeze(key) {
+            Ok(k) => k,
+            Err(e) => return bad(e),
+        };
+        Ok(m.borrow().get(&k).is_some())
+    }
+
+    fn ordered_insert(&mut self, m: &crate::value::Shared<OrderedMap>, key: Value, v: Value) -> D<bool> {
+        let at = crate::intrinsics::ordered_find(self.vm, m, &key).map_err(|_| Invalid { code: "codec.invalid", detail: "map keys that do not compare".into() })?;
+        match at {
+            Ok(_) => Ok(false),
+            Err(i) => {
+                m.borrow_mut().entries.insert(i, (key, v));
+                Ok(true)
+            }
+        }
+    }
+
     fn default_of(&mut self, e: &Expr) -> D<Value> {
         let mut fr = Frame { locals: vec![], func: 0, consumed: None, lent: std::collections::HashSet::new(), owned: std::collections::HashSet::new(), ret_lent: true, live: Vec::new() };
         self.vm.eval(&mut fr, e).map_err(|_| Invalid { code: "codec.invalid", detail: "a field default could not be evaluated".into() })
@@ -737,10 +864,11 @@ impl Builder<'_, '_> {
         for (key, val) in items {
             let fd = match fields.iter().find(|(n, _, _)| n == key) {
                 Some(f) => f,
+                None if self.lenient => continue,
                 None => return Err(Invalid { code: "codec.unknown_field", detail: key.clone() }),
             };
             if got.iter().any(|(n, _)| n == key) {
-                return bad(format!("duplicate field {key:?}"));
+                return bad(format!("duplicate field {}", fortis_runtime::json::quoted(key)));
             }
             let v = self.text(&fd.1, val)?;
             got.push((key.clone(), v));
@@ -755,7 +883,7 @@ impl Builder<'_, '_> {
             } else if matches!(fd, Desc::Opt(_)) {
                 out.push((name.clone(), Value::Null));
             } else {
-                return bad(format!("missing field {name:?}"));
+                return bad(format!("missing field {}", fortis_runtime::json::quoted(name)));
             }
         }
         Ok(out)
@@ -776,6 +904,11 @@ impl Builder<'_, '_> {
             return bad("null where a value is expected");
         }
         Ok(match d {
+            Desc::Int(tlo, thi, _, _) if self.wire => match t {
+                J::Int(n, shown) => Value::Int(check_int(d, Some(wire(fortis_runtime::json::int_from_number(*n, shown))?), shown)?),
+                J::Str(s) => Value::Int(check_int(d, Some(wire(fortis_runtime::json::int_from_string(s, fortis_runtime::json::is_wide(*tlo, *thi)))?), s)?),
+                _ => return bad("expected an integer"),
+            },
             Desc::Int(..) => match t {
                 J::Int(n, shown) => Value::Int(check_int(d, *n, shown)?),
                 _ => return bad("expected an integer"),
@@ -785,10 +918,17 @@ impl Builder<'_, '_> {
                 _ => return bad("expected true or false"),
             },
             Desc::Float | Desc::Float32 => {
+                // a number of any size is rounded once from its digits into the type, a signed infinity past it
+                // (LR 6.5, 6.10; D-2132, D-2133); the non-finite values are strings
                 let x = match t {
-                    J::Float(x) => *x,
-                    J::Int(Some(n), _) => *n as f64,
-                    J::Int(None, s) => s.parse::<f64>().unwrap_or(f64::INFINITY),
+                    J::Float(s) | J::Int(_, s) => {
+                        let v = if matches!(d, Desc::Float) {
+                            fortis_runtime::float::of_text(s).map(Value::Float)
+                        } else {
+                            fortis_runtime::float::of_text32(s).map(Value::F32)
+                        };
+                        return v.map_or_else(|| bad(format!("bad number {}", fortis_runtime::json::quoted(s))), Ok);
+                    }
                     J::Str(s) if s == "NaN" => f64::NAN,
                     J::Str(s) if s == "Infinity" => f64::INFINITY,
                     J::Str(s) if s == "-Infinity" => f64::NEG_INFINITY,
@@ -801,9 +941,10 @@ impl Builder<'_, '_> {
                 }
             }
             Desc::Decimal => match t {
-                J::Str(s) => match Decimal::parse(&format!("{s}d")) {
-                    Ok(dv) if valid_decimal_text(s) => Value::Dec(dv),
-                    _ => return bad(format!("bad decimal {s:?}")),
+                // the canonical text only, the grammar of `as Decimal` (LR 6.13; D-1689)
+                J::Str(s) => match fortis_runtime::convert::canonical_decimal(s) {
+                    Some(dv) => Value::Dec(dv),
+                    None => return bad(format!("bad decimal {}", fortis_runtime::json::quoted(s))),
                 },
                 _ => return bad("expected a decimal string"),
             },
@@ -818,6 +959,13 @@ impl Builder<'_, '_> {
                 J::Str(s) if s.chars().count() == 1 => Value::Scalar(Rc::from(s.as_str())),
                 _ => return bad("expected a one-scalar string"),
             },
+            Desc::Bytes if self.wire => match t {
+                J::Str(s) => match fortis_runtime::json::base64url_decode(s) {
+                    Some(b) => Value::Bytes(Rc::new(b)),
+                    None => return bad("bad base64url"),
+                },
+                _ => return bad("expected base64 text"),
+            },
             Desc::Bytes => match t {
                 J::Str(s) => match base64_decode(s) {
                     Some(b) => Value::Bytes(Rc::new(b)),
@@ -825,6 +973,17 @@ impl Builder<'_, '_> {
                 },
                 _ => return bad("expected base64 text"),
             },
+            Desc::Duration if self.wire => {
+                let n = match t {
+                    J::Int(n, shown) => wire(fortis_runtime::json::int_from_number(*n, shown))?,
+                    J::Str(s) => wire(fortis_runtime::json::int_from_string(s, true))?,
+                    _ => return bad("expected nanoseconds"),
+                };
+                match i64::try_from(n) {
+                    Ok(ns) => Value::Dur(ns),
+                    Err(_) => return Err(Invalid { code: "numeric.overflow", detail: "duration out of range".into() }),
+                }
+            }
             Desc::Duration => match t {
                 J::Int(Some(n), _) => match i64::try_from(*n) {
                     Ok(ns) => Value::Dur(ns),
@@ -837,13 +996,17 @@ impl Builder<'_, '_> {
                 J::Str(s) => Value::Time(parse_rfc3339(s)?),
                 _ => return bad("expected an RFC 3339 string"),
             },
-            Desc::List(inner) | Desc::Array(inner, _) | Desc::Set(inner) => {
+            Desc::List(inner) | Desc::FixedList(inner, _) | Desc::Array(inner, _) | Desc::Set(inner) => {
                 let xs = match t {
                     J::Arr(xs) => xs,
                     _ => return bad("expected an array"),
                 };
                 let items: Vec<Value> = xs.iter().map(|x| self.text(inner, x)).collect::<D<_>>()?;
                 match d {
+                    Desc::FixedList(_, n) => {
+                        if items.len() > *n { return bad("fixed capacity exceeded"); }
+                        Value::FixedList(shared(items), *n)
+                    }
                     Desc::Array(_, n) => {
                         if items.len() != *n {
                             return bad(format!("expected {n} elements"));
@@ -862,24 +1025,49 @@ impl Builder<'_, '_> {
                     _ => Value::list(items),
                 }
             }
-            Desc::Map(kd, vd) => {
+            Desc::Map(kd, vd) | Desc::OrderedMap(kd, vd) | Desc::FixedMap(kd, vd, _) => {
                 let pairs = match t {
                     J::Arr(xs) => xs,
                     _ => return bad("expected an array of pairs"),
                 };
+                // a fixed map refuses more pairs than it holds before reading any, as the interpreter does (D-2004)
+                if let Desc::FixedMap(_, _, n) = d {
+                    if pairs.len() > *n {
+                        return bad("fixed capacity exceeded");
+                    }
+                }
+                let ordered = matches!(d, Desc::OrderedMap(..));
                 let mut m = new_set();
+                m.sorted = ordered;
+                let m = shared(m);
                 for p in pairs {
                     let (k, v) = match p {
                         J::Arr(kv) if kv.len() == 2 => (&kv[0], &kv[1]),
                         _ => return bad("expected a [key, value] pair"),
                     };
                     let key = self.text(kd, k)?;
+                    // a `Map`'s or `FixedMap`'s key twice is refused before its value is read (D-2004)
+                    if !ordered && self.has_key(d, &m, &key)? {
+                        return bad("duplicate map key");
+                    }
                     let val = self.text(vd, v)?;
-                    if !insert_unique(&mut m, key, val)? {
+                    let fresh = if ordered {
+                        self.ordered_insert(&m, key, val)?
+                    } else if matches!(d, Desc::FixedMap(..)) {
+                        self.fixed_insert(&m, key, val)?
+                    } else {
+                        insert_unique(&mut m.borrow_mut(), key, val)?
+                    };
+                    if !fresh {
                         return bad("duplicate map key");
                     }
                 }
-                Value::Map(shared(m))
+                if let Desc::FixedMap(_, _, n) = d {
+                    let mut fm = m.borrow_mut();
+                    if fm.len() > *n { return bad("fixed capacity exceeded"); }
+                    fm.capacity = Some(*n);
+                }
+                Value::Map(m)
             }
             Desc::Tuple(ds) => match t {
                 J::Arr(xs) if xs.len() == ds.len() => Value::Tuple(Rc::new(TupleVal::from(ds.iter().zip(xs).map(|(d, x)| self.text(d, x)).collect::<D<Vec<_>>>()?))),
@@ -891,19 +1079,39 @@ impl Builder<'_, '_> {
                 Value::Record(shared(RecordVal::from(vals.into_iter().map(|(k, v)| (Rc::from(k.as_str()), v)).collect::<Vec<_>>())))
             }
             Desc::Class(name, fs) => {
-                let vals = self.fields(fs, t)?;
+                let vals = if name == "PasswordHash" { vec![("value".into(), self.text(&fs[0].1, t)?)] } else { self.fields(fs, t)? };
                 Value::Obj(shared(Obj::new(Rc::from(name.as_str()), vals.into_iter().map(|(k, v)| (Rc::from(k.as_str()), v)).collect())))
+            }
+            Desc::Enum(name, variants) if self.wire && matches!(t, J::Obj(_)) => {
+                // `{"kind": "Variant", field: ...}` (Platform 4.5)
+                let items = match t {
+                    J::Obj(items) => items,
+                    _ => unreachable!(),
+                };
+                let kinds: Vec<&J> = items.iter().filter(|(k, _)| k == "kind").map(|(_, v)| v).collect();
+                let vname = match kinds.as_slice() {
+                    [J::Str(v)] => v.clone(),
+                    _ => return bad("a variant with a payload names its variant in one `kind` string"),
+                };
+                let fs = match variants.iter().find(|(n, fs)| *n == vname && !fs.is_empty()) {
+                    Some((_, fs)) => fs,
+                    None => return bad(format!("no variant with a payload {}", fortis_runtime::json::quoted(&vname))),
+                };
+                let fields: Vec<(String, Desc, Option<Expr>)> = fs.iter().map(|(n, d)| (n.clone(), d.clone(), None)).collect();
+                let rest = J::Obj(items.iter().filter(|(k, _)| k != "kind").map(|(k, v)| (k.clone(), v.clone())).collect());
+                let vals = self.fields(&fields, &rest)?;
+                Value::Enum(Rc::new(EnumVal { ty: Rc::from(name.as_str()), variant: Rc::from(vname.as_str()), fields: vals.into_iter().map(|(k, v)| (Rc::from(k.as_str()), v)).collect() }))
             }
             Desc::Enum(name, variants) => match t {
                 J::Str(v) => match variants.iter().find(|(n, _)| n == v) {
                     Some((_, fs)) if fs.is_empty() => Value::Enum(Rc::new(EnumVal { ty: Rc::from(name.as_str()), variant: Rc::from(v.as_str()), fields: vec![] })),
-                    _ => return bad(format!("no payload-free variant {v:?}")),
+                    _ => return bad(format!("no payload-free variant {}", fortis_runtime::json::quoted(v))),
                 },
-                J::Obj(items) if items.len() == 1 => {
+                J::Obj(items) if items.len() == 1 && !self.wire => {
                     let (vname, body) = &items[0];
                     let fs = match variants.iter().find(|(n, _)| n == vname) {
                         Some((_, fs)) => fs,
-                        None => return bad(format!("no variant {vname:?}")),
+                        None => return bad(format!("no variant {}", fortis_runtime::json::quoted(vname))),
                     };
                     let fields: Vec<(String, Desc, Option<Expr>)> = fs.iter().map(|(n, d)| (n.clone(), d.clone(), None)).collect();
                     let vals = self.fields(&fields, body)?;
@@ -955,7 +1163,7 @@ impl Builder<'_, '_> {
                 r.expect(T_DECIMAL, "a decimal")?;
                 let neg = r.byte()?;
                 let scale = r.byte()?;
-                let coeff = r.varint()?;
+                let coeff = r.coefficient()?;
                 match (neg <= 1, coeff.and_then(|c| Decimal::new(neg == 1, c, scale as u32).ok())) {
                     (true, Some(dv)) => Value::Dec(dv),
                     _ => return bad("bad decimal"),
@@ -998,7 +1206,7 @@ impl Builder<'_, '_> {
                     None => return bad("timestamp out of range"),
                 }
             }
-            Desc::List(inner) | Desc::Array(inner, _) => {
+            Desc::List(inner) | Desc::FixedList(inner, _) | Desc::Array(inner, _) => {
                 r.expect(T_LIST, "a list")?;
                 let n = r.len()?;
                 let mut items = Vec::with_capacity(n.min(4096));
@@ -1006,6 +1214,10 @@ impl Builder<'_, '_> {
                     items.push(self.bin(inner, r)?);
                 }
                 match d {
+                    Desc::FixedList(_, n) => {
+                        if items.len() > *n { return bad("fixed capacity exceeded"); }
+                        Value::FixedList(shared(items), *n)
+                    }
                     Desc::Array(_, k) => {
                         if items.len() != *k {
                             return bad(format!("expected {k} elements"));
@@ -1027,18 +1239,41 @@ impl Builder<'_, '_> {
                 }
                 Value::Set(shared(s))
             }
-            Desc::Map(kd, vd) => {
+            Desc::Map(kd, vd) | Desc::OrderedMap(kd, vd) | Desc::FixedMap(kd, vd, _) => {
                 r.expect(T_MAP, "a map")?;
                 let n = r.len()?;
+                if let Desc::FixedMap(_, _, cap) = d {
+                    if n > *cap {
+                        return bad("fixed capacity exceeded");
+                    }
+                }
+                let ordered = matches!(d, Desc::OrderedMap(..));
                 let mut m = new_set();
+                m.sorted = ordered;
+                let m = shared(m);
                 for _ in 0..n {
                     let key = self.bin(kd, r)?;
+                    if !ordered && self.has_key(d, &m, &key)? {
+                        return bad("duplicate map key");
+                    }
                     let val = self.bin(vd, r)?;
-                    if !insert_unique(&mut m, key, val)? {
+                    let fresh = if ordered {
+                        self.ordered_insert(&m, key, val)?
+                    } else if matches!(d, Desc::FixedMap(..)) {
+                        self.fixed_insert(&m, key, val)?
+                    } else {
+                        insert_unique(&mut m.borrow_mut(), key, val)?
+                    };
+                    if !fresh {
                         return bad("duplicate map key");
                     }
                 }
-                Value::Map(shared(m))
+                if let Desc::FixedMap(_, _, n) = d {
+                    let mut fm = m.borrow_mut();
+                    if fm.len() > *n { return bad("fixed capacity exceeded"); }
+                    fm.capacity = Some(*n);
+                }
+                Value::Map(m)
             }
             Desc::Tuple(ds) => {
                 r.expect(T_TUPLE, "a tuple")?;
@@ -1054,6 +1289,10 @@ impl Builder<'_, '_> {
                 }
                 let vals: Vec<(Rc<str>, Value)> = fs.iter().map(|(n, d)| Ok((Rc::from(n.as_str()), self.bin(d, r)?))).collect::<D<_>>()?;
                 Value::Record(shared(RecordVal::from(vals)))
+            }
+            Desc::Class(name, fs) if name == "PasswordHash" => {
+                let value = self.bin(&fs[0].1, r)?;
+                Value::Obj(shared(Obj::new(Rc::from(name.as_str()), vec![(Rc::from("value"), value)])))
             }
             Desc::Class(name, fs) => {
                 r.expect(T_RECORD, "a record")?;
@@ -1080,13 +1319,6 @@ impl Builder<'_, '_> {
     }
 }
 
-/// `numeric.Dec.parse(t + "d")` accepts an optional sign, digits and one decimal point.
-fn valid_decimal_text(s: &str) -> bool {
-    let t = s.strip_prefix('-').unwrap_or(s);
-    let (a, b) = t.split_once('.').unwrap_or((t, ""));
-    !t.is_empty() && !a.is_empty() && a.chars().all(|c| c.is_ascii_digit() || c == '_') && b.chars().all(|c| c.is_ascii_digit() || c == '_') && !(t.contains('.') && b.is_empty())
-}
-
 fn parse_rfc3339(t: &str) -> D<i64> {
     let b = t.as_bytes();
     let num = |a: usize, n: usize| -> Option<i64> {
@@ -1101,7 +1333,7 @@ fn parse_rfc3339(t: &str) -> D<i64> {
     let parts = (num(0, 4), num(5, 2), num(8, 2), num(11, 2), num(14, 2), num(17, 2));
     let (y, mo, da, h, mi, s) = match (shape, parts) {
         (true, (Some(y), Some(mo), Some(da), Some(h), Some(mi), Some(s))) => (y, mo, da, h, mi, s),
-        _ => return bad(format!("not an RFC 3339 UTC timestamp: {t:?}")),
+        _ => return bad(format!("not an RFC 3339 UTC timestamp: {}", fortis_runtime::json::quoted(t))),
     };
     let frac = &t[19..t.len() - 1];
     let frac_ns = if frac.is_empty() {
@@ -1109,12 +1341,12 @@ fn parse_rfc3339(t: &str) -> D<i64> {
     } else if frac.len() >= 2 && frac.len() <= 10 && frac.starts_with('.') && frac[1..].bytes().all(|c| c.is_ascii_digit()) {
         format!("{:0<9}", &frac[1..]).parse::<i64>().unwrap_or(0)
     } else {
-        return bad(format!("not an RFC 3339 UTC timestamp: {t:?}"));
+        return bad(format!("not an RFC 3339 UTC timestamp: {}", fortis_runtime::json::quoted(t)));
     };
     let leap = |y: i64| (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
     let dim = [31, if leap(y) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     if !(1..=9999).contains(&y) || !(1..=12).contains(&mo) || da < 1 || da > dim[(mo - 1) as usize] || h > 23 || mi > 59 || s > 59 {
-        return bad(format!("bad date {t:?}"));
+        return bad(format!("bad date {}", fortis_runtime::json::quoted(t)));
     }
     // days from the civil date (Howard Hinnant's algorithm)
     let (yy, m) = if mo <= 2 { (y - 1, mo + 9) } else { (y, mo - 3) };
@@ -1124,7 +1356,8 @@ fn parse_rfc3339(t: &str) -> D<i64> {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146097 + doe - 719468;
     let secs = days * 86400 + h * 3600 + mi * 60 + s;
-    Ok(secs * 1_000_000_000 + frac_ns)
+    // an instant outside the signed 64-bit nanosecond range is no Timestamp, as in the binary form (D-2135)
+    i64::try_from(secs as i128 * 1_000_000_000 + frac_ns as i128).or_else(|_| bad("timestamp out of range"))
 }
 
 struct Bin<'b> {
@@ -1155,6 +1388,14 @@ impl Bin<'_> {
     }
     /// A varint; None when it exceeds the integers the codec represents.
     fn varint(&mut self) -> D<Option<u128>> {
+        self.varint_groups(VARINT_GROUPS)
+    }
+    /// A `Decimal` coefficient: its own limit of 14 groups, then 2^96 - 1 (D-1686).
+    fn coefficient(&mut self) -> D<Option<u128>> {
+        Ok(self.varint_groups(COEFF_GROUPS)?.filter(|c| *c <= fortis_runtime::decimal::MAX_COEFF))
+    }
+    /// An unsigned LEB128 of at most `groups` seven-bit groups; None when it exceeds the integers the codec represents.
+    fn varint_groups(&mut self, groups: u32) -> D<Option<u128>> {
         let (mut n, mut shift, mut over) = (0u128, 0u32, false);
         loop {
             let b = self.byte()?;
@@ -1171,7 +1412,7 @@ impl Bin<'_> {
                 return Ok(if over { None } else { Some(n) });
             }
             shift += 7;
-            if shift > 70 {
+            if shift >= 7 * groups {
                 return bad("varint too long");
             }
         }
@@ -1197,6 +1438,89 @@ impl Bin<'_> {
 // ---------------------------------------------------------------------------------------------- the entry
 
 impl<'p> Vm<'p> {
+    /// `T.fromJson(s)`: the value the JSON wire text describes (Platform 4.5; X-903), or a codec failure value.
+    pub fn decode_json(&mut self, target: &Type, data: &Value) -> R<Value> {
+        let s = match data.deref() {
+            Value::Str(s) => s.to_string(),
+            other => return dynamic(format!("fromJson of {}", display(&other))),
+        };
+        self.decode_json_text(target, &s, false)
+    }
+
+    /// The value of `target` the JSON wire text describes, or a codec failure value; `lenient` ignores keys the type
+    /// does not declare (the `http` property `lenient`).
+    pub fn decode_json_text(&mut self, target: &Type, s: &str, lenient: bool) -> R<Value> {
+        let r = self.json_value(target, s, lenient)?;
+        Ok(self.codec_outcome(r))
+    }
+
+    fn json_value(&mut self, target: &Type, s: &str, lenient: bool) -> R<D<Value>> {
+        let d = match desc(self.prog, target, &[], 0) {
+            Ok(d) => d,
+            Err(m) => return dynamic(m),
+        };
+        let chars: Vec<char> = s.chars().collect();
+        let mut rd = Reader { s: &chars, i: 0, depth: 0 };
+        Ok(match rd.value() {
+            Ok(tree) => {
+                rd.ws();
+                if rd.i != chars.len() {
+                    bad("trailing characters after the value")
+                } else {
+                    Builder { vm: self, wire: true, lenient }.text(&d, &tree)
+                }
+            }
+            Err(e) => Err(e),
+        })
+    }
+
+    /// A handler parameter's value from its JSON wire text (Platform 4.5; X-923): the value, or the code and detail of
+    /// the codec failure that the dispatcher answers with a 422 problem.
+    pub fn decode_param(&mut self, target: &Type, s: &str, lenient: bool) -> R<Result<Value, (&'static str, String)>> {
+        Ok(self.json_value(target, s, lenient)?.map_err(|e| (e.code, e.detail)))
+    }
+
+    /// A request body decoded into a handler's body-bound parameters (Platform 4.1, 4.5; X-904): each `(name, type,
+    /// optional, whole, lenient)`; the values in order (null for an absent optional), or the failure's code and the
+    /// parameter it concerns, which the server answers with a 422 problem (`fortis_runtime::json::problem`).
+    pub fn decode_body(&mut self, text: &str, params: &[(String, Type, bool, bool, bool)]) -> R<Result<Vec<Value>, (String, Option<String>)>> {
+        let shape: Vec<fortis_runtime::json::BodyParam> = params.iter().map(|(n, _, optional, whole, _)| fortis_runtime::json::BodyParam { name: n.clone(), optional: *optional, whole: *whole }).collect();
+        let raw = match fortis_runtime::json::bind_body(text, &shape) {
+            Ok(raw) => raw,
+            Err(e) => return Ok(Err((e.code.to_string(), None))),
+        };
+        let mut out = Vec::new();
+        for ((name, ty, _, _, lenient), (_, slice)) in params.iter().zip(raw) {
+            match slice {
+                None => out.push(Value::Null),
+                Some(s) => match self.json_value(ty, &s, *lenient)? {
+                    Ok(v) => out.push(v),
+                    Err(e) => return Ok(Err((e.code.to_string(), Some(name.clone())))),
+                },
+            }
+        }
+        Ok(Ok(out))
+    }
+
+    fn codec_outcome(&self, r: D<Value>) -> Value {
+        match r {
+            Ok(v) => v,
+            Err(inv) => {
+                let origin = self.stack.last().cloned().unwrap_or_else(|| "main".into());
+                Value::Failure(shared(FailureVal { identity: Rc::from(""),
+                    code: Rc::from(inv.code),
+                    payload: vec![(Rc::from("detail"), Value::str(&inv.detail))],
+                    origin: Rc::from(origin.as_str()),
+                    module: Rc::from(""),
+                    line: 0,
+                    message: Rc::from(""),
+                    cause: None,
+                    annotations: vec![],
+                }))
+            }
+        }
+    }
+
     /// `T.fromText(s)` / `T.fromBytes(b)`: the decoded value, or a codec failure value (6.10).
     pub fn decode(&mut self, text: bool, target: &Type, data: &Value) -> R<Value> {
         let d = match desc(self.prog, target, &[], 0) {
@@ -1209,14 +1533,14 @@ impl<'p> Vm<'p> {
                 other => return dynamic(format!("fromText of {}", display(&other))),
             };
             let chars: Vec<char> = s.chars().collect();
-            let mut rd = Reader { s: &chars, i: 0 };
+            let mut rd = Reader { s: &chars, i: 0, depth: 0 };
             match rd.value() {
                 Ok(tree) => {
                     rd.ws();
                     if rd.i != chars.len() {
                         bad("trailing characters after the value")
                     } else {
-                        Builder { vm: self }.text(&d, &tree)
+                        Builder { vm: self, wire: false, lenient: false }.text(&d, &tree)
                     }
                 }
                 Err(e) => Err(e),
@@ -1230,7 +1554,7 @@ impl<'p> Vm<'p> {
                 bad("missing canonical binary header FTB\\x01")
             } else {
                 let mut rd = Bin { d: &bytes, i: 4 };
-                match (Builder { vm: self }).bin(&d, &mut rd) {
+                match (Builder { vm: self, wire: false, lenient: false }).bin(&d, &mut rd) {
                     Ok(v) if rd.i != bytes.len() => {
                         drop(v);
                         bad("trailing bytes after the value")
@@ -1247,6 +1571,8 @@ impl<'p> Vm<'p> {
                     code: Rc::from(inv.code),
                     payload: vec![(Rc::from("detail"), Value::str(&inv.detail))],
                     origin: Rc::from(origin.as_str()),
+                    module: Rc::from(""),
+                    line: 0,
                     message: Rc::from(""),
                     cause: None,
                     annotations: vec![],
@@ -1259,6 +1585,47 @@ impl<'p> Vm<'p> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// D-2002: a capacity is the number its spelling names, as the checkers read it, and a type argument that names no
+    /// number is not Decodable; nothing decodes with a capacity of zero it did not spell.
+    #[test]
+    fn capacities_are_read_as_spelled() {
+        let named = |name: &str, args: Vec<Type>| match fortis_types::types::named_args(name, args) {
+            Type::Named(n) => n,
+            _ => unreachable!(),
+        };
+        let int = fortis_types::types::named("Int");
+        for (spelling, want) in [("#2", 2usize), ("#0x10", 16), ("#1_000", 1000), ("#0b11", 3), ("#0o7", 7), ("#0", 0), ("#65535", 65535)] {
+            let n = named("Array", vec![int.clone(), fortis_types::types::named(spelling)]);
+            assert_eq!(capacity(&n, 1), Ok(want), "{spelling}");
+        }
+        for bad in [Type::TypeParam("N".into()), fortis_types::types::named("N"), fortis_types::types::named("#65536")] {
+            assert!(capacity(&named("FixedList", vec![int.clone(), bad.clone()]), 1).is_err(), "{}", bad.show());
+        }
+        assert!(capacity(&named("Array", vec![int.clone()]), 1).is_err());
+    }
+
+    #[test]
+    fn shared_refinement_details() {
+        use fortis_testkit::{read_cases, Json};
+        for row in read_cases("codec/refinement_details.json") {
+            let input = &row.input;
+            let lo = input.get("lo").and_then(Json::as_i64).map(i128::from);
+            let hi = input.get("hi").and_then(Json::as_i64).map(i128::from);
+            let value = input.get("value").unwrap();
+            let result = match input.get("kind").and_then(Json::as_str).unwrap() {
+                "int" => check_int(&Desc::Int(None, None, lo, hi), value.as_i64().map(i128::from), "").map(|_| ()),
+                "string" => str_count(lo, hi, value.as_str().unwrap()),
+                "length" => sized(lo, hi, Value::List(shared(vec![Value::Int(0); value.as_i64().unwrap() as usize]))).map(|_| ()),
+                _ => unreachable!(),
+            };
+            let error = result.err().expect("refinement must fail");
+            assert_eq!(error.code, "refinement.out_of_range", "{}", row.name);
+            assert_eq!(error.detail, row.expect.as_str().unwrap(), "{}", row.name);
+        }
+    }
+
+
 
     #[test]
     fn base64_round_trips_and_rejects_bad_padding() {
@@ -1282,6 +1649,43 @@ mod tests {
         assert_eq!(r.zigzag().ok().flatten(), Some(-1));
         assert_eq!(r.zigzag().ok().flatten(), Some(1));
         assert_eq!(r.zigzag().ok().flatten(), Some(300));
+    }
+
+    /// D-1686: a `Decimal` coefficient reads up to 14 groups and 2^96 - 1; every other varint keeps 11 groups.
+    #[test]
+    fn a_decimal_coefficient_has_its_own_limit() {
+        let coeff = |n: u128| {
+            let mut out = vec![];
+            varint(&mut out, n);
+            out
+        };
+        let max = fortis_runtime::decimal::MAX_COEFF;
+        for n in [0u128, 1, (1 << 77) - 1, 1 << 77, 1 << 90, max] {
+            let bytes = coeff(n);
+            assert_eq!(Bin { d: &bytes, i: 0 }.coefficient().ok().flatten(), Some(n), "{n}");
+        }
+        assert_eq!(coeff(max).len(), 14);
+        let over = coeff(max + 1);
+        assert_eq!(over.len(), 14);
+        assert_eq!(Bin { d: &over, i: 0 }.coefficient().ok(), Some(None), "2^96 is past the coefficient");
+        let fifteen = [0x80u8; 14].iter().copied().chain([0x01]).collect::<Vec<u8>>();
+        assert!(Bin { d: &fifteen, i: 0 }.coefficient().is_err(), "a fifteenth group is too long");
+        let twelve = coeff(1 << 77);
+        assert!(Bin { d: &twelve, i: 0 }.varint().is_err(), "an integer or a length keeps the 11-group limit");
+    }
+
+    /// D-1689: the canonical text only, the grammar of `as Decimal`, for every `Decimal` row of the shared table.
+    #[test]
+    fn decimal_text_is_the_canonical_grammar() {
+        for row in fortis_testkit::read_cases("runtime/numeric_text.json") {
+            if row.input.get("target").and_then(fortis_testkit::Json::as_str) != Some("Decimal") {
+                continue;
+            }
+            let text = row.input.get("value").and_then(fortis_testkit::Json::as_str).unwrap();
+            let want = row.expect.as_str();
+            let got = fortis_runtime::convert::canonical_decimal(text).map(|d| d.to_string());
+            assert_eq!(got.as_deref(), want, "{}", row.name);
+        }
     }
 
     #[test]

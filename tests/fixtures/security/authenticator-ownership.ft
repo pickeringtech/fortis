@@ -1,0 +1,24 @@
+// web_security_check.py supplies the key and checks cleanup order on all backends.
+import fortis.host { Console, Environment }
+import fortis.security { ApiKeys, Authenticator, Authenticators, Identity }
+
+class Caller implements Identity {
+  console: Shared[Console]
+  label: String
+  cleanup(editable self) { self.console.print(self.label) }
+}
+func close(value: owned Authenticator[Caller]) {}
+func main(console: Console, environment: Environment) {
+  let out = Shared.create(move console)
+  match environment.get("FORTIS_PASSWORD") {
+    present(key) => {
+      let first = ApiKeys.header("X-First", key, Caller(console: out.retain(), label: "drop1"))
+      let second = ApiKeys.header("X-Second", key, Caller(console: out.retain(), label: "drop2"))
+      let combined = Authenticators.of(move first, move second)
+      out.print("combined")
+      close(move combined)
+      out.print("closed")
+    }
+    null => out.print("missing key")
+  }
+}

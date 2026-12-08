@@ -1,0 +1,4 @@
+// accept
+import fortis.host { Console }
+import shop.adapters { forward }
+func main(console: Console) { forward(console) }

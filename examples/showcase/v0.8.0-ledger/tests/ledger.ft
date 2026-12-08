@@ -1,0 +1,29 @@
+import fortis.text { Text }
+import showcase.ledger.ledger { Kind, Posting, accountKey, balances, change, projection }
+
+test "every spelling of a name is one account" {
+  expect accountKey("café") == "CAFÉ"
+  expect accountKey(Text.nfd("Café")) == accountKey("CAFÉ")
+}
+
+test "a debit takes its amount away" {
+  expect change(Posting(account: "rent", kind: Debit, amount: 75.00d)) == -75.00d
+  expect change(Posting(account: "pay", kind: Credit, amount: 10.10d)) == 10.10d
+}
+
+test "balances are reported in account order" {
+  let postings: List[Posting] = List.of(
+    Posting(account: "b", kind: Credit, amount: 1.50d),
+    Posting(account: "a", kind: Debit, amount: 0.25d),
+    Posting(account: "B", kind: Credit, amount: 2d),
+  )
+  let totals = balances(postings)
+  expect totals.keys() == List.of("A" as String, "B" as String)
+  expect (totals.get("B") ?? 0d) == 3.50d
+}
+
+test "a projection compounds yearly to the penny" {
+  let years = projection(100.00d, 0.05)
+  expect years.count() == 3
+  expect (years.get(2) ?? 0d) == 115.76d
+}

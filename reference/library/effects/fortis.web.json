@@ -1,0 +1,70 @@
+{
+ "schema": "fortis.effects/v1",
+ "package": "fortis.web",
+ "about": "v0.4 seed effects and failure contracts (X-1000).",
+ "operations": [
+  {
+   "module": "fortis.web.ssr",
+   "owner": "SafeUrl",
+   "name": "parse",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Owns parsed text; fails path.invalid for an unsafe URL."
+  },
+  {
+   "module": "fortis.web.ssr",
+   "owner": "Page",
+   "name": "html",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds an HTML document response; no declared failures."
+  },
+  {
+   "module": "fortis.web.ssr",
+   "owner": "Page",
+   "name": "redirect",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds a redirect response; no declared failures."
+  },
+  {
+   "module": "fortis.web.forms",
+   "owner": "Shown",
+   "name": "blank",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds or reads form presentation values; no declared failures."
+  },
+  {
+   "module": "fortis.web.forms",
+   "owner": "Shown",
+   "name": "text",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds or reads form presentation values; no declared failures."
+  },
+  {
+   "module": "fortis.web.forms",
+   "owner": "Shown",
+   "name": "error",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds or reads form presentation values; no declared failures."
+  },
+  {
+   "module": "fortis.web.forms",
+   "owner": "Shown",
+   "name": "input",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Builds or reads form presentation values; no declared failures."
+  }
+ ]
+}

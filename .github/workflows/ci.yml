@@ -1,6 +1,8 @@
 # The planned quick tier on every ready pull request, shared with gate.py --tier quick --changed BASE.
 # Unknown paths and manual runs keep the whole quick tier, including generated conformance.
-# Pull requests open as drafts, and CI does not run on drafts: run the quick tier locally, then `gh pr ready`.
+# CI runs only on ready integration pull requests (branches `integrate/*`) and on manual runs: a stream's pull request
+# stays a draft and is gated by the local quick tier (`gate.py --tier quick --changed origin/master`), and its changes
+# reach CI once, in the integrator's batch. The owner's budget is 10,000 Actions minutes a month (6 November 2026).
 # The full tier runs at release tags (release.yml).
 #
 #   plan           classifies the diff, then runs units once before any expensive work (X-808)
@@ -38,10 +40,11 @@ env:
 
 jobs:
   plan:
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.draft == false && startsWith(github.head_ref, 'integrate/'))
     runs-on: ubuntu-24.04
-    # The Python unit suite alone takes about 4.5 minutes on a runner (261 s on 3 November 2026).
-    timeout-minutes: 10
+    # The Python unit suite took about 4.5 minutes on a runner on 3 November 2026 (261 s) and more than 5 at
+    # v1.0.0-rc.1 (D-2178); the gate's own deadline for the step is 30 minutes.
+    timeout-minutes: 40
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
       build: ${{ steps.plan.outputs.build }}
@@ -112,11 +115,15 @@ jobs:
         run: python3 -I .github/scripts/cache_mtimes.py restore
       - name: Build fortisc, fortisd and fortis-query-db
         run: cargo build --profile ci --manifest-path compiler/Cargo.toml -p fortisc -p fortis-query-db
+      # seconds here, after that build; the shard that runs the check would compile the compiler again (D-2269)
+      - name: Build the HTML check's harness
+        run: cargo build --profile ci --manifest-path compiler/Cargo.toml -p fortisc --example html_evidence
       # the checks find the binaries where a local build puts them
       - name: Pack the binaries
         run: |
-          mkdir -p dist/compiler/target/release
+          mkdir -p dist/compiler/target/release/examples
           cp compiler/target/ci/fortisc compiler/target/ci/fortisd compiler/target/ci/fortis-query-db dist/compiler/target/release/
+          cp compiler/target/ci/examples/html_evidence dist/compiler/target/release/examples/
           tar -C dist -cf tools.tar compiler
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -156,6 +163,9 @@ jobs:
         run: cargo test --profile ci --manifest-path compiler/Cargo.toml
       - name: cargo test, the allocator test
         run: cargo test --profile ci --manifest-path compiler/Cargo.toml -p fortis-query-db --test alloc -- --test-threads=1
+      # the HTTP host's and client's tests (v0.3 R1, R3, R6) need fortis-runtime's `http` feature, which no default build turns on
+      - name: cargo test, the HTTP host and client
+        run: cargo test --profile ci --manifest-path compiler/Cargo.toml -p fortis-runtime --features http --test server --test client
       - name: Record the files' times for the next run's cache
         run: python3 -I .github/scripts/cache_mtimes.py save
 
@@ -294,7 +304,7 @@ jobs:
   # the single status to require in branch protection
   quick:
     needs: [plan, build, rust-tests, checks-python, checks]
-    if: always() && (github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false)
+    if: always() && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.draft == false && startsWith(github.head_ref, 'integrate/')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:

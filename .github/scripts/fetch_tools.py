@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Fetch the toolchain this workflow run's build job publishes (its `tools` artifact) into the checkout, for a gate
-shard that started before the build ended (`gate.py --toolchain`, ci.yml).
+shard that started before the build ended (`gate.py --toolchain`, ci.yml and release.yml).
 
-    python3 -I .github/scripts/fetch_tools.py [--deadline SECONDS]
+    python3 -I .github/scripts/fetch_tools.py [--deadline SECONDS] [--only FOLDER] [--into TREE]
+
+`--only compiler/target/release` takes that folder's files alone: the debug test job has built its own debug fortisc.
+`--into` names another tree than this checkout: the exported public tree.
 
 It waits for the artifact, checking every 10 seconds, retries a failed download up to five times with a growing
-wait, and stops at the deadline (25 minutes by default) or as soon as the build job ends without one, and says which. Every `gh` call has its own deadline. It needs GH_TOKEN (a token
-that may read the run's artifacts), GITHUB_REPOSITORY and GITHUB_RUN_ID, which a workflow job has.
+wait, and stops at the deadline (25 minutes by default) or as soon as the build job ends without one, and says which.
+Every `gh` call has its own deadline. It needs GH_TOKEN (a token that may read the run's artifacts), GITHUB_REPOSITORY
+and GITHUB_RUN_ID, which a workflow job has, and no git checkout.
 """
 import os
 import shutil
@@ -46,12 +50,14 @@ def main(argv):
             print(f"fetch_tools: TIMEOUT: no `tools` artifact after {deadline} s and {polls} checks; the build job: {build}")
             return 1
         time.sleep(10)
+    tree = argv[argv.index("--into") + 1] if "--into" in argv else ROOT
     dest = os.path.join(ROOT, "build", "tools-download")
     # GitHub's artifact storage throttles now and then ("HTTP 503: Egress is over the account limit", 30 Oct 2026,
     # about 15 minutes): wait and try again, five times at most and within the deadline, before failing the shard
     for attempt in range(1, 6):
         shutil.rmtree(dest, ignore_errors=True)
-        code, out = gh(["run", "download", run, "--name", "tools", "--dir", dest], timeout=600)
+        # --repo: the working directory may be the exported public tree, which is no git checkout for gh to ask
+        code, out = gh(["run", "download", run, "--repo", repo, "--name", "tools", "--dir", dest], timeout=600)
         if code == 0:
             break
         wait = 60 * attempt
@@ -60,8 +66,13 @@ def main(argv):
             return 1
         print(f"fetch_tools: downloading the `tools` artifact failed (attempt {attempt}), retrying in {wait} s: {out[:200]}")
         time.sleep(wait)
+    only = argv[argv.index("--only") + 1].rstrip("/") + "/" if "--only" in argv else ""
     with tarfile.open(os.path.join(dest, "tools.tar")) as t:
-        t.extractall(ROOT, filter="data")
+        members = [m for m in t.getmembers() if m.name.removeprefix("./").startswith(only)]
+        if not any(m.isfile() for m in members):
+            print(f"fetch_tools: the `tools` artifact holds nothing below {only or 'its root'}")
+            return 1
+        t.extractall(tree, members=members, filter="data")
     shutil.rmtree(dest, ignore_errors=True)
     print(f"fetch_tools: the toolchain arrived after {time.time() - start:.0f} s ({polls} checks)")
     return 0

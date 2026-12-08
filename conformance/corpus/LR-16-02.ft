@@ -1,0 +1,9 @@
+// illustrative
+export model Item {
+  table: "items"
+  key id: ItemId
+  name: String<scalars: 1..80>
+  stock: Int<0..> = 0
+
+  export pure func inStock(self) Bool => self.stock > 0
+}

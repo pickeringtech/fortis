@@ -1,0 +1,32 @@
+{
+  "exit": 0,
+  "stdout": [
+    "done"
+  ],
+  "stderr_contains": [],
+  "root": "root",
+  "directories": [
+    "root",
+    "root/sub",
+    "root/dir",
+    "outside"
+  ],
+  "files": {
+    "root/sub/data": "inside",
+    "outside/secret": "SECRET"
+  },
+  "race": [
+    {"link": "root/sub/new", "target": "outside/pwn"},
+    {"file": "root/sub/data", "target": "outside/secret", "text": "inside"},
+    {"directory": "root/dir", "target": "outside"}
+  ],
+  "still_absent": [
+    "outside/pwn",
+    "outside/new",
+    "outside/made",
+    "outside/child"
+  ],
+  "unchanged": {
+    "outside/secret": "SECRET"
+  }
+}

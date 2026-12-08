@@ -7,6 +7,50 @@ license.workspace = true
 
 [dependencies]
 fortis-diag = { path = "../fortis-diag" }
+# The HTTP stack (v0.3 R14): Tokio, hyper and rustls on ring, vendored in compiler/vendor and reviewed for licences
+# and advisories (conformance/tools/vendor_tree.py checks the tree). Only the `http` feature pulls them, and a native
+# build turns it on only for a program that imports `fortis.http`; every other build keeps a crate graph with no
+# external crate and no build script (PROG-CMP-06 as X-930 reads it). The versions are pinned to the reviewed ones.
+tokio = { version = "=1.54.1", optional = true, default-features = false, features = ["rt-multi-thread", "net", "time", "sync", "io-util", "signal"] }
+hyper = { version = "=1.12.0", optional = true, default-features = false, features = ["server", "client", "http1"] }
+rustls = { version = "=0.23.46", optional = true, default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pki-types = { version = "=1.15.1", optional = true }
+tokio-rustls = { version = "=0.26.6", optional = true, default-features = false, features = ["ring", "tls12"] }
+# rustls's own cryptography, named directly for token signatures (HS256, RS256, ES256, EdDSA): no crate beyond rustls's tree
+ring = { version = "=0.17.14", optional = true }
+scrypt = { version = "=0.12.0", optional = true, default-features = false }
+
+# SQLite 3.54.1, bundled offline (X-968); the vendor tool disables the sys defaults in rusqlite too.
+rusqlite = { version = "=0.41.1", optional = true, default-features = false, features = ["bundled", "limits", "hooks"] }
+libsqlite3-sys = { version = "=0.39.1", optional = true, default-features = false, features = ["bundled"] }
+
+[features]
+data = ["dep:rusqlite", "dep:libsqlite3-sys"]
+# the HTTP server, client and HTTPS of `fortis.http`; off by default
+http = ["dep:tokio", "dep:hyper", "dep:rustls", "dep:rustls-pki-types", "dep:tokio-rustls", "tokens"]
+# the token verifiers' signatures (`fortis.security`, v0.3 R19): ring alone. The toolchain turns it on for the VM, and
+# native code has it with `http` (X-926)
+tokens = ["dep:ring", "dep:scrypt"]
+
+# the shared token table needs the signatures
+[[test]]
+name = "auth_tokens"
+required-features = ["tokens"]
 
 [dev-dependencies]
 fortis-testkit = { path = "../fortis-testkit" }
+
+# the host's tests need the HTTP stack: `cargo test -p fortis-runtime --features http --test server`, which the gate's
+# cargo-test step and CI's Rust tests run (X-899)
+[[test]]
+name = "server"
+required-features = ["http"]
+
+# the client's shared table, over plain HTTP and TLS, against the scripted server (v0.3 R6; X-940)
+[[test]]
+name = "client"
+required-features = ["http"]
+
+[[test]]
+name = "data_values"
+required-features = ["data"]

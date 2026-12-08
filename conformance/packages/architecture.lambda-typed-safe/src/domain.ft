@@ -1,0 +1,3 @@
+// accept
+func local() { let callback = fn(item: Int) {}
+  callback(1) }

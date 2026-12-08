@@ -1,0 +1,4 @@
+// accept
+import shop.domain { receive }
+interface Cap requires Authority {}
+export func forward[T](value: T) where T implements Cap { receive(value) }

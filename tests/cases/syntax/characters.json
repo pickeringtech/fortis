@@ -1,0 +1,596 @@
+[
+  {
+    "name": "lines_split_at_line_feed",
+    "input": {
+      "op": "lines",
+      "text": "a\nb\nc"
+    },
+    "expect": [
+      "a",
+      "b",
+      "c"
+    ]
+  },
+  {
+    "name": "lines_crlf_is_one_line_end",
+    "input": {
+      "op": "lines",
+      "text": "a\r\nb\r\n"
+    },
+    "expect": [
+      "a",
+      "b"
+    ]
+  },
+  {
+    "name": "lines_final_line_feed_ends_no_line",
+    "input": {
+      "op": "lines",
+      "text": "a\n"
+    },
+    "expect": [
+      "a"
+    ]
+  },
+  {
+    "name": "lines_empty_text_has_none",
+    "input": {
+      "op": "lines",
+      "text": ""
+    },
+    "expect": []
+  },
+  {
+    "name": "lines_blank_lines_kept",
+    "input": {
+      "op": "lines",
+      "text": "\n\n"
+    },
+    "expect": [
+      "",
+      ""
+    ]
+  },
+  {
+    "name": "lines_lone_cr_is_a_character",
+    "input": {
+      "op": "lines",
+      "text": "a\rb\n"
+    },
+    "expect": [
+      "a\rb"
+    ]
+  },
+  {
+    "name": "lines_cr_at_end_without_line_feed_kept",
+    "input": {
+      "op": "lines",
+      "text": "a\r"
+    },
+    "expect": [
+      "a\r"
+    ]
+  },
+  {
+    "name": "lines_separator_is_no_line_end",
+    "input": {
+      "op": "lines",
+      "text": "a\u2028b\n"
+    },
+    "expect": [
+      "a\u2028b"
+    ]
+  },
+  {
+    "name": "lines_cr_before_cr_lf",
+    "input": {
+      "op": "lines",
+      "text": "a\r\r\n"
+    },
+    "expect": [
+      "a\r"
+    ]
+  },
+  {
+    "name": "trim_spaces_and_tabs",
+    "input": {
+      "op": "trim",
+      "text": " \t key \t"
+    },
+    "expect": "key"
+  },
+  {
+    "name": "trim_unicode_blanks",
+    "input": {
+      "op": "trim",
+      "text": "\u00a0\u3000key\u2009\u202f"
+    },
+    "expect": "key"
+  },
+  {
+    "name": "trim_keeps_separator_controls",
+    "input": {
+      "op": "trim",
+      "text": "\u001fkey\u001c"
+    },
+    "expect": "\u001fkey\u001c"
+  },
+  {
+    "name": "trim_keeps_zero_width_space",
+    "input": {
+      "op": "trim",
+      "text": "\u200bkey"
+    },
+    "expect": "\u200bkey"
+  },
+  {
+    "name": "refused_unit_separator",
+    "input": {
+      "op": "first_refused",
+      "text": "name: shop\u001f\n"
+    },
+    "expect": [
+      1,
+      11,
+      "\\u{1f}"
+    ]
+  },
+  {
+    "name": "refused_on_its_line",
+    "input": {
+      "op": "first_refused",
+      "text": "a: 1\nb: 2\u001c\n"
+    },
+    "expect": [
+      2,
+      5,
+      "\\u{1c}"
+    ]
+  },
+  {
+    "name": "refused_tab_allowed",
+    "input": {
+      "op": "first_refused",
+      "text": "a:\t1\n"
+    },
+    "expect": null
+  },
+  {
+    "name": "refused_crlf_allowed",
+    "input": {
+      "op": "first_refused",
+      "text": "a: 1\r\nb: 2\r\n"
+    },
+    "expect": null
+  },
+  {
+    "name": "refused_lone_cr",
+    "input": {
+      "op": "first_refused",
+      "text": "a: 1\rb\n"
+    },
+    "expect": [
+      1,
+      5,
+      "\\r"
+    ]
+  },
+  {
+    "name": "refused_next_line",
+    "input": {
+      "op": "first_refused",
+      "text": "a: \u0085\n"
+    },
+    "expect": [
+      1,
+      4,
+      "\\u{85}"
+    ]
+  },
+  {
+    "name": "refused_line_separator",
+    "input": {
+      "op": "first_refused",
+      "text": "a\u2028\n"
+    },
+    "expect": [
+      1,
+      2,
+      "\\u{2028}"
+    ]
+  },
+  {
+    "name": "refused_paragraph_separator",
+    "input": {
+      "op": "first_refused",
+      "text": "a\u2029"
+    },
+    "expect": [
+      1,
+      2,
+      "\\u{2029}"
+    ]
+  },
+  {
+    "name": "refused_delete",
+    "input": {
+      "op": "first_refused",
+      "text": "x\u007f"
+    },
+    "expect": [
+      1,
+      2,
+      "\\u{7f}"
+    ]
+  },
+  {
+    "name": "refused_nul",
+    "input": {
+      "op": "first_refused",
+      "text": "\u0000"
+    },
+    "expect": [
+      1,
+      1,
+      "\\0"
+    ]
+  },
+  {
+    "name": "refused_escape",
+    "input": {
+      "op": "first_refused",
+      "text": "\u001b[2J"
+    },
+    "expect": [
+      1,
+      1,
+      "\\u{1b}"
+    ]
+  },
+  {
+    "name": "refused_not_nbsp",
+    "input": {
+      "op": "first_refused",
+      "text": "a\u00a0b"
+    },
+    "expect": null
+  },
+  {
+    "name": "refused_not_bidi_override",
+    "input": {
+      "op": "first_refused",
+      "text": "a\u202eb"
+    },
+    "expect": null
+  },
+  {
+    "name": "refused_first_of_several",
+    "input": {
+      "op": "first_refused",
+      "text": "ok\nx\u0001\u0002\n\u0003"
+    },
+    "expect": [
+      2,
+      2,
+      "\\u{1}"
+    ]
+  },
+  {
+    "name": "quote_printable_ascii",
+    "input": {
+      "op": "quote",
+      "text": "abc $`"
+    },
+    "expect": "'abc $`'"
+  },
+  {
+    "name": "quote_quote_and_backslash",
+    "input": {
+      "op": "quote",
+      "text": "'\\"
+    },
+    "expect": "'\\'\\\\'"
+  },
+  {
+    "name": "quote_named_escapes",
+    "input": {
+      "op": "quote",
+      "text": "\n\t\r\u0000"
+    },
+    "expect": "'\\n\\t\\r\\0'"
+  },
+  {
+    "name": "quote_c0_and_c1",
+    "input": {
+      "op": "quote",
+      "text": "\u001f\u001b\u0085\u009f\u007f"
+    },
+    "expect": "'\\u{1f}\\u{1b}\\u{85}\\u{9f}\\u{7f}'"
+  },
+  {
+    "name": "quote_blanks_other_than_space",
+    "input": {
+      "op": "quote",
+      "text": "\u00a0\u3000\u2009 "
+    },
+    "expect": "'\\u{a0}\\u{3000}\\u{2009} '"
+  },
+  {
+    "name": "quote_invisible_format",
+    "input": {
+      "op": "quote",
+      "text": "\u200b\u202e\ufeff\u00ad\u2066"
+    },
+    "expect": "'\\u{200b}\\u{202e}\\u{feff}\\u{ad}\\u{2066}'"
+  },
+  {
+    "name": "quote_separators",
+    "input": {
+      "op": "quote",
+      "text": "\u2028\u2029"
+    },
+    "expect": "'\\u{2028}\\u{2029}'"
+  },
+  {
+    "name": "quote_visible_unicode_kept",
+    "input": {
+      "op": "quote",
+      "text": "\u20ac\u00e9\ud83d\ude00\uff01"
+    },
+    "expect": "'\u20ac\u00e9\ud83d\ude00\uff01'"
+  },
+  {
+    "name": "quote_combining_mark_kept",
+    "input": {
+      "op": "quote",
+      "text": "e\u0301"
+    },
+    "expect": "'e\u0301'"
+  },
+  {
+    "name": "quote_unicode_tags",
+    "input": {
+      "op": "quote",
+      "text": "\udb40\udc01\udb40\udc20\udb40\udc7f"
+    },
+    "expect": "'\\u{e0001}\\u{e0020}\\u{e007f}'"
+  },
+  {
+    "name": "quote_every_format_character",
+    "input": {
+      "op": "quote",
+      "text": "\u0600\u06dd\u070f\u0890\u08e2\ud804\udcbd\ud80d\udc30\ud82f\udca0\ud834\udd73"
+    },
+    "expect": "'\\u{600}\\u{6dd}\\u{70f}\\u{890}\\u{8e2}\\u{110bd}\\u{13430}\\u{1bca0}\\u{1d173}'"
+  },
+  {
+    "name": "quote_default_ignorables",
+    "input": {
+      "op": "quote",
+      "text": "\u034f\u115f\u1160\u17b4\u180b\u2065\u3164\ufe0f\uffa0\ufff0\udb40\udc00\udb40\udd00\udb43\udfff"
+    },
+    "expect": "'\\u{34f}\\u{115f}\\u{1160}\\u{17b4}\\u{180b}\\u{2065}\\u{3164}\\u{fe0f}\\u{ffa0}\\u{fff0}\\u{e0000}\\u{e0100}\\u{e0fff}'"
+  },
+  {
+    "name": "quote_visible_neighbours_kept",
+    "input": {
+      "op": "quote",
+      "text": "\u2800\u0301\udb44\udc00\u1161"
+    },
+    "expect": "'\u2800\u0301\udb44\udc00\u1161'"
+  },
+  {
+    "name": "visible_escapes_what_cannot_be_seen",
+    "input": {
+      "op": "visible",
+      "text": "dependency `shop\u200b` is not 'here\\' \u001f\n"
+    },
+    "expect": "dependency `shop\\u{200b}` is not 'here\\' \\u{1f}\\n"
+  },
+  {
+    "name": "visible_keeps_what_can_be_seen",
+    "input": {
+      "op": "visible",
+      "text": "caf\u00e9 \u20ac `a.b`"
+    },
+    "expect": "caf\u00e9 \u20ac `a.b`"
+  },
+  {
+    "name": "decode_utf8",
+    "input": {
+      "op": "decode",
+      "text": "",
+      "bytes": [
+        104,
+        105
+      ]
+    },
+    "expect": "ok"
+  },
+  {
+    "name": "decode_bad_first_byte",
+    "input": {
+      "op": "decode",
+      "text": "",
+      "bytes": [
+        255
+      ]
+    },
+    "expect": "not UTF-8 at line 1, column 1"
+  },
+  {
+    "name": "decode_bad_byte_on_line_two",
+    "input": {
+      "op": "decode",
+      "text": "",
+      "bytes": [
+        102,
+        117,
+        110,
+        99,
+        32,
+        109,
+        97,
+        105,
+        110,
+        40,
+        41,
+        32,
+        123,
+        10,
+        32,
+        32,
+        108,
+        101,
+        116,
+        32,
+        97,
+        32,
+        61,
+        32,
+        49,
+        255
+      ]
+    },
+    "expect": "not UTF-8 at line 2, column 12"
+  },
+  {
+    "name": "decode_column_counts_characters",
+    "input": {
+      "op": "decode",
+      "text": "",
+      "bytes": [
+        195,
+        169,
+        226,
+        130,
+        172,
+        133
+      ]
+    },
+    "expect": "not UTF-8 at line 1, column 3"
+  },
+  {
+    "name": "decode_truncated_sequence",
+    "input": {
+      "op": "decode",
+      "text": "",
+      "bytes": [
+        97,
+        226,
+        130
+      ]
+    },
+    "expect": "not UTF-8 at line 1, column 2"
+  },
+  {
+    "name": "lex_unit_separator",
+    "input": {
+      "op": "lex",
+      "text": "let a = 1\u001f"
+    },
+    "expect": [
+      "unexpected character '\\u{1f}'",
+      "\\u{1f}"
+    ]
+  },
+  {
+    "name": "lex_quote_character",
+    "input": {
+      "op": "lex",
+      "text": "let a = 1'"
+    },
+    "expect": [
+      "unexpected character '\\''",
+      "\\'"
+    ]
+  },
+  {
+    "name": "lex_nul",
+    "input": {
+      "op": "lex",
+      "text": "let a = 1\u0000"
+    },
+    "expect": [
+      "unexpected character '\\0'",
+      "\\0"
+    ]
+  },
+  {
+    "name": "lex_nbsp",
+    "input": {
+      "op": "lex",
+      "text": "let a = 1\u00a0"
+    },
+    "expect": [
+      "unexpected character '\\u{a0}'",
+      "\\u{a0}"
+    ]
+  },
+  {
+    "name": "lex_bom_inside",
+    "input": {
+      "op": "lex",
+      "text": "let a = 1\ufeff"
+    },
+    "expect": [
+      "unexpected character '\\u{feff}'",
+      "\\u{feff}"
+    ]
+  },
+  {
+    "name": "lex_euro",
+    "input": {
+      "op": "lex",
+      "text": "let a = 1\u20ac"
+    },
+    "expect": [
+      "unexpected character '\u20ac'",
+      "\u20ac"
+    ]
+  },
+  {
+    "name": "lex_backslash",
+    "input": {
+      "op": "lex",
+      "text": "let a = 1\\"
+    },
+    "expect": [
+      "unexpected character '\\\\'",
+      "\\\\"
+    ]
+  },
+  {
+    "name": "lex_semicolon",
+    "input": {
+      "op": "lex",
+      "text": "let a = 1;"
+    },
+    "expect": [
+      "';' is not a token",
+      ";"
+    ]
+  },
+  {
+    "name": "lex_line_separator",
+    "input": {
+      "op": "lex",
+      "text": "let a = 1\u2028"
+    },
+    "expect": [
+      "unexpected character '\\u{2028}'",
+      "\\u{2028}"
+    ]
+  },
+  {
+    "name": "lex_language_tag",
+    "input": {
+      "op": "lex",
+      "text": "func main() {}\n\udb40\udc01\n"
+    },
+    "expect": [
+      "unexpected character '\\u{e0001}'",
+      "\\u{e0001}"
+    ]
+  }
+]

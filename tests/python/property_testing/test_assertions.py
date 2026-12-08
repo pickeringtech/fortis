@@ -81,3 +81,32 @@ class FailureIdentity(unittest.TestCase):
             value = it.eval(Syntax.parse(lexer.lex('"bad" as Int'), "expr"), it.globals)
         self.assertIsInstance(value, Failure)
         self.assertEqual(value.code, "conversion.parse")
+
+
+class DefectCases(unittest.TestCase):
+    """LR 10.8, 14 (D-1754): a case that exhausts the stack ends in the stack_exhaustion defect, which is that case's
+    error, and the run goes on to the next case, as for an injected defect and as on the VM (fortisc test)."""
+
+    def run_cases(self, source):
+        it = interpreter(source)
+        it.flush_records = lambda: None
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            counts = it.run_tests(testing.options([])[0])
+        return counts, {r["test"]: (r["status"], r["evidence"].get("actual")) for r in it.reports if r["kind"] == "test-result"}
+
+    def test_stack_exhaustion_is_the_case_error_and_the_run_goes_on(self):
+        source = ('func one() Int => 1\nfunc down(n: Int) Int {\n  if n == 0 {\n    return 0\n  }\n  let r = down(n % 1000 + 1)\n'
+                  '  return r % 7\n}\ntest "deep" { expect down(1) == 0 }\ntest "after" { expect one() == 1 }\n')
+        counts, statuses = self.run_cases(source)
+        self.assertEqual(counts, (1, 1))
+        self.assertEqual(statuses, {"deep": ("error", "defect stack_exhaustion"), "after": ("pass", None)})
+
+    def test_stack_exhaustion_in_a_method_and_a_lambda(self):
+        source = ('class Deep {\n  n: Int\n  func go(self, k: Int) Int => self.go(k % 1000 + 1)\n}\n'
+                  'func spin(k: Int) Int {\n  let f = fn(x: Int) Int => spin(x % 1000 + 1)\n  return f(k)\n}\n'
+                  'test "method" { expect Deep(n: 1).go(0) == 0 }\ntest "lambda" { expect spin(0) == 0 }\ntest "last" { expect 1 == 1 }\n')
+        counts, statuses = self.run_cases(source)
+        self.assertEqual(counts, (1, 2))
+        self.assertEqual(statuses["method"], ("error", "defect stack_exhaustion"))
+        self.assertEqual(statuses["lambda"], ("error", "defect stack_exhaustion"))
+        self.assertEqual(statuses["last"], ("pass", None))

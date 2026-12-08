@@ -1,0 +1,11 @@
+// reject: E-EFF-001
+// covers: LANG-11-06
+import fortis.host { RawSql }
+contract Quiet { excludes capability RawSql }
+func use(sql: RawSql) Int => 2
+func holder(sql: RawSql) Int { let gate = Quiet fn[alias sql]() Int => use(sql)
+  return gate() }
+
+func through(sql: RawSql) Int { let uses = fn[alias sql]() Int => use(sql)
+  let gate = Quiet fn[alias uses]() Int => uses()
+  return gate() }

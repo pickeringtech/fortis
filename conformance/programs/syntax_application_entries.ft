@@ -1,0 +1,33 @@
+// reject: E-APP-001 (at the marked lines)
+// covers: LANG-03-04
+// The `application` head's body is entries in the core grammar (LR 16, X-891): a lowercase key, `:` and a constant
+// expression or a bracketed list of them. `state` is an ordinary name (X-890). Since v0.3 installs the Runtime host
+// kit (X-895), the kit judges the entries; these parse, so its records are E-APP-001, never a syntax error.
+export class OrderBook {
+  count: Int
+
+  export func getOrder(self) Int => self.count
+
+  export func placeOrder(self) Int => self.count
+
+  export func loaded(self) Bool => true
+}
+
+application Orders {
+  state: OrderBook
+  routes: [OrderBook.getOrder, OrderBook.placeOrder, operations]
+  readiness: [OrderBook.loaded]
+  shutdownDeadline: 20s
+}
+
+application Billing {                    // reject: E-APP-001 — a second application, without state: or routes:
+  entry: billing.main                      // reject: E-APP-001 — not an entry of the head
+  capabilities: [                      // reject: E-APP-001 — not an entry of the head
+    FileSystem,
+    Network,
+  ]
+  readiness: []
+  shutdownDeadline: 30s
+}
+
+application Empty {}                     // reject: E-APP-001 — a third application

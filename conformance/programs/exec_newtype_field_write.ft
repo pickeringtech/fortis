@@ -1,0 +1,35 @@
+// execute: bumped 5|read 5|labelled ab|count 6
+// requires: runtime
+// covers: LANG-06-03
+// D-1141: a newtype of a class has its representation's fields, read and written through it, on every backend: natively
+// the field's type was unknown through the newtype, so an argument read from it was lent, and `s.n = ...` did not build
+// (rustc E0308).
+import fortis.host { Console }
+
+export class Book {
+  export n: Int
+  export label: String
+}
+
+export type Handle = Book
+
+func bump(s: editable Handle) Int {
+  s.n = Int.wrappingAdd(s.n, 1)
+  return s.n
+}
+
+func relabel(s: editable Handle, suffix: StringView) {
+  s.label = "${s.label}${suffix}"
+}
+
+func read(s: Handle) Int => Int.wrappingAdd(s.n, 0)
+
+func main(console: Console) {
+  let mut h = Handle(Book(n: 4, label: "a"))
+  console.print("bumped ${bump(editable h)}")
+  console.print("read ${read(h)}")
+  relabel(editable h, "b")
+  console.print("labelled ${h.label}")
+  h.n = Int.wrappingAdd(h.n, 1)
+  console.print("count ${h.n}")
+}

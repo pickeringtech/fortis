@@ -10,100 +10,100 @@ import fortis.host { Console }
 import fortis.text { Builder }
 
 export error A {
-    code: "rv.a"
+  code: "rv.a"
 }
 
 pure try func riskyA(x: Int) Int {
-    if x > 0 {
-        fail A()
-    }
-    return x
+  if x > 0 {
+    fail A()
+  }
+  return x
 }
 
 class Label {
-    text: String
+  text: String
 }
 
 class OP implements Displayable, Equatable {
-    o: Outcome[Int]
-    n: Int
-    export pure func display(self, into: editable Builder) {
-        into.append("op")
-    }
-    export pure func equals(self, other: OP) Bool => self.n == other.n
-    export convert to Label {
-        return Label(text: "op")
-    }
+  o: Outcome[Int]
+  n: Int
+  export pure func display(self, into: editable Builder) {
+    into.append("op")
+  }
+  export pure func equals(self, other: OP) Bool => self.n == other.n
+  export convert to Label {
+    return Label(text: "op")
+  }
 }
 
 func mkL(x: Int) Label => Label(text: "l")
 func mkOP(x: Int) OP => OP(o: riskyA(x), n: 5)
 func mkRec(x: Int) { o: Outcome[Int], work: fn() Int } {
-    return { o: riskyA(x), work: fn() Int => 3 }
+  return { o: riskyA(x), work: fn() Int => 3 }
 }
 async func settleL(l: owned Label) Int => 1
 
 try func viaNonlinear(x: Int) Int {
-    let (_, n) = (mkL(x), 2)
-    let k = match (mkL(x), 3) {
-        (_, m) => m
-    }
-    let s = Shared.create(mkL(x))
-    let t = s.retain()
-    let mu = Mutex.create(mkL(x))
-    discard settleL(mkL(x))
-    return match mkL(x) {
-        otherwise => k
-    }
+  let (_, n) = (mkL(x), 2)
+  let k = match (mkL(x), 3) {
+    (_, m) => m
+  }
+  let s = Shared.create(mkL(x))
+  let t = s.retain()
+  let mu = Mutex.create(mkL(x))
+  discard settleL(mkL(x))
+  return match mkL(x) {
+    otherwise => k
+  }
 }
 
 try func viaBorrowed(x: Int) Int {
-    let op = mkOP(0)
-    let k = match op {
-        otherwise => 2
-    }
-    let OP(o: o, n: _) = move op
-    let v = move o or fail
-    return v + k or fail
+  let op = mkOP(0)
+  let k = match op {
+    otherwise => 2
+  }
+  let OP(o: o, n: _) = move op
+  let v = move o or fail
+  return v + k or fail
 }
 
 try recovers func viaFailure(x: Int) Int {
-    return match riskyA(x) {
-        success(k) => k
-        failure(_) => 0
-    }
+  return match riskyA(x) {
+    success(k) => k
+    failure(_) => 0
+  }
 }
 
 try func viaRecord(x: Int) Int {
-    let r = mkRec(0)
-    let n = r.work()
-    let { o: o, work: _ } = move r
-    let v = move o or fail
-    return v + n - 2 or fail
+  let r = mkRec(0)
+  let n = r.work()
+  let { o: o, work: _ } = move r
+  let v = move o or fail
+  return v + n - 2 or fail
 }
 
 try func viaSeven(x: Int) Int => 7
 
 recovers func main(out: Console) {
-    let v0 = viaNonlinear(1) catch e {
-        report e
-        recover -1
-    }
-    let v1 = viaBorrowed(1) catch e {
-        report e
-        recover -1
-    }
-    let v2 = viaFailure(1) catch e {
-        report e
-        recover -1
-    }
-    let v3 = viaRecord(1) catch e {
-        report e
-        recover -1
-    }
-    let v4 = viaSeven(1) catch e {
-        report e
-        recover -1
-    }
-    out.print("v ${v0} ${v1} ${v2} ${v3} ${v4}")
+  let v0 = viaNonlinear(1) catch e {
+    report e
+    recover -1
+  }
+  let v1 = viaBorrowed(1) catch e {
+    report e
+    recover -1
+  }
+  let v2 = viaFailure(1) catch e {
+    report e
+    recover -1
+  }
+  let v3 = viaRecord(1) catch e {
+    report e
+    recover -1
+  }
+  let v4 = viaSeven(1) catch e {
+    report e
+    recover -1
+  }
+  out.print("v ${v0} ${v1} ${v2} ${v3} ${v4}")
 }

@@ -1,0 +1,25 @@
+// reject: E-APP-002 (at the marked line)
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): a route that takes `editable self` would give every request a write to the
+// state that no lock orders; the head refuses it (D-1027).
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+export class Tally {
+  hits: Int
+
+  @post("/hits")
+  export PublicApi func hit(editable self) Int {
+    self.hits = Int.wrappingAdd(self.hits, 1)
+    return self.hits
+  }
+}
+
+application Counter {
+  state: Tally
+  routes: [Tally.hit]      // reject: E-APP-002 — a route reads the state through `self`
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally(hits: 0)) or fail
+}

@@ -1,0 +1,9 @@
+// reject: E-HTTP-002 (at the marked line)
+// covers: PLAT-04-10
+// Platform 4.5: a handler that returns its body type returns an Encodable one.
+import fortis.http.server { PublicApi, get }
+export class Opaque {
+  n: Int
+}
+@get("/opaque")   // reject: E-HTTP-002 — Opaque derives no Encodable
+export PublicApi func opaque() Opaque => Opaque(n: 1)

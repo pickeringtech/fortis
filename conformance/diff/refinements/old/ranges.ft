@@ -1,0 +1,14 @@
+// Before: ranges on parameters, results and a field.
+export func widens(x: Int<0..10>) Int => x
+
+export func narrows(x: Int<0..20>) Int => x
+
+export func shifts(x: Int<0..10>) Int => x
+
+export func grows(x: Int<0..10>) Int<0..10> => x
+
+export func shrinks(x: Int<0..5>) Int<0..10> => x
+
+export class Gauge {
+  export level: Int<0..100>
+}

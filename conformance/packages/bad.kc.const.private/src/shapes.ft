@@ -1,0 +1,13 @@
+// An associated constant without `export` is private to its module, as a field or a method is (4.4; X-1318, D-2073),
+// and one without a written type has its initialiser's, in every module of the check (9.3; X-1317, D-2070).
+export class Box {
+  export n: Int
+  export const label = "box"
+  const secret: Int = 42
+}
+
+export enum Shape {
+  Dot
+  export const size = 5
+  const hidden = "text"
+}

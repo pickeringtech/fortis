@@ -18,9 +18,9 @@
   ]
  },
  {
-  "name": "derived_equality_record_field",
+  "name": "derived_equality_class_field",
   "input": {
-   "source": "import fortis.host { Console }\nclass Point derive Equatable {\n at: { x: Int, y: Int }\n}\nfunc main(out: Console) {\n let p = Point(at: { x: 1, y: 2 })\n let q = Point(at: { x: 1, y: 2 })\n let r = Point(at: { x: 1, y: 3 })\n out.print(\"${p == q} ${p == r} ${p != r}\")\n}\n"
+   "source": "import fortis.host { Console }\nclass At derive Equatable {\n x: Int\n y: Int\n}\nclass Point derive Equatable {\n at: At\n}\nfunc main(out: Console) {\n let p = Point(at: At(x: 1, y: 2))\n let q = Point(at: At(x: 1, y: 2))\n let r = Point(at: At(x: 1, y: 3))\n out.print(\"${p == q} ${p == r} ${p != r}\")\n}\n"
   },
   "expect": [
    "true false true"

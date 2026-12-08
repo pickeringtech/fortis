@@ -1,0 +1,11 @@
+// A module's constants and a class's, read from another module: each read is its own value (9.3; X-1333).
+export class Hidden {
+  export n: Int
+}
+export class Box {
+  export k: Int
+  export const h: Hidden = Hidden(n: 5)
+}
+export const ys: List[Int] = List.of(1, 2)
+export const hh: Hidden = Hidden(n: 7)
+export func peek() Int => Int.wrappingAdd(ys.count(), hh.n)

@@ -1,0 +1,140 @@
+// execute: a 10|d10|d11|b 12|d12|d13|c 1|d14|d15|d 1|d16|d18|e 1|d20|f 1|g 1|d22|d24|d25|h|takeV 30|d30|d31|i|takeH 32|d32|d33|j|takeO 1|d34|k|takeF 1|d36|l|takeV 40|d40|d41|m|takeH 42|d42|d43|n|takeM 1|d44|o|takeD 1|d46|p|ownV 50|d50|d51|q|ownV 52|d52|d53|r|d54|d55|s 55|t 60|u 1|v 64|done|d64|d65|d62|d63|d60|d61
+// requires: runtime
+// covers: LANG-07-07, LANG-06-09
+// 7.9 (D-2000): a value of an owning container that is a statement's temporary, or a moved read argument, is
+// destroyed at the end of its statement on every backend, whatever the container: the library's owning containers are
+// one list (reference/library/owning-containers.json), which `has_drop` read without `VariantMap`, so the VM never ran
+// the cleanup of a temporary `VariantMap`'s values and native code dropped a moved one at the caller's brace.
+import fortis.collections { Deque }
+import fortis.host { Console }
+
+enum Slot {
+  A
+  B
+}
+
+class Tok {
+  n: Int
+  out: Shared[Console]
+  cleanup(editable self) { self.out.print("d${self.n}") }
+}
+
+class Holder {
+  table: VariantMap[Slot, Tok]
+  tag: Int
+}
+
+func t(n: Int, out: Shared[Console]) Tok => Tok(n, out: out.retain())
+
+func vmap(out: Shared[Console], base: Int<0..200>) VariantMap[Slot, Tok] => { A: t(base, out), B: t(base + 1, out) }
+
+func holder(out: Shared[Console], base: Int<0..200>) Holder => Holder(table: vmap(out, base), tag: base)
+
+func omap(out: Shared[Console], base: Int<0..200>) OrderedMap[String, Tok] {
+  let mut m: OrderedMap[String, Tok] = OrderedMap.default()
+  m.set("a", t(base, out))
+  return m
+}
+
+try func fixedList(out: Shared[Console], base: Int<0..200>) FixedList[Tok, 2] {
+  let mut xs: FixedList[Tok, 2] = FixedList.default()
+  xs.push(t(base, out)) or fail
+  return xs
+}
+
+try func fixedMap(out: Shared[Console], base: Int<0..200>) FixedMap[Int, Tok, 2] {
+  let mut m: FixedMap[Int, Tok, 2] = FixedMap.default()
+  m.set(1, t(base, out)) or fail
+  return m
+}
+
+func plainMap(out: Shared[Console], base: Int<0..200>) Map[Int, Tok] {
+  let mut m: Map[Int, Tok] = Map.default()
+  m.set(1, t(base, out))
+  return m
+}
+
+try func made(out: Shared[Console], base: Int<0..200>) VariantMap[Slot, Tok] => vmap(out, base)
+
+func takeV(out: Shared[Console], table: VariantMap[Slot, Tok]) {
+  out.print("takeV ${table.get(A).n}")
+}
+
+func ownV(out: Shared[Console], table: owned VariantMap[Slot, Tok]) {
+  out.print("ownV ${table.get(A).n}")
+}
+
+func takeH(out: Shared[Console], h: Holder) {
+  out.print("takeH ${h.tag}")
+}
+
+func takeO(out: Shared[Console], m: OrderedMap[String, Tok]) {
+  out.print("takeO ${m.count()}")
+}
+
+func takeF(out: Shared[Console], xs: FixedList[Tok, 2]) {
+  out.print("takeF ${xs.count()}")
+}
+
+func takeM(out: Shared[Console], m: Map[Int, Tok]) {
+  out.print("takeM ${m.count()}")
+}
+
+func takeD(out: Shared[Console], d: Deque[Tok]) {
+  out.print("takeD ${d.count()}")
+}
+
+try func main(console: Console) {
+  let out = Shared.create(move console)
+  // temporaries of a statement
+  out.print("a ${vmap(out, 10).get(A).n}")
+  out.print("b ${holder(out, 12).tag}")
+  out.print("c ${List.of(vmap(out, 14)).count()}")
+  out.print("d ${omap(out, 16).count()}")
+  let e = (fixedList(out, 18) or fail).count()
+  out.print("e ${e}")
+  let f = (fixedMap(out, 20) or fail).count()
+  out.print("f ${f}")
+  out.print("g ${plainMap(out, 22).count()}")
+  discard vmap(out, 24)
+  out.print("h")
+  // temporaries lent to a read parameter
+  takeV(out, vmap(out, 30))
+  out.print("i")
+  takeH(out, holder(out, 32))
+  out.print("j")
+  takeO(out, omap(out, 34))
+  out.print("k")
+  takeF(out, fixedList(out, 36) or fail)
+  out.print("l")
+  // moved read arguments
+  let v = vmap(out, 40)
+  takeV(out, move v)
+  out.print("m")
+  let h = holder(out, 42)
+  takeH(out, move h)
+  out.print("n")
+  let pm = plainMap(out, 44)
+  takeM(out, move pm)
+  out.print("o")
+  let mut dq: Deque[Tok] = Deque.default()
+  dq.pushBack(t(46, out))
+  takeD(out, move dq)
+  out.print("p")
+  // owned parameters, and an outcome's value
+  ownV(out, vmap(out, 50))
+  out.print("q")
+  let w = vmap(out, 52)
+  ownV(out, move w)
+  out.print("r")
+  let n = (made(out, 54) or fail).get(B).n
+  out.print("s ${n}")
+  // locals: an optional, a tuple and an outcome's value, destroyed in reverse order at the end
+  let maybe: VariantMap[Slot, Tok]? = vmap(out, 60)
+  out.print("t ${maybe?.get(A)?.n ?? 0}")
+  let pair = (vmap(out, 62), 1)
+  out.print("u ${pair.1}")
+  let kept = made(out, 64) or fail
+  out.print("v ${kept.get(A).n}")
+  out.print("done")
+}

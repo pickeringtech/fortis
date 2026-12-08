@@ -1,0 +1,7 @@
+import fortis.host { FileSystem, Console }
+import data.store.store { ready }
+
+try func main(files: FileSystem, console: Console) {
+  let up = ready(files) or fail
+  console.print("${up}")
+}

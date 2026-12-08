@@ -1,0 +1,20 @@
+// execute: hook 3|3
+// covers: LANG-11-09
+import fortis.host { Console }
+class Box[T] { value: T }
+aspect peek() {
+  needs console: Console
+  needs box: Box[Int<1..5>]
+  before { console.print("hook ${box.value}") }
+}
+class Counter {
+  @peek
+  func work(self, wide: Box[Int], narrow: Box[Int<1..5>], console: Console) Int => narrow.value
+}
+func main(console: Console) {
+  let c = Counter()
+  let wide: Box[Int] = Box(value: 9)
+  let narrow: Box[Int<1..5>] = Box(value: 3)
+  console.print("${c.work(wide, narrow, console)}")
+}
+// requires: runtime

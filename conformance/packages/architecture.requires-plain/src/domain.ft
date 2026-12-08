@@ -1,0 +1,4 @@
+// accept
+interface Authority {}
+interface Cap requires Authority {}
+func take(value: dynamic Cap) {}

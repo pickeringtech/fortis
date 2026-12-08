@@ -1,0 +1,16 @@
+// execute: s 9223372036s|before|defect:numeric.overflow
+// requires: runtime
+// covers: LANG-10-06
+// 10.8 (D-1684): `Duration.seconds` and the other unit constructors are total, so a count whose nanoseconds leave
+// the signed 64-bit range is a defect on every backend, never a failure kept as the duration's value.
+import fortis.host { Console }
+import fortis.time { Duration }
+
+func main(console: Console) {
+  let fits: Int<0..> = 9223372036
+  console.print("s ${Duration.seconds(fits)}")
+  let big: Int<0..> = 9223372037
+  console.print("before")
+  console.print("s ${Duration.seconds(big)}")
+  console.print("after")
+}

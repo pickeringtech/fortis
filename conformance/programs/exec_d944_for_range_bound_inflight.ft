@@ -9,20 +9,20 @@
 import fortis.host { Console }
 
 export error Bad {
-    code: "demo.bad"
+  code: "demo.bad"
 }
 
 class Resource {
-    label: String
-    console: Shared[Console]
-    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
 }
 
 try func risky(k: Int) Int {
-    if k > 0 {
-        return k
-    }
-    fail Bad()
+  if k > 0 {
+    return k
+  }
+  fail Bad()
 }
 
 func take(r: owned Resource, n: Int) Int => n
@@ -30,50 +30,50 @@ func two(r: Resource, n: Int) Int => n
 func mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())
 
 try func forRange(c: Shared[Console], k: Int) Int {
-    let local = mk(c, "local")
-    let mut total = 0
-    for i in 0..<take(mk(c, "fown"), risky(k) or fail) {
-        total = Int.saturatingAdd(total, i)
-    }
-    return total
+  let local = mk(c, "local")
+  let mut total = 0
+  for i in 0..<take(mk(c, "fown"), risky(k) or fail) {
+    total = Int.saturatingAdd(total, i)
+  }
+  return total
 }
 
 recovers func forCatch(c: Shared[Console], k: Int) Int {
-    let local = mk(c, "local")
-    let mut total = 0
-    for i in 0..<take(mk(c, "cown"), risky(k) catch e {
-        return 99
-    }) {
-        total = Int.saturatingAdd(total, i)
-    }
-    return total
+  let local = mk(c, "local")
+  let mut total = 0
+  for i in 0..<take(mk(c, "cown"), risky(k) catch e {
+    return 99
+  }) {
+    total = Int.saturatingAdd(total, i)
+  }
+  return total
 }
 
 try func forNested(c: Shared[Console]) Int {
-    let local = mk(c, "local")
-    for i in 0..<take(mk(c, "fown"), two(mk(c, "ftmp"), risky(0) or fail)) {
-        c.print("body")
-    }
-    return 0
+  let local = mk(c, "local")
+  for i in 0..<take(mk(c, "fown"), two(mk(c, "ftmp"), risky(0) or fail)) {
+    c.print("body")
+  }
+  return 0
 }
 
 try func forLow(k: Int) Int {
-    let mut total = 0
-    for i in (risky(k) or fail)..<4 {
-        total = Int.saturatingAdd(total, i)
-    }
-    return total
+  let mut total = 0
+  for i in (risky(k) or fail)..<4 {
+    total = Int.saturatingAdd(total, i)
+  }
+  return total
 }
 
 recovers func main(out: Console) {
-    let console = Shared.create(move out)
-    let a = forRange(console.retain(), 3) or recover 0
-    console.print("-- forRange ok ${a}")
-    let b = forRange(console.retain(), 0) or recover 0
-    console.print("-- forRange fail ${b}")
-    console.print("-- forCatch ${forCatch(console.retain(), 0)}")
-    let d = forNested(console.retain()) or recover 0
-    console.print("-- forNested ${d}")
-    let e = forLow(3) or recover 0
-    console.print("-- forLow ${e}")
+  let console = Shared.create(move out)
+  let a = forRange(console.retain(), 3) or recover 0
+  console.print("-- forRange ok ${a}")
+  let b = forRange(console.retain(), 0) or recover 0
+  console.print("-- forRange fail ${b}")
+  console.print("-- forCatch ${forCatch(console.retain(), 0)}")
+  let d = forNested(console.retain()) or recover 0
+  console.print("-- forNested ${d}")
+  let e = forLow(3) or recover 0
+  console.print("-- forLow ${e}")
 }

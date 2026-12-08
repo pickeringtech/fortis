@@ -1,0 +1,26 @@
+{
+ "schema": "fortis.owning-containers/v1",
+ "about": "The library's generic classes that hold their type arguments' values with no fields to read (LR 7.9; D-2000): destroying one destroys the values at the listed type-argument positions (a `VariantMap[E, V]` owns its values, not its variants; a capacity is no value). One list, read by fortis-types' `has_drop` (the MIR's statement temporaries and moved read arguments), fortis-lower's `owns_cleanup_in` (native drop order) and the interpreter's unit test of `destroy`. Every generic class of library/fortis/*.ft with no fields is either here or under `owns_nothing`, which the unit tests of both languages check, so a new container cannot be missed.",
+ "owning": {
+  "Array": [0],
+  "FixedList": [0],
+  "FixedMap": [0, 1],
+  "List": [0],
+  "ListView": [0],
+  "Map": [0, 1],
+  "Mutex": [0],
+  "OrderedMap": [0, 1],
+  "Outcome": [0],
+  "Secret": [0],
+  "Set": [0],
+  "Shared": [0],
+  "VariantMap": [1]
+ },
+ "owns_nothing": {
+  "Future": "an async call's result: its arguments are its task's, destroyed with it (12.3)",
+  "ListCursor": "a loan of the list it walks",
+  "MutexGuard": "a loan of its mutex's value; dropping it unlocks",
+  "Task": "its result is its own, abandoned or joined (12.3)",
+  "Weak": "a handle that keeps nothing alive (7.9)"
+ }
+}

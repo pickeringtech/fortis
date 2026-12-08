@@ -1,0 +1,18 @@
+// reject: E-DATA-007 (at the marked lines)
+// covers: PLAT-05-01
+// X-992: neither a missing target nor another stored row can be selected by changing the key.
+model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+func retarget(item: editable Item) {
+  item.id = 2 // reject: E-DATA-007
+  item.stock = 11
+}
+func compound(item: editable Item) {
+  item.id += 0 // reject: E-DATA-007
+}
+func lend(item: editable Item) {
+  let key = editable item.id // reject: E-DATA-007
+}

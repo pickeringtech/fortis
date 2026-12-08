@@ -1,0 +1,22 @@
+import fortis.host { Console }
+
+export class Logger {
+  prefix: String
+}
+
+export func run(l: Logger) Void {
+}
+
+export func many(xs: List[String]) Void {
+}
+
+export enum Sink {
+  Quiet
+  Loud(text: String)
+}
+
+export func pick(s: Sink) Void {
+}
+
+export func hook(f: fn(String) Void) Void {
+}

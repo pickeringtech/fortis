@@ -1,0 +1,192 @@
+[
+  {
+    "name": "variant_map_for_int",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\naspect weigh(weight: Int) {\n  before {}\n}\n@weigh(weight: { Red: 1, Bogus: 2 })\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "variant_map_values_checked",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\naspect weigh(weights: VariantMap[Colour, Int]) {\n  before {}\n}\n@weigh(weights: { Red: \"heavy\", Green: 2 })\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "variant_map_complete_accepted",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\naspect weigh(weights: VariantMap[Colour, Int]) {\n  before {}\n}\n@weigh(weights: { Red: 1, Green: 2 })\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "variant_map_missing_entry",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\naspect weigh(weights: VariantMap[Colour, Int]?) {\n  before {}\n}\n@weigh(weights: { Red: 1 })\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-050"
+      ]
+    }
+  },
+  {
+    "name": "optional_parameter_checked",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\naspect weigh(weight: Int? = null) {\n  before {}\n}\n@weigh(weight: \"s\")\nfunc w1() Int => 7\n@weigh(weight: { Red: 1, Green: 2 })\nfunc w2() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040",
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "generic_parameter_checked",
+    "input": {
+      "source": "aspect weigh(weights: List[Int]) {\n  before {}\n}\n@weigh(weights: \"s\")\nfunc work() Int => 7\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "result_variant_map_values_checked",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\naspect weigh[R](weights: VariantMap[R, Int]) {\n  before {}\n}\n@weigh(weights: { Red: \"x\", Green: 2 })\nfunc work() Colour => Red\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "result_variant_map_accepted",
+    "input": {
+      "source": "enum Colour {\n  Red\n  Green\n}\naspect weigh[R](weights: VariantMap[R, Int]) {\n  before {}\n}\n@weigh(weights: { Red: 1, Green: 2 })\nfunc work() Colour => Red\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "responses_accepted",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\nerror Gone {\n  code: \"demo.gone\"\n}\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404, Unavailable: 503 }, fallback: Unavailable)\nexport PublicApi async try func item(id: Int) Lookup => Missing\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "responses_status_out_of_range",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\nerror Gone {\n  code: \"demo.gone\"\n}\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n@get(\"/items/{id}\", responses: { Found: 99999, Missing: 99, Unavailable: 600 }, fallback: Unavailable)\nexport PublicApi async try func item(id: Int) Lookup => Missing\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ],
+      "message": "a response's status is an integer literal from 100 to 599"
+    }
+  },
+  {
+    "name": "responses_status_text",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\nerror Gone {\n  code: \"demo.gone\"\n}\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n@get(\"/items/{id}\", responses: { Found: \"x\", Missing: 404, Unavailable: 503 }, fallback: Unavailable)\nexport PublicApi async try func item(id: Int) Lookup => Missing\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "responses_status_spellings",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\nerror Gone {\n  code: \"demo.gone\"\n}\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n@get(\"/items/{id}\", responses: { Found: 0xC8, Missing: 4_04, Unavailable: 0b111110111 }, fallback: Unavailable)\nexport PublicApi async try func item(id: Int) Lookup => Missing\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "responses_nested_map",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\nerror Gone {\n  code: \"demo.gone\"\n}\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404, Unavailable: { Found: 1 } }, fallback: Unavailable)\nexport PublicApi async try func item(id: Int) Lookup => Missing\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040",
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "responses_missing_variant",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\nerror Gone {\n  code: \"demo.gone\"\n}\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404 }, fallback: Unavailable)\nexport PublicApi async try func item(id: Int) Lookup => Missing\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-050"
+      ]
+    }
+  },
+  {
+    "name": "status_variant_map",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\nerror Gone {\n  code: \"demo.gone\"\n}\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n@get(\"/n/{id}\", status: { Found: 1 })\nexport PublicApi async try func n(id: Int) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040",
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "failures_accepted",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\nerror Gone {\n  code: \"demo.gone\"\n}\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404, Unavailable: 503 }, fallback: Unavailable, failures: { Gone: 410 })\nexport PublicApi async try func item(id: Int) Lookup => Missing\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "failures_hex_status",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\nerror Gone {\n  code: \"demo.gone\"\n}\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404, Unavailable: 503 }, fallback: Unavailable, failures: { Gone: 0x19A })\nexport PublicApi async try func item(id: Int) Lookup => Missing\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "failures_status_out_of_range",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\nerror Gone {\n  code: \"demo.gone\"\n}\nexport enum Lookup {\n  Found(value: Int)\n  Missing\n  Unavailable(problem: PublicProblem)\n}\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404, Unavailable: 503 }, fallback: Unavailable, failures: { Gone: 0x258 })\nexport PublicApi async try func item(id: Int) Lookup => Missing\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  }
+]

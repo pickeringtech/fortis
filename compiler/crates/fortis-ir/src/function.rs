@@ -181,6 +181,12 @@ pub fn to_json(ir: &FnIr, cfgs: &BTreeMap<String, N>) -> Json {
     if let Json::Obj(fields) = &mut json {
         if let Some(file) = &ir.source_file { fields.insert("source_file".into(), Json::str(file)); }
         if let Some(function) = &ir.source_function { fields.insert("source_function".into(), Json::str(function)); }
+        if !ir.elaborations.is_empty() {
+            fields.insert("elaborations".into(), Json::Arr(ir.elaborations.iter().map(|e| Json::obj([
+                ("file", Json::str(&e.file)), ("line", Json::Int(e.line as i64)),
+                ("column", Json::Int(e.column as i64)), ("block", Json::str(&e.block)), ("core", Json::str(&e.core)),
+            ])).collect()));
+        }
     }
     json
 }
@@ -221,6 +227,32 @@ pub fn function_ir(parsed: &Parsed, file: &str) -> Vec<Json> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn html_generated_facts_keep_their_checked_core_source() {
+        std::thread::Builder::new().stack_size(16 * 1024 * 1024).spawn(|| {
+            let source = "import fortis.web.ssr { Html, Flow }\npure func page(parts: List[String], htmlValue: String) Html[Flow] => ```html <pre>${parts}${htmlValue}</pre>```\npure func ordinary() Int => 1\n";
+            let parsed = fortis_syntax::parse_module(source).unwrap();
+            let functions = function_ir(&parsed, "html.ft");
+            let page = functions.iter().find(|f| f.get("function") == Some(&Json::str("function page"))).unwrap();
+            let entries = page.get("elaborations").unwrap().as_arr().unwrap();
+            assert_eq!(entries.len(), 1);
+            let entry = &entries[0];
+            assert_eq!(entry.get("file"), Some(&Json::str("html.ft")));
+            assert_eq!(entry.get("line"), Some(&Json::Int(2)));
+            assert_eq!(entry.get("block"), Some(&Json::str("```html <pre>${parts}${htmlValue}</pre>```")));
+            let core = entry.get("core").unwrap().as_str().unwrap();
+            assert!(core.contains("htmlText"));
+            let (elaborated, records) = fortis_types::html::elaborate_source(source, "html.ft");
+            assert!(records.is_empty(), "{records:?}");
+            assert!(elaborated.contains(core));
+            let loans = page.get("loans").unwrap().as_arr().unwrap();
+            assert!(loans.iter().any(|l| l.get("owner") == Some(&Json::str("parts"))), "source loans remain present");
+            assert!(loans.iter().any(|l| l.get("owner") == Some(&Json::str("htmlText"))), "core loans remain present");
+            let ordinary = functions.iter().find(|f| f.get("function") == Some(&Json::str("function ordinary"))).unwrap();
+            assert!(ordinary.get("elaborations").is_none());
+        }).unwrap().join().unwrap();
+    }
 
     #[test]
     fn applied_mixin_cfg_uses_its_declaring_body() {

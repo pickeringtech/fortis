@@ -1,0 +1,25 @@
+{
+ "schema": "fortis.effects/v1",
+ "package": "fortis.http",
+ "about": "The effects of the fortis.http package's bodiless (trusted) operations that their signatures cannot show (Language Reference 11.1, 11.3; D-112), in the format of fortis.json beside it: the client's requests and its copies with other limits (v0.3 R6, R13; X-932, X-940). A client keeps the authority of the Network it came from, as an open File keeps its FileSystem's (11.6, X-812).",
+ "operations": [
+  {"module": "fortis.http.client", "owner": "Client", "name": "send", "effects": ["block", "alloc", "io"], "why": "a request over the network and its response (11.1; R13)"},
+  {"module": "fortis.http.client", "owner": "Client", "name": "get", "effects": ["block", "alloc", "io"], "why": "a request over the network and its response (11.1; R13)"},
+  {"module": "fortis.http.client", "owner": "Client", "name": "delete", "effects": ["block", "alloc", "io"], "why": "a request over the network and its response (11.1; R13)"},
+  {"module": "fortis.http.client", "owner": "Client", "name": "post", "effects": ["block", "alloc", "io"], "why": "a request over the network and its response (11.1; R13)"},
+  {"module": "fortis.http.client", "owner": "Client", "name": "put", "effects": ["block", "alloc", "io"], "why": "a request over the network and its response (11.1; R13)"},
+  {"module": "fortis.http.client", "owner": "Client", "name": "patch", "effects": ["block", "alloc", "io"], "why": "a request over the network and its response (11.1; R13)"},
+  {"module": "fortis.http.client", "owner": "Client", "name": "create", "effects": ["alloc"], "why": "a new client that keeps the Network's authority (Platform 4.6; R6, X-940)"},
+  {"module": "fortis.http.client", "owner": "Client", "name": "withTimeout", "effects": ["alloc"], "why": "a new client with another limit (R6, X-940)"},
+  {"module": "fortis.http.client", "owner": "Client", "name": "withMaxBody", "effects": ["alloc"], "why": "a new client with another limit (R6, X-940)"},
+  {"module": "fortis.http.client", "owner": "Client", "name": "withMaxRedirects", "effects": ["alloc"], "why": "a new client with another limit (R6, X-940)"},
+  {"module": "fortis.http.client", "owner": "Client", "name": "trusting", "effects": ["alloc"], "why": "a new client trusting more certificate authorities, read from PEM text (R6, X-940)"},
+  {"module": "fortis.http.client", "owner": "Response", "name": "text", "effects": ["alloc"], "why": "a copy of the body (X-127)"},
+  {"module": "fortis.http.client", "owner": "Response", "name": "header", "effects": ["alloc"], "why": "a copy of the header's value (X-127)"},
+  {"module": "fortis.http.client", "owner": "Header", "name": "of", "effects": ["alloc"], "why": "the name and the value are copied (X-127)"},
+  {"module": "fortis.http.server", "owner": "LocalPath", "name": "parse", "effects": ["alloc"], "why": "Owns parsed text; fails path.invalid for a non-local path."},
+  {"module": "fortis.http.server", "owner": "Session", "name": "start", "effects": ["block", "alloc"], "why": "Waits for session storage, creates the ID and cookie; fails data.busy or data.unavailable."},
+  {"module": "fortis.http.server", "owner": "Session", "name": "end", "effects": ["block", "alloc"], "why": "Waits for session deletion and expires its cookie; fails data.busy or data.unavailable."},
+  {"module": "fortis.http.server", "owner": "CsrfToken", "name": "markup", "effects": ["alloc"], "why": "a new string holding the hidden input's markup"}
+ ]
+}

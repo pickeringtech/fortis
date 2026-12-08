@@ -1,0 +1,64 @@
+// accept
+// covers: PLAT-02-06, PLAT-04-01
+// D-1834 (Platform 4.1, LR 12.5, 12.6; X-1154): a task an async handler detaches runs under the host supervisor on
+// the request's executor, on every backend: it completes before the request ends, or, past the route's deadline, is
+// cancelled at its next `checkpoint()`, and the supervisor writes its `task-completion` record either way.
+// tests/cases/http/serve.json serves it on each backend: `/late` counts the detached work that completed.
+import fortis.host { Network, Supervisor }
+import fortis.http.server { PublicApi, get, operations }
+
+func slowWork(counter: Shared[AtomicInt], n: Int) Int {
+  let mut i = 0
+  loop {
+    checkpoint()
+    i = Int.wrappingAdd(i, 1)
+    if i > n {
+      discard counter.fetchAdd(1)
+      return i
+    }
+  }
+}
+
+async func bump(counter: Shared[AtomicInt]) Int {
+  return counter.fetchAdd(1)
+}
+
+export class Detacher {
+  supervisor: Supervisor
+  late: Shared[AtomicInt]
+
+  @get("/work/{n}", limits: { timeout: 300ms })
+  export PublicApi async func work(self, n: Int) Int {
+    let late = self.late.retain()
+    scope tasks {
+      let t = tasks.launchBlocking(fn once[move late, copy n]() Int => slowWork(late, n))
+      tasks.detach(move t, self.supervisor)
+    }
+    return 0
+  }
+
+  @get("/bump")
+  export PublicApi async func bumpLater(self) Int {
+    let late = self.late.retain()
+    scope tasks {
+      let t = tasks.launch(bump(move late))
+      tasks.detach(move t, self.supervisor)
+    }
+    return 0
+  }
+
+  @get("/late")
+  export PublicApi func lateCount(self) Int => self.late.load()
+}
+
+application Detached {
+  state: Detacher
+  routes: [Detacher.work, Detacher.bumpLater, Detacher.lateCount, operations]
+  shutdownDeadline: 2s
+}
+
+func fresh(supervisor: owned Supervisor) Detacher => Detacher(supervisor: move supervisor, late: Shared.create(AtomicInt.create(0)))
+
+try func main(network: Network, supervisor: Supervisor) {
+  Detached.run(network, state: fresh(move supervisor)) or fail
+}

@@ -1,0 +1,25 @@
+// execute: ran 1
+// execute-trace: launch hold2#1|suspend main|start hold2#1|drop Res|drop Res|complete hold2#1|resume main|join hold2#1|loans-end
+// reports: log:message=ran|log:message=d-owned|log:message=b-owned|log:message=c-lent|log:message=a-lent
+// requires: runtime
+// covers: LANG-07-07, LANG-12-03
+// D-1605 (X-1152): once the call has run, its body consumed its owned arguments, and the temporaries it lent go newest
+// first.
+import fortis.host { Console }
+class Res {
+  export label: String
+  cleanup(editable self) { log.info(self.label) }
+}
+async func hold2(a: Res, b: owned Res, c: Res, d: owned Res) Int {
+  log.info("ran")
+  discard move d
+  discard move b
+  return 1
+}
+async func main(console: Console) {
+  scope tasks {
+    let t = tasks.launch(hold2(Res(label: "a-lent"), Res(label: "b-owned"), Res(label: "c-lent"), Res(label: "d-owned")))
+    let n = await t
+    console.print("ran ${n}")
+  }
+}

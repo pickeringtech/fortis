@@ -1,0 +1,39 @@
+// execute: 7|8|9|10|1|null
+// requires: runtime
+// covers: LANG-10-05
+// D-1168: each recovery boundary injects a plain replacement into the optional result.
+import fortis.host { Console }
+
+error Boom {
+  code: "test.optional_recovery"
+}
+
+try func maybe(ok: Bool) Int? {
+  if ok {
+    return 1
+  }
+  fail Boom()
+}
+
+recovers func main(console: Console) {
+  let plain = maybe(false) catch e { recover 7 }
+  let arm = maybe(false) catch e {
+    recover match move e {
+      is Boom => 8
+    }
+  }
+  let block = maybe(false) catch e {
+    recover match move e {
+      is Boom => { give 9 }
+    }
+  }
+  let fallback = maybe(false) or recover 10
+  let succeeded = maybe(true) catch e { recover 11 }
+  let absent = maybe(false) catch e { recover null }
+  console.print("${plain}")
+  console.print("${arm}")
+  console.print("${block}")
+  console.print("${fallback}")
+  console.print("${succeeded}")
+  console.print("${absent}")
+}

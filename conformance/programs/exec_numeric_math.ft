@@ -1,0 +1,262 @@
+// execute: true 0.841470985|true 0.540302306|true 1.557407725|true 0.523598776|true 1.047197551|true 0.785398163|true 2.356194490|true 1.175201194|true 1.543080635|true 0.761594156|true 2.718281828|true 0.693147181|true 3.321928095|true 0.301029996|true 1.414213562|true 1.414213562|true 1.259921050|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true|true
+// requires: runtime
+// covers: LANG-06-04
+// X-1170: bounded reference checks establish ULP parity before stable decimal output.
+import fortis.host { Console }
+import fortis.numeric.math { sin, cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh, exp, ln, log2, log10, pow, hypot, cbrt }
+
+pure func within(value: Float, low: Int64, high: Int64) Bool {
+  let key = Float.totalOrder(value)
+  return key >= low && key <= high
+}
+
+try func main(console: Console) {
+  // sin_finite
+  let r0 = sin(1.0)
+  let d0 = Decimal.fromFloat(r0, 9, HalfEven) or fail
+  console.print("${within(r0, 4605754516372524266, 4605754516372524274)} ${d0}")
+  // cos_finite
+  let r1 = cos(1.0)
+  let d1 = Decimal.fromFloat(r1, 9, HalfEven) or fail
+  console.print("${within(r1, 4603041830072026760, 4603041830072026768)} ${d1}")
+  // tan_finite
+  let r2 = tan(1.0)
+  let d2 = Decimal.fromFloat(r2, 9, HalfEven) or fail
+  console.print("${within(r2, 4609692760021066658, 4609692760021066666)} ${d2}")
+  // asin_finite
+  let r3 = asin(0.5)
+  let d3 = Decimal.fromFloat(r3, 9, HalfEven) or fail
+  console.print("${within(r3, 4602891378046628706, 4602891378046628714)} ${d3}")
+  // acos_finite
+  let r4 = acos(0.5)
+  let d4 = Decimal.fromFloat(r4, 9, HalfEven) or fail
+  console.print("${within(r4, 4607394977673999202, 4607394977673999210)} ${d4}")
+  // atan_finite
+  let r5 = atan(1.0)
+  let d5 = Decimal.fromFloat(r5, 9, HalfEven) or fail
+  console.print("${within(r5, 4605249457297304852, 4605249457297304860)} ${d5}")
+  // atan2_finite
+  let r6 = atan2(1.0, -1.0)
+  let d6 = Decimal.fromFloat(r6, 9, HalfEven) or fail
+  console.print("${within(r6, 4612488097114038734, 4612488097114038742)} ${d6}")
+  // sinh_finite
+  let r7 = sinh(1.0)
+  let d7 = Decimal.fromFloat(r7, 9, HalfEven) or fail
+  console.print("${within(r7, 4607971454830426494, 4607971454830426502)} ${d7}")
+  // cosh_finite
+  let r8 = cosh(1.0)
+  let d8 = Decimal.fromFloat(r8, 9, HalfEven) or fail
+  console.print("${within(r8, 4609628236544603468, 4609628236544603476)} ${d8}")
+  // tanh_finite
+  let r9 = tanh(1.0)
+  let d9 = Decimal.fromFloat(r9, 9, HalfEven) or fail
+  console.print("${within(r9, 4605035049859216272, 4605035049859216280)} ${d9}")
+  // exp_finite
+  let r10 = exp(1.0)
+  let d10 = Decimal.fromFloat(r10, 9, HalfEven) or fail
+  console.print("${within(r10, 4613303445314885477, 4613303445314885485)} ${d10}")
+  // ln_finite
+  let r11 = ln(2.0)
+  let d11 = Decimal.fromFloat(r11, 9, HalfEven) or fail
+  console.print("${within(r11, 4604418534313441771, 4604418534313441779)} ${d11}")
+  // log2_finite
+  let r12 = log2(10.0)
+  let d12 = Decimal.fromFloat(r12, 9, HalfEven) or fail
+  console.print("${within(r12, 4614662735865160557, 4614662735865160565)} ${d12}")
+  // log10_finite
+  let r13 = log10(2.0)
+  let d13 = Decimal.fromFloat(r13, 9, HalfEven) or fail
+  console.print("${within(r13, 4599094494223104507, 4599094494223104515)} ${d13}")
+  // pow_finite
+  let r14 = pow(2.0, 0.5)
+  let d14 = Decimal.fromFloat(r14, 9, HalfEven) or fail
+  console.print("${within(r14, 4609047870845172681, 4609047870845172689)} ${d14}")
+  // hypot_finite
+  let r15 = hypot(1.0, 1.0)
+  let d15 = Decimal.fromFloat(r15, 9, HalfEven) or fail
+  console.print("${within(r15, 4609047870845172681, 4609047870845172689)} ${d15}")
+  // cbrt_finite
+  let r16 = cbrt(2.0)
+  let d16 = Decimal.fromFloat(r16, 9, HalfEven) or fail
+  console.print("${within(r16, 4608352999143469703, 4608352999143469711)} ${d16}")
+  // sin_nan
+  let r17 = sin(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r17)}")
+  // cos_nan
+  let r18 = cos(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r18)}")
+  // tan_nan
+  let r19 = tan(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r19)}")
+  // asin_nan
+  let r20 = asin(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r20)}")
+  // acos_nan
+  let r21 = acos(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r21)}")
+  // atan_nan
+  let r22 = atan(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r22)}")
+  // atan2_nan
+  let r23 = atan2(Float.sqrt(-1.0), 2.0)
+  console.print("${Float.isNaN(r23)}")
+  // sinh_nan
+  let r24 = sinh(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r24)}")
+  // cosh_nan
+  let r25 = cosh(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r25)}")
+  // tanh_nan
+  let r26 = tanh(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r26)}")
+  // exp_nan
+  let r27 = exp(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r27)}")
+  // ln_nan
+  let r28 = ln(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r28)}")
+  // log2_nan
+  let r29 = log2(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r29)}")
+  // log10_nan
+  let r30 = log10(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r30)}")
+  // pow_nan
+  let r31 = pow(Float.sqrt(-1.0), 2.0)
+  console.print("${Float.isNaN(r31)}")
+  // hypot_nan
+  let r32 = hypot(Float.sqrt(-1.0), 2.0)
+  console.print("${Float.isNaN(r32)}")
+  // cbrt_nan
+  let r33 = cbrt(Float.sqrt(-1.0))
+  console.print("${Float.isNaN(r33)}")
+  // sin_negative_zero
+  let r34 = sin(-0.0)
+  console.print("${Float.bitsEqual(r34, -0.0)}")
+  // tan_negative_zero
+  let r35 = tan(-0.0)
+  console.print("${Float.bitsEqual(r35, -0.0)}")
+  // asin_negative_zero
+  let r36 = asin(-0.0)
+  console.print("${Float.bitsEqual(r36, -0.0)}")
+  // atan_negative_zero
+  let r37 = atan(-0.0)
+  console.print("${Float.bitsEqual(r37, -0.0)}")
+  // sinh_negative_zero
+  let r38 = sinh(-0.0)
+  console.print("${Float.bitsEqual(r38, -0.0)}")
+  // tanh_negative_zero
+  let r39 = tanh(-0.0)
+  console.print("${Float.bitsEqual(r39, -0.0)}")
+  // cbrt_negative_zero
+  let r40 = cbrt(-0.0)
+  console.print("${Float.bitsEqual(r40, -0.0)}")
+  // sin_infinity
+  let r41 = sin((1.0 / 0.0))
+  console.print("${Float.isNaN(r41)}")
+  // cos_infinity
+  let r42 = cos((1.0 / 0.0))
+  console.print("${Float.isNaN(r42)}")
+  // tan_infinity
+  let r43 = tan((1.0 / 0.0))
+  console.print("${Float.isNaN(r43)}")
+  // asin_domain
+  let r44 = asin(1.0000000000000002)
+  console.print("${Float.isNaN(r44)}")
+  // acos_domain
+  let r45 = acos(1.0000000000000002)
+  console.print("${Float.isNaN(r45)}")
+  // ln_domain
+  let r46 = ln(-1.0)
+  console.print("${Float.isNaN(r46)}")
+  // ln_zero
+  let r47 = ln(-0.0)
+  console.print("${Float.bitsEqual(r47, (-1.0 / 0.0))}")
+  // ln_infinity
+  let r48 = ln((1.0 / 0.0))
+  console.print("${Float.bitsEqual(r48, (1.0 / 0.0))}")
+  // log2_domain
+  let r49 = log2(-1.0)
+  console.print("${Float.isNaN(r49)}")
+  // log2_zero
+  let r50 = log2(-0.0)
+  console.print("${Float.bitsEqual(r50, (-1.0 / 0.0))}")
+  // log2_infinity
+  let r51 = log2((1.0 / 0.0))
+  console.print("${Float.bitsEqual(r51, (1.0 / 0.0))}")
+  // log10_domain
+  let r52 = log10(-1.0)
+  console.print("${Float.isNaN(r52)}")
+  // log10_zero
+  let r53 = log10(-0.0)
+  console.print("${Float.bitsEqual(r53, (-1.0 / 0.0))}")
+  // log10_infinity
+  let r54 = log10((1.0 / 0.0))
+  console.print("${Float.bitsEqual(r54, (1.0 / 0.0))}")
+  // exp_overflow
+  let r55 = exp(1000.0)
+  console.print("${Float.bitsEqual(r55, (1.0 / 0.0))}")
+  // cosh_overflow
+  let r56 = cosh(1000.0)
+  console.print("${Float.bitsEqual(r56, (1.0 / 0.0))}")
+  // sinh_overflow
+  let r57 = sinh(-1000.0)
+  console.print("${Float.bitsEqual(r57, (-1.0 / 0.0))}")
+  // pow_negative_fraction
+  let r58 = pow(-2.0, 0.5)
+  console.print("${Float.isNaN(r58)}")
+  // pow_zero_pole
+  let r59 = pow(0.0, -2.0)
+  console.print("${Float.bitsEqual(r59, (1.0 / 0.0))}")
+  // pow_negative_zero_odd_pole
+  let r60 = pow(-0.0, -3.0)
+  console.print("${Float.bitsEqual(r60, (-1.0 / 0.0))}")
+  // pow_negative_zero_even_pole
+  let r61 = pow(-0.0, -2.0)
+  console.print("${Float.bitsEqual(r61, (1.0 / 0.0))}")
+  // pow_negative_zero_odd
+  let r62 = pow(-0.0, 3.0)
+  console.print("${Float.bitsEqual(r62, -0.0)}")
+  // pow_nan_zero
+  let r63 = pow(Float.sqrt(-1.0), 0.0)
+  console.print("${Float.bitsEqual(r63, 1.0)}")
+  // pow_one_nan
+  let r64 = pow(1.0, Float.sqrt(-1.0))
+  console.print("${Float.bitsEqual(r64, 1.0)}")
+  // pow_minus_one_infinity
+  let r65 = pow(-1.0, (1.0 / 0.0))
+  console.print("${Float.bitsEqual(r65, 1.0)}")
+  // pow_negative_infinity_fraction
+  let r66 = pow((-1.0 / 0.0), 0.5)
+  console.print("${Float.bitsEqual(r66, (1.0 / 0.0))}")
+  // pow_overflow_odd
+  let r67 = pow(-1e200, 3.0)
+  console.print("${Float.bitsEqual(r67, (-1.0 / 0.0))}")
+  // pow_overflow_even
+  let r68 = pow(-1e200, 4.0)
+  console.print("${Float.bitsEqual(r68, (1.0 / 0.0))}")
+  // pow_underflow
+  let r69 = pow(2.0, -2000.0)
+  console.print("${Float.bitsEqual(r69, 0.0)}")
+  // hypot_infinity_nan
+  let r70 = hypot((1.0 / 0.0), Float.sqrt(-1.0))
+  console.print("${Float.bitsEqual(r70, (1.0 / 0.0))}")
+  // hypot_nan_infinity
+  let r71 = hypot(Float.sqrt(-1.0), (-1.0 / 0.0))
+  console.print("${Float.bitsEqual(r71, (1.0 / 0.0))}")
+  // hypot_negative_zero
+  let r72 = hypot(-0.0, -0.0)
+  console.print("${Float.bitsEqual(r72, 0.0)}")
+  // atan2_negative_zero
+  let r73 = atan2(-0.0, 1.0)
+  console.print("${Float.bitsEqual(r73, -0.0)}")
+  // atan2_negative_axis
+  let r74 = atan2(-0.0, -0.0)
+  console.print("${within(r74, -4614256656552045853, -4614256656552045845)}")
+  // cbrt_negative
+  let r75 = cbrt(-8.0)
+  console.print("${within(r75, -4611686018427387909, -4611686018427387901)}")
+  // cbrt_subnormal
+  let r76 = cbrt(5e-324)
+  console.print("${within(r76, 2994893752201379836, 2994893752201379844)}")
+}

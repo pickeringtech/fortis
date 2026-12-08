@@ -1,0 +1,17 @@
+// accept
+// execute: done|late
+// requires: runtime
+// reports: task-completion:outcome=Completed
+// covers: LANG-12-05
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+}
+async func say(console: Console) { console.print("late") }
+async func main(console: Console, supervisor: Supervisor) {
+  scope tasks {
+    tasks.detach(tasks.launch(say(console)), supervisor)
+  }
+  console.print("done")
+}

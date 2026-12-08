@@ -1,0 +1,39 @@
+// execute: 0|4|PRIMARY KEY constraint failed|1|0
+// requires: runtime
+import fortis.data
+import fortis.data { Conflict }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+error Missing {
+  code: "test.missing"
+}
+
+export model Item { table: "items"
+  key id: String
+  stock: Int = 0
+}
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "write.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  let mut item = Item.create(editable db, id: "tea") or fail
+  console.print("${item.stock}")
+  item.stock = 4
+  item.save(editable db) or fail
+  let stored = Item.find(db, "tea") or fail
+  let observed1 = (stored or fail Missing()).stock
+  console.print("${observed1}")
+  let duplicate = Item.create(editable db, id: "tea") catch e {
+    recover match move e {
+      is Conflict(message: detail) => { console.print(detail)
+        give null }
+      otherwise(other) => fail move other
+    }
+  }
+  let observed2 = Item.where().count(db) or fail
+  console.print("${observed2}")
+  move item.delete(editable db) or fail
+  let observed3 = Item.where().count(db) or fail
+  console.print("${observed3}")
+}

@@ -1,0 +1,11 @@
+// After: `gains` claims `pure` (stronger, but a function value's type: `let mut f = gains` then refuses a `g` that
+// is not `pure`, X-1307), `swaps` trades `pure` for `noalloc`, `drops` loses the contract.
+export contract Lean {
+  noalloc
+}
+
+export pure func gains(x: Int) Int => x
+
+export noalloc func swaps(x: Int) Int => x
+
+export func drops(x: Int) Int => x

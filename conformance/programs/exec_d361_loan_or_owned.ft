@@ -1,0 +1,64 @@
+// execute: if x|drop d|if d|drop d|now fresh|drop fresh|again second|drop second|label x|nested e|drop e|end|drop x
+// requires: runtime
+// covers: LANG-07-07
+// D-361: a binding that holds a loan or a value of its own, decided as the program runs, on every backend: an `if`
+// that gives a loan on one branch and moves a value in on the other, a `let mut` that held a loan and is given a
+// value of its own, then another (the first destroyed when it is replaced), one read by a function's optional read
+// parameter, and one whose `if` gives from a nested `if`. The binding destroys only a value it owns, when its block
+// ends; natively it is an `Option<rt::MaybeOwned<T>>`.
+import fortis.host { Console }
+
+class Token {
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) {
+    self.console.print("drop ${self.label}")
+  }
+}
+
+func make(console: Shared[Console], s: StringView) Token => Token(label: s as String, console: console.retain())
+
+func label(t: Token?) String => t?.label ?? "none"
+
+func pick(console: Shared[Console], xs: List[Token], lend: Bool) {
+  let d = make(console, "d")
+  let v = if lend {
+    give xs.get(0)
+  } else {
+    give move d
+  }
+  console.print("if ${v?.label ?? "none"}")
+}
+
+func nested(console: Shared[Console], xs: List[Token], first: Bool, second: Bool) {
+  let e = make(console, "e")
+  let v = if first {
+    if second {
+      give xs.get(0)
+    } else {
+      give move e
+    }
+  } else {
+    give null
+  }
+  console.print("nested ${label(v)}")
+}
+
+func main(out: Console) {
+  let console = Shared.create(move out)
+  let mut xs: List[Token] = List.default()
+  xs.push(make(console, "x"))
+  pick(console, xs, true)
+  pick(console, xs, false)
+  {
+    let mut t = xs.get(0)
+    t = make(console, "fresh")
+    console.print("now ${t?.label ?? "none"}")
+    t = make(console, "second")
+    console.print("again ${label(t)}")
+  }
+  let u = xs.get(0)
+  console.print("label ${label(u)}")
+  nested(console, xs, true, false)
+  console.print("end")
+}

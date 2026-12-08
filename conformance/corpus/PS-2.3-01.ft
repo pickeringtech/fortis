@@ -1,6 +1,11 @@
 // illustrative
-application Billing {
-  entry: billing.main
-  capabilities: [FileSystem, Network, Clock]
-  shutdownDeadline: 30s
+application Orders {
+  state: OrderBook
+  routes: [OrderBook.getOrder, OrderBook.placeOrder, operations]
+  readiness: [OrderBook.loaded]
+  shutdownDeadline: 20s
+}
+
+try func main(network: Network, clock: Clock) {
+  Orders.run(network, clock, port: 8080, state: OrderBook.create()) or fail
 }

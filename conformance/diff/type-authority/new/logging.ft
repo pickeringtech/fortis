@@ -1,0 +1,7 @@
+// After: a Logger also holds a Console, so the type carries that authority.
+import fortis.host { Console }
+
+export class Logger {
+  prefix: String
+  console: Console
+}

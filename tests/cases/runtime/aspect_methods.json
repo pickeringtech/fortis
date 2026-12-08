@@ -1,0 +1,100 @@
+[
+  {
+    "name": "order",
+    "input": {
+      "source": "// execute: outer 7|inner 7|body|inner 7|outer 7|8\n// covers: LANG-11-09\n// v0.5 R9: hooks see the receiver and target parameters.\nimport fortis.host { Console }\naspect logged(label: StringView) {\n  needs console: Console\n  before { console.print(\"${label} ${self.value}\") }\n  after(result: Int) { console.print(\"${label} ${self.value}\") }\n}\nclass Counter {\n  value: Int\n  @logged(\"outer\")\n  @logged(\"inner\")\n  func work(self, console: Console, n: Int) Int {\n    console.print(\"body\")\n    return n\n  }\n}\nfunc main(console: Console) {\n  let counter = Counter(value: 7)\n  console.print(\"${counter.work(console, 8)}\")\n}\n"
+    },
+    "expect": [
+      "outer 7",
+      "inner 7",
+      "body",
+      "inner 7",
+      "outer 7",
+      "8"
+    ]
+  },
+  {
+    "name": "edit",
+    "input": {
+      "source": "// execute: 2|3|3\n// covers: LANG-11-09\nimport fortis.host { Console }\naspect bump() {\n  before { self.value = 2 }\n  after(result: Int) { self.value = 3 }\n}\nclass Counter {\n  value: Int\n  @bump\n  func work(editable self) Int => self.value\n}\nfunc main(console: Console) {\n  let mut counter = Counter(value: 1)\n  console.print(\"${counter.work()}\")\n  console.print(\"${counter.value}\")\n  console.print(\"${counter.value}\")\n}\n"
+    },
+    "expect": [
+      "2",
+      "3",
+      "3"
+    ]
+  },
+  {
+    "name": "owned",
+    "input": {
+      "source": "// execute: before 4|4\n// covers: LANG-11-09\nimport fortis.host { Console }\naspect peek() {\n  needs console: Console\n  before { console.print(\"before ${self.value}\") }\n}\nclass Counter {\n  value: Int\n  @peek\n  func take(owned self, console: Console) Int => self.value\n}\nfunc main(console: Console) {\n  let counter = Counter(value: 4)\n  console.print(\"${move counter.take(console)}\")\n}\n"
+    },
+    "expect": [
+      "before 4",
+      "4"
+    ]
+  },
+  {
+    "name": "handler",
+    "input": {
+      "source": "// execute: outer|inner|mapped 9|9\n// covers: LANG-11-09\nimport fortis.host { Console }\nerror Denied { code: \"method.denied\"\n}\naspect guarded(label: StringView) {\n  needs console: Console\n  before { console.print(label) }\n  on failure(f: Failure) Int {\n    console.print(\"mapped ${self.value}\")\n    report f\n    return self.value\n  }\n}\nclass Counter {\n  value: Int\n  @guarded(\"outer\")\n  @guarded(\"inner\")\n  try func work(self, console: Console) Int { fail Denied() }\n}\nrecovers func main(console: Console) {\n  let counter = Counter(value: 9)\n  let result = counter.work(console) or recover -1\n  console.print(\"${result}\")\n}\n"
+    },
+    "expect": [
+      "outer",
+      "inner",
+      "mapped 9",
+      "9"
+    ]
+  },
+  {
+    "name": "generic",
+    "input": {
+      "source": "// execute: before|12|12\n// covers: LANG-11-09\nimport fortis.host { Console }\naspect logged[R]() {\n  needs console: Console\n  before { console.print(\"before\") }\n  after(result: R) { console.print(\"${result}\") }\n}\nclass Box[T] {\n  value: T\n  @logged\n  func read(self, console: Console) Int => 12\n}\nfunc main(console: Console) {\n  let box = Box(value: 1)\n  console.print(\"${box.read(console)}\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "12",
+      "12"
+    ]
+  },
+  {
+    "name": "default",
+    "input": {
+      "source": "import fortis.host { Console }\naspect peek() { before { discard self.value } }\nclass Counter {\n value: Int\n @peek\n func work(self, n: Int = 3) Int => n\n}\nfunc main(console: Console) { let c = Counter(value: 4)\n console.print(\"${c.work()}\")\n}\n"
+    },
+    "expect": [
+      "3"
+    ]
+  },
+  {
+    "name": "needs_receiver",
+    "input": {
+      "source": "import fortis.host { Console }\naspect bump() {\n needs receiver: editable Counter\n before { receiver.value = 2 }\n after(result: Int) { self.value = 3 }\n}\nclass Counter { value: Int\n @bump\n func work(editable self) Int => self.value\n}\nfunc main(console: Console) { let mut c = Counter(value: 1)\n console.print(\"${c.work()}\")\n console.print(\"${c.value}\")\n}\n"
+    },
+    "expect": [
+      "2",
+      "3"
+    ]
+  },
+  {
+    "name": "owned_failure",
+    "input": {
+      "source": "import fortis.host { Console }\nerror Bad {\n code: \"method.bad\"\n}\naspect stop() { before { if self.value == 4 { fail Bad() } } }\nclass Counter {\n value: Int\n console: Shared[Console]\n cleanup(editable self) { self.console.print(\"cleanup\") }\n @stop\n try func work(owned self) Int => self.value\n}\nrecovers func main(out: Console) {\n let console = Shared.create(move out)\n let c = Counter(value: 4, console: console.retain())\n let result = move c.work() or recover 9\n console.print(\"${result}\")\n}\n"
+    },
+    "expect": [
+      "cleanup",
+      "9"
+    ]
+  },
+  {
+    "name": "kinds",
+    "input": {
+      "source": "import fortis.host { Console }\naspect logged() {\n needs console: Console\n before { console.print(\"before\") }\n after(result: Int) { console.print(\"after\") }\n}\nenum Colour {\n Red\n @logged\n func number(self, console: Console) Int => 3\n}\nfunc main(console: Console) {\n console.print(\"${Colour.Red.number(console)}\")\n}\n"
+    },
+    "expect": [
+      "before",
+      "after",
+      "3"
+    ]
+  }
+]

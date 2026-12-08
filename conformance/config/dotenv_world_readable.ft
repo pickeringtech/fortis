@@ -1,0 +1,13 @@
+// accept
+// Platform 10.1 (X-905): a `.env` every user of the host can read is refused, and its secret is never read.
+import fortis.config { Config }
+import fortis.host { Console, Environment, FileSystem, Secret }
+
+export class AppConfig {
+  export token: Secret[String]?
+}
+
+try func main(console: Console, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: AppConfig = Config.load(environment, files, args) or fail
+  console.print("loaded")
+}

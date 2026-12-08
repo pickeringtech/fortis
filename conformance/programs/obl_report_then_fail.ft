@@ -1,5 +1,5 @@
 // reject: E-OWN-020 (at the marked line)
-// covers: LANG-10-03
+// covers: LANG-10-03, LANG-10-07
 try func half(n: Int) Int => n
 try func run(n: Int) Int {
   let a = half(n) catch e {

@@ -1,0 +1,47 @@
+// execute: 0.1 0.1|0.00024414062 0.00024414062|16777216.0 16777216.0|{"a":3.3,"b":[0.2,10000000000.0,0.000000000000000000000000000000000000011754944,-0.0],"c":0.00000025}|{"a":3.3,"b":[0.2,10000000000.0,0.000000000000000000000000000000000000011754944,-0.0],"c":0.00000025}|text true|json true|bin true|{"a":"NaN","b":["Infinity","-Infinity"],"c":null}|{"a":"NaN","b":["Infinity","-Infinity"],"c":null}
+// requires: runtime
+// covers: LANG-06-10, LANG-06-05
+// 6.10 (D-2059): a `Float32`'s canonical text and JSON wire text are the shortest digits that read back to the same
+// binary32, as it displays (D-2003), at the top and below a field, a list and an optional, on every backend; non-finite
+// values stay strings. The codecs widened it to binary64 first and wrote that value's digits (`0.10000000149011612`).
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised, JsonSerialised }
+
+class P derive Codec with JsonSerialised, JsonDeserialised {
+  export a: Float32
+  export b: List[Float32]
+  export c: Float32?
+}
+
+recovers func main(console: Console) {
+  let x = 0.1f32
+  console.print("${x} ${x.toText()}")
+  let y = 0.00024414062f32
+  console.print("${y} ${y.toText()}")
+  let z = 16777217.0f32
+  console.print("${z} ${z.toText()}")
+  let p = P(a: 3.3f32, b: List.of(0.2f32, 1e10f32, 1.17549435e-38f32, -0.0f32), c: 2.5e-7f32)
+  console.print(p.toText())
+  console.print(p.toJson())
+  let back = P.fromText(p.toText()) catch f {
+    report f
+    recover copy p
+  }
+  console.print("text ${back.toText() == p.toText()}")
+  let wire = P.fromJson(p.toJson()) catch f {
+    report f
+    recover copy p
+  }
+  console.print("json ${wire.toJson() == p.toJson()}")
+  let bin = P.fromBytes(p.toBytes()) catch f {
+    report f
+    recover copy p
+  }
+  console.print("bin ${bin.toText() == p.toText()}")
+  let odd = P.fromText("{\"a\":\"NaN\",\"b\":[\"Infinity\",\"-Infinity\"],\"c\":null}") catch f {
+    report f
+    recover copy p
+  }
+  console.print(odd.toText())
+  console.print(odd.toJson())
+}

@@ -1,0 +1,8 @@
+schema: fortis.project/v1
+name: app
+version: 1.0.0
+entry: main
+exports: []
+dependencies:
+  fortis: "1.0"
+  dep: "1.0.0"

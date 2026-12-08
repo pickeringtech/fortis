@@ -1,0 +1,39 @@
+// execute: recovered -1 cleaned 1
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// execute-trace: launch work#1 on blocking|launch bad#2|suspend main|start work#1|checkpoint work#1|start bad#2|complete bad#2|resume main|join bad#2|loans-end|cancel work#1|suspend main|resume work#1|cancelled work#1|loans-end|defer|complete work#1|resume main|join work#1
+// D-1599, fixed: a synchronous interface method that only calls its callback parameter, which reaches checkpoint()
+// on the pool. Native code refuses it with E-INT-001 naming Spinner.step (X-1146; D-1575's open limitation): the
+// callback's cancellable convention now reaches the method's parameter, where it gave E-INT-002 (E0271).
+import fortis.host { Console }
+error Broken {
+  code: "stream.stop"
+}
+interface Worker requires Shareable {
+  func step(self, work: owned fn once() Int) Int
+}
+func spin(count: Shared[AtomicInt]) Int {
+  defer { discard count.fetchAdd(1) }
+  loop { checkpoint() }
+}
+class Spinner {}
+implement Worker for Spinner {
+  func step(self, work: owned fn once() Int) Int { return move work() }
+}
+async try func bad() Int { fail Broken() }
+async try func start(work: owned dynamic Worker, count: Shared[AtomicInt]) Int {
+  let ownedCount = count.retain()
+  scope tasks {
+    let w = tasks.launchBlocking(fn once[move work, move ownedCount]() Int {
+      return work.step(fn once[move ownedCount]() Int => spin(ownedCount))
+    })
+    let b = tasks.launch(bad())
+    discard await b or fail
+    return await w
+  }
+}
+async recovers func main(console: Console) {
+  let count = Shared.create(AtomicInt.create(0))
+  let n = await start(Spinner(), count) or recover -1
+  console.print("recovered ${n} cleaned ${count.load()}")
+}

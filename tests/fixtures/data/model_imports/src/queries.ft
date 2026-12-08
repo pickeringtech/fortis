@@ -1,0 +1,6 @@
+import modelimports.rows { Item }
+import modelimports.types { Stock }
+
+func query() {
+  let selected = Item.where(name: "tea", stock: Stock(3))
+}

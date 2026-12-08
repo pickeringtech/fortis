@@ -1,0 +1,5 @@
+// reject: E-SYN-014 (at the marked line)
+// covers: LANG-08-01
+// LR 8.1 (D-59.4): each single-word modifier is written once; a second `pure` is out of the canonical order, and the
+// correction (and `fortis fmt`) writes it once.
+pure pure func one() Int => 1    // reject: E-SYN-014 — a modifier written twice

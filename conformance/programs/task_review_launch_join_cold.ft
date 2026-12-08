@@ -1,0 +1,21 @@
+// execute: end
+// reports: task-lifecycle:function=join,state=not_started|log:message=first|log:message=second
+
+// execute-trace: launch join#1|cancel join#1|suspend main|cancelled join#1|complete join#1|resume main|join join#1|loans-end
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1538: a composite cancelled before its first poll destroys its owned operands once.
+import fortis.host { Console }
+class Res {
+  label: String
+  cleanup(editable self) { log.info(self.label) }
+}
+async func value(item: owned Res) Int => 7
+async func main(console: Console) {
+  scope tasks {
+    let f = join(value(Res(label: "first")), value(Res(label: "second")))
+    let t = tasks.launch(move f)
+    move t.abandon()
+  }
+  console.print("end")
+}

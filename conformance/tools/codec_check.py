@@ -12,8 +12,10 @@
   4. determinism.ft runs 100 times, each under a different PYTHONHASHSEED; the 100 outputs (iteration order of a
      Map and two Sets of 257 entries, and their canonical text) must be identical (LANG-06-06).
 
-  python3 -I conformance/tools/codec_check.py [--freeze] [--runs N]
-  --freeze writes golden files that do not exist yet; it never replaces one."""
+  python3 -I conformance/tools/codec_check.py [--freeze] [--runs N] [--jobs J]
+  --freeze writes golden files that do not exist yet; it never replaces one.
+  The interpreter runs are independent and run J at once (the gate's FORTIS_JOBS, else every core); their results
+  are judged in the order above."""
 from __future__ import annotations
 
 import hashlib
@@ -26,6 +28,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "conformance", "tools"))
+import parallel  # noqa: E402
 CASES = os.path.join(ROOT, "conformance", "codec", "cases")
 GOLDEN = os.path.join(ROOT, "conformance", "codec", "golden")
 ROUND_TRIP = ("builtins", "derived")
@@ -94,27 +97,59 @@ def run(case: str, env_extra: dict) -> subprocess.CompletedProcess:
     env = dict(os.environ)
     env.update(env_extra)
     return subprocess.run([sys.executable, "-I", os.path.join(ROOT, "interpreter", "run.py"), os.path.join(CASES, case + ".ft")],
-                          capture_output=True, text=True, env=env, cwd=ROOT, timeout=300)
+                          capture_output=True, text=True, env=env, cwd=ROOT, timeout=300, encoding="utf-8")
 
 
-def main(argv):
+def checker_problems():
+    """Criterion 1: the reference checker's records on each case program, as problems."""
     import names
     import parser
     from checker import check
-    freeze = "--freeze" in argv
-    runs = int(argv[argv.index("--runs") + 1]) if "--runs" in argv else 100
     rec = parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))
     lib = names.Library(rec)
-    problems, report = [], {"cases": {}, "determinism": {}}
+    problems = []
     for f in sorted(os.listdir(CASES)):
         if f.endswith(".ft"):
             src = open(os.path.join(CASES, f), encoding="utf-8").read()
             diags = [r for r in check.check_source(lib, src, f"conformance/codec/cases/{f}") if r.get("code")]
             for r in diags:
                 problems.append(f"{f}: checker {r['code']} line {r['line']}: {r['message'][:100]}")
+    return problems
+
+
+CONTROL = "print(list({f'w{k}' for k in range(300)}))"
+
+
+def task(item):
+    """One of main's independent pieces of work: ("check", None), the checker's problems; ("round", case), a round
+    trip's run and the fresh directory it wrote to; ("determinism", i), the exit status and output of the determinism
+    run under hash seed i; ("control", i), a Python hash set's order under hash seed i."""
+    kind, arg = item
+    if kind == "check":
+        return checker_problems()
+    if kind == "round":
+        root = tempfile.mkdtemp(prefix=f"codec-{arg}-")
+        return root, run(arg, {"FORTIS_DEV_ROOT": root})
+    if kind == "determinism":
+        p = run("determinism", {"PYTHONHASHSEED": str(arg)})
+        return p.returncode, p.stdout
+    env = dict(os.environ, PYTHONHASHSEED=str(arg))
+    return subprocess.run([sys.executable, "-I", "-c", CONTROL], capture_output=True, text=True, env=env, encoding="utf-8").stdout
+
+
+def main(argv):
+    freeze = "--freeze" in argv
+    runs = int(argv[argv.index("--runs") + 1]) if "--runs" in argv else 100
+    jobs = parallel.jobs(argv)
+    # every interpreter run is independent of the others and of the checker's: they run at once (the checker in this
+    # process meanwhile), and their results are read in the order the checks below take them
+    tasks = [("check", None)] + [("round", case) for case in ROUND_TRIP] + [("determinism", i) for i in range(runs)] \
+        + [("control", i) for i in range(min(runs, 10))]
+    results = parallel.ordered(task, tasks, jobs)
+    problems, report = [], {"cases": {}, "determinism": {}}
+    problems += next(results)
     for case in ROUND_TRIP:
-        root = tempfile.mkdtemp(prefix=f"codec-{case}-")
-        p = run(case, {"FORTIS_DEV_ROOT": root})
+        root, p = next(results)
         lines = [l for l in p.stdout.split("\n") if l.strip()]
         if p.returncode != 0:
             problems.append(f"{case}: exit {p.returncode}: {(p.stderr or p.stdout).strip().splitlines()[-1:]}")
@@ -152,17 +187,15 @@ def main(argv):
               f"{matched}/{len(written)} files equal their golden files" + (f", {len(frozen)} frozen now" if frozen else ""))
     digests = {}
     for i in range(runs):
-        p = run("determinism", {"PYTHONHASHSEED": str(i)})
-        if p.returncode != 0:
-            problems.append(f"determinism run {i}: exit {p.returncode}")
+        code, stdout = next(results)
+        if code != 0:
+            problems.append(f"determinism run {i}: exit {code}")
             continue
-        digests.setdefault(hashlib.sha256(p.stdout.encode()).hexdigest(), []).append(i)
+        digests.setdefault(hashlib.sha256(stdout.encode()).hexdigest(), []).append(i)
     # control: the seeds do perturb hashing, so an order taken from a hash table would differ across these runs
     control = set()
     for i in range(min(runs, 10)):
-        env = dict(os.environ, PYTHONHASHSEED=str(i))
-        control.add(subprocess.run([sys.executable, "-I", "-c", "print(list({f'w{k}' for k in range(300)}))"],
-                                   capture_output=True, text=True, env=env).stdout)
+        control.add(next(results))
     if runs > 1 and len(control) < 2:
         problems.append("determinism control: the hash seeds did not perturb a Python set, so the test has no power")
     report["determinism"] = {"runs": runs, "distinct_outputs": len(digests), "digests": {k: len(v) for k, v in digests.items()},
@@ -174,10 +207,12 @@ def main(argv):
     for pr in problems:
         print("FAIL", pr)
     report["problems"] = problems
-    json.dump(report, open(os.path.join(ROOT, "conformance", "codec", "results.json"), "w"), indent=1)
+    json.dump(report, open(os.path.join(ROOT, "conformance", "codec", "results.json"), "w", encoding="utf-8", newline=""), indent=1)
     print(f"\n{len(problems)} problems")
     return 1 if problems else 0
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

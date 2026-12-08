@@ -1,0 +1,5 @@
+// accept
+import shop.domain { receive }
+import fortis.host { Console }
+func apply(value: Console, callback: fn(Console) Void) { callback(value) }
+export func forward(value: Console) { apply(value, fn(item) { receive(item) }) }

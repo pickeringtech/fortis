@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: showcase.ledger
+version: 0.8.0
+entry: main
+exports: [ledger]
+dependencies:
+  fortis: "1.0"

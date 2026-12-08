@@ -1,0 +1,68 @@
+[
+  {
+    "name": "grouped_constant",
+    "input": "import fortis.http.server { PublicApi, get, HttpLimits, Rate }\nconst ceiling: HttpLimits = HttpLimits(timeout: 1s, rate: Rate(requests: 1, per: 1h))\nclass State {}\n@get(\"/p\", limits: ((ceiling)))\nexport PublicApi func p() Int => 7\napplication Probe { state: State\n routes: [p] }\nfunc main() {}\n",
+    "expect": [
+      8388608,
+      1000000000,
+      [
+        1,
+        3600000000000
+      ]
+    ]
+  },
+  {
+    "name": "named_constant",
+    "input": "import fortis.http.server { PublicApi, get, HttpLimits, Rate }\nconst ceiling: HttpLimits = HttpLimits(timeout: 1s, rate: Rate(requests: 1, per: 1h))\nclass State {}\n@get(\"/p\", limits: ceiling)\nexport PublicApi func p() Int => 7\napplication Probe { state: State\n routes: [p] }\nfunc main() {}\n",
+    "expect": [
+      8388608,
+      1000000000,
+      [
+        1,
+        3600000000000
+      ]
+    ]
+  },
+  {
+    "name": "nested_record",
+    "input": "import fortis.http.server { PublicApi, get, HttpLimits, Rate }\n\nclass State {}\n@get(\"/p\", limits: { timeout: 1s, rate: { requests: 1, per: 1h } })\nexport PublicApi func p() Int => 7\napplication Probe { state: State\n routes: [p] }\nfunc main() {}\n",
+    "expect": [
+      8388608,
+      1000000000,
+      [
+        1,
+        3600000000000
+      ]
+    ]
+  },
+  {
+    "name": "body_bytes",
+    "input": "import fortis.http.server { PublicApi, get, HttpLimits, Rate }\n\nclass State {}\n@get(\"/p\", limits: HttpLimits(bodyBytes: 512))\nexport PublicApi func p() Int => 7\napplication Probe { state: State\n routes: [p] }\nfunc main() {}\n",
+    "expect": [
+      512,
+      null,
+      null
+    ]
+  },
+  {
+    "name": "grouped_rate",
+    "input": "import fortis.http.server { PublicApi, get, HttpLimits, Rate }\n\nclass State {}\n@get(\"/p\", limits: HttpLimits(rate: (Rate(requests: 2, per: 1s))))\nexport PublicApi func p() Int => 7\napplication Probe { state: State\n routes: [p] }\nfunc main() {}\n",
+    "expect": [
+      8388608,
+      null,
+      [
+        2,
+        1000000000
+      ]
+    ]
+  },
+  {
+    "name": "named_arithmetic",
+    "input": "import fortis.http.server { PublicApi, get, HttpLimits, Rate }\n\nconst base = 128\nconst cap = base * 2\nclass State {}\n@get(\"/p\", limits: HttpLimits(bodyBytes: (cap * 2)))\nexport PublicApi func p() Int => 7\napplication Probe { state: State\n routes: [p] }\nfunc main() {}\n",
+    "expect": [
+      512,
+      null,
+      null
+    ]
+  }
+]

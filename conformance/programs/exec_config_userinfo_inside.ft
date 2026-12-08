@@ -1,0 +1,19 @@
+// execute: loading|fail:config.credential
+// requires: runtime
+// covers: PLAT-10-06
+// X-953 (D-1142): a URL carrying user information is a credential wherever it stands in the value, not only at its
+// start, whichever layer the text comes from: here an initialiser's. The loader's table has the other layers.
+import fortis.config { Config }
+import fortis.host { Console, Environment, FileSystem }
+
+export class AppConfig {
+  export port: Int<1..65535> = 8080
+  export note: String = "see http://canary:canary@localhost/db"
+}
+
+try func main(console: Console, environment: Environment, files: FileSystem) {
+  console.print("loading")
+  let args: List[String] = List.of("--port=81")
+  let config: AppConfig = Config.load(environment, files, args) or fail
+  console.print("loaded ${config.note}")
+}

@@ -1,0 +1,17 @@
+// D-2061, open: native code refuses a decoder of a generic class or enum written in full (`Holder[Int].fromText`,
+// `fromBytes`, `fromJson`) with E-INT-001 "`Holder[Int]` is not Decodable natively" at build time; both checkers
+// accept it, and the interpreter and the VM print 5|6. A loud refusal (Q5): decode a non-generic class, or a
+// collection of the element type, instead. Found by v1.0 stream H2 attacking D-1651.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised }
+
+class Holder[T] derive Codec with JsonDeserialised {
+  export item: T
+}
+
+try func main(console: Console) {
+  let e: Holder[Int] = Holder[Int].fromText("{\"item\":5}") or fail
+  console.print("${e.item}")
+  let g: Holder[Int] = Holder[Int].fromJson("{\"item\":6}") or fail
+  console.print("${g.item}")
+}

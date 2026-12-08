@@ -3,7 +3,6 @@
 <!-- covers: LR 4 -->
 *Human mode. Agent mode: [Modules and packages, by rule](../agent/04-modules.md). Source of truth: LR 4.*
 
-> Preview: dependencies and lock files (LR 4.1) arrive in v0.6. An async entry point (LR 4.6, LR 12.3) arrives in v0.7. One package, its modules, imports, visibility and the ordinary entry point (LR 4.1, 4.2, 4.3, 4.4, 4.5 and 4.6) are in v0.0.1.
 
 A Fortis program is a set of packages; a package is a set of modules; a module is one file (LR 1). This chapter
 covers how those three fit together: the manifest that names a package, how a file's path becomes its module's
@@ -12,30 +11,71 @@ name, how imports find things, who can see what, and where a program starts.
 ## Packages and their manifest
 
 A **package** is the unit of distribution, versioning and visibility: a directory holding a manifest,
-`project.yaml`, a lockfile and a `src/` directory (LR 4.1). The manifest names the package, its version, its
+`project.yaml`, an optional lockfile and a `src/` directory (LR 4.1). The manifest names the package, its version, its
 dependencies, which of its modules other packages may import (`exports:`) and, for an application, the module
 where it starts (`entry:`):
 
 ```yaml
-# illustrative
+# file: guide.billing/project.yaml
 schema: fortis.project/v1
-name: acme.billing
+name: guide.billing
 version: 1.4.0
-exports: [invoices, money]
+exports: [invoices]
 dependencies:
   fortis: "1.0"
 ```
 
-Packages are nominal: two versions of one package in the same build are two different packages, and their types
-never interchange (LR 4.1). A dependency on a standard package (`fortis` or `fortis.…`) must name a package of
-the published compatibility set at the set's version, because the standard packages and kits are tested
-together as a set (LR 4.1).
+```fortis
+// accept
+// file: guide.billing/src/invoices.ft
+export pure func due() Int => 700
 
-The lockfile, `fortis.lock`, written by `fortis lock`, pins everything a build depends on: the root package, the
+test "invoice amount" {
+  expect due() == 700
+}
+```
+
+A manifest names each key once, and each dependency once. Each key has one shape: `name`, `version` and `entry`
+are one value, `exports` is a `[...]` list, and `dependencies` is a section of `NAME: VERSION` lines. A manifest
+that repeats a key, or writes one in another shape (`dependencies: [lib]`), is refused with `E-NAM-001` at that
+line (LR 4.1).
+
+Packages are nominal: two versions of one package in the same build are two different packages, and their types
+never interchange (LR 4.1). Dependencies name exact versions. Resolution looks in the root package's parent for `<name>@<version>` first,
+then `<name>`; the directory's manifest must name that exact package and version. For example, put
+`guide.units/` (or `guide.units@2.1.0/`) beside `guide.convert/` in the example below. Nothing is downloaded.
+Version ranges wait for the registry in v1.4 (LR 4.1, X-1077).
+
+Standard kits remain modules of `fortis`: declare `fortis: "1.0"` and import `fortis.data` or `fortis.http`.
+A standard dependency must belong to `library/fortis/compatibility.yaml` at its listed version (`E-NAM-031`, LR 4.1).
+
+The optional lockfile, `fortis.lock`, written by `fortis lock`, pins everything a build depends on: the root package, the
 digests of the compiler, standard library and Rust toolchain, and the identity and content digest of every
 package the manifests reach. When a package has a lockfile, resolution uses only it and fetches nothing. A
 dependency the lockfile does not pin, a pin nothing uses, or an unreadable lockfile is `E-NAM-020`; a digest that
 differs from the pinned one is `E-NAM-021` (LR 4.1).
+
+The toolchain's own pins are held within a compatibility set. When the lockfile's standard-library pin names set
+1.x (`stdlib: fortis 1.0 sha256:…`), a compiler or standard-library digest that differs is an `E-NAM-021` *warning*
+on `check`, `run` and `test`: a package locked by an earlier toolchain of the set, a v0.x one included, keeps
+checking, and the warning says to run `fortis lock`. `fortis lock --check` and a release build (`fortis build`) still
+refuse it, so a reproducible build names the toolchain that made it (LR 4.1, 4.8).
+
+Both `fortis lock [DIR] [--check] [--search DIR]` and `fortisc lock` write the same file. `DIR` defaults to the current directory; dependencies are found at exact versions in sibling directories, or in `--search DIR`. Add `--check` to verify without writing. The reference command reads the built production compiler to compute its compiler pin.
+
+After changing a dependency, review its source and manifest before refreshing the lock. The corrections are:
+
+| Code | Correction |
+|---|---|
+| `E-NAM-020` | Restore a readable lockfile with exactly the dependencies the manifests reach, or run `fortis lock DIR` after reviewing the manifest change (LR 4.1). |
+| `E-NAM-021` | Restore the pinned package or toolchain, or review the changed bytes and run `fortis lock DIR` to pin them (LR 4.1). A warning at the compiler or standard-library pin asks only for `fortis lock DIR`, before a release build. |
+| `E-NAM-031` | Use the compatibility set's package name and exact version; standard kits normally need only `fortis: "1.0"` (LR 4.1). |
+
+```sh
+fortis lock guide.convert
+fortis lock guide.convert --check
+fortisc lock guide.convert --check
+```
 
 A few more checks guard the edges of a build (LR 4.1):
 
@@ -48,6 +88,15 @@ A few more checks guard the edges of a build (LR 4.1):
 | `E-INT-001`, `E-INT-002`, `E-INT-003` | the toolchain itself failed: a checker defect (its record names a minimised reproduction), generated Rust that does not compile, or a native tool that is missing or fails | LR 4.1 |
 
 None of these is a crash: a failure inside the toolchain is always a record (LR 4.1).
+
+### Specs and features
+
+A manifest may also name the package's specifications and its features, for feature tracing. `specs:` names
+the directories that hold its Markdown specs, and `features:` has one line per feature, naming its spec file and
+the module prefixes that implement it. `fortis check` reads only the shape of these two keys and refuses a
+malformed one with `E-NAM-001`; the specs themselves, and the `implements` and `verifies` lines that link code
+and tests to their items, are read by `fortis trace`. [Work at scale](scale.md#trace-features-to-their-specs)
+shows them in use (LR 4.1).
 
 ### Lint settings
 
@@ -190,7 +239,7 @@ declaration (LR 4.3). There are three forms:
 The path is split into a package and a module by the manifest: the longest prefix that names the current package
 or one of its declared dependencies is the package, and the rest is the module path (LR 4.3). That is why the
 modules of `guide.shop` import each other as `guide.shop.orders` and not as `orders`: a bare `orders` names no
-package. Inside a package, any module may import any of its siblings (LR 4.3).
+package. Inside a package, any module may import any of its siblings (LR 4.3), unless its checked architecture restricts the dependency (LR 4.7).
 
 The standard package is `fortis`. Its module `fortis.prelude` is imported into every module automatically and
 provides the core types (`Int`, `String`, `List`, `Map`, `Outcome`, …) and the built-in interfaces; every other
@@ -539,3 +588,375 @@ after a short sleep
 ```
 
 [Cleanup, async and concurrency](12-async.md) explains `async` and `await`.
+
+
+## Checked architecture
+
+The optional `architecture:` block selects `hexagonal` (LR 4.7). Its three lists hold **fully qualified
+module-name prefixes**, including a whole dependency such as `pricing`. Every source module of this package
+belongs to exactly one layer, except the entry module, which is the root. Without the block, ordinary package
+checking is unchanged.
+
+The three rules are inward imports (`E-ARC-001`), platform kits at the edge (`E-ARC-002`), and no authority
+inside (`E-ARC-003`, LR 4.7). Each pair below is a complete package: the first is rejected, the second runs its test.
+
+### Dependencies point inward: E-ARC-001 (LR 4.7)
+
+A domain module imports no application, adapter or root module. An application module imports no adapter or
+root module. Put shared types and rules in the domain, and let the application import them.
+
+```yaml
+# file: guide.arc.outward/project.yaml
+schema: fortis.project/v1
+name: guide.arc.outward
+version: 1.0.0
+dependencies:
+  fortis: "1.0"
+architecture:
+  style: hexagonal
+  domain: [guide.arc.outward.domain]
+  application: [guide.arc.outward.application]
+  adapters: []
+```
+
+```fortis
+// reject: E-ARC-001
+// file: guide.arc.outward/src/domain.ft
+import guide.arc.outward.application { price } // reject: E-ARC-001
+export pure func total() Int => price()
+```
+
+```fortis
+// reject: E-ARC-001
+// file: guide.arc.outward/src/application.ft
+export pure func price() Int => 7
+```
+
+```yaml
+# file: guide.arc.inward/project.yaml
+schema: fortis.project/v1
+name: guide.arc.inward
+version: 1.0.0
+dependencies:
+  fortis: "1.0"
+architecture:
+  style: hexagonal
+  domain: [guide.arc.inward.domain]
+  application: [guide.arc.inward.application]
+  adapters: []
+```
+
+```fortis
+// accept
+// file: guide.arc.inward/src/domain.ft
+export pure func price() Int => 7
+```
+
+```fortis
+// accept
+// file: guide.arc.inward/src/application.ft
+import guide.arc.inward.domain { price }
+test "application uses domain price" {
+  expect price() == 7
+}
+```
+
+### Kits stay at the edge: E-ARC-002 (LR 4.7)
+
+Domain and application modules import no platform kit. Move database access into an adapter and reach it
+through a domain interface. Core modules, including `fortis.host`, are allowed imports; their authority values
+still obey the next rule. LR 4.7 lists the core modules exactly.
+
+Here changing the module's layer makes its database test legal. A test declaration does not exempt its imports.
+
+```yaml
+# file: guide.arc.innerkit/project.yaml
+schema: fortis.project/v1
+name: guide.arc.innerkit
+version: 1.0.0
+dependencies:
+  fortis: "1.0"
+architecture:
+  style: hexagonal
+  domain: [guide.arc.innerkit.storage]
+  application: []
+  adapters: []
+```
+
+```fortis
+// reject: E-ARC-002
+// file: guide.arc.innerkit/src/storage.ft
+import fortis.data.sqlite { Sqlite } // reject: E-ARC-002
+import fortis.host { FileSystem }
+test "database is reachable" (files: FileSystem) {
+  let database = Sqlite.open(files, "architecture.db")
+  expect database.reachable()
+}
+```
+
+```yaml
+# file: guide.arc.edgekit/project.yaml
+schema: fortis.project/v1
+name: guide.arc.edgekit
+version: 1.0.0
+dependencies:
+  fortis: "1.0"
+architecture:
+  style: hexagonal
+  domain: []
+  application: []
+  adapters: [guide.arc.edgekit.storage]
+```
+
+```fortis
+// accept
+// file: guide.arc.edgekit/src/storage.ft
+import fortis.data.sqlite { Sqlite }
+import fortis.host { FileSystem }
+test "database is reachable" (files: FileSystem) {
+  let database = Sqlite.open(files, "architecture.db")
+  expect database.reachable()
+}
+```
+
+### No authority inside: E-ARC-003 (LR 4.7)
+
+Domain and application declarations cannot take, hold, return or capture a type implementing `Authority`,
+at any depth of a type. That includes fields, locals, generic arguments and closure captures, and authorities
+such as `Console`, `Database`, `Db`, `Tx` and `RequestContext`. An unconstrained generic parameter cannot carry
+a capability into an inner layer. Move the operation to an adapter; pass domain data through a port.
+
+```yaml
+# file: guide.arc.innerauthority/project.yaml
+schema: fortis.project/v1
+name: guide.arc.innerauthority
+version: 1.0.0
+dependencies:
+  fortis: "1.0"
+architecture:
+  style: hexagonal
+  domain: [guide.arc.innerauthority.display]
+  application: []
+  adapters: []
+```
+
+```fortis
+// reject: E-ARC-003
+// file: guide.arc.innerauthority/src/display.ft
+import fortis.host { Console }
+export func show(console: Console) { // reject: E-ARC-003
+  console.print("order placed")
+}
+```
+
+```yaml
+# file: guide.arc.edgeauthority/project.yaml
+schema: fortis.project/v1
+name: guide.arc.edgeauthority
+version: 1.0.0
+dependencies:
+  fortis: "1.0"
+architecture:
+  style: hexagonal
+  domain: []
+  application: []
+  adapters: [guide.arc.edgeauthority.display]
+```
+
+```fortis
+// accept
+// file: guide.arc.edgeauthority/src/display.ft
+import fortis.host { Console }
+export func show(console: Console) {
+  console.print("order placed")
+}
+test "display at the edge" (console: Console) {
+  show(console)
+}
+```
+
+### Exemptions and the architecture view (LR 4.7)
+
+- Files under `tests/` sit outside the layers: they may import any layer and implement a fake port. A file
+  called `src/tests.ft` is an ordinary source module, so it is not exempt.
+- A `test` declaration is exempt from the authority rule and obtains capabilities from the test runner.
+  Its source module's imports still obey the first two rules; put cross-layer tests in `tests/`.
+- Types used by every layer live in the domain. A layer prefix may name a dependency package; dependency modules
+  not named by any prefix need no assignment.
+- `E-ARC-004` means an unknown style or key, malformed list, unmatched prefix, overlapping layers, unassigned
+  source module, or the entry inside a layer. Use `hexagonal`, assign each source module once, and leave the
+  entry and test-only modules outside the lists.
+
+The [orders showcase](../../examples/showcase/v0.6.0-orders/) has two sibling packages, a lockfile, a domain
+`OrderStore` port, an application use case, a database adapter and a fake in `tests/`. Its domain prefixes are
+`orders.domain` and `pricing`; `main` constructs the database and adapter and passes the port to the use case.
+
+```sh
+fortis view --architecture examples/showcase/v0.6.0-orders/orders
+fortisc view --architecture examples/showcase/v0.6.0-orders/orders
+```
+
+Both print:
+
+```text
+orders  (hexagonal, checked)
+  domain       domain                       no authority
+    port OrderStore <- adapters.DatabaseOrders (holds Database, Db)
+  domain       pricing.prices               no authority
+  application  application                  no authority
+  adapters     adapters                     holds Database, Db
+  root         main
+```
+
+The view lists explicit interface implementations and the authority types found in each adapter; it does not
+infer runtime bindings from `main`. Root-only wiring and complete port binding checks (rules 4 and 5), other
+presets and custom layers wait for full dependency injection in v1.2 (X-1079, X-1085).
+
+## Editions, migration and stability
+
+An **edition** is a version of the language's rules (LR 4.8). Fortis 1.0 fixes edition 1. A package states its
+edition in its manifest, `edition: 1`. The key is optional, and a manifest without it is edition 1, so every package
+written for v0.x is already an edition 1 package and checks, runs and tests unchanged:
+
+```yaml
+# file: guide.stamped/project.yaml
+schema: fortis.project/v1
+name: guide.stamped
+version: 1.0.0
+edition: 1
+entry: main
+dependencies:
+  fortis: "1.0"
+```
+
+```fortis
+// accept
+// file: guide.stamped/src/main.ft
+import fortis.host { Console }
+
+// The program means the same whichever edition its package states: an edition never changes what an
+// accepted program does.
+pure func pence(pounds: Int<0..1000>) Int => pounds * 100
+
+func main(console: Console) {
+  console.print("${pence(12)} pence")
+}
+
+test "pounds to pence" {
+  expect pence(12) == 1200
+}
+```
+
+```output
+1200 pence
+```
+
+A v0.x package with a lockfile gets an `E-NAM-021` warning at its compiler and standard-library pins, and goes on;
+`fortis lock --check` and `fortis build` refuse it until `fortis lock` pins the toolchain in use
+([Packages and their manifest](#packages-and-their-manifest), LR 4.1).
+
+Each module is checked under its own package's edition, so a package builds with dependencies of other editions.
+A later edition may retire a form, and then refuses it with a diagnostic and a correction, but only in the packages
+that state that edition: the modules of a package that states an earlier one keep it. An edition never disables a
+check and never changes what an accepted program means, so the interpreter, the VM and native code do not read it.
+Edition 1 retires nothing (LR 4.8).
+
+An edition the toolchain does not know is refused before anything is checked, with `E-NAM-001` at the manifest's
+`edition` line, quoting the value as written. Its record names the editions the toolchain knows, in its message and in
+`candidates` (LR 4.8). With `edition: 2` on the fourth line of a manifest of a package `guide.later`,
+`fortis check guide.later --format text` and `fortisc check --format text guide.later` both print this record (its
+path is where the manifest is):
+
+```text
+guide.later/project.yaml:4:1: error E-NAM-001 [LANG-04-11] (Names and modules, violated): guide.later/project.yaml: `edition: 2` is not an edition this toolchain knows; it knows edition 1: state one of them, or leave `edition` out for edition 1
+    candidates: ["1"]
+    name: "edition"
+```
+
+State `edition: 1`, or leave the key out. Stating `edition` twice is refused the same way, at the second line, naming
+the editions in its message and in `candidates`. A comment may follow a value after a blank, as in YAML:
+`edition: 1  # may be left out` states edition 1 (LR 4.1).
+
+### Moving a package to the next edition: `fortis migrate`
+
+`fortis migrate [DIR] [--check] [--backends LIST]`, and `fortisc migrate`, move a package to the next edition
+mechanically (LR 4.8). At v1.0 there is one step: from a package that states no edition to edition 1. It applies the
+release migrations that `fortis fmt` makes (the older forms rewritten into the reading forms that mean the same) to
+the package's `src/` and `tests/` modules, and writes the `edition: 1` line. Migrating is a choice, not a
+requirement: a v0.x package is edition 1 already, and its older forms stay accepted.
+
+The command never trusts a rewrite on its word. It works on a copy: it checks the copy and runs its tests, rewrites
+it, then checks it and runs its tests again, and writes the rewritten files only when the check passes and every
+test passes both times with the same results; otherwise it writes nothing and says why. The tests run on the
+interpreter for `fortis` and on the VM for `fortisc`; `--backends interpreter,vm,native` runs them on each of those,
+and builds an application natively too. Dependencies are never rewritten: each keeps its own edition. `--check` lists
+the edits, writes nothing, and exits with status 1 if there are any. The status is 0 when the package was migrated or
+there was nothing to do, 1 when the command refused, and 2 for an invalid invocation.
+
+What it writes is held to one rule (LR 4.8). It writes only regular files inside the package, never through a
+symbolic link and never into a dependency's directory: a module that is a link to another package's file is refused,
+naming it, and nothing is written. It works in a private working directory with an unpredictable name, from copies
+that are the user's own files whatever the originals' modes. Every run it makes has a deadline that ends everything
+the run started. An operating-system error, such as a manifest it may not write, is a refusal that names it, and
+`fortis migrate` and `fortisc migrate` print the same lines. A package with a lockfile keeps its package pins, which
+must hold, and gets a lockfile for the toolchain in use, listed as `fortis.lock: locked to this toolchain`.
+
+The [prices showcase](../../examples/showcase/v1.0.0-prices/) keeps a v0.x package, `before/`, beside what
+`fortis migrate` makes of it, `prices/`. `before/`'s entry module exports `main` and takes its capabilities from
+`Host.capabilities()`, three of its calls name an argument that repeats its local, and its tests end failing calls
+with `or fail`. For a copy of it named `prices`, `fortis migrate prices --check` and `fortisc migrate prices --check`
+both print:
+
+```text
+prices: no edition stated; migrating to edition 1
+  src/main.ft: rewritten by fmt
+  src/quotes.ft: rewritten by fmt
+  tests/quotes.ft: rewritten by fmt
+  project.yaml: edition: 1
+prices: 4 edits; nothing written
+```
+
+and `fortis migrate prices` prints:
+
+```text
+prices: no edition stated; migrating to edition 1
+  before: check passed; 2 tests passed (interpreter)
+  src/main.ft: rewritten by fmt
+  src/quotes.ft: rewritten by fmt
+  tests/quotes.ft: rewritten by fmt
+  project.yaml: edition: 1
+  after: check passed; 2 tests passed (interpreter)
+prices: migrated to edition 1
+```
+
+Afterwards `main` takes `network: Network` and `console: Console` as parameters, `Quote(supplier: copy supplier,
+pence: pence)` reads `Quote(supplier: copy supplier, pence)`, the tests' calls lose their `or fail`, and the manifest
+states `edition: 1`. Run again, on a package that states edition 1, the command prints
+`prices: edition 1 is the latest; nothing to do` and exits 0.
+
+### The stability promise
+
+Fortis 1.0 makes this promise, in the words of LR 4.8:
+
+> A package that states edition 1 and checks with Fortis 1.0 keeps checking, and keeps computing the same results
+> on the interpreter, the VM and native code, with every later 1.x toolchain. There are three exceptions. A
+> soundness fix may refuse a program the Language Reference always rejected, with a diagnostic and a correction.
+> What the Language Reference leaves unspecified may change: the timing of interleavings (LR 12.7), performance and
+> the wording of messages. Anything marked as a preview may change. Incompatible changes come only in a new
+> edition, which `fortis migrate` reaches mechanically, and every 1.x and 2.x toolchain builds edition 1 packages
+> together with packages of later editions. Diagnostic codes, the record schemas and `fortis.project/v1` keep their
+> meaning: fields may be added, never removed or changed. The core modules (LR 15) only grow within 1.x. Kits
+> (`fortis.http`, `fortis.data`, `fortis.security` and the rest) follow semantic versioning within published
+> compatibility sets (Platform Specification 1.3).
+
+Each promise is kept by a check that exists (LR 4.8):
+
+| Promise | The check that keeps it |
+|---|---|
+| Programs keep checking and computing the same results | The conformance corpus is the compatibility suite: every program it accepts keeps its verdict and its output on every backend, at every release, and the stability check refuses a corpus program whose verdict or expected output changes, or that is removed. |
+| A module's exported interface only grows | `fortis diff OLD NEW` says which changes to a package's exported surface are `breaking` (LR 4.4). For the core modules, the gate's stability check compares each one's exported surface with the release's baseline (`conformance/stability/`) and refuses any removal or change (LR 4.8). `fortis check --api-baseline OLD` reports only an effect claim an exported function gives up (LR 11.3). |
+| Kits follow semantic versioning | `library/fortis/compatibility.yaml` names the published set of kits, and a dependency outside it is `E-NAM-031` (LR 4.1). The stability check refuses a change to a kit's exported surface unless the kit's major version moved. |
+| Codes, records and the manifest keep their meaning | The stability check refuses a code removed or moved to another class, and a schema's field removed, retyped or made optional; the schema checks hold every record to `reference/schemas/`, and both manifest readers hold `fortis.project/v1`'s keys, none of which may be removed. |
+
+The [agent mode](../agent/04-modules.md) states the same rules by ID, and the
+[v1.0.0 release notes](../releases/v1.0.0.md) say what the promise covers in this release.

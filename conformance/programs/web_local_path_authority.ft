@@ -1,0 +1,3 @@
+// reject: E-TYP-040
+import fortis.http.server { LocalPath }
+func path() LocalPath => "//host"

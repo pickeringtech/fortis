@@ -1,0 +1,22 @@
+// execute: server 1|client 2|hybrid 3
+// requires: runtime
+// covers: LANG-03-04
+// `server`, `client` and `hybrid` are not reserved (X-893): a head prefix is read by its place before a head
+// word, so the words name a field, a function, a parameter and a binding, as the v0.3 tests' `let server = ...`
+// and `server.client()` do.
+import fortis.host { Console }
+
+class Link {
+  server: Int
+  client: Int
+}
+
+func hybrid(server: Int) String => "hybrid ${server}"
+
+func main(console: Console) {
+  let server = Link(server: 1, client: 2)
+  let client = server.client
+  console.print("server ${server.server}")
+  console.print("client ${client}")
+  console.print(hybrid(server: 3))
+}

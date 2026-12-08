@@ -1,0 +1,21 @@
+// execute: neg -2s 2s 0s|built -9223372036854775808|negate|defect:numeric.overflow
+// requires: runtime
+// covers: LANG-10-06
+// 10.8 (D-1687): unary `-` on a `Duration` is total, so negating the minimum count, whose negation does not fit the
+// signed 64-bit nanoseconds, is a defect on every backend, as the unit constructors' overflow is (D-1684): never a
+// failure kept as the duration, nor a different stop.
+import fortis.host { Console }
+import fortis.time { Duration }
+
+func minimum() Int => -9223372036854775807 - 1
+
+try func main(console: Console) {
+  let two = 2s
+  let zero = 0s
+  console.print("neg ${-two} ${-(-two)} ${-zero}")
+  let min = Duration.multiply(1ns, minimum()) or fail
+  console.print("built ${min.nanoseconds()}")
+  console.print("negate")
+  let n = -min
+  console.print("after ${n.nanoseconds()}")
+}

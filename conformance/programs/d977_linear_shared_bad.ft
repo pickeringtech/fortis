@@ -8,49 +8,49 @@ import fortis.host { Console }
 import fortis.text { Builder }
 
 export error A {
-    code: "rv.a"
+  code: "rv.a"
 }
 
 pure try func riskyA(x: Int) Int {
-    if x > 0 {
-        fail A()
-    }
-    return x
+  if x > 0 {
+    fail A()
+  }
+  return x
 }
 
 class Label {
-    text: String
+  text: String
 }
 
 class OP implements Displayable, Equatable {
-    o: Outcome[Int]
-    n: Int
-    export pure func display(self, into: editable Builder) {
-        into.append("op")
-    }
-    export pure func equals(self, other: OP) Bool => self.n == other.n
-    export convert to Label {
-        return Label(text: "op")
-    }
+  o: Outcome[Int]
+  n: Int
+  export pure func display(self, into: editable Builder) {
+    into.append("op")
+  }
+  export pure func equals(self, other: OP) Bool => self.n == other.n
+  export convert to Label {
+    return Label(text: "op")
+  }
 }
 
 func viaShared(x: Int) Int {
-    let s = Shared.create(OP(o: riskyA(x), n: 5))  // reject: E-OBL-003
-    return 3
+  let s = Shared.create(OP(o: riskyA(x), n: 5))  // reject: E-OBL-003
+  return 3
 }
 
 func viaMutex(x: Int) Int {
-    let m = Mutex.create(OP(o: riskyA(x), n: 5))  // reject: E-OBL-003
-    return 3
+  let m = Mutex.create(OP(o: riskyA(x), n: 5))  // reject: E-OBL-003
+  return 3
 }
 
 func viaDiscard(x: Int) Int {
-    discard Shared.create(riskyA(x))  // reject: E-OBL-003
-    return 3
+  discard Shared.create(riskyA(x))  // reject: E-OBL-003
+  return 3
 }
 
 func peek(w: Weak[OP]) Int => 1  // reject: E-OBL-003
 
 func main(out: Console) {
-    out.print("v")
+  out.print("v")
 }

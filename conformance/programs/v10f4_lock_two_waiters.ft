@@ -1,0 +1,38 @@
+// execute: 1 11 21
+// execute-trace: launch work#1 on blocking|launch taker#2|launch taker#3|suspend main|start work#1|checkpoint work#1|start taker#2|suspend taker#2|start taker#3|suspend taker#3|resume work#1|complete work#1|resume main|join work#1|suspend main|resume taker#2|complete taker#2|resume main|join taker#2|suspend main|resume taker#3|complete taker#3|resume main|join taker#3|loans-end
+// reports: log:message=a holds 11|log:message=b holds 21
+// requires: runtime
+// covers: LANG-12-03, LANG-12-05, LANG-12-06
+// D-1614 variant: two tasks wait in `await m.lock()` for pool work that holds the lock across `checkpoint()`; each
+// takes it in launch order once the one before has let it go.
+import fortis.host { Console }
+func hold(m: Shared[Mutex[Int]]) Int {
+  let g = m.lockBlocking() catch e {
+    report e
+    return -1
+  }
+  checkpoint()
+  g.set(Int.wrappingAdd(g.get(), 1))
+  return g.get()
+}
+async try func taker(m: Shared[Mutex[Int]], label: String) Int {
+  let g = await m.lock() or fail
+  g.set(Int.wrappingAdd(g.get(), 10))
+  log.info("${label} holds ${g.get()}")
+  return g.get()
+}
+async recovers func main(console: Console) {
+  let m = Shared.create(Mutex.create(0))
+  let m2 = m.retain()
+  let m3 = m.retain()
+  let m4 = m.retain()
+  scope tasks {
+    let w = tasks.launchBlocking(fn once[move m2]() Int => hold(m2))
+    let a = tasks.launch(taker(move m3, "a"))
+    let b = tasks.launch(taker(move m4, "b"))
+    let x = await w
+    let y = await a or recover -1
+    let z = await b or recover -1
+    console.print("${x} ${y} ${z}")
+  }
+}

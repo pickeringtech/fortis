@@ -1,0 +1,1 @@
+{"verdict": "reject", "codes": ["E-APP-002", "E-HTTP-001"], "covers": ["PLAT-02-07", "PLAT-04-09"], "at": ["bad.app.foreign.groups/src/main.ft:34", "bad.app.foreign.groups/src/main.ft:35", "bad.app.foreign.groups/src/main.ft:36"]}

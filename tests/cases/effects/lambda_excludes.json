@@ -1,0 +1,110 @@
+[
+  {
+    "name": "enclosing_signature",
+    "input": {
+      "source": "import fortis.host { RawSql }\ncontract Quiet { excludes capability RawSql }\nfunc holder(sql: RawSql) Int { let gate = Quiet fn() Int => 1\nreturn gate() }\n"
+    },
+    "expect": {
+      "records": []
+    }
+  },
+  {
+    "name": "enclosing_call",
+    "input": {
+      "source": "import fortis.host { RawSql }\ncontract Quiet { excludes capability RawSql }\nfunc use(sql: RawSql) Int => 2\nfunc holder(sql: RawSql) Int { let n = use(sql)\nlet gate = Quiet fn() Int => 1\nreturn gate() }\n"
+    },
+    "expect": {
+      "records": []
+    }
+  },
+  {
+    "name": "direct_call",
+    "input": {
+      "source": "import fortis.host { RawSql }\ncontract Quiet { excludes capability RawSql }\nfunc use(sql: RawSql) Int => 2\nfunc holder(sql: RawSql) Int { let gate = Quiet fn[alias sql]() Int => use(sql)\nreturn gate() }\n"
+    },
+    "expect": {
+      "records": [
+        {
+          "class": "Effect",
+          "code": "E-EFF-001",
+          "column": 43,
+          "fields": {
+            "evidence": "proved",
+            "required_contract": "Quiet",
+            "violating_effect": "io",
+            "witness_path": "lambda"
+          },
+          "file": "lambda.ft",
+          "line": 4,
+          "message": "lambda carries contract Quiet, which excludes capability RawSql, but calls a function that requires it",
+          "rule": "LANG-11-06",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "closure_call",
+    "input": {
+      "source": "import fortis.host { RawSql }\ncontract Quiet { excludes capability RawSql }\nfunc use(sql: RawSql) Int => 2\nfunc holder(sql: RawSql) Int { let uses = fn[alias sql]() Int => use(sql)\nlet gate = Quiet fn[alias uses]() Int => uses()\nreturn gate() }\n"
+    },
+    "expect": {
+      "records": [
+        {
+          "class": "Effect",
+          "code": "E-EFF-001",
+          "column": 12,
+          "fields": {
+            "evidence": "proved",
+            "required_contract": "Quiet",
+            "violating_effect": "io",
+            "witness_path": "lambda"
+          },
+          "file": "lambda.ft",
+          "line": 5,
+          "message": "lambda carries contract Quiet, which excludes capability RawSql, but calls a function that requires it",
+          "rule": "LANG-11-06",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "own_parameter",
+    "input": {
+      "source": "import fortis.host { RawSql }\ncontract Quiet { excludes capability RawSql }\nfunc holder() { let gate = Quiet fn(sql: RawSql) Int => 1 }\n"
+    },
+    "expect": {
+      "records": [
+        {
+          "class": "Effect",
+          "code": "E-EFF-001",
+          "column": 28,
+          "fields": {
+            "evidence": "proved",
+            "required_contract": "Quiet",
+            "violating_effect": "io",
+            "witness_path": "lambda"
+          },
+          "file": "lambda.ft",
+          "line": 3,
+          "message": "lambda carries contract Quiet, which excludes capability RawSql, but takes a parameter of that type",
+          "rule": "LANG-11-06",
+          "severity": "error",
+          "status": "violated"
+        }
+      ]
+    }
+  },
+  {
+    "name": "authority_scope",
+    "input": {
+      "source": "import fortis.host { RawSql }\nfunc use(sql: RawSql) Int => 2\nfunc holder(sql: RawSql) Int { let gate = fn[alias sql]() Int => use(sql)\nreturn gate() }\n"
+    },
+    "expect": {
+      "records": []
+    }
+  }
+]

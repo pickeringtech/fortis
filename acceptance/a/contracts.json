@@ -9,17 +9,12 @@
    "declaration": "segment",
    "file": "acceptance/a/src/feed.ft",
    "line": 16,
-   "head": "pure noalloc try func segment(text: StringView, separator: Scalar, index: Int<0..>) StringView from text",
+   "head": "pure try func segment(text: StringView, separator: Scalar, index: Int<0..>) StringView from text",
    "guarantees": [
     {
      "kind": "pure",
      "checker": "effect checker (fortis-types effects; E-EFF-001\u2026)",
      "scope": "transitive: the function and everything it calls (11.3)"
-    },
-    {
-     "kind": "noalloc",
-     "checker": "effect checker, then the plan-compatibility step at build (E-EFF-030)",
-     "scope": "transitive: the function and everything it calls (11.3, 11.4)"
     },
     {
      "kind": "try",
@@ -55,17 +50,12 @@
    "declaration": "number",
    "file": "acceptance/a/src/feed.ft",
    "line": 37,
-   "head": "pure noalloc try func number(field: StringView) Int<0..999999>",
+   "head": "pure try func number(field: StringView) Int<0..999999>",
    "guarantees": [
     {
      "kind": "pure",
      "checker": "effect checker (fortis-types effects; E-EFF-001\u2026)",
      "scope": "transitive: the function and everything it calls (11.3)"
-    },
-    {
-     "kind": "noalloc",
-     "checker": "effect checker, then the plan-compatibility step at build (E-EFF-030)",
-     "scope": "transitive: the function and everything it calls (11.3, 11.4)"
     },
     {
      "kind": "try",
@@ -96,17 +86,12 @@
    "declaration": "segmentCount",
    "file": "acceptance/a/src/feed.ft",
    "line": 55,
-   "head": "pure noalloc try func segmentCount(text: StringView, separator: Scalar) Int",
+   "head": "pure try func segmentCount(text: StringView, separator: Scalar) Int",
    "guarantees": [
     {
      "kind": "pure",
      "checker": "effect checker (fortis-types effects; E-EFF-001\u2026)",
      "scope": "transitive: the function and everything it calls (11.3)"
-    },
-    {
-     "kind": "noalloc",
-     "checker": "effect checker, then the plan-compatibility step at build (E-EFF-030)",
-     "scope": "transitive: the function and everything it calls (11.3, 11.4)"
     },
     {
      "kind": "try",
@@ -132,17 +117,12 @@
    "declaration": "entry",
    "file": "acceptance/a/src/feed.ft",
    "line": 67,
-   "head": "pure noalloc try func entry(line: StringView) Entry",
+   "head": "pure try func entry(line: StringView) Entry",
    "guarantees": [
     {
      "kind": "pure",
      "checker": "effect checker (fortis-types effects; E-EFF-001\u2026)",
      "scope": "transitive: the function and everything it calls (11.3)"
-    },
-    {
-     "kind": "noalloc",
-     "checker": "effect checker, then the plan-compatibility step at build (E-EFF-030)",
-     "scope": "transitive: the function and everything it calls (11.3, 11.4)"
     },
     {
      "kind": "try",
@@ -168,17 +148,12 @@
    "declaration": "nameField",
    "file": "acceptance/a/src/feed.ft",
    "line": 79,
-   "head": "pure noalloc try func nameField(line: StringView) StringView from line",
+   "head": "pure try func nameField(line: StringView) StringView from line",
    "guarantees": [
     {
      "kind": "pure",
      "checker": "effect checker (fortis-types effects; E-EFF-001\u2026)",
      "scope": "transitive: the function and everything it calls (11.3)"
-    },
-    {
-     "kind": "noalloc",
-     "checker": "effect checker, then the plan-compatibility step at build (E-EFF-030)",
-     "scope": "transitive: the function and everything it calls (11.3, 11.4)"
     },
     {
      "kind": "try",
@@ -550,7 +525,7 @@
    "declaration": "main",
    "file": "acceptance/a/src/main.ft",
    "line": 61,
-   "head": "try func main(args: List[String]) Void",
+   "head": "try func main(fileSystem: FileSystem, console: Console)",
    "guarantees": [
     {
      "kind": "try",
@@ -575,8 +550,8 @@
   {
    "declaration": "run",
    "file": "acceptance/a/src/main.ft",
-   "line": 66,
-   "head": "try func run(fs: FileSystem, out: Console) Void",
+   "line": 65,
+   "head": "try func run(fs: FileSystem, out: Console)",
    "guarantees": [
     {
      "kind": "try",

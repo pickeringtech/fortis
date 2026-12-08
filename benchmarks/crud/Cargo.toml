@@ -1,0 +1,20 @@
+# The Rust half of the v1.0 CRUD apparatus (benchmarks/PREREGISTRATION-v1.0.md): the Rust reference service of
+# PROG-NFR-10 and the load generator every comparison uses. Both take their crates from compiler/vendor, as every
+# build in this repository does (.cargo/config.toml), at the versions fortis-runtime pins, and build offline:
+#   cargo build --release --offline --manifest-path benchmarks/crud/Cargo.toml
+# benchmarks/crud/crud_bench.py builds them into build/bench/crud-target and runs their unit tests first.
+[workspace]
+resolver = "2"
+members = ["reference", "load"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+
+# The code generation of a native Fortis build (`fortisc build` writes these into the program's crate), so that the
+# reference service and the generated service differ only in their source.
+[profile.release]
+overflow-checks = true
+panic = "abort"
+codegen-units = 1

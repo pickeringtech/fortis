@@ -1,0 +1,16 @@
+boxes  (conformance/trace/members/specs/box.md)
+  BOX-01  A box       implemented by things.Box        not verified
+  BOX-02  Its size    implemented by things.Box.size   verified by 1 test
+  BOX-03  Its limit   implemented by things.Box.limit  not verified
+  BOX-04  Counting    implemented by things.Box.count  not verified
+  BOX-05  The origin  implemented by things.origin     not verified
+  BOX-06  Stacking    not implemented                  not verified
+
+conformance/trace/members/specs/box.md:23:1: warning E-TRC-002 [PROG-PRD-45] (Tracing, violated): item BOX-06 has no `implements` line naming it
+    features: ["boxes"]
+    item: "BOX-06"
+    subject: "conformance/trace/members/specs/box.md"
+conformance/trace/members/src/things.ft:18:14: warning E-TRC-003 [PROG-PRD-45] (Tracing, violated): exported class things.Plain has no `implements` line
+    features: ["boxes"]
+    item: ""
+    subject: "things.Plain"

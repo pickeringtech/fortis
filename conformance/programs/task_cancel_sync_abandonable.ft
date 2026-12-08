@@ -1,0 +1,41 @@
+// execute: recovered -1 cleaned 10
+// execute-trace: launch work#1 on blocking|launch bad#2|suspend main|start work#1|checkpoint work#1|start bad#2|complete bad#2|resume main|join bad#2|loans-end|cancel work#1|suspend main|resume work#1|cancelled work#1|loans-end|defer|abandon Held|complete work#1|resume main|join work#1
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-12-05
+// D-1513: cancellation crosses synchronous frames and runs their cleanup.
+import fortis.host { Console }
+error Broken {
+  code: "stream.stop"
+}
+func spin(count: Shared[AtomicInt]) Int {
+  defer { discard count.fetchAdd(1) }
+  loop { checkpoint() }
+}
+class Held implements Abandonable {
+  witness: Must
+  count: Shared[AtomicInt]
+  func abandon(owned self) { let Held(witness: w, count: c) = move self
+    Must.discharge(move w)
+    discard c.fetchAdd(8)
+  }
+}
+func holding(count: Shared[AtomicInt]) Int {
+  let held = Held(witness: Must.create(), count: count.retain())
+  defer { discard count.fetchAdd(2) }
+  loop { checkpoint() }
+}
+async try func bad() Int { fail Broken() }
+async try func run(count: Shared[AtomicInt]) Int {
+  let ownedCount = count.retain()
+  scope tasks {
+    let w = tasks.launchBlocking(fn once[move ownedCount]() Int { return holding(ownedCount) })
+    let b = tasks.launch(bad())
+    let v = await b or fail
+    return await w
+  }
+}
+async recovers func main(console: Console) {
+  let count = Shared.create(AtomicInt.create(0))
+  let n = await run(count) or recover -1
+  console.print("recovered ${n} cleaned ${count.load()}")
+}

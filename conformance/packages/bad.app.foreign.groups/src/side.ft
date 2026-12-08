@@ -1,0 +1,30 @@
+// Route groups declared in another module than the head's (D-1133): the head's routes include them, so their
+// conflicts with the head's other routes and their callers are checked like the head's own.
+import bad.app.foreign.groups.deep { nested }
+import fortis.http.server { PublicApi, Routes, get }
+import fortis.security { Authorisation, Identity }
+
+// a caller type of this module's own, named like the head's
+export class Caller implements Identity {
+  export badge: Int<0..100>
+}
+
+export enum Door implements Authorisation[Caller] {
+  In
+
+  export pure func grantedTo(self, who: Caller) Bool => true
+}
+
+// no `auth:`: it would answer every request for /admin in the open
+@get("/admin")
+export PublicApi func open() String => "OPEN"
+
+@get("/badge", auth: Door.In)
+export PublicApi func badge(who: Caller) Int => who.badge
+
+export const extras: Routes = Routes.of(open)
+
+export const staff: Routes = Routes.of(badge)
+
+// a group of this module that names a group of a third
+export const outer: Routes = Routes.of(nested)

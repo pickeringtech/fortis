@@ -1,0 +1,12 @@
+// reject: E-OWN-002
+// covers: LANG-06-07
+// 6.11 (X-1173): a variant map is not copyable; LR 6.11 does not list it.
+enum Lookup {
+  Found
+  NotFound
+}
+
+func main() {
+  let statuses: VariantMap[Lookup, String] = { Found: "found", NotFound: "missing" }
+  let again = copy statuses
+}

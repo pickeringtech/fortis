@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: edition.malformed
+version: 1.0.0
+edition: 1.0
+entry: app
+dependencies:
+  fortis: "1.0"

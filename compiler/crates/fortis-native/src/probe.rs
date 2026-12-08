@@ -281,12 +281,33 @@ mod calibration {
         allocating("decimal rounding", || a.round(1, fortis_runtime::Rounding::HalfEven));
         allocating("integer failure", || crate::numeric::int_add(i64::MAX, 1));
         allocating("bounded failure payload", || crate::Failure::new("audit.failed", "").with("n", crate::failure::Dyn::Int(1)));
-        allocating("observation event", || crate::records::event_with("Audit", 1, &[("n", &1i64)]));
+        allocating("observation event", || crate::records::event_with("Audit", 1, &[("n", &1i64)], None));
         let executor = fortis_runtime::output::Executor::enter();
         allocating("queued console", || crate::host::Console::default().print("probe"));
-        allocating("queued observation event", || crate::records::event_with("Audit", 1, &[("n", &1i64)]));
+        allocating("queued observation event", || crate::records::event_with("Audit", 1, &[("n", &1i64)], None));
         drop(executor);
         fortis_runtime::output::flush();
+        let before = count();
+        {
+            let mut xs = crate::fixed::FixedList::<i64, 2>::new();
+            xs.push(1).unwrap(); xs.push(2).unwrap();
+            assert_eq!(xs.push(3).unwrap_err().code, "collection.full");
+            assert_eq!(xs.at(-1).unwrap_err().int("index"), -1);
+            assert_eq!(xs.set(2, 3).unwrap_err().int("index"), 2);
+            xs.set(0, 4).unwrap();
+            let mut hash = std::collections::hash_map::DefaultHasher::new();
+            std::hash::Hash::hash(&xs, &mut hash);
+            std::hint::black_box(std::hash::Hasher::finish(&hash));
+            std::hint::black_box(xs.clone()); std::hint::black_box(xs.pop());
+            let view: &dyn crate::fixed::Sequence<i64> = &xs;
+            std::hint::black_box(view.iter().sum::<i64>());
+            let mut m = crate::fixed::FixedMap::<i64, i64, 1>::new();
+            m.set(1, 10).unwrap(); m.set(1, 11).unwrap();
+            assert!(m.set(2, 12).is_err());
+            std::hint::black_box(m.get(&1)); std::hint::black_box(m.clone());
+            std::hint::black_box(m.remove(&1));
+        }
+        assert_eq!(count(), before, "fixed collection operations allocate");
         allocating("array storage", || vec![1i64; std::hint::black_box(4)]);
         allocating("text parsing failure", || crate::convert::parse_int::<i64>("bad", i64::MIN as i128, i64::MAX as i128, "audit"));
     }

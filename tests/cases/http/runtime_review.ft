@@ -1,0 +1,68 @@
+// accept
+// Runtime review: driven over loopback by request_policy_check.py.
+import fortis.config { Config }
+import fortis.data { Database }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Clock, Environment, FileSystem, Network, Secret }
+import fortis.http.server { PublicApi, RequestContext, get, post, operations }
+import fortis.security { Authenticator, Authorisation, Identity }
+import fortis.security.sessions { Sessions }
+import fortis.web.ssr as web
+class Reader derive Codec implements Identity {
+  export name: String
+}
+enum Signed implements Authorisation[Reader] {
+  In
+  export pure func grantedTo(self, who: Reader) Bool => true
+}
+class Settings {
+  export port: Int<1..65535>
+  export sessionKey: Secret[String]
+  export sessions: Bool = true
+}
+model Item { table: "items"
+  key id: String
+}
+class State {
+  database: Database
+  @get("/ping")
+  export PublicApi func ping(self) Int => 7
+  @get("/login")
+  export PublicApi func login(self, request: RequestContext) web.Html[web.Flow] => ```html <p>Sign in</p>```
+  @post("/body")
+  export PublicApi func body(self) Int => 7
+  @post("/sign-in")
+  export PublicApi try func signIn(self, request: RequestContext) web.Page {
+    request.session.start(Reader(name: "reader")) or fail
+    return web.Page.redirect("/login")
+  }
+  @get("/who", auth: Signed.In)
+  export PublicApi func who(self, who: Reader) String => copy who.name
+  @get("/expired", auth: Signed.In, limits: { timeout: 100ms, rate: { requests: 1, per: 1h } })
+  export PublicApi func expired(self, who: Reader) String => copy who.name
+  @get("/block")
+  export PublicApi try func blocked(self) Int {
+    let mut db = self.database.connect() or fail
+    let item = Item.create(editable db, id: "block") or fail
+    return 7
+  }
+}
+application Probe {
+  state: State
+  caller: Reader
+  routes: [State.ping, State.login, State.body, State.signIn, State.who, State.expired, State.blocked, operations]
+  shutdownDeadline: 3s
+}
+try func main(network: Network, files: FileSystem, environment: Environment, clock: Clock) {
+  let settings: Settings = Config.load(environment, files, List.of()) or fail
+  let database = Sqlite.open(files, "main.db") or fail
+  let mut db = database.connect() or fail
+  Item.createTable(editable db) or fail
+  Sessions.createTable(editable db) or fail
+  if settings.sessions {
+    let sessions: Authenticator[Reader] = Sessions.cookie(database, key: settings.sessionKey, sessionLifetime: 1h, loginPage: "/login")
+    Probe.run(network, clock, port: settings.port, authenticate: move sessions, state: State(database: move database), trustedProxies: List.of("127.0.0.0/8")) or fail
+  } else {
+    Probe.run(network, clock, port: settings.port, state: State(database: move database)) or fail
+  }
+}

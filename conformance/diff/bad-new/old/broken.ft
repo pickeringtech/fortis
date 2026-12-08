@@ -1,0 +1,2 @@
+// Before: checks.
+export func f(x: Int) Int => x

@@ -1,0 +1,41 @@
+// accept
+// requires: runtime
+// execute: [1, 2]|2|16|[3]
+// covers: LANG-06-06, LANG-11-03
+// X-1183, D-1668: a capacity has its ordinary integer meaning in every spelling, so `FixedList[Int, 0x2]` and
+// `FixedList[Int, 2]` are one type; D-1666: a copy of a fixed collection inside an optional, a tuple, a class or a
+// newtype is as allocation-free as the collection's own copy.
+import fortis.host { Console }
+
+type Slots = FixedList[Int, 2]
+
+class Buf {
+  xs: FixedList[Int, 0b10]
+}
+
+noalloc func same(xs: FixedList[Int, 0x2]) FixedList[Int, 2] => copy xs
+
+noalloc func wrapped(xs: FixedList[Int, 2]?) FixedList[Int, 2]? => copy xs
+
+noalloc func paired(p: (FixedList[Int, 2], Int)) (FixedList[Int, 2], Int) => copy p
+
+noalloc func held(b: Buf) Buf => copy b
+
+noalloc func slots(s: Slots) Slots => copy s
+
+try func main(console: Console) {
+  let mut xs: FixedList[Int, 2] = FixedList.default()
+  xs.push(1) or fail
+  xs.push(2) or fail
+  let ys = same(xs)
+  console.print("${ys}")
+  let zs = wrapped(ys) ?? FixedList.default()
+  let (pair, n) = paired((copy zs, 0))
+  console.print("${pair.count()}")
+  let cells: Array[Int, 0x10] = Array.filled(0)
+  console.print("${cells.count()}")
+  let mut b = Buf(xs: FixedList.default())
+  b.xs.push(3) or fail
+  let c = held(b)
+  console.print("${c.xs}")
+}

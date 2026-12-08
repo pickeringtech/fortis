@@ -1,0 +1,23 @@
+// execute: true|true
+// requires: runtime
+// covers: LANG-10-05
+// D-1244: recovery widens absence without adding a presence layer.
+import fortis.host { Console }
+error Boom {
+  code: "test.boom"
+}
+try func maybe() Int? { fail Boom() }
+try func nested() (Int?)? { fail Boom() }
+recovers func main(console: Console) {
+  let a = maybe() catch problem {
+    recover match move problem { is Boom => { give null } }
+  }
+  console.print("${a == null}")
+  let b = nested() catch problem {
+    recover match move problem { is Boom => { give present(null) } }
+  }
+  match b {
+    null => { console.print("false") }
+    present(inner) => { console.print("${inner == null}") }
+  }
+}

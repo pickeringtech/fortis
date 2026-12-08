@@ -1,0 +1,30 @@
+// execute: ok
+// requires: runtime
+// covers: LANG-11-07, PLAT-05-01
+// D-1206: bounded receiver fields use their parameter identities without crashing.
+import fortis.data { Connection }
+import fortis.host { Console }
+
+class Holder[C, D] {
+  value: C
+  other: D
+
+  func peek(self) where C implements Connection {}
+  func both(self) where C implements Connection, D implements Authority {}
+}
+
+class SharedHolder[C] {
+  value: Shared[C]
+
+  func peek(self) where C implements Authority {}
+}
+
+class Nested[C] {
+  value: List[C]
+
+  func peek(self) where C implements Authority {}
+}
+
+func main(console: Console) {
+  console.print("ok")
+}

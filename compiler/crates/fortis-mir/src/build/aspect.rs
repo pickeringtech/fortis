@@ -21,6 +21,8 @@ struct Applied<'a> {
     args: Vec<(String, Type, Expr)>,
     /// (needs name, target parameter local)
     needs: Vec<(String, Type, LocalId)>,
+    modes: std::collections::BTreeMap<String, Mode>,
+    aliases: Vec<(String, String)>,
 }
 
 impl<'t, 'a> Builder<'t, 'a> {
@@ -68,14 +70,31 @@ impl<'t, 'a> Builder<'t, 'a> {
                         let substitution = info.type_param.iter().map(|p| (p.clone(), target.ret.clone())).collect();
                         for (_, pt, _) in &mut bound { *pt = self.ty.subst(pt, &substitution); }
                         let mut needs = Vec::new();
-                        for (nn, nt, _) in &info.needs {
-                            let want = base_name(strip(nt)).map(|s| s.to_string());
-                            let p = target.params.iter().find(|p| base_name(strip(&target.locals[p.local as usize].ty)).map(|s| s.to_string()) == want);
-                            if let Some(p) = p {
-                                needs.push((nn.clone(), self.ty.subst(nt, &substitution), p.local));
+                        let mut modes = std::collections::BTreeMap::new();
+                        let mut aliases = Vec::new();
+                        if target.name.contains("method ") {
+                            for p in &target.params {
+                                if bound.iter().any(|(n, _, _)| n == &p.name) { continue; }
+                                needs.push((p.name.clone(), target.locals[p.local as usize].ty.clone(), p.local));
+                                modes.insert(p.name.clone(), if p.mode == Mode::Editable { Mode::Editable } else { Mode::Read });
                             }
                         }
-                        out.push(Applied { decl: d.clone(), args: bound, needs });
+                        let bindings = self.ty.aspect_bindings.get(&(ts[1].line, ts[1].col));
+                        for (nn, _, _) in &info.needs {
+                            let (parameter, checked_mode) = bindings.and_then(|b| b.get(nn)).ok_or_else(|| BuildError {
+                                line, message: format!("missing checked aspect binding for `{nn}`"),
+                            })?;
+                            let p = target.params.iter().find(|p| &p.name == parameter).ok_or_else(|| BuildError {
+                                line, message: format!("checked aspect parameter `{parameter}` is absent"),
+                            })?;
+                            if let Some((pn, _, _)) = needs.iter().find(|(_, _, l)| *l == p.local) {
+                                aliases.push((nn.clone(), pn.clone()));
+                            } else {
+                                needs.push((nn.clone(), target.locals[p.local as usize].ty.clone(), p.local));
+                                modes.insert(nn.clone(), if checked_mode.trim_start_matches("...") == "editable" { Mode::Editable } else { Mode::Read });
+                            }
+                        }
+                        out.push(Applied { decl: d.clone(), args: bound, needs, modes, aliases });
                         break;
                     }
                     Some((bname, bal, _)) => {
@@ -134,17 +153,24 @@ impl<'t, 'a> Builder<'t, 'a> {
             fb.params.push(Param { local: l, name: pn.clone(), mode: Mode::Read, default: None });
         }
         for (nn, nt, _) in &a.needs {
-            let l = fb.add_local(nn, nt.clone(), false, LocalKind::Param);
+            let mode = a.modes.get(nn).copied().unwrap_or(Mode::Read);
+            let l = fb.add_local(nn, nt.clone(), mode == Mode::Editable, LocalKind::Param);
             fb.bind(nn, l);
-            fb.params.push(Param { local: l, name: nn.clone(), mode: Mode::Read, default: None });
+            if nn == "self" { fb.self_local = Some(l); }
+            for (alias, pn) in &a.aliases { if pn == nn { fb.bind(alias, l); } }
+            fb.params.push(Param { local: l, name: nn.clone(), mode, default: None });
         }
         if let Some((en, et)) = &extra {
             let l = fb.add_local(en, et.clone(), false, LocalKind::Param);
             fb.bind(en, l);
-            fb.params.push(Param { local: l, name: en.clone(), mode: Mode::Owned, default: None });
+            fb.params.push(Param { local: l, name: en.clone(), mode: if kind == "after" { Mode::Read } else { Mode::Owned }, default: None });
         }
         self.fbs.push(fb);
-        let body = self.block(blk);
+        let aliases = self.ty.aliases.clone();
+        let home = self.ty.dc.body_context(&a.decl);
+        self.ty.aliases.extend(fortis_types::typer::Typer::body_aliases(&home));
+        let body = self.in_home(blk, |builder| builder.block(blk));
+        self.ty.aliases = aliases;
         let fb = self.fbs.pop().unwrap();
         let body = body?;
         // a hook's effects are part of every target's summary (11.8): it carries the target's
@@ -154,16 +180,17 @@ impl<'t, 'a> Builder<'t, 'a> {
     }
 
     /// The arguments of a hook call made from a function whose locals hold the aspect's values and needs.
-    fn hook_args(a: &Applied<'a>, values: &[(String, LocalId, Type)], needs: &[(String, LocalId, Type)], extra: Option<(String, Expr)>, line: u32) -> Vec<Arg> {
+    fn hook_args(a: &Applied<'a>, values: &[(String, LocalId, Type)], needs: &[(String, LocalId, Type)], extra: Option<(String, Expr, Mode)>, line: u32) -> Vec<Arg> {
         let mut out = Vec::new();
         for (pn, l, t) in values {
             out.push(Arg { param: pn.clone(), mode: Mode::Read, value: Expr::new(ExprKind::Place(Place::local(*l), Use::Read), t.clone(), line) });
         }
         for (nn, l, t) in needs {
-            out.push(Arg { param: nn.clone(), mode: Mode::Read, value: Expr::new(ExprKind::Place(Place::local(*l), Use::Read), t.clone(), line) });
+            let mode = a.modes.get(nn).copied().unwrap_or(Mode::Read);
+            out.push(Arg { param: nn.clone(), mode, value: Expr::new(ExprKind::Place(Place::local(*l), if mode == Mode::Editable { Use::Editable } else { Use::Read }), t.clone(), line) });
         }
-        if let Some((en, e)) = extra {
-            out.push(Arg { param: en, mode: Mode::Owned, value: e });
+        if let Some((en, e, mode)) = extra {
+            out.push(Arg { param: en, mode, value: e });
         }
         let _ = a;
         out
@@ -189,7 +216,13 @@ impl<'t, 'a> Builder<'t, 'a> {
         self.function_plain(sig, &body_label, self_t.clone(), uses.clone())?;
         let line = sig.node.map(line_of).unwrap_or(0);
         let is_try = sig.has_mod("try");
-        let target = self.target_fb(sig, label, self_t);
+        let mut target = self.target_fb(sig, label, self_t);
+        // Defaults belong to the public wrapper as well as the generated body.
+        if let Some(body) = self.prog.functions.iter().find(|f| f.label == body_label) {
+            for (parameter, body_parameter) in target.params.iter_mut().zip(&body.params) {
+                parameter.default = body_parameter.default.clone();
+            }
+        }
         // Constant function values and capture-free closures still need a local resolver frame.
         self.fbs.push(Fb::new("aspect arguments", &self.ir_module, void(), false));
         let chain = self.applied(&uses, &target);
@@ -244,17 +277,33 @@ impl<'t, 'a> Builder<'t, 'a> {
         let handlers_name = self.handlers_fn(label, &chain, &vals, &needs, &handlers, &succ, line)?;
         let handle_call = |fb: &mut Fb, failure: Expr| -> Stmt {
             let mut args = vec![Arg { param: "failure".into(), mode: Mode::Owned, value: failure }];
+            let mut seen_needs = std::collections::BTreeSet::new();
             for (i, vs) in vals.iter().enumerate() {
+                if handlers[i].is_none() { continue; }
                 for (pn, l, t) in vs {
                     args.push(Arg { param: format!("{i}.{pn}"), mode: Mode::Read, value: Expr::new(ExprKind::Place(Place::local(*l), Use::Read), t.clone(), line) });
                 }
                 for (nn, l, t) in &needs[i] {
-                    args.push(Arg { param: format!("{i}.{nn}"), mode: Mode::Read, value: Expr::new(ExprKind::Place(Place::local(*l), Use::Read), t.clone(), line) });
+                    if !seen_needs.insert(*l) { continue; }
+                    let mode = chain[i].modes.get(nn).copied().unwrap_or(Mode::Read);
+                    args.push(Arg { param: format!("{i}.{nn}"), mode, value: Expr::new(ExprKind::Place(Place::local(*l), if mode == Mode::Editable { Use::Editable } else { Use::Read }), t.clone(), line) });
                 }
             }
             let _ = fb;
             let call = Expr::new(ExprKind::Call { callee: Callee::Func(handlers_name.clone()), args }, outcome(&succ), line);
-            let v = if is_try { Expr::new(ExprKind::OrFail(Box::new(call)), succ.clone(), line) } else { call };
+            // Every synthetic handler returns Outcome[success], even for a non-try target.
+            let v = if is_try {
+                Expr::new(ExprKind::OrFail(Box::new(call)), succ.clone(), line)
+            } else {
+                // The checker proved that the handlers map every failure. Remove their one
+                // synthetic outcome layer, retaining any outcome layers in the declared result.
+                let impossible = Expr::new(ExprKind::Call {
+                    callee: Callee::Intrinsic("injectDefect".into()),
+                    args: vec![Arg { param: "class".into(), mode: Mode::Read,
+                        value: Expr::new(ExprKind::Const(Const::Str("runtime_invariant".into())), named("StringView"), line) }],
+                }, never(), line);
+                Expr::new(ExprKind::OrRecover(Box::new(call), Box::new(impossible)), succ.clone(), line)
+            };
             Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Return(Some(v)) }
         };
         let guard = |fb: &mut Fb, call: Expr, ty: Type, stmts_handler: &dyn Fn(&mut Fb, Expr) -> Stmt| -> Expr {
@@ -283,7 +332,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         for (i, a) in chain.iter().enumerate().rev() {
             if let Some((rn, f)) = &afters[i] {
                 let rv = Expr::new(ExprKind::Place(Place::local(result), Use::Read), succ.clone(), line);
-                let call = Expr::new(ExprKind::Call { callee: Callee::Func(f.clone()), args: Self::hook_args(a, &vals[i], &needs[i], Some((rn.clone(), rv)), line) }, outcome(&void()), line);
+                let call = Expr::new(ExprKind::Call { callee: Callee::Func(f.clone()), args: Self::hook_args(a, &vals[i], &needs[i], Some((rn.clone(), rv, Mode::Read)), line) }, outcome(&void()), line);
                 let g = guard(&mut fb, call, void(), &handle_call);
                 stmts.push(Stmt { source: vec![], line, temps: vec![], kind: StmtKind::Expr(g) });
             }
@@ -292,7 +341,7 @@ impl<'t, 'a> Builder<'t, 'a> {
         let locals = fb.pop_scope();
         let body = Block { stmts, locals, line, defers: vec![] };
         let effects = self.effects_of(label);
-        let mut f = fb.finish(line, Some(body), sig.modifiers.clone(), effects, None, None);
+        let mut f = fb.finish(line, Some(body), sig.modifiers.clone(), effects, self.observe_schema(&uses), None);
         f.source = sig.node.map(|n|self.source_point(n)).into_iter().collect();
         self.prog.functions.push(f);
         Ok(())
@@ -315,7 +364,9 @@ impl<'t, 'a> Builder<'t, 'a> {
         fb.params.push(Param { local: cur, name: "failure".into(), mode: Mode::Owned, default: None });
         let mut mine: Vec<Vec<(String, LocalId, Type)>> = Vec::new();
         let mut my_needs: Vec<Vec<(String, LocalId, Type)>> = Vec::new();
+        let mut shared_needs = std::collections::BTreeMap::new();
         for (i, vs) in vals.iter().enumerate() {
+            if handlers[i].is_none() { mine.push(vec![]); my_needs.push(vec![]); continue; }
             let mut m = Vec::new();
             for (pn, _, t) in vs {
                 let l = fb.add_local(&format!("{i}.{pn}"), t.clone(), false, LocalKind::Param);
@@ -324,10 +375,16 @@ impl<'t, 'a> Builder<'t, 'a> {
             }
             mine.push(m);
             let mut n = Vec::new();
-            for (nn, _, t) in &needs[i] {
-                let l = fb.add_local(&format!("{i}.{nn}"), t.clone(), false, LocalKind::Param);
-                fb.params.push(Param { local: l, name: format!("{i}.{nn}"), mode: Mode::Read, default: None });
+            for (nn, source, t) in &needs[i] {
+                if let Some(l) = shared_needs.get(source) {
+                    n.push((nn.clone(), *l, t.clone()));
+                    continue;
+                }
+                let mode = chain[i].modes.get(nn).copied().unwrap_or(Mode::Read);
+                let l = fb.add_local(&format!("{i}.{nn}"), t.clone(), mode == Mode::Editable, LocalKind::Param);
+                fb.params.push(Param { local: l, name: format!("{i}.{nn}"), mode, default: None });
                 n.push((nn.clone(), l, t.clone()));
+                shared_needs.insert(*source, l);
             }
             my_needs.push(n);
         }
@@ -339,7 +396,7 @@ impl<'t, 'a> Builder<'t, 'a> {
                 None => continue,
             };
             let fv = Expr::new(ExprKind::Place(Place::local(cur), Use::Move), named("Failure"), line);
-            let call = Expr::new(ExprKind::Call { callee: Callee::Func(f), args: Self::hook_args(a, &mine[i], &my_needs[i], Some((fname, fv)), line) }, outcome.clone(), line);
+            let call = Expr::new(ExprKind::Call { callee: Callee::Func(f), args: Self::hook_args(a, &mine[i], &my_needs[i], Some((fname, fv, Mode::Owned)), line) }, outcome.clone(), line);
             let r = fb.add_local("handled", outcome.clone(), false, LocalKind::Temp);
             let f2 = fb.add_local("next", named("Failure"), false, LocalKind::Binding);
             let v = fb.add_local("value", succ.clone(), false, LocalKind::Binding);

@@ -1,0 +1,31 @@
+// execute: end
+// reports: runtime-failure:code=probe.bad,reported_by=abandoned
+
+// execute-trace: launch work#1|suspend main|start work#1|suspend work#1|time 1ms|complete work#1|time 5ms|resume main|loans-end|join work#1
+// requires: runtime
+// covers: LANG-12-03
+// D-1536: scope consumes a completed task's failure inside its class result.
+import fortis.host { Console, Clock }
+error Bad {
+  code: "probe.bad"
+}
+error Stop {
+  code: "probe.stop"
+}
+class Wrapped { result: Outcome[Int] }
+try func failer() Int { fail Bad() }
+async func work(clock: Clock) Wrapped {
+  await clock.sleep(1ms)
+  return Wrapped(result: failer())
+}
+async try func run(clock: Clock) Int {
+  scope tasks {
+    let t = tasks.launch(work(clock))
+    await clock.sleep(5ms)
+    fail Stop()
+  }
+}
+async recovers func main(console: Console, clock: Clock) {
+  discard await run(clock) or recover -1
+  console.print("end")
+}

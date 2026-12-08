@@ -1,0 +1,27 @@
+{
+  "exit": 0,
+  "codes": [
+    "E-TRC-002",
+    "E-TRC-003"
+  ],
+  "features": [
+    [
+      "boxes"
+    ]
+  ],
+  "views": [
+    [
+      "--spec",
+      "BOX-02",
+      "DIR/"
+    ],
+    [
+      "--why",
+      "DIR/src/things.ft:5"
+    ],
+    [
+      "--why",
+      "DIR/src/things.ft:9"
+    ]
+  ]
+}

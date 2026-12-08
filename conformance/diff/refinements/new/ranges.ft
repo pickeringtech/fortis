@@ -1,0 +1,14 @@
+// After: each range moves; the variance of its position says whether that breaks a caller.
+export func widens(x: Int<0..20>) Int => x
+
+export func narrows(x: Int<0..10>) Int => x
+
+export func shifts(x: Int<5..15>) Int => x
+
+export func grows(x: Int<0..10>) Int<0..20> => x
+
+export func shrinks(x: Int<0..5>) Int<0..5> => x
+
+export class Gauge {
+  export level: Int<0..50>
+}

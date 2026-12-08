@@ -1,0 +1,6 @@
+// accept
+// covers: LANG-04-07
+import shop.application { value }
+import fortis.host { Console }
+test "layers" (console: Console) { console.print("test")
+  expect value() == 7 }

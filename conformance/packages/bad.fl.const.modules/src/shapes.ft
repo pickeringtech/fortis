@@ -1,0 +1,10 @@
+// The other module of the package: a private associated constant, and the far end of two constant cycles.
+import bad.fl.const.modules.app { A, root, word }
+export class Box {
+  export n: Int
+  const secret: Int = 42
+  export const xs: List[Int] = List.of(1)
+}
+export class B derive Default { back: A? = root }
+export const echo: String = "${word}"
+export const ys: List[Int] = List.of(1, 2)

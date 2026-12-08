@@ -1,0 +1,28 @@
+// A v0.x module, kept in its old forms: a lookup that copies its key, and tests that write `or fail` (6.7, 14).
+export error Negative {
+  code: "shop.negative"
+}
+
+export try func half(n: Int) Int {
+  if n < 0 {
+    fail Negative()
+  }
+  return n / 2
+}
+
+export pure func countOf(counts: Map[String, Int], key: String) Int {
+  return counts.get(copy key) ?? 0
+}
+
+test "halves" {
+  expect (half(4) or fail) == 2
+  let q = half(half(8) or fail) or fail
+  expect q == 2
+}
+
+test "counts" {
+  let mut counts: Map[String, Int] = Map.default()
+  editable counts.set("tea", 3)
+  expect countOf(counts, "tea") == 3
+  expect countOf(counts, "milk") == 0
+}

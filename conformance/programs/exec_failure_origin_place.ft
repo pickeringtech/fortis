@@ -1,0 +1,36 @@
+// execute: w 0|fail:origin.odd
+// reports: runtime-failure:conversion.parse|runtime-failure:origin.odd
+// failure-records: exact
+// requires: runtime
+// covers: LANG-10-07
+// D-57.3 (LR 10.3): a failure's origin is where it first appears as the value of a program expression. The
+// conversion's failure, made by the runtime library, is placed at the `as` in `read`; the declared error at its
+// constructor in `half`. An annotation keeps the place. Every backend writes the same records.
+import fortis.host { Console }
+
+error Odd {
+  code: "origin.odd"
+  payload { n: Int }
+}
+
+try func read(s: StringView) Int {
+  let n = s as Int or fail
+  return n
+}
+
+try func half(n: Int) Int {
+  if n % 2 == 1 {
+    fail Odd(n: n)
+  }
+  return n / 2
+}
+
+try func main(console: Console) {
+  let w = read("x") catch e {
+    report annotate(move e, "reading x")
+    recover 0
+  }
+  console.print("w ${w}")
+  let h = half(3) or fail
+  console.print("h ${h}")
+}

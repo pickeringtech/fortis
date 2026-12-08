@@ -1,12 +1,13 @@
-// reject: E-TYP-020 (at the marked lines)
+// reject: E-TYP-020, E-TYP-040 (at the marked lines)
 // covers: LANG-06-02
 // A refinement is well formed only in the forms 6.3 lists (X-510, X-512): each bound is an integer literal or a `const`
 // of the base type resolved at compile time, the range is not empty and lies within the base's own range, and each
 // measure refines the bases named for it. Anything else is not a refinement of this base, and is rejected rather than
-// read as a wider type (D-135: `Int<0..nothere>` was accepted and `Int<0..top>` was `Int<0..>`).
+// read as a wider type (D-135: `Int<0..nothere>` was accepted and `Int<0..top>` was `Int<0..>`). A constant built
+// from itself has no value, so `cycle` is refused where it is declared too (LR 5.1; X-1317, D-2072).
 const top: Int = 10
 const text: String = "ten"
-const cycle: Int = cycle
+const cycle: Int = cycle            // reject: E-TYP-040
 
 type Small = Int<0..10>
 

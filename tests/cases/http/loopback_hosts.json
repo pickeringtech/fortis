@@ -1,0 +1,100 @@
+[
+ {
+  "name": "host_localhost",
+  "input": {
+   "host": "localhost"
+  },
+  "expect": true
+ },
+ {
+  "name": "host_127_0_0_1",
+  "input": {
+   "host": "127.0.0.1"
+  },
+  "expect": true
+ },
+ {
+  "name": "host_127_9_9_9",
+  "input": {
+   "host": "127.9.9.9"
+  },
+  "expect": true
+ },
+ {
+  "name": "host_cc1",
+  "input": {
+   "host": "::1"
+  },
+  "expect": true
+ },
+ {
+  "name": "host_ccffffc127_0_0_1",
+  "input": {
+   "host": "::ffff:127.0.0.1"
+  },
+  "expect": true
+ },
+ {
+  "name": "host_ccffffc127_9_9_9",
+  "input": {
+   "host": "::ffff:127.9.9.9"
+  },
+  "expect": true
+ },
+ {
+  "name": "host_ccffffc10_0_0_1",
+  "input": {
+   "host": "::ffff:10.0.0.1"
+  },
+  "expect": false
+ },
+ {
+  "name": "host_ccffffc0_0_0_0",
+  "input": {
+   "host": "::ffff:0.0.0.0"
+  },
+  "expect": false
+ },
+ {
+  "name": "host_example_com",
+  "input": {
+   "host": "example.com"
+  },
+  "expect": false
+ },
+ {
+  "name": "host_10_0_0_1",
+  "input": {
+   "host": "10.0.0.1"
+  },
+  "expect": false
+ },
+ {
+  "name": "host_0_0_0_0",
+  "input": {
+   "host": "0.0.0.0"
+  },
+  "expect": false
+ },
+ {
+  "name": "host_cc",
+  "input": {
+   "host": "::"
+  },
+  "expect": false
+ },
+ {
+  "name": "host_localhost_example",
+  "input": {
+   "host": "localhost.example"
+  },
+  "expect": false
+ },
+ {
+  "name": "host_bcc1",
+  "input": {
+   "host": "[::1]"
+  },
+  "expect": false
+ }
+]

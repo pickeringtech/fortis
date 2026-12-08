@@ -1,0 +1,25 @@
+// execute: defect:index_out_of_bounds
+// requires: runtime
+// reports: defect:class=index_out_of_bounds,task=fast#3
+import fortis.host { Console, Clock }
+async func slow(clock: Clock) Int {
+  defer { injectDefect("contract_violation") }
+  await clock.sleep(20ms)
+  return 1
+}
+async func fast(clock: Clock) Int {
+  await clock.sleep(1ms)
+  injectDefect("index_out_of_bounds")
+  return 2
+}
+async func both(clock: Clock) Int {
+  let pair = await join(slow(clock), fast(clock))
+  return pair.0
+}
+async func main(console: Console, clock: Clock) {
+  scope tasks {
+    let t = tasks.launch(both(clock))
+    await clock.sleep(5ms)
+    move t.abandon()
+  }
+}

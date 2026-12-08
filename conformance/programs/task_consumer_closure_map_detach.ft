@@ -1,0 +1,25 @@
+// reject: E-OBL-003 (at the marked line)
+// covers: LANG-12-03, LANG-12-04, LANG-10-02
+// D-1568, D-1569: map in a closure environment, consumed by detach.
+// D-1660 (X-1181): `Map.set` may drop the value it replaces, so a `Map` cannot be filled with a linear value such as
+// an `Outcome`; the runtime shape this program reached before v0.8's round-1 fixes is no longer reachable.
+import fortis.host { Console, Clock, Supervisor }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int { fail Bad() }
+
+async func fast() fn once() Map[Int, Outcome[Int]] {
+  let mut items = Map[Int, Outcome[Int]].default()
+  items.set(1, failer())  // reject: E-OBL-003
+  let r: Map[Int, Outcome[Int]] = move items
+  return fn once[move r]() Map[Int, Outcome[Int]] => move r
+}
+async func main(console: Console, clock: Clock, sup: Supervisor) {
+  scope tasks {
+    let t = tasks.launch(fast())
+    await clock.sleep(5ms)
+    tasks.detach(move t, sup)
+  }
+  console.print("end")
+}

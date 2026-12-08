@@ -1,0 +1,27 @@
+// execute-trace: launch both#1|suspend main|start both#1|launch fast#2|launch slow#3|suspend both#1|start fast#2|complete fast#2|resume both#1|join fast#2|suspend both#1|start slow#3|suspend slow#3|time 5ms|resume main|cancel both#1|suspend main|resume both#1|cancel slow#3|suspend both#1|resume slow#3|cancelled slow#3|complete slow#3|resume both#1|cancelled both#1|complete both#1|resume main|join both#1|loans-end
+// execute: end
+// reports: runtime-failure:code=probe.bad,reported_by=abandoned
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-10-02
+// D-1568, D-1569: list in a closure environment, consumed by join.
+import fortis.host { Console, Clock, Supervisor }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int { fail Bad() }
+
+async func fast() fn once() List[Outcome[Int]] {
+  let r: List[Outcome[Int]] = List[Outcome[Int]].of(failer())
+  return fn once[move r]() List[Outcome[Int]] => move r
+}
+async func slow(clock: Clock) Int { await clock.sleep(20ms)
+  return 1 }
+async func both(clock: Clock) (fn once() List[Outcome[Int]], Int) => await join(fast(), slow(clock))
+async func main(console: Console, clock: Clock, sup: Supervisor) {
+  scope tasks {
+    let t = tasks.launch(both(clock))
+    await clock.sleep(5ms)
+    move t.abandon()
+  }
+  console.print("end")
+}

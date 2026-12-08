@@ -1,0 +1,14 @@
+// After: one function added, one removed, one retyped; a variant added; the constant changed.
+export func kept(x: Int) Int => x
+
+export func retyped(x: Bool) Bool => x
+
+export func added(x: Int) Int => x
+
+export enum Colour {
+  Red
+  Green
+  Blue
+}
+
+export const limit: Int = 20

@@ -1,0 +1,47 @@
+// execute: t 1 0|t codec.invalid|t codec.invalid|t codec.invalid|t codec.invalid|t codec.invalid|t codec.invalid|t codec.invalid|t codec.invalid|t codec.invalid|j 10 -0.0|j codec.invalid|j codec.invalid|j codec.invalid|j codec.invalid
+// requires: runtime
+// covers: LANG-06-10, PLAT-04-10
+// D-1805: every backend's JSON reader takes a number only as RFC 8259 writes it, in the canonical text and the JSON
+// wire format alike (LR 6.10; Platform 4.5). A leading zero (`01`, `00`, `-01`), a plus sign, a fraction or an
+// exponent without digits, and a leading point are malformed input, `codec.invalid`, never the number they would be
+// without the stray character; `0`, `-0` and a canonical fraction or exponent still decode.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised }
+
+class Stock derive Codec with JsonDeserialised {
+  export count: Int
+  export ratio: Float
+  export marks: List[Int]
+}
+
+recovers func text(input: StringView) String {
+  let s = Stock.fromText(input) catch f {
+    return "t ${f.code}"
+  }
+  return "t ${s.count} ${s.marks.count()}"
+}
+
+recovers func wire(input: StringView) String {
+  let s = Stock.fromJson(input) catch f {
+    return "j ${f.code}"
+  }
+  return "j ${s.count} ${s.ratio}"
+}
+
+recovers func main(console: Console) {
+  console.print(text("{\"count\":1,\"ratio\":1.5e2,\"marks\":[]}"))
+  console.print(text("{\"count\":01,\"ratio\":1.5,\"marks\":[]}"))
+  console.print(text("{\"count\":00,\"ratio\":1.5,\"marks\":[]}"))
+  console.print(text("{\"count\":-01,\"ratio\":1.5,\"marks\":[]}"))
+  console.print(text("{\"count\":+1,\"ratio\":1.5,\"marks\":[]}"))
+  console.print(text("{\"count\":1,\"ratio\":1.,\"marks\":[]}"))
+  console.print(text("{\"count\":1,\"ratio\":.5,\"marks\":[]}"))
+  console.print(text("{\"count\":1,\"ratio\":01.5,\"marks\":[]}"))
+  console.print(text("{\"count\":1,\"ratio\":1.5,\"marks\":[007]}"))
+  console.print(text("{\"count\":1,\"ratio\":1e,\"marks\":[]}"))
+  console.print(wire("{\"count\":10,\"ratio\":-0.0,\"marks\":[0]}"))
+  console.print(wire("{\"count\":01,\"ratio\":1.5,\"marks\":[]}"))
+  console.print(wire("{\"count\":00,\"ratio\":1.5,\"marks\":[]}"))
+  console.print(wire("{\"count\":1,\"ratio\":1.5,\"marks\":[1,02]}"))
+  console.print(wire("{\"count\":1,\"ratio\":1.e5,\"marks\":[]}"))
+}

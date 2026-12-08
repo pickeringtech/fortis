@@ -1,0 +1,1 @@
+method Counter.work: before ['guarded', 'guarded'] -> body -> after []; on failure ['guarded', 'guarded'] (innermost first)

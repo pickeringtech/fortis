@@ -1,0 +1,29 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-04-02
+// A constant reaches the constants its string's `${…}` holes read, and what a derived `default()` it calls evaluates:
+// each field's written default, and for a field written without one its type's derived `default()` (5.1, 6.10, 9.3;
+// X-1335). A constant that reaches itself that way has no value. Before, both checkers accepted these; the
+// interpreter and the VM recursed until the stack ran out.
+import fortis.host { Console }
+
+const a: String = "${b}"                                       // reject: E-TYP-040
+const b: String = "q${a}"                                      // reject: E-TYP-040
+
+class Box {
+  k: Int
+  const x: String = "x${Box.y}"                                // reject: E-TYP-040
+  const y: String = "y${top}"                                  // reject: E-TYP-040
+}
+
+const top: String = "t${Box.x}"                                // reject: E-TYP-040
+
+class A derive Default { b: B }
+class B derive Default { back: A? = root }
+
+const root: A = A.default()                                    // reject: E-TYP-040
+const seed: Int = 3
+const fine: String = "f${seed}"
+
+func main(console: Console) {
+  console.print(fine)
+}

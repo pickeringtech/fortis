@@ -1,0 +1,26 @@
+// execute: within 1998|defect:stack_exhaustion
+// requires: runtime
+// covers: LANG-10-06
+// LR 10.8 (X-1299; D-1976): the 2,001st live activation is the defect on every backend, a woven function's included:
+// its aspect's hook and woven body run inside its one activation, so `main` and 1,999 activations run, and 2,000
+// more are one too many.
+import fortis.host { Console }
+
+aspect counted() {
+  before {
+    discard 0
+  }
+}
+
+@counted
+func down(n: Int) Int {
+  if n == 0 {
+    return 0
+  }
+  return Int.wrappingAdd(down(Int.wrappingSub(n, 1)), 1)
+}
+
+func main(console: Console) {
+  console.print("within ${down(1998)}")
+  console.print("past ${down(1999)}")
+}

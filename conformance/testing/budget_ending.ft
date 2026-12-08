@@ -5,66 +5,66 @@
 // 2 (one pass and isOdd(0); both guards' cleanups none), "a hang with a guard" the rest, "after" none.
 // tests/cases/testing/step_budget.json runs it on all three runners with small allowances.
 func spin(n: Int<0..1000000>) Int {
-    let mut i = 0
-    while i < n {
-        i = i + 1
-    }
-    return i
+  let mut i = 0
+  while i < n {
+    i = i + 1
+  }
+  return i
 }
 
 func forever(n: Int) Int {
-    let mut i = n
-    while i >= 0 {
-        i = Int.wrappingAdd(i, 1)
-    }
-    return i
+  let mut i = n
+  while i >= 0 {
+    i = Int.wrappingAdd(i, 1)
+  }
+  return i
 }
 
 func isOdd(n: Int) Bool => n % 2 == 1
 
 class Guard {
-    name: String
-    cleanup(editable self) {
-        let mut k = 0
-        loop {
-            k = Int.wrappingAdd(k, 1)
-            if k == 3 {
-                break
-            }
-        }
+  name: String
+  cleanup(editable self) {
+    let mut k = 0
+    loop {
+      k = Int.wrappingAdd(k, 1)
+      if k == 3 {
+        break
+      }
     }
+  }
 }
 
 test "before" {
-    expect spin(10) == 10
+  expect spin(10) == 10
 }
 
 test "a failed expectation with a guard" {
-    let g = Guard(name: "g")
-    expect spin(3) == 4
-    expect g.name == "g"
+  let g = Guard(name: "g")
+  expect spin(3) == 4
+  expect g.name == "g"
 }
 
 test "a failed plain expectation with a guard" {
-    let g = Guard(name: "p")
-    expect isOdd(2)
-    expect g.name == "p"
+  let g = Guard(name: "p")
+  expect isOdd(2)
+  expect g.name == "p"
 }
 
 test "a failed expectation in a loop" {
-    let g = Guard(name: "q")
-    for i in 0..3 {
-        let h = Guard(name: "r")
-        expect isOdd(i)
-    }
+  let g = Guard(name: "q")
+  for i in 0..3 {
+    let h = Guard(name: "r")
+    expect isOdd(i)
+  }
 }
 
 test "a hang with a guard" {
-    let g = Guard(name: "h")
-    expect forever(1) == 2
-    expect g.name == "h"
+  let g = Guard(name: "h")
+  expect forever(1) == 2
+  expect g.name == "h"
 }
 
 test "after" {
-    expect 2 == 2
+  expect 2 == 2
 }

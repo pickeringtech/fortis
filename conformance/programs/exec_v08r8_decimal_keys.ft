@@ -1,0 +1,88 @@
+// execute: map {1.0: b, 0: y, 2.50: c} 3 b true y|removed {1.0: b, 0: y} 2|add true false true false 2|has true true true 1|seteq true|mapeq true|class key 1 true|enum key true false 1|opt key 1 2|fixed {1.0: 2} 1 2|ordered {0: 4, 1.0: 2} 2 2|dup map codec.invalid|{}|dup set codec.invalid|{}|{1.5: 1, 2: 2} 1 [["1.5",1],["2",2]]|Book(byPrice: {3.0: three}, seen: {3.00}) true three true|true {"byPrice":[["3.0","three"]],"seen":["3.00"]}
+// requires: runtime
+// covers: LANG-06-06, LANG-06-04
+// 6.10 (D-1672): a `Decimal` key is its value, not its representation: 1.0 and 1.00, -0 and 0 are one key in a `Map`,
+// a `Set`, a `FixedMap` and an `OrderedMap`, nested in a class, an enum payload or an optional, for lookup, equality
+// of maps and sets, and the codecs' duplicate-key check, on every backend. A stored key keeps its first spelling.
+import fortis.host { Console }
+
+class Price derive Equatable, Hashable, Codec, Displayable {
+  export amount: Decimal
+  export label: String
+}
+
+enum Tag derive Equatable, Hashable, Displayable {
+  Plain
+  Amount(d: Decimal)
+}
+
+class Book derive Equatable, Codec, Displayable {
+  export byPrice: Map[Decimal, String]
+  export seen: Set[Decimal]
+}
+
+try recovers func main(console: Console) {
+  let mut m: Map[Decimal, String] = Map.default()
+  m.set(1.0d, "a")
+  m.set(1.00d, "b")
+  m.set(-0d, "z")
+  m.set(0.000d, "y")
+  m.set(2.50d, "c")
+  console.print("map ${m} ${m.count()} ${m.get(1d) ?? "absent"} ${m.containsKey(2.5d)} ${m.get(0d) ?? "absent"}")
+  discard m.remove(2.500d)
+  console.print("removed ${m} ${m.count()}")
+  let mut s: Set[Decimal] = Set.default()
+  console.print("add ${s.add(1.0d)} ${s.add(1.000d)} ${s.add(-0.0d)} ${s.add(0d)} ${s.count()}")
+  console.print("has ${s.contains(1d)} ${s.contains(-0d)} ${s.remove(1.00d)} ${s.count()}")
+  let mut s2: Set[Decimal] = Set.default()
+  discard s2.add(0.0d)
+  console.print("seteq ${s == s2}")
+  let mut a: Map[Decimal, Int] = Map.default()
+  a.set(1.0d, 1)
+  a.set(2d, 2)
+  let mut b: Map[Decimal, Int] = Map.default()
+  b.set(2.00d, 2)
+  b.set(1d, 1)
+  console.print("mapeq ${a == b}")
+  let mut pm: Map[Price, Int] = Map.default()
+  pm.set(Price(amount: 1.0d, label: "x"), 1)
+  console.print("class key ${pm.get(Price(amount: 1.00d, label: "x")) ?? 0} ${Price(amount: 1.0d, label: "x") == Price(amount: 1.00d, label: "x")}")
+  let mut ts: Set[Tag] = Set.default()
+  discard ts.add(Tag.Amount(d: 5.0d))
+  console.print("enum key ${ts.contains(Tag.Amount(d: 5d))} ${ts.add(Tag.Amount(d: 5.00d))} ${ts.count()}")
+  let mut om: Map[Decimal?, Int] = Map.default()
+  om.set(1.0d, 1)
+  om.set(null, 0)
+  console.print("opt key ${om.get(1.00d) ?? 9} ${om.count()}")
+  let mut fm: FixedMap[Decimal, Int, 3] = FixedMap.default()
+  fm.set(1.0d, 1) or fail
+  fm.set(1.00d, 2) or fail
+  console.print("fixed ${fm} ${fm.count()} ${fm.get(1d) ?? 0}")
+  let mut o: OrderedMap[Decimal, Int] = OrderedMap.default()
+  o.set(1.0d, 1)
+  o.set(1.00d, 2)
+  o.set(-0d, 3)
+  o.set(0.0d, 4)
+  console.print("ordered ${o} ${o.count()} ${o.get(1d) ?? 0}")
+  let dup = Map[Decimal, Int].fromText("[[\"1.0\",1],[\"1.00\",2]]") catch f {
+    console.print("dup map ${f.code}")
+    recover Map.default()
+  }
+  console.print("${dup}")
+  let dups = Set[Decimal].fromText("[\"0\",\"0.0\"]") catch f {
+    console.print("dup set ${f.code}")
+    recover Set.default()
+  }
+  console.print("${dups}")
+  let ok = Map[Decimal, Int].fromText("[[\"1.5\",1],[\"2\",2]]") or fail
+  console.print("${ok} ${ok.get(1.50d) ?? 0} ${ok.toText()}")
+  let mut bp: Map[Decimal, String] = Map.default()
+  bp.set(3.0d, "three")
+  let mut sn: Set[Decimal] = Set.default()
+  discard sn.add(3.00d)
+  let book = Book(byPrice: move bp, seen: move sn)
+  let back = Book.fromBytes(book.toBytes()) or fail
+  console.print("${book} ${back == book} ${back.byPrice.get(3d) ?? "none"} ${back.seen.contains(3d)}")
+  let text = Book.fromText(book.toText()) or fail
+  console.print("${text == book} ${book.toText()}")
+}

@@ -1,0 +1,26 @@
+// execute: 1 1 2 2 1
+// requires: runtime
+// covers: LANG-12-03
+// execute-trace: launch a#1|launch a#2|launch b#3|suspend main|start a#1|suspend a#1|start a#2|suspend a#2|start b#3|suspend b#3|time 1ms|resume a#1|complete a#1|resume main|join a#1|suspend main|resume a#2|complete a#2|resume main|join a#2|suspend main|time 2ms|resume b#3|complete b#3|resume main|join b#3|launch b#4|launch a#5|suspend main|start b#4|suspend b#4|start a#5|suspend a#5|time 3ms|complete a#5|time 4ms|resume b#4|complete b#4|resume main|join b#4|join a#5
+// D-1617: a function returns a different join from each branch; the caller joins it again.
+import fortis.host { Console, Clock }
+async func a(clock: owned Clock) Int {
+  await clock.sleep(1ms)
+  return 1
+}
+async func b(clock: owned Clock) Int {
+  await clock.sleep(2ms)
+  return 2
+}
+func pick(clock: Clock, flag: Bool) Future[(Int, Int)] {
+  if flag {
+    return join(a(clock.frozen(clock.now())), b(clock.frozen(clock.now())))
+  }
+  return join(b(clock.frozen(clock.now())), a(clock.frozen(clock.now())))
+}
+async func main(console: Console, clock: Clock) {
+  let (x, y) = await join(a(clock.frozen(clock.now())), pick(clock, true))
+  let (y1, y2) = y
+  let (p, q) = await pick(clock, false)
+  console.print("${x} ${y1} ${y2} ${p} ${q}")
+}

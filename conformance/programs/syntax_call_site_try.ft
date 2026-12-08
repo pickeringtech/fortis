@@ -1,0 +1,10 @@
+// reject: E-SYN-000 (at the marked line)
+// covers: LANG-03-02
+try func checkSegment(piece: Int) Int {
+  return piece
+}
+
+try func run() Int {
+  let n = try checkSegment(1) or fail    // reject: E-SYN-000 (D-57.10: no `try` at a call site, LR 10.2)
+  return n
+}

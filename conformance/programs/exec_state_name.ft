@@ -1,0 +1,19 @@
+// execute: state 3|state 4
+// requires: runtime
+// covers: LANG-03-04
+// `state` is not reserved (X-890): it names a field, a parameter, a binding and a named argument, as the
+// `application` head's `run(state: …)` does.
+import fortis.host { Console }
+
+class Machine {
+  state: Int
+}
+
+func describe(state: Int) String => "state ${state}"
+
+func main(console: Console) {
+  let state = Machine(state: 3)
+  console.print(describe(state: state.state))
+  let next = Machine(state: 4)
+  console.print(describe(next.state))
+}

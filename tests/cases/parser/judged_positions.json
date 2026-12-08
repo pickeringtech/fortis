@@ -1,0 +1,13 @@
+[
+  {"name": "prefixed_application_head", "input": "server application Counter(port: Int) {\n  state: Tally\n  routes: [Tally.hit]\n}\n", "expect": {"code": "E-SYN-000", "line": 1, "column": 8}},
+  {"name": "statement_error_first_line", "input": "let x = = 1\n", "expect": {"code": "E-SYN-000", "line": 1, "column": 9}},
+  {"name": "statement_error_second_line", "input": "let x = 1\nlet y = = 2\n", "expect": {"code": "E-SYN-000", "line": 2, "column": 9}},
+  {"name": "module_error_first_line", "input": "func f( Int\n", "expect": {"code": "E-SYN-000", "line": 1, "column": 9}},
+  {"name": "statement_before_declaration", "input": "let x = 1\n\nfunc main() {\n}\n", "expect": {"code": "E-SYN-000", "line": 1, "column": 1, "found_token": "let", "form": "module"}},
+  {"name": "statement_error_before_declaration", "input": "let x = 1\nlet y = = 2\nfunc main() {\n}\n", "expect": {"code": "E-SYN-000", "line": 2, "column": 9, "found_token": "="}},
+  {"name": "call_site_try", "input": "try func run() Int {\n  let n = try checkSegment(1) or fail\n  return n\n}\n", "expect": {"code": "E-SYN-000", "line": 2, "column": 15, "found_token": "checkSegment", "message": "a call is not marked `try`; handle its outcome with `or fail`, `or recover`, `catch` or `match`", "form": "module"}},
+  {"name": "call_site_try_type_name", "input": "try func run() Int {\n  return try Parser.make(1) or fail\n}\n", "expect": {"code": "E-SYN-000", "line": 2, "column": 14, "found_token": "Parser", "message": "a call is not marked `try`; handle its outcome with `or fail`, `or recover`, `catch` or `match`", "form": "module"}},
+  {"name": "call_site_try_await", "input": "try func run() Int {\n  return try await job() or fail\n}\n", "expect": {"code": "E-SYN-000", "line": 2, "column": 14, "found_token": "await", "message": "a call is not marked `try`; handle its outcome with `or fail`, `or recover`, `catch` or `match`", "form": "module"}},
+  {"name": "try_before_literal_keeps_generic_message", "input": "try func run() Int {\n  return try 1 or fail\n}\n", "expect": {"code": "E-SYN-000", "line": 2, "column": 14, "found_token": "1", "message": "unexpected INT '1'", "form": "module"}},
+  {"name": "interpolated_await", "input": "func main() {\n  let x = 1\n  let s = \"${await x}\"\n}\n", "expect": {"code": "E-SYN-000", "line": 3, "column": 14, "found_token": "await", "message": "an interpolated expression may not await or handle an outcome", "form": "module"}}
+]

@@ -1,0 +1,199 @@
+[
+  {
+    "name": "lock_reads",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+    },
+    "expect": []
+  },
+  {
+    "name": "lock_reads_crlf",
+    "input": {
+      "lock": "schema: fortis.lock/v1\r\nroot: app@1\r\ncompiler: c\r\nstdlib: s\r\nrust: r\r\npackages:\r\n"
+    },
+    "expect": []
+  },
+  {
+    "name": "lock_reads_blank_and_comment_lines",
+    "input": {
+      "lock": "# pinned\n\nschema: fortis.lock/v1\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+    },
+    "expect": []
+  },
+  {
+    "name": "lock_unicode_blanks_trimmed",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nroot:\u00a0app@1\u3000\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+    },
+    "expect": []
+  },
+  {
+    "name": "lock_repeated_root",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nroot: evil@6\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        3,
+        "the lockfile cannot be read: line 3: duplicate key `root`; a lockfile names each key once"
+      ]
+    ]
+  },
+  {
+    "name": "lock_repeated_root_same_value",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nroot: app@1\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        3,
+        "the lockfile cannot be read: line 3: duplicate key `root`; a lockfile names each key once"
+      ]
+    ]
+  },
+  {
+    "name": "lock_repeated_stdlib",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nroot: app@1\ncompiler: c\nstdlib: bogus\nstdlib: s\nrust: r\npackages:\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        5,
+        "the lockfile cannot be read: line 5: duplicate key `stdlib`; a lockfile names each key once"
+      ]
+    ]
+  },
+  {
+    "name": "lock_repeated_schema",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nschema: fortis.lock/v1\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        2,
+        "the lockfile cannot be read: line 2: duplicate key `schema`; a lockfile names each key once"
+      ]
+    ]
+  },
+  {
+    "name": "lock_repeated_packages_section",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\npackages:\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        7,
+        "the lockfile cannot be read: line 7: duplicate key `packages`; a lockfile names each key once"
+      ]
+    ]
+  },
+  {
+    "name": "lock_repeated_key_with_spacing",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\n  \nrust : r\npackages:\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        7,
+        "the lockfile cannot be read: line 7: duplicate key `rust`; a lockfile names each key once"
+      ]
+    ]
+  },
+  {
+    "name": "lock_repeated_package",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\n  lib@1: sha256:aa\n  lib@1: sha256:bb\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        8,
+        "the lockfile cannot be read: line 8: package `lib@1` is pinned twice; a lockfile pins each package once"
+      ]
+    ]
+  },
+  {
+    "name": "lock_control_character",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\u001f\npackages:\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        5,
+        "the lockfile cannot be read: line 5: control character '\\u{1f}' at column 8; a lockfile holds none"
+      ]
+    ]
+  },
+  {
+    "name": "lock_control_character_in_comment",
+    "input": {
+      "lock": "# a \u001b[2J\nschema: fortis.lock/v1\nroot: app@1\ncompiler: c\nstdlib: s\nrust: r\npackages:\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        1,
+        "the lockfile cannot be read: line 1: control character '\\u{1b}' at column 5; a lockfile holds none"
+      ]
+    ]
+  },
+  {
+    "name": "lock_lone_carriage_return",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nroot: app@1\ncompiler: c\rx\nstdlib: s\nrust: r\npackages:\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        3,
+        "the lockfile cannot be read: line 3: control character '\\r' at column 12; a lockfile holds none"
+      ]
+    ]
+  },
+  {
+    "name": "lock_line_separator",
+    "input": {
+      "lock": "schema: fortis.lock/v1\nroot: app@1\ncompiler: c\nstdlib: s\u2029\nrust: r\npackages:\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        4,
+        "the lockfile cannot be read: line 4: line separator '\\u{2029}' at column 10; a lockfile holds none"
+      ]
+    ]
+  },
+  {
+    "name": "lock_indented_line_outside_packages_at_its_line",
+    "input": {
+      "lock": "schema: fortis.lock/v1\n  x: y\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        2,
+        "the lockfile cannot be read: line 2: an indented line outside `packages:`"
+      ]
+    ]
+  },
+  {
+    "name": "lock_wrong_schema_at_line_one",
+    "input": {
+      "lock": "schema: wrong\n"
+    },
+    "expect": [
+      [
+        "E-NAM-020",
+        1,
+        "the lockfile cannot be read: not a fortis.lock/v1 lockfile"
+      ]
+    ]
+  }
+]

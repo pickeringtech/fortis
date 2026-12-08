@@ -1,0 +1,45 @@
+// execute: recovered -1 cleaned 2
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// execute-trace: loans-end|defer|launch work#1 on blocking|launch bad#2|suspend main|start work#1|checkpoint work#1|start bad#2|complete bad#2|resume main|join bad#2|loans-end|cancel work#1|suspend main|resume work#1|cancelled work#1|loans-end|defer|complete work#1|resume main|join work#1
+// A checkpoint helper reached by cooperative recursion, and run on the pool through dynamic dispatch.
+import fortis.host { Console }
+error Broken {
+  code: "stream.stop"
+}
+interface Worker requires Shareable {
+  func step(self, spin: Bool, count: Shared[AtomicInt]) Int
+}
+func helper(spin: Bool, count: Shared[AtomicInt]) Int {
+  defer { discard count.fetchAdd(1) }
+  if spin {
+    loop { checkpoint() }
+  }
+  checkpoint()
+  return 1
+}
+class Spinner {}
+implement Worker for Spinner {
+  func step(self, spin: Bool, count: Shared[AtomicInt]) Int { return helper(spin, count) }
+}
+func recursive(n: Int, count: Shared[AtomicInt]) Int {
+  checkpoint()
+  if n > 0 { return recursive(n - 1, count) }
+  return helper(false, count)
+}
+async try func bad() Int { fail Broken() }
+async try func start(work: owned dynamic Worker, count: Shared[AtomicInt]) Int {
+  let ownedCount = count.retain()
+  scope tasks {
+    let w = tasks.launchBlocking(fn once[move work, move ownedCount]() Int { return work.step(true, ownedCount) })
+    let b = tasks.launch(bad())
+    discard await b or fail
+    return await w
+  }
+}
+async recovers func main(console: Console) {
+  let count = Shared.create(AtomicInt.create(0))
+  discard recursive(1, count)
+  let n = await start(Spinner(), count) or recover -1
+  console.print("recovered ${n} cleaned ${count.load()}")
+}

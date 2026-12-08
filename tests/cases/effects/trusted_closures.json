@@ -1,0 +1,208 @@
+[
+  {
+    "name": "trusted_lambda",
+    "input": {
+      "source": "func main() {\n  let g = trusted pure fn(n: Int) Int => n\n  discard g(1)\n}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-EFF-001",
+          2,
+          11,
+          "lambda@2:24"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "trusted_function_type_parameter",
+    "input": {
+      "source": "func apply(g: trusted fn(Int) Int) Int => g(4)\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-EFF-001",
+          1,
+          15,
+          "a function type"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "trusted_in_a_nested_type",
+    "input": {
+      "source": "func apply(gs: List[trusted pure fn(Int) Int]) Int => gs.count()\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-EFF-001",
+          1,
+          21,
+          "a function type"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "trusted_lambda_argument",
+    "input": {
+      "source": "func apply(g: pure fn(Int) Int) Int => g(4)\nfunc main() {\n  discard apply(trusted pure fn(n: Int) Int => n)\n}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-EFF-001",
+          3,
+          17,
+          "lambda@3:30"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "trusted_inferred_lambda",
+    "input": {
+      "source": "func apply(g: pure fn(Int) Int) Int => g(4)\nfunc main() {\n  discard apply(trusted pure fn(n) => n)\n}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-EFF-001",
+          3,
+          17,
+          "lambda@3:30"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "trusted_function_type_in_let",
+    "input": {
+      "source": "func main() {\n  let g: trusted fn(Int) Int = fn(n: Int) Int => n\n  discard g(1)\n}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-EFF-001",
+          2,
+          10,
+          "a function type"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "lambda_and_type_in_tree_order",
+    "input": {
+      "source": "func apply(g: trusted fn(Int) Int) Int => g(4)\nfunc main() {\n  let g = trusted fn(n: Int) Int => n\n  discard apply(g)\n}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-EFF-001",
+          1,
+          15,
+          "a function type"
+        ],
+        [
+          "E-EFF-001",
+          3,
+          11,
+          "lambda@3:19"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "pure_lambda_and_type_accepted",
+    "input": {
+      "source": "func apply(g: pure noalloc fn(Int) Int) Int => g(4)\nfunc main() {\n  discard apply(pure noalloc fn(n: Int) Int => n)\n}\n"
+    },
+    "expect": {
+      "records": []
+    }
+  },
+  {
+    "name": "trusted_lambda_in_a_hole",
+    "input": {
+      "source": "import fortis.host { Console }\n\nfunc apply(g: pure fn(Int) Int) Int => g(4)\n\nfunc main(console: Console) {\n  console.print(\"${apply(trusted pure fn(n: Int) Int => n)}\")\n}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-EFF-001",
+          6,
+          26,
+          "lambda@6:39"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "trusted_lambda_in_a_nested_hole",
+    "input": {
+      "source": "import fortis.host { Console }\n\nfunc apply(g: pure fn(Int) Int) Int => g(4)\n\nfunc main(console: Console) {\n  console.print(\"${\"inner ${apply(trusted pure fn(n: Int) Int => n)}\"}\")\n}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-EFF-001",
+          6,
+          35,
+          "lambda@6:48"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "trusted_function_type_in_a_hole",
+    "input": {
+      "source": "import fortis.host { Console }\n\nfunc apply2(h: fn(fn(Int) Int) Int) Int => h(fn(m: Int) Int => m)\n\nfunc main(console: Console) {\n  console.print(\"${apply2(fn(g: trusted fn(Int) Int) Int => g(1))}\")\n}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-EFF-001",
+          6,
+          33,
+          "a function type"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "module_tree_then_holes",
+    "input": {
+      "source": "import fortis.host { Console }\n\nfunc apply(g: pure fn(Int) Int) Int => g(4)\n\nfunc main(console: Console) {\n  console.print(\"${apply(trusted pure fn(n: Int) Int => n)}\")\n  let g = trusted pure fn(n: Int) Int => n\n  discard g(1)\n}\n"
+    },
+    "expect": {
+      "records": [
+        [
+          "E-EFF-001",
+          7,
+          11,
+          "lambda@7:24"
+        ],
+        [
+          "E-EFF-001",
+          6,
+          26,
+          "lambda@6:39"
+        ]
+      ]
+    }
+  },
+  {
+    "name": "pure_lambda_in_a_hole_accepted",
+    "input": {
+      "source": "import fortis.host { Console }\n\nfunc apply(g: pure fn(Int) Int) Int => g(4)\n\nfunc main(console: Console) {\n  console.print(\"${apply(pure fn(n: Int) Int => n)}\")\n}\n"
+    },
+    "expect": {
+      "records": []
+    }
+  }
+]

@@ -1,0 +1,31 @@
+// execute: binding one|parameter two|field three|method four
+// requires: runtime
+// covers: PROG-PRD-14, LANG-03-04
+// X-1344: `api` is kept free for a later version's API contracts declaration (PROG-PRD-15), which will be read by
+// its position, a module's top-level statement beginning `api Name {`. In Language 1.x it is an ordinary name: a
+// binding, a parameter, a field and a method here, as a module and an import alias in the corpus's packages.
+import fortis.host { Console }
+
+class Endpoint {
+  api: String
+
+  func shown(self) String => "field ${self.api}"
+}
+
+class Gateway {
+  base: String
+
+  func api(self) String => "method ${self.base}"
+}
+
+func label(api: String) String => "parameter ${api}"
+
+func main(console: Console) {
+  let api = "one"
+  console.print("binding ${api}")
+  console.print(label("two"))
+  let endpoint = Endpoint(api: "three")
+  console.print(endpoint.shown())
+  let gateway = Gateway(base: "four")
+  console.print(gateway.api())
+}

@@ -1,0 +1,13 @@
+// accept
+// covers: LANG-04-03, PLAT-04-01
+// D-1200: these errors are used only in annotation maps, including on a method.
+import fortis.data { Busy, Conflict, BadRow }
+import fortis.http.server { Forbidden, PublicApi, get }
+
+@get("/item", failures: { Busy: 503, Conflict: 409, BadRow: 500 })
+export PublicApi func item() Int => 1
+
+export class Service {
+  @get("/secret", failures: { Forbidden: 403 })
+  export PublicApi func secret(self) Int => 1
+}

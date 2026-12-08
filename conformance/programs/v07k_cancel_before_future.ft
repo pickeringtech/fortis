@@ -1,0 +1,5 @@
+// reject: E-OBL-005
+async func later() Int => 1
+aspect wrap() { before { checkpoint() } }
+@wrap
+func probe(x: owned Future[Int]) Future[Int] { return move x }

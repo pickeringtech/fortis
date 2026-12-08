@@ -1,0 +1,17 @@
+// `copy boxes.ys` copies another module's constant through its module's alias, as `copy ys` does (7.2, 9.3; X-1333):
+// the interpreter refused it ("`boxes` is not declared"), both checkers typed it as unknown, and the VM did not build.
+import fortis.host { Console }
+import exec.fl.const.alias.boxes
+import exec.fl.const.alias.boxes { Box }
+
+const local = boxes.Box.h
+
+func main(console: Console) {
+  let mut a = copy boxes.ys
+  a.push(3)
+  let mut b = copy boxes.hh
+  b.n = 99
+  let mut c = copy local
+  c.n = 77
+  console.print("${a.count()} ${boxes.ys.count()} ${b.n} ${boxes.hh.n} ${c.n} ${Box.h.n} ${boxes.Box.h.n} ${boxes.peek()}")
+}

@@ -1,0 +1,51 @@
+// execute: seen 2 7 6 12 1 1 1 9 1 11|defer|d12|d10|d11|d90|d9|d8|d7|d6|d5|d4|d2|d3|d1|done
+// requires: runtime
+// covers: LANG-07-07
+// 5.1, 7.9 (D-1905): a block's locals are destroyed in reverse initialisation order after its `defer`, whatever holds
+// the value with a `cleanup`: a `VariantMap`, an optional one, a `Deque`, a tuple, an optional, a `Mutex`, a
+// `FixedList` and a tuple holding a `Deque`, on every backend. A container's entries go in its own order.
+import fortis.collections { Deque }
+import fortis.host { Console }
+
+enum Slot {
+  A
+  B
+}
+
+class Tok {
+  n: Int
+  out: Shared[Console]
+  cleanup(editable self) { self.out.print("d${self.n}") }
+}
+
+try func block(out: Shared[Console]) {
+  defer { out.print("defer") }
+  let first = Tok(n: 1, out: out.retain())
+  let table: VariantMap[Slot, Tok] = {
+    A: Tok(n: 2, out: out.retain()),
+    B: Tok(n: 3, out: out.retain())
+  }
+  let mut dq: Deque[Tok] = Deque.default()
+  dq.pushBack(Tok(n: 4, out: out.retain()))
+  let pair = (Tok(n: 5, out: out.retain()), 7)
+  let maybe: Tok? = Tok(n: 6, out: out.retain())
+  let guarded = Mutex.create(Tok(n: 7, out: out.retain()))
+  let mut fl: FixedList[Tok, 2] = FixedList.default()
+  fl.push(Tok(n: 8, out: out.retain())) or fail
+  let mut inner: Deque[Tok] = Deque.default()
+  inner.pushFront(Tok(n: 90, out: out.retain()))
+  let pairs = (move inner, Tok(n: 9, out: out.retain()))
+  let optTable: VariantMap[Slot, Tok]? = {
+    A: Tok(n: 10, out: out.retain()),
+    B: Tok(n: 11, out: out.retain())
+  }
+  let last = Tok(n: 12, out: out.retain())
+  out.print("seen ${table.get(A).n} ${pair.1} ${maybe?.n ?? 0} ${last.n} ${first.n} ${dq.count()} ${fl.count()} ${pairs.1.n} ${pairs.0.count()} ${optTable?.get(B)?.n ?? 0}")
+  discard guarded
+}
+
+try func main(console: Console) {
+  let out = Shared.create(move console)
+  block(out.retain()) or fail
+  out.print("done")
+}

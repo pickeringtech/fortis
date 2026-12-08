@@ -1,0 +1,7 @@
+// verifies ORD-01
+export func total() Int => 1
+
+// implements ORD-01
+test "a total" {
+  expect total() == 1
+}

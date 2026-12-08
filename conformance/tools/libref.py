@@ -30,20 +30,47 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 from cite_check import SPECS, spec_sections  # noqa: E402
-FORTISC = os.path.join(ROOT, "compiler", "target", "release", "fortisc")
+import hostcmd  # noqa: E402
+FORTISC = hostcmd.executable(os.path.join(ROOT, "compiler", "target", "release", "fortisc"))  # fortisc.exe on Windows (D-2218)
 OUT = os.path.join(ROOT, "docs", "agent", "library.md")
 OUT_GUIDE = os.path.join(ROOT, "docs", "guide", "library.md")
 EFFECT_DATA = os.path.join(ROOT, "reference", "library", "effects")
-PREVIEW = "> Preview: the remaining core runtime inventory (LR 15) arrives in v0.8."
 MODULES = [
     ("prelude", "imported into every module: the built-in types, the optional and outcome operations, the built-in interfaces", "LR 4.3, LR 6.2, LR 6.10"),
     ("text", "text building, scalars and graphemes", "LR 6.6"),
     ("collections", "collection algorithms", "LR 6.7"),
     ("numeric", "integer helpers", "LR 6.4"),
+    ("numeric.math", "total floating-point maths with a stated ULP tolerance", "LR 6.5, LR 15"),
     ("time", "durations and timestamps", "LR 15"),
     ("money", "an amount of a currency", "LR 15"),
     ("host", "the capabilities, `Path`, `Secret` and `reveal`", "LR 11.6, LR 15"),
+    ("config", "loading a configuration class from its layers", "LR 15"),
+    ("security", "the caller of a request and the rules an endpoint names: identities, claims and the verifiers of tokens and keys", "LR 15; Platform 8.1, 8.2"),
+    # the kits that ship with the toolchain, modules of the standard package (LR 4.3, X-911): their signature modules
+    ("http.server", "the HTTP kit's server side: the endpoint aspects, a request's context and logger, route groups and the operational routes", "LR 16; Platform 4.1, 4.5, 6.6"),
+    ("http.client", "the HTTP client: requests, responses and their limits", "Platform 4.6, 8.3"),
+    ("runtime", "the host an `application` head starts: serving, a running server and its HTTPS identity", "LR 16; Platform 2.3"),
+    ("codec.json", "the JSON wire format's mixins", "LR 6.10; Platform 4.5"),
+    ("data", "database authorities, linear transactions and the data kit's declared errors", "LR 6.12, LR 11.6, LR 16; Platform 5.1, 5.4"),
+    ("web.ssr", "checked HTML fragment categories, safe URLs and page responses", "LR 9.2; Platform 7.1"),
+    ("web.forms", "validated form values and accessible field presentation", "Platform 4.1, 7.1"),
+    ("security.sessions", "cookie authenticators and their SQLite session table", "Platform 8.2"),
+    ("data.sqlite", "opening a SQLite database through a file-system authority", "LR 11.6; Platform 5.1, 5.2"),
 ]
+KITS = os.path.join(ROOT, "reference", "library", "kits")
+
+
+def module_path(module):
+    """A module's source, relative to the root: a core module in library/fortis, a kit's signature module in
+    reference/library/kits."""
+    core = os.path.join("library", "fortis", module + ".ft")
+    return core if os.path.exists(os.path.join(ROOT, core)) else os.path.join("reference", "library", "kits", f"fortis.{module}.ft")
+
+
+def module_of(path):
+    """The module a source path declares, as MODULES names it."""
+    name = os.path.splitext(os.path.basename(path))[0]
+    return name[len("fortis."):] if os.path.dirname(os.path.abspath(os.path.join(ROOT, path))) == KITS else name
 
 
 LR = spec_sections(SPECS["LR"])
@@ -56,9 +83,13 @@ def cell(text):
 def contract(doc):
     """The contract a comment states, without the implementation notes of the library's sources."""
     doc = (doc or "").strip()
+    if doc.startswith("/ "):
+        doc = re.sub(r"(?m)^/ ?", "", doc).strip()    # a `///` comment, each of its lines read as `/ text`
     doc = re.sub(r"^-{4}.*?-{4}\s*", "", doc)         # a section separator of the source, not a contract
     if re.match(r"^`fortis\.\w+` implementation", doc) or doc.startswith("Fault injection for the conformance corpus"):
         return ""
+    if re.match(r"^(Kit module `fortis\.|Kit signature fixture)", doc):
+        return ""                                    # a kit module's header comment, read as its first declaration's
     doc = re.sub(r"^intrinsic:\s*", "", doc)
     # a diagnostic code a contract names is cited with the Language Reference subsection that states it
     for code in sorted(set(re.findall(r"E-[A-Z]{2,3}-\d{3}", doc))):
@@ -73,7 +104,7 @@ COUNTS = {"members": 0, "variants": 0, "free": 0}
 
 def variants(path, name):
     """An enum's variants, from the viewer's text of the declaration (`--decls` does not list them)."""
-    r = subprocess.run([FORTISC, "view", "--json", "--symbol", name, path], capture_output=True, text=True, cwd=ROOT)
+    r = subprocess.run([FORTISC, "view", "--json", "--symbol", name, path], capture_output=True, text=True, cwd=ROOT, encoding="utf-8")
     text = ""
     for l in r.stdout.splitlines():
         if l.startswith("{"):
@@ -92,11 +123,11 @@ def variants(path, name):
 
 def source_inventory():
     """An independent count of the public API, read from the module sources line by line: the exported methods of
-    exported classes, every member of an exported interface, every variant of an exported enum, and the exported
-    free functions and aspects."""
+    exported classes and enums, every member of an exported interface, every variant of an exported enum, and the
+    exported free functions, aspects, constants, contracts and mixins."""
     counts = {"members": 0, "variants": 0, "free": 0}
     for module, _, _ in MODULES:
-        lines = open(os.path.join(ROOT, "library", "fortis", module + ".ft"), encoding="utf-8").read().split("\n")
+        lines = open(os.path.join(ROOT, module_path(module)), encoding="utf-8").read().split("\n")
         kind, depth = None, 0
         for l in lines:
             code = l.split("//")[0]
@@ -106,7 +137,7 @@ def source_inventory():
                     kind = m.group(1)
                     depth = code.count("{") - code.count("}")
                     continue
-                if re.match(r"^export\s+(?:\w+\s+)*(func|aspect)\b", code):
+                if re.match(r"^export\s+(?:\w+\s+)*(func|aspect|const|contract|mixin)\b", code):
                     counts["free"] += 1
                 continue
             s = code.strip()
@@ -115,13 +146,17 @@ def source_inventory():
                     counts["members"] += 1
                 elif kind == "enum" and re.match(r"^[A-Z]\w*(\(.*\))?$", s):
                     counts["variants"] += 1
-                elif kind == "class" and s.startswith("export ") and re.search(r"\bfunc\s", s):
+                elif kind in ("class", "enum") and s.startswith("export ") and re.search(r"\bfunc\s", s):
                     counts["members"] += 1
             depth += code.count("{") - code.count("}")
     return counts
 
 
 GUIDE_ABOUT = {
+    "numeric.math": "Pure, total Float maths, including trigonometry, logarithms, powers and roots. Each contract states its ULP tolerance; use `ln` for the natural logarithm",
+    "web.ssr": "Checked fragment categories, safe URLs and page responses. These seed declarations refuse calls until their runtime adapters arrive",
+    "web.forms": "Validated form values and their non-secret field presentation. These seed declarations refuse calls until their runtime adapters arrive",
+    "security.sessions": "Cookie authenticators backed by SQLite, imported separately from API credentials. These seed declarations refuse calls until their runtime adapters arrive",
     "prelude": "You never import this module; every module has it already (LR 4.3). It holds the types you use in every "
                "program: the integers and floats, `String` and `StringView`, lists, maps and sets, `Outcome` and `Failure`, "
                "the concurrency types, and the built-in interfaces such as `Equatable` and `Displayable`. The everyday text "
@@ -129,7 +164,8 @@ GUIDE_ABOUT = {
                "they need no import either.",
     "text": "Building and inspecting text. Import what you use, for example `import fortis.text { Builder }`. It holds "
             "`Builder`, which accumulates text a piece at a time, the one-character `Scalar`, `graphemes`, which counts what a "
-            "reader sees as characters, and `Text.words`.",
+            "reader sees as characters, `Text.words`, and Unicode 15.1's case mapping and normalisation: `Text.upper`, "
+            "`Text.lower`, `Text.nfc` and `Text.nfd`.",
     "collections": "Algorithms over collections that the prelude's core list, map and set operations do not cover. Import "
                    "what you use, for example `import fortis.collections { sorted }`.",
     "numeric": "Small integer helpers. Import what you use, for example `import fortis.numeric { min, max }`.",
@@ -138,6 +174,40 @@ GUIDE_ABOUT = {
     "host": "The capabilities a program receives from its host (the file system, the network, the clock, the console and "
             "the rest), the `Path` they take, and `Secret`. Each capability is an authority: a function that holds none "
             "cannot reach the outside world (LR 11.6).",
+    "config": "Typed configuration (Platform 10.1). `main` loads its configuration class with one call, "
+              "`let config: AppConfig = Config.load(environment, files, args) or fail`, from the field initialisers, "
+              "`config/base.yaml`, `config/<stage>.yaml`, `.env`, the `APP__` environment variables and the arguments, "
+              "and passes the value on. A failure names the key and the layer, never the value.",
+    "security": "Who calls a web service, and what an endpoint lets them do (Platform 8.1, 8.2). An application declares its "
+                "caller type, `Caller implements Identity`, and the rules its endpoints name with `auth:`, each a type "
+                "implementing `Authorisation[Caller]` with a pure `grantedTo`. `main` builds the authenticator with calls: "
+                "`Jwt.verifier` for signed tokens, `ApiKeys.header` and `Bearer.token` for keys, tried in order with "
+                "`Authenticators.of`, each key a `Secret` from the configuration. A refusal is one of the fixed `auth.*` "
+                "codes, never a token or a claim.",
+    "http.server": "The server side of the HTTP kit, a kit module that ships with the toolchain (LR 4.3). An endpoint is a "
+                   "function, or a method of the application's state type, carrying `@get`, `@post`, `@put`, `@patch` or "
+                   "`@delete`, and writing `PublicApi`. A handler that takes `request: RequestContext` logs through "
+                   "`request.log`, whose records carry the request's ID and route. `Routes.of` groups routes, and "
+                   "`operations` is the group of `/health`, `/ready` and `/metrics` that an `application` head lists.",
+    "http.client": "The HTTP client (Platform 4.6, 8.3): `Client.create(network)`, or a running server's `client()` in a "
+                   "test, sends HTTP/1.1 requests, over TLS for `https`, and blocks until the response. Its limits are on by "
+                   "default, and each call fails with a code such as `http.timeout` or `network.unreachable`.",
+    "runtime": "The host an `application` head starts (Platform 2.3). The head's `run` and `start` call `serve` and "
+               "`start`; a test's `start` returns a `RunningServer`, which stops when it is destroyed. `Tls.load` reads "
+               "the certificate chain and key an HTTPS listener presents.",
+    "codec.json": "The JSON wire format (Platform 4.5): a class that derives `Codec` reads and writes request and "
+                  "response bodies in it, and these mixins give `toJson()` and `fromJson(input)` to a class that "
+                  "names them.",
+    "data": "The data kit (Platform 5.1, 5.4): a service holds a `Database` and calls `connect()` for a `Db`; "
+            "`db.transaction()` begins a linear `Tx`, consumed by `move tx.commit()` or `move tx.rollback()`. "
+            "Generated model members borrow `Db` or `Tx` through `Connection`. `Busy`, `Conflict` and `BadRow` "
+            "are declared errors a handler maps in `failures:`. See [Keep a service's data](data.md) for models, "
+            "their generated members and the current execution boundary. Private statement intrinsics are not "
+            "an application API and are omitted here.",
+    "data.sqlite": "The SQLite adapter (Platform 5.1, 5.2): `Sqlite.open(files, path)` takes `FileSystem` and "
+                   "a `StringView` path and returns the `Database` a service keeps in its state. Connections use "
+                   "WAL and a five-second busy timeout. See [Keep a service's data](data.md) for the checked "
+                   "service setup and [the agent rules](../agent/data.md) for the supported column types.",
 }
 
 EFFECT_WORDS = [
@@ -200,7 +270,8 @@ def claims_of(d):
 
 def model():
     """The library as the pages show it: [(module, about, cite, types, free)], with each type's members and variants."""
-    r = subprocess.run([FORTISC, "view", "--decls", "--json", "library/fortis"], capture_output=True, text=True, cwd=ROOT)
+    kits = [module_path(m) for m, _, _ in MODULES if module_path(m).startswith("reference")]
+    r = subprocess.run([FORTISC, "view", "--decls", "--json", "library/fortis"] + kits, capture_output=True, text=True, cwd=ROOT, encoding="utf-8")
     if r.returncode != 0:
         raise SystemExit(f"libref: fortisc view failed: {r.stderr[-300:]}")
     decls = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
@@ -213,8 +284,7 @@ def model():
             continue
         if not d.get("exported") and (d["path"], d.get("member_of")) not in interfaces:
             continue
-        module = os.path.splitext(os.path.basename(d["path"]))[0]
-        by_module.setdefault(module, []).append(d)
+        by_module.setdefault(module_of(d["path"]), []).append(d)
     rows = effect_rows()
     out = []
     for module, about, cite in MODULES:
@@ -282,12 +352,13 @@ def agent_page(mods):
         "",
         "<!-- covers: LR 15 -->",
         "*Agent mode. Human mode: [The core library](../guide/library.md). Generated by `conformance/tools/libref.py` from the declarations",
-        "of `library/fortis` and the effect data of `reference/library/effects`; do not edit.",
-        "Source of truth: LR 15 for the inventory, and each declaration's own contract.*",
+        "of `library/fortis`, the kits' signature modules of `reference/library/kits` and the effect data of",
+        "`reference/library/effects`; do not edit. Source of truth: LR 15 for the inventory, and each declaration's own",
+        "contract.*",
         "",
-        PREVIEW,
-        "",
-        "Every public declaration of the seven core modules (LR 15): each exported declaration, every member of an",
+        f"Every public declaration of the {len(MODULES)} modules of the standard package: the core modules (LR 15) and the",
+        "kits that ship with the toolchain (`fortis.http.server`, `fortis.http.client`, `fortis.runtime`,",
+        "`fortis.codec.json`; LR 4.3, X-911): each exported declaration, every member of an",
         "exported interface (whose members share its visibility, LR 4.4) and every variant of an exported enum, with its",
         "signature as the library declares it, the effects it declares and the contract its documentation comment",
         "states. The check counts these against the module sources independently of this page. A `trusted` operation is",
@@ -343,8 +414,6 @@ def guide_page(mods):
         "*Human mode. Agent mode: [Core library, by declaration](../agent/library.md). Generated by",
         "`conformance/tools/libref.py` from the declarations of `library/fortis`; do not edit. Source of truth: LR 15.*",
         "",
-        PREVIEW,
-        "",
         "This is the reference for the standard library that ships with the compiler: every type and function of the core",
         "package `fortis`, with its signature, what it promises and the effects it has. It is not a tutorial; the chapters",
         "of this guide teach the language, and this page is where you look an operation up. Nothing here is written by",
@@ -354,9 +423,11 @@ def guide_page(mods):
         "",
         "## How to read an entry",
         "",
-        "The library is one package, `fortis`, made of seven modules. Each section below is a module. `fortis.prelude` is",
-        "imported into every module for you; the others you import by name (LR 4.3). Under a module come its types, each",
-        "with its operations, and then its free functions.",
+        f"The library is one package, `fortis`, made of {len(MODULES)} modules: the core modules, then the kits that ship",
+        "with the toolchain for writing a web service (`fortis.http.server`, `fortis.http.client`, `fortis.runtime` and",
+        "`fortis.codec.json`). Each section below is a module. `fortis.prelude` is imported into every module for you; the",
+        "others you import by name, in a package as in a single file (LR 4.3). Under a module come its types, each with its",
+        "operations, and then its free functions.",
         "",
         "An entry is the operation's signature followed by what it promises. Read the signature the way you read your own:",
         "`self` is the value the operation is called on, a word before `func` such as `pure` or `try` is a claim the",
@@ -424,18 +495,20 @@ def main(argv):
         return 1
     pages = [(OUT, agent), (OUT_GUIDE, guide)]
     if "--check" in argv:
-        bad = [os.path.relpath(path, ROOT) for path, text in pages if (open(path, encoding="utf-8").read() if os.path.exists(path) else "") != text]
+        bad = [os.path.relpath(path, ROOT).replace(os.sep, "/") for path, text in pages if (open(path, encoding="utf-8").read() if os.path.exists(path) else "") != text]
         if bad:
             print("libref: FAILED: " + ", ".join(bad) + " differ from the library; run conformance/tools/libref.py")
             return 1
         print("libref: OK (docs/agent/library.md and docs/guide/library.md match the library)")
         return 0
     for path, text in pages:
-        with open(path, "w", encoding="utf-8") as fh:
+        with open(path, "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
-        print(f"libref: wrote {os.path.relpath(path, ROOT)} ({text.count(chr(10))} lines)")
+        print(f"libref: wrote {os.path.relpath(path, ROOT).replace(os.sep, '/')} ({text.count(chr(10))} lines)")
     return 0
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

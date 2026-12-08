@@ -1,0 +1,54 @@
+// reject: E-OWN-001 (at the marked line)
+// covers: LANG-07-01, PLAT-04-01
+// D-1037: in a module with an `application` head, a record's correction names the source line the record does.
+// The head's elaboration adds lines ahead of the module's own, and the Rust checker moved the record back to its
+// line but left its correction's edit on the elaborated one, past it. Both checkers place E-OWN-001 at the marked
+// line, and fortisc's correction (`copy name`) edits that line.
+// (The service is conformance/programs/http_serve_ok.ft with `copy` left out.)
+import fortis.host { Network }
+import fortis.http.server { PublicApi, RequestContext, get, operations, post }
+
+export error NoSuchCounter {
+  code: "counters.no_such_counter"
+  payload { name: String }
+}
+
+export class Increment derive Codec {
+  export by: Int<1..100>
+}
+
+export class Counters {
+  counts: Mutex[Map[String, Int]]
+
+  @get("/counters/{name}", failures: { NoSuchCounter: 404 })
+  export PublicApi try func read(self, name: String<scalars: 1..20>) Int {
+    let guard = self.counts.lockBlocking() or fail
+    let counts = guard.get()
+    return counts.get(name) or fail NoSuchCounter(name: name)
+  }
+
+  @post("/counters/{name}", status: 201)
+  export PublicApi try func add(self, request: RequestContext, name: String<scalars: 1..20>, change: Increment) Int {
+    let guard = self.counts.lockBlocking() or fail
+    let mut counts = guard.get()
+    let now = (counts.get(name) ?? 0) + change.by or fail
+    counts.set(name, now)                                    // reject: E-OWN-001 — `name` is a loan: copy it
+    guard.set(move counts)
+    request.log.info("counted", name: name, now: now)
+    return now
+  }
+
+  export func loaded(self) Bool => true
+}
+
+application Tally {
+  state: Counters
+  routes: [Counters.read, Counters.add, operations]
+  readiness: [Counters.loaded]
+}
+
+func fresh() Counters => Counters(counts: Mutex.create(Map.default()))
+
+try func main(network: Network) {
+  Tally.run(network, state: fresh()) or fail
+}

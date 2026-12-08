@@ -1,0 +1,96 @@
+// accept
+// covers: PLAT-04-06, PLAT-08-04
+// D-1282, D-1284, D-1285: real handlers and owned failure fields on every backend.
+import fortis.host { Network, Environment, FileSystem, Clock, Secret, Path }
+import fortis.config { Config }
+import fortis.data.sqlite { Sqlite }
+import fortis.http.server { PublicApi, RequestContext, get, post }
+import fortis.http.client { Response, Header }
+import fortis.security { Identity, Authenticator }
+import fortis.security.sessions { Sessions }
+import fortis.web.ssr { Page, Html, Flow }
+
+class Caller derive Codec implements Identity {
+  export name: String
+}
+class Keys {
+  export sessionKey: Secret[String]
+}
+@get("/")
+PublicApi func home() Html[Flow] => ```html <p>Home</p>```
+@post("/login")
+PublicApi try func login(request: RequestContext) Page {
+  request.session.start(Caller(name: "Ada")) or fail
+  return Page.redirect("/")
+}
+@post("/logout")
+PublicApi try func logout(request: RequestContext) Page {
+  request.session.end() or fail
+  return Page.redirect("/")
+}
+class State {}
+application SessionPages {
+  state: State
+  caller: Caller
+  routes: [home, login, logout]
+}
+try func authenticator(environment: Environment, files: FileSystem) Authenticator[Caller] {
+  let database = Sqlite.open(files, "sessions.db") or fail
+  let mut conn = database.connect() or fail
+  Sessions.createTable(editable conn) or fail
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\n") or fail
+  let keys: Keys = Config.load(environment, files, List.of()) or fail
+  return Sessions.cookie(database, keys.sessionKey, 1h, "/")
+}
+pure func cookie(response: Response, name: StringView) String {
+  for header in response.headers {
+    if header.value.startsWith(name) {
+      for part in header.value.split(";") { return copy part }
+    }
+  }
+  return ""
+}
+test "session start redirect forbids caching" (network: Network, environment: Environment, files: FileSystem, clock: Clock) {
+  let server = SessionPages.start(network, clock, authenticate: authenticator(environment, files), state: State())
+  let client = server.client().withMaxRedirects(0)
+  let page = client.get("/")
+  let csrf = cookie(page, "__Host-fortis-csrf=")
+  let response = client.send("POST", "/login", List.of(Header.of("Cookie", csrf), Header.of("X-CSRF-Token", csrf.replace("__Host-fortis-csrf=", ""))), "")
+  expect response.status == 303
+  expect response.header("location") == "/"
+  expect response.body == ""
+  expect cookie(response, "__Host-fortis-session=") != ""
+  expect response.header("cache-control") == "no-store"
+}
+test "session end redirect forbids caching" (network: Network, environment: Environment, files: FileSystem, clock: Clock) {
+  let server = SessionPages.start(network, clock, authenticate: authenticator(environment, files), state: State())
+  let client = server.client().withMaxRedirects(0)
+  let csrf = cookie(client.get("/"), "__Host-fortis-csrf=")
+  let signed = client.send("POST", "/login", List.of(Header.of("Cookie", csrf), Header.of("X-CSRF-Token", csrf.replace("__Host-fortis-csrf=", ""))), "")
+  let session = cookie(signed, "__Host-fortis-session=")
+  let page = client.send("GET", "/", List.of(Header.of("Cookie", session)), "")
+  let bound = cookie(page, "__Host-fortis-csrf=")
+  let response = client.send("POST", "/logout", List.of(Header.of("Cookie", "${session}; ${bound}"), Header.of("X-CSRF-Token", bound.replace("__Host-fortis-csrf=", ""))), "")
+  expect response.status == 303
+  expect response.header("location") == "/"
+  expect response.body == ""
+  expect cookie(response, "__Host-fortis-session=") == "__Host-fortis-session="
+  expect response.header("cache-control") == "no-store"
+}
+test "migration application names are not the ledger" (files: FileSystem) {
+  files.writeAll(Path.parse("0001_app.sql"), "CREATE TABLE app(fortis_migrations INTEGER); INSERT INTO app VALUES(1); UPDATE app SET fortis_migrations = 2; CREATE TEMP TABLE indexed(a); CREATE INDEX fortis_migrations ON indexed(a);")
+  let database = Sqlite.open(files, "app.db")
+  expect database.migrate(files, ".") == 1
+  expect database.migrate(files, ".") == 0
+}
+test "caught failure code is owned text" (files: FileSystem) {
+  files.writeAll(Path.parse("0001_bad.sql"), "UPDATE nowhere SET a=1;")
+  let database = Sqlite.open(files, "bad.db")
+  let mut failed = ""
+  let count = database.migrate(files, ".") catch e {
+    failed = e.code
+    recover 0
+  }
+  expect count == 0
+  expect failed == "data.unavailable"
+}

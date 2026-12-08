@@ -19,12 +19,14 @@ use crate::effects::Summary;
 use crate::typer::{Typer, Unit};
 
 /// The records of a module that come before its units: the resolver's, the declaration checker's and the
-/// final pass's import checks; and the units in order.
+/// final pass's import checks; the units in order; and the `application` head's route checks, which the batch check
+/// gives after every unit.
 pub struct Interface {
     pub resolver: Vec<Record>,
     pub declarations: Vec<Record>,
     pub imports: Vec<Record>,
     pub units: Vec<Unit>,
+    pub routes: Vec<Record>,
 }
 
 /// What a unit's result depends on besides summaries: the module's skeleton (every token outside a function,
@@ -163,19 +165,20 @@ fn with_typer<R>(parsed: &Parsed, file: &str, module: &str, f: impl for<'b> FnOn
     let mut dc = DeclChecker::new(&sess, 0, file, module, "");
     dc.load(mtree, false);
     dc.check();
+    dc.validate_heads(mtree); // the `application` head's entries (Platform 2.3; v0.3 R2)
     let mut ty = Typer::new(dc);
     let r = f(&mut ty, mtree);
     (resolver, r)
 }
 
 pub fn interface(parsed: &Parsed, file: &str, module: &str) -> Interface {
-    let (resolver, (declarations, imports, units)) = with_typer(parsed, file, module, |ty, mtree| interface_of(ty, mtree));
-    Interface { resolver, declarations, imports, units }
+    let (resolver, (declarations, imports, units, routes)) = with_typer(parsed, file, module, |ty, mtree| interface_of(ty, mtree));
+    Interface { resolver, declarations, imports, units, routes }
 }
 
-/// The declaration checker's records, the final pass's import checks and the units, with a checker already loaded
-/// for the module.
-pub fn interface_of<'b>(ty: &mut Typer<'b>, mtree: N<'b>) -> (Vec<Record>, Vec<Record>, Vec<Unit>) {
+/// The declaration checker's records, the final pass's import checks, the units and the route checks, with a checker
+/// already loaded for the module.
+pub fn interface_of<'b>(ty: &mut Typer<'b>, mtree: N<'b>) -> (Vec<Record>, Vec<Record>, Vec<Unit>, Vec<Record>) {
     // the module's snapshot names and places, which the batch run checks first (`Typer::run`; 14, X-858)
     crate::snapshots::records(&mut ty.dc, mtree);
     let declarations = ty.dc.records.clone();
@@ -183,7 +186,11 @@ pub fn interface_of<'b>(ty: &mut Typer<'b>, mtree: N<'b>) -> (Vec<Record>, Vec<R
     ty.final_pass = true;
     ty.check_imports(mtree);
     let imports = ty.dc.records[n..].to_vec();
-    (declarations, imports, ty.units(mtree))
+    // the routes the `application` head lists, judged over the skeleton alone (Platform 4.1; X-901, D-1167)
+    let n = ty.nrecords();
+    crate::heads::route_conflicts(ty, mtree);
+    let routes = ty.dc.records[n..].to_vec();
+    (declarations, imports, ty.units(mtree), routes)
 }
 
 /// Run one unit against the given summaries (first pass, or final pass when `final_pass`).
@@ -193,6 +200,10 @@ pub fn run_unit(parsed: &Parsed, file: &str, module: &str, unit: &Unit, given: &
 
 /// `run_unit` on a fresh typer over a checker already loaded for the module.
 pub fn run_unit_of<'b>(ty: &mut Typer<'b>, mtree: N<'b>, unit: &Unit, given: &BTreeMap<String, Summary>, final_pass: bool) -> UnitOut {
+    // the `application` heads whose `caller:` Session.start is judged against, as `Typer::run` reads them (D-1302)
+    ty.prepare_web_sessions(mtree);
+    // the module-wide facts the corrections read, as `run_once` notes them (D-2060)
+    ty.note_module_text(mtree);
     ty.final_pass = false;
     ty.check_imports(mtree);
     ty.final_pass = final_pass;
@@ -210,10 +221,14 @@ pub fn run_unit_of<'b>(ty: &mut Typer<'b>, mtree: N<'b>, unit: &Unit, given: &BT
 pub fn dedupe(records: Vec<Record>) -> Vec<Record> {
     let mut out: Vec<Record> = Vec::new();
     for r in records {
-        if !out.iter().any(|x| x.code == r.code && x.line == r.line && x.message == r.message) {
+        // a bare `Failure` record is kept apart by its column, as the batch check keeps it (X-1311, D-2060)
+        let apart = r.code == "E-TYP-040" && matches!(r.fields.get("actual_type"), Some(Json::Str(a)) if a == "a bare Failure");
+        if !out.iter().any(|x| x.code == r.code && x.line == r.line && x.message == r.message && (!apart || x.column == r.column)) {
             out.push(r);
         }
     }
+    // one `error` declaration per name per module, as the batch check settles it after typing (D-2053, D-2060)
+    crate::typer::expr::one_error_declaration_in(&mut out);
     out
 }
 
@@ -232,6 +247,7 @@ pub fn from_scratch(parsed: &Parsed, file: &str, module: &str) -> Vec<Record> {
         body.extend(out.records);
         sums.extend(out.produced);
     }
+    body.extend(i.routes.clone());
     let mut all = i.resolver.clone();
     all.extend(dedupe(body));
     all

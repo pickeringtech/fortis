@@ -44,7 +44,7 @@ class Tables(unittest.TestCase):
     def read(self, text):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "cases.json"
-            path.write_text(text, encoding="utf-8")
+            path.write_text(text, encoding="utf-8", newline="")
             return read_cases(path)
 
     def test_supported_values(self):

@@ -1,0 +1,9 @@
+{
+ "dotenv": "APP__TOKEN={canary1}\n",
+ "env": {"FORTIS_STAGE": "production"},
+ "args": [],
+ "stdout": [],
+ "exit": 1,
+ "stderr_contains": ["config.env_file", "is present in stage production"],
+ "absent": ["{canary1}"]
+}

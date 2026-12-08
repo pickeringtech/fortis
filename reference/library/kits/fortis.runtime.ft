@@ -1,5 +1,47 @@
-// Kit signature fixture (DEL-06).
+// Kit signature fixture (DEL-06): the Runtime host kit's `fortis.runtime`. The `application` head (Platform 2.3;
+// v0.3 R2, X-895) elaborates to a class whose `run` and `start` call `serve` and `start` below. The host behind them
+// (R1, R3; X-899) is the interpreter's `server` and fortis-runtime's `server` on Tokio and hyper, which the VM and
+// native code reach through their `Handlers`.
+import fortis.host { Clock, FileSystem, Network, Path }
+import fortis.http.client { Client }
+import fortis.http.server { HttpLimits }
+import fortis.security { Authenticator }
+
 export class Application {
   export trusted func build(caps: owned Capabilities) Application
   export trusted try func run(self)
 }
+
+/// An application `start` started (R13): it serves on its port until it is destroyed. Started with a test's
+/// `Network`, it listens on loopback only (Language Reference 14). Destroying it stops it: its requests in flight
+/// finish within the head's `shutdownDeadline`, and one still running then ends the process with exit 1 and
+/// `runtime.shutdown_deadline`, on every backend (Platform 2.3, X-960).
+export class RunningServer {
+  export trusted pure func port(self) Int<1..65535>
+  /// A client that sends its requests to this server over loopback (R13, X-932), with `https` when it serves TLS
+  /// (X-942).
+  export trusted func client(self) Client
+}
+
+/// What an HTTPS listener presents (Platform 2.3, 8.3; v0.3 Q10, X-942): a certificate chain and its private key, read
+/// from the files the host's settings name. The key stays in the host, never a value the program holds.
+export class Tls {
+  /// The certificate chain (PEM, the server's certificate first) and the private key (PEM: PKCS #8, PKCS #1 or SEC1)
+  /// in `certificate` and `key`; fails with the file system's own failure when a file cannot be read, and
+  /// `http.bad_identity` when the files hold no certificate, no key, or a key that is not the certificate's.
+  export trusted try func load(files: FileSystem, certificate: Path, key: Path) Tls
+}
+
+/// Serves `state` on `address` and `port` until shutdown completes (Platform 2.3): intake stops on SIGTERM or SIGINT,
+/// requests in flight finish within `shutdownDeadline`. With `tls`, every connection is HTTPS (X-942). An endpoint with
+/// `auth:` is given the caller `authenticate` gives (`fortis.security`'s `Authenticator`, R19; X-929), or answered 401.
+/// `limits` bounds each ordinary route; a non-positive timeout or rate period fails runtime.bad_limits.
+/// `trustedProxies` lists IPv4/IPv6 CIDR blocks; an invalid block fails runtime.bad_proxy.
+/// `address` is an IPv4 or IPv6 literal, loopback unless named (`"0.0.0.0"` or `"::"` for every interface); one the
+/// host cannot bind fails `runtime.port_unavailable`, and a test's `Network` listens on loopback whatever it names
+/// (X-950).
+export trusted try func serve[S, C](network: Network, clock: Clock?, port: Int<1..65535>, tls: owned Tls?, authenticate: owned Authenticator[C]?, state: owned S, shutdownDeadline: Duration, limits: HttpLimits? = null, trustedProxies: List[String] = List.of(), address: String = "127.0.0.1")
+
+/// Starts serving `state` on `address` and `port` (0 for one the system chooses) and returns the running server (R13),
+/// over HTTPS with `tls` (X-942); `address` as `serve` takes it (X-950).
+export trusted try func start[S, C](network: Network, clock: Clock?, port: Int<0..65535>, tls: owned Tls?, authenticate: owned Authenticator[C]?, state: owned S, shutdownDeadline: Duration, limits: HttpLimits? = null, trustedProxies: List[String] = List.of(), address: String = "127.0.0.1") RunningServer

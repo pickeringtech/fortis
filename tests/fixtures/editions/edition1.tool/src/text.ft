@@ -1,0 +1,7 @@
+// An edition 1 library module, imported by an edition 2 package.
+
+export func shout(word: StringView) String => "${word}!"
+
+test "shouts" {
+  expect shout("tool") == "tool!"
+}

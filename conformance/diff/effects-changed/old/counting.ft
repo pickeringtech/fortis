@@ -1,0 +1,9 @@
+// Before: `count` may fail and allocates nothing.
+error Empty {
+  code: "count.empty"
+}
+
+export try func count(x: Int) Int {
+  if x == 0 { fail Empty() }
+  return x
+}

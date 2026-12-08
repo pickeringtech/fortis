@@ -1,0 +1,4 @@
+// accept
+export interface Cap requires Authority { func name(self) String }
+export interface More requires Cap {}
+export func take(value: dynamic More) {}

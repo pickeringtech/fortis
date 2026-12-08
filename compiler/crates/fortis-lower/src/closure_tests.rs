@@ -123,3 +123,120 @@ fn record_representation_ignores_static_callable_identity() {
         assert_ne!(record_name(&fields(left)), record_name(&fields(right)));
     });
 }
+
+fn class(name: &str, fields: Vec<(&str, Type)>) -> TypeDef {
+    TypeDef {
+        name: name.into(), module: "main".into(),
+        kind: TypeKind::Class { fields: fields.into_iter().map(|(n, ty)| FieldDef { name: n.into(), ty, exported: false, default: None }).collect() },
+        type_params: vec![], bounds: vec![], trivial: false, copyable: false,
+        implements: vec![], derives: vec![], mixins: vec![], lifetimes: vec![],
+        cleanup: None, methods: vec![], iface_args: vec![], requires: vec![], sigs: vec![],
+    }
+}
+
+/// `Keeper { f: fn() Int }`, `Outer { k: Keeper, tag: Int }`, `Deep { o: Outer, g: fn() Int }`,
+/// `Hook { f: dynamic fn() Int }`, `Holder { a: Hook }` (D-988, D-994)
+fn holders() -> Program {
+    let mut prog = Program::default();
+    prog.types = vec![
+        class("Keeper", vec![("f", closure("", false))]),
+        class("Outer", vec![("k", named("Keeper")), ("tag", named("Int"))]),
+        class("Deep", vec![("o", named("Outer")), ("g", closure("", false))]),
+        class("Hook", vec![("f", closure("", true))]),
+        class("Holder", vec![("a", named("Hook"))]),
+    ];
+    prog
+}
+
+#[test]
+fn a_class_holding_a_closure_holder_is_generic_over_the_closure() {
+    let prog = holders();
+    let slots = |n: &str| callable_slots(prog.type_def(n).unwrap(), &prog).len();
+    assert_eq!([slots("Keeper"), slots("Outer"), slots("Deep"), slots("Hook"), slots("Holder")], [1, 1, 2, 0, 0]);
+    assert_eq!(rust_ty(&named("Outer"), &prog), format!("{}<impl Fn() -> i64>", ident("Outer")));
+    assert_eq!(rust_ty(&named("Deep"), &prog), format!("{}<impl Fn() -> i64, impl Fn() -> i64>", ident("Deep")));
+    let outer = type_decl(&prog, prog.type_def("Outer").unwrap());
+    // the field names the holder's own parameter, never `impl Fn` (rustc E0562)
+    assert!(outer.contains(&format!("pub k: {}<__Callable0>", ident("Keeper"))), "{outer}");
+    assert!(!outer.contains("impl Fn"), "{outer}");
+    let deep = type_decl(&prog, prog.type_def("Deep").unwrap());
+    assert!(deep.contains(&format!("pub o: {}<__Callable0>", ident("Outer"))), "{deep}");
+    assert!(deep.contains("pub g: __Callable1"), "{deep}");
+    assert!(deep.contains(&format!("impl<__Callable0: Fn() -> i64, __Callable1: Fn() -> i64> rt::Show for {}<__Callable0, __Callable1>", ident("Deep"))), "{deep}");
+}
+
+#[test]
+fn a_class_with_a_function_field_shows_the_function_as_fn() {
+    let prog = holders();
+    let hook = type_decl(&prog, prog.type_def("Hook").unwrap());
+    assert!(hook.contains(&format!("rt::Show for {} {{", ident("Hook"))), "{hook}");
+    assert!(hook.contains("format!(\"f: {}\", \"<fn>\")"), "{hook}");
+    let keeper = type_decl(&prog, prog.type_def("Keeper").unwrap());
+    // the hidden parameter keeps its `Fn` bound: a closure is not `rt::Show`
+    assert!(keeper.contains(&format!("impl<__Callable0: Fn() -> i64> rt::Show for {}<__Callable0>", ident("Keeper"))), "{keeper}");
+    let holder = type_decl(&prog, prog.type_def("Holder").unwrap());
+    assert!(holder.contains("rt::Show::show(&self.a)"), "{holder}");
+}
+
+#[test]
+fn slots_of_classes_that_reach_each_other_are_finite() {
+    let mut prog = Program::default();
+    prog.types = vec![
+        class("A", vec![("b", named("B")), ("f", closure("", false))]),
+        class("B", vec![("a", named("A"))]),
+    ];
+    assert_eq!(callable_slots(prog.type_def("A").unwrap(), &prog).len(), 1);
+    assert_eq!(callable_slots(prog.type_def("B").unwrap(), &prog).len(), 1);
+}
+
+#[test]
+fn functions_inside_a_field_show_without_a_show_of_their_own() {
+    let f = closure("", true);
+    // D-1047: an optional function, a list of them, and one inside a tuple
+    assert_eq!(shown_functions(&f, "self.f").as_deref(), Some("\"<fn>\""));
+    assert_eq!(shown_functions(&Type::Optional(Box::new(f.clone())), "self.f").as_deref(),
+               Some("(if self.f.is_some() { \"<fn>\" } else { \"null\" })"));
+    assert!(shown_functions(&named_args("List", vec![f.clone()]), "self.all").unwrap().contains("self.all.iter().map(|_| \"<fn>\")"));
+    assert_eq!(shown_functions(&Type::Tuple(vec![named("Int"), f]), "self.t").as_deref(), Some("\"<fn>\""));
+    // a type that holds no function shows as it always has
+    assert!(shown_functions(&named_args("List", vec![named("Int")]), "self.xs").is_none());
+    assert!(shown_functions(&named("Keeper"), "self.k").is_none());
+}
+
+#[test]
+fn an_owned_callable_boxed_into_a_dynamic_value_outlives_the_call() {
+    // `func keep(f: owned fn() Int) dynamic fn() Int => f`, the conversion boxing `f` (D-1047)
+    let f = closure("", false);
+    let mut boxed = f.clone();
+    if let Type::Fn { dynamic, .. } = &mut boxed { *dynamic = true; }
+    let take = Expr::new(ExprKind::Place(Place::local(0), Use::Move), f.clone(), 1);
+    let to_dyn = Expr::new(ExprKind::ToDynamic { iface: String::new(), value: Box::new(take), borrowed: false }, boxed.clone(), 1);
+    let mut keep = forwarding("");
+    keep.params = vec![Param { local: 0, name: "f".into(), mode: Mode::Owned, default: None }];
+    keep.locals = vec![LocalDecl { name: "f".into(), ty: f, mutable: false, kind: LocalKind::Param, boxed: false }];
+    keep.ret = boxed;
+    keep.body = Some(Block { stmts: vec![Stmt::new(1, StmtKind::Return(Some(to_dyn)))], ..Default::default() });
+    assert!(signature(&Program::default(), &keep, "keep", false, false).contains("f: impl Fn() -> i64 + 'static"));
+    keep.body = None;
+    assert!(!signature(&Program::default(), &keep, "keep", false, false).contains("'static"));
+}
+
+fn func_of(params: Vec<Type>, kind: &str) -> Type {
+    Type::Fn { deferred: Default::default(), failures: None, param_modes: params.iter().map(|_| "read".to_string()).collect(), params,
+        ret: Box::new(named("Int")), kind: kind.into(), modifiers: vec![], origin: String::new(), dynamic: false, identity: String::new(), capture_origins: vec![] }
+}
+
+/// X-1254: a function lent to a function is a lent trait object, never a nested `impl Fn` (D-1490); a lent `dynamic I`
+/// is `&dyn I` (D-1488); an owned one keeps its form.
+#[test]
+fn a_callable_parameter_of_a_function_type_is_a_lent_trait_object() {
+    let prog = Program::default();
+    let inner = func_of(vec![named("Int")], "fn");
+    assert_eq!(param_ty_in_fn(&inner, Mode::Read, &prog), "&dyn Fn(i64) -> i64");
+    assert_eq!(param_ty_in_fn(&func_of(vec![named("Int")], "fn mut"), Mode::Read, &prog), "&mut dyn FnMut(i64) -> i64");
+    assert_eq!(param_ty_in_fn(&inner, Mode::Editable, &prog), "&mut dyn Fn(i64) -> i64");
+    assert!(param_ty_in_fn(&inner, Mode::Owned, &prog).starts_with("impl Fn"));
+    assert_eq!(param_ty(&func_of(vec![inner], "fn"), Mode::Owned, &prog), "impl Fn(&dyn Fn(i64) -> i64) -> i64");
+    let dynamic = Type::Dynamic(match named_args("Shape", vec![]) { Type::Named(n) => n, _ => unreachable!() });
+    assert_eq!(param_ty_in_fn(&dynamic, Mode::Read, &prog), "&dyn __ft_5368617065");
+}

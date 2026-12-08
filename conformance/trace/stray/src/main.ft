@@ -1,0 +1,6 @@
+import fortis.host { Console }
+import box.things { Box, size, note }
+
+func main(console: Console) {
+  console.print("${size()} ${Box(n: 2).n} ${note.byteCount()}")
+}

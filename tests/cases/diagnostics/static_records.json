@@ -1,0 +1,291 @@
+[
+  {
+    "name": "unknown_value",
+    "input": {
+      "source": "func f() Int => absent"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "unknown_type",
+    "input": {
+      "source": "func f(x: Absent) {}"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "unknown_contract",
+    "input": {
+      "source": "Missing func f() {}"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "self_outside_method",
+    "input": {
+      "source": "func f() { discard self }"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "missing_record_field",
+    "input": {
+      "source": "func f() { let x = { n: 1 }\ndiscard x.absent }"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "missing_member",
+    "input": {
+      "source": "class C {}\nfunc f(x: C) { discard x.absent }"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "missing_method",
+    "input": {
+      "source": "class C {}\nfunc f(x: C) { x.absent() }"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "missing_associated",
+    "input": {
+      "source": "class C {}\nfunc f() { C.absent() }"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "missing_error",
+    "input": {
+      "source": "try func f() { fail Absent() }"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "missing_loop_label",
+    "input": {
+      "source": "func f() { loop { break absent } }"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "shadowing_unchanged",
+    "input": {
+      "source": "func f(x: Int) { let x = 1 }"
+    },
+    "expect": {
+      "code": "E-NAM-003",
+      "rule": "LANG-04-05"
+    }
+  },
+  {
+    "name": "private_signature",
+    "input": {
+      "source": "class Hidden {}\nexport func f(x: Hidden) {}"
+    },
+    "expect": {
+      "code": "E-TYP-030",
+      "rule": "LANG-04-09"
+    }
+  },
+  {
+    "name": "structural_signature",
+    "input": {
+      "source": "export func f(x: { n: Int }) {}"
+    },
+    "expect": {
+      "code": "E-TYP-030",
+      "rule": "LANG-04-09"
+    }
+  },
+  {
+    "name": "aspect_wrong_argument",
+    "input": {
+      "source": "aspect tag(n: Int) {}\n@tag(\"bad\")\nfunc f() {}"
+    },
+    "expect": {
+      "code": "E-TYP-150",
+      "rule": "LANG-11-09",
+      "message": "aspect argument `n` has type a string literal, expected Int"
+    }
+  },
+  {
+    "name": "missing_interface_method",
+    "input": {
+      "source": "interface I { func get(self) Int }\nclass C implements I {}"
+    },
+    "expect": {
+      "code": "E-TYP-080",
+      "rule": "LANG-09-03",
+      "message": "C implements I but lacks `func get(self) Int`"
+    }
+  },
+  {
+    "name": "immutable_local",
+    "input": {
+      "source": "func f() { let x = 1\nx = 2 }"
+    },
+    "expect": {
+      "code": "E-NAM-002",
+      "rule": "LANG-05-01",
+      "no_correction": true
+    }
+  },
+  {
+    "name": "immutable_parameter",
+    "input": {
+      "source": "func f(x: Int) { x = 2 }"
+    },
+    "expect": {
+      "code": "E-NAM-002",
+      "rule": "LANG-05-01",
+      "no_correction": true
+    }
+  },
+  {
+    "name": "unproved_add",
+    "input": {
+      "source": "func f(x: Int, y: Int) Int => x + y"
+    },
+    "expect": {
+      "code": "E-REF-002",
+      "rule": "LANG-06-02",
+      "no_correction": true
+    }
+  },
+  {
+    "name": "unsupported_mut_closure",
+    "input": {
+      "source": "func f() { let mut n = 0\nlet c = fn mut[editable n]() { n = 1 }\nlet shared = Shared.create(move c) }"
+    },
+    "expect": {
+      "code": "E-OWN-090",
+      "rule": "LANG-07-09",
+      "fields": {
+        "lowering_row": "C.2: fn mut in Shared"
+      }
+    }
+  },
+  {
+    "name": "private_braced_import",
+    "input": {
+      "source": "import sample.other { Hidden }\nfunc f(x: Hidden) {}",
+      "modules": {
+        "sample.other": "class Hidden {}\nexport class Box { func hidden(self) {} }\nfunc secret() {}"
+      }
+    },
+    "expect": {
+      "code": "E-NAM-004",
+      "rule": "LANG-04-09"
+    }
+  },
+  {
+    "name": "private_module_member",
+    "input": {
+      "source": "import sample.other\nfunc f() { other.secret() }",
+      "modules": {
+        "sample.other": "class Hidden {}\nexport class Box { func hidden(self) {} }\nfunc secret() {}"
+      }
+    },
+    "expect": {
+      "code": "E-NAM-004",
+      "rule": "LANG-04-09"
+    }
+  },
+  {
+    "name": "private_method",
+    "input": {
+      "source": "import sample.other { Box }\nfunc f(x: Box) { x.hidden() }",
+      "modules": {
+        "sample.other": "class Hidden {}\nexport class Box { func hidden(self) {} }\nfunc secret() {}"
+      }
+    },
+    "expect": {
+      "code": "E-NAM-004",
+      "rule": "LANG-04-09"
+    }
+  },
+  {
+    "name": "missing_enum_variant",
+    "input": {
+      "source": "enum Choice { A }\nfunc f() { discard Choice.Missing }"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "bad_message_payload",
+    "input": {
+      "source": "error Bad {\ncode: \"test.bad\"\nmessage: \"bad ${absent}\"\n}\n"
+    },
+    "expect": {
+      "code": "E-NAM-001",
+      "rule": "LANG-04-08"
+    }
+  },
+  {
+    "name": "ordinary_argument_keeps_code",
+    "input": {
+      "source": "func f(n: Int) {}\nfunc g() { f(\"bad\") }"
+    },
+    "expect": {
+      "code": "E-TYP-040",
+      "rule": "LANG-06-01"
+    }
+  },
+  {
+    "name": "interface_receiver_and_parameter",
+    "input": {
+      "source": "interface I { func get(self, n: Int) Int }\nclass C implements I {}"
+    },
+    "expect": {
+      "code": "E-TYP-080",
+      "rule": "LANG-09-03",
+      "message": "func get(self, n: Int) Int"
+    }
+  },
+  {
+    "name": "reused_bad_aspect_specialisation",
+    "input": {
+      "source": "aspect parent(n: Int) {}\naspect child() = parent(\"bad\")\n@child\nfunc a() {}\n@child\nfunc b() {}\n"
+    },
+    "expect": {
+      "code": "E-TYP-150",
+      "rule": "LANG-11-09",
+      "count": 1
+    }
+  }
+]

@@ -1,0 +1,70 @@
+// execute: rate 1 2|free|full 9 10|d9|d10|after full|maybe 4|maybe -1|steps 8 16|empty|full 11 12|done|d11|d12
+// requires: runtime
+// covers: LANG-06-09, LANG-07-07
+// 6.9 (D-2005): a `VariantMap` literal given as an enum variant's payload is the map, as it is for a class field, on
+// every backend: native code lowered it as a record and refused to build (E0308). A payload of values with a
+// `cleanup` is destroyed with the variant, and an optional payload and a payload of functions are the map too.
+import fortis.host { Console }
+
+enum Slot {
+  A
+  B
+}
+
+class Tok {
+  n: Int
+  out: Shared[Console]
+  cleanup(editable self) { self.out.print("d${self.n}") }
+}
+
+enum Rates {
+  Fixed(table: VariantMap[Slot, Int])
+  Free
+}
+
+enum Box {
+  Full(table: VariantMap[Slot, Tok])
+  Maybe(table: VariantMap[Slot, Int]?)
+  Steps(table: VariantMap[Slot, fn(Int<-100..100>) Int], start: Int<-10..10>)
+  Empty
+}
+
+func t(n: Int, out: Shared[Console]) Tok => Tok(n, out: out.retain())
+
+func double(x: Int<-100..100>) Int => x + x
+
+func rate(out: Shared[Console], r: Rates) {
+  match r {
+    Fixed(table) => out.print("rate ${table.get(A)} ${table.get(B)}")
+    Free => out.print("free")
+  }
+}
+
+func show(out: Shared[Console], b: Box) {
+  match b {
+    Full(table) => out.print("full ${table.get(A).n} ${table.get(B).n}")
+    Maybe(table) => out.print("maybe ${table?.get(B) ?? -1}")
+    Steps(table, start) => {
+      let first = table.get(A)
+      let second = table.get(B)
+      out.print("steps ${first(start)} ${second(start)}")
+    }
+    Empty => out.print("empty")
+  }
+}
+
+func main(console: Console) {
+  let out = Shared.create(move console)
+  let r = Rates.Fixed(table: { A: 1, B: 2 })
+  rate(out, r)
+  rate(out, Free)
+  show(out, Full(table: { A: t(9, out), B: t(10, out) }))
+  out.print("after full")
+  let kept = Box.Full(table: { A: t(11, out), B: t(12, out) })
+  show(out, Maybe(table: { A: 3, B: 4 }))
+  show(out, Maybe(table: null))
+  show(out, Steps(table: { A: double, B: fn(x: Int<-100..100>) Int => x * x }, start: 4))
+  show(out, Empty)
+  show(out, kept)
+  out.print("done")
+}

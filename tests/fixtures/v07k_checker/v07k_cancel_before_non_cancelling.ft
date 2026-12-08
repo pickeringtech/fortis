@@ -1,0 +1,4 @@
+// accept
+aspect wrap() { before {} }
+@wrap
+func probe(x: owned Future[Int]) Future[Int] => move x

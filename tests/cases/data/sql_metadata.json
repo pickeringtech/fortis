@@ -1,0 +1,27 @@
+[
+  {
+    "name": "separator_1c",
+    "input": "/*fortis.data {}*/\u001cSELECT 1\u001c",
+    "expect": "\u001cSELECT 1\u001c"
+  },
+  {
+    "name": "separator_1d",
+    "input": "/*fortis.data {}*/\u001dSELECT 1\u001d",
+    "expect": "\u001dSELECT 1\u001d"
+  },
+  {
+    "name": "separator_1e",
+    "input": "/*fortis.data {}*/\u001eSELECT 1\u001e",
+    "expect": "\u001eSELECT 1\u001e"
+  },
+  {
+    "name": "separator_1f",
+    "input": "/*fortis.data {}*/\u001fSELECT 1\u001f",
+    "expect": "\u001fSELECT 1\u001f"
+  },
+  {
+    "name": "unicode_whitespace",
+    "input": "/*fortis.data {}*/ \u000b　  SELECT 1 \u000b　 ",
+    "expect": "SELECT 1"
+  }
+]

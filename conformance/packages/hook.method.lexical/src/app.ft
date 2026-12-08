@@ -1,0 +1,6 @@
+import hook.method.lexical.notes { guarded }
+class Counter {
+  @guarded
+  func work(self) {}
+}
+func main() {}

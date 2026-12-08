@@ -4,6 +4,8 @@
 pub mod generated;
 pub mod grammar;
 pub mod lexer;
+pub mod blocks;
+pub mod characters;
 pub mod limits;
 pub mod runtime;
 pub mod tree;
@@ -45,12 +47,25 @@ pub fn parse_from(src: &str, start: &str) -> Result<Parsed, SyntaxError> {
     Ok(Parsed { toks, root })
 }
 
+/// Why a module does not parse (D-1767): the parser's message and place, and the records a lone file's judgement gives
+/// for the same text (`check::judge_module`: `E-SYN-001` with its correction, `E-SYN-000` with its expected and found
+/// tokens, `E-SYN-002`, `E-LIM-002`), their file left empty until the package names the module
+/// (`check::name_records`).
+#[derive(Clone, Debug)]
+pub struct ModuleError {
+    pub message: String,
+    pub line: usize,
+    pub col: usize,
+    pub records: Vec<fortis_diag::Record>,
+}
+
 /// Lex and parse a module; a syntax error is located where the reference recogniser locates it (its furthest
-/// position), with the reference's message shape.
-pub fn parse_module_located(src: &str) -> Result<Parsed, (String, usize, usize)> {
-    limits::source(src).map_err(|e| (format!("E-LIM-002: {e}"), e.line, e.col))?;
-    let toks = lex(src).map_err(|e| (e.to_string(), e.line, e.col))?;
-    limits::tokens(&toks).map_err(|e| (format!("E-LIM-002: {e}"), e.line, e.col))?;
+/// position), with the reference's message shape, and carries the file judgement's records for the text.
+pub fn parse_module_located(src: &str) -> Result<Parsed, ModuleError> {
+    let refused = |message: String, line: usize, col: usize| ModuleError { message, line, col, records: check::judge_module("", src).records };
+    limits::source(src).map_err(|e| refused(format!("E-LIM-002: {e}"), e.line, e.col))?;
+    let toks = lex(src).map_err(|e| refused(e.to_string(), e.line, e.col))?;
+    limits::tokens(&toks).map_err(|e| refused(format!("E-LIM-002: {e}"), e.line, e.col))?;
     match Parser::new(&toks).parse("module") {
         Ok((root, _, _)) => Ok(Parsed { toks, root }),
         Err(pe) => {
@@ -60,7 +75,7 @@ pub fn parse_module_located(src: &str) -> Result<Parsed, (String, usize, usize)>
             };
             let t = &toks[idx];
             let exp: Vec<String> = expected.into_iter().take(12).collect();
-            Err((format!("unexpected {} {} at {}:{}; expected one of: {}", t.kind.as_str(), runtime::py_repr(&t.text), t.line, t.col, exp.join(", ")), t.line, t.col))
+            Err(refused(format!("unexpected {} {} at {}:{}; expected one of: {}", t.kind.as_str(), characters::quote(&t.text), t.line, t.col, exp.join(", ")), t.line, t.col))
         }
     }
 }

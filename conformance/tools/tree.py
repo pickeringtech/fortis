@@ -6,18 +6,25 @@ from typing import Iterator, List, Optional
 from lexer import Token
 
 
+# These helpers run millions of times in one check or run: each is written as a plain loop (no generator chains, no
+# helper calls per child), and gives exactly what its recursive definition gives (D-2231).
 def is_node(x) -> bool:
     return isinstance(x, tuple)
 
 
 def name(node) -> Optional[str]:
-    return node[0] if is_node(node) else None
+    return node[0] if isinstance(node, tuple) else None
 
 
 def children(node) -> list:
-    if not is_node(node):
+    if not isinstance(node, tuple):
         return []
     raw = node[1]
+    for c in raw:
+        if isinstance(c, tuple) and c[0] == "inferredLambdaHead":
+            break
+    else:
+        return raw                    # the common case: no checked lambda head to splice in
     head = next((c[1] for c in raw if name(c) == "inferredLambdaHead"), None)
     if head is None:
         return raw
@@ -28,15 +35,39 @@ def children(node) -> list:
 
 
 def walk(node) -> Iterator:
-    """Pre-order over nodes (not tokens)."""
-    if is_node(node):
-        yield node
-        for c in node[1]:
-            yield from walk(c)
+    """Pre-order over nodes (not tokens). A stack of the children lists' own iterators, so a list that grows while
+    it is walked is walked to its end, as the recursive `for c in node[1]: yield from walk(c)` walks it."""
+    if not isinstance(node, tuple):
+        return
+    yield node
+    stack = [iter(node[1])]
+    while stack:
+        for c in stack[-1]:
+            if isinstance(c, tuple):
+                yield c
+                stack.append(iter(c[1]))
+                break
+        else:
+            stack.pop()
 
 
 def find_all(node, rule: str) -> List:
-    return [n for n in walk(node) if n[0] == rule]
+    out = []
+    if not isinstance(node, tuple):
+        return out
+    if node[0] == rule:
+        out.append(node)
+    stack = [iter(node[1])]
+    while stack:
+        for c in stack[-1]:
+            if isinstance(c, tuple):
+                if c[0] == rule:
+                    out.append(c)
+                stack.append(iter(c[1]))
+                break
+        else:
+            stack.pop()
+    return out
 
 
 def child(node, rule: str):
@@ -46,9 +77,21 @@ def child(node, rule: str):
 
 
 def find(node, rule: str):
-    for n in walk(node):
-        if n[0] == rule:
-            return n
+    """The first node of `rule` in pre-order (`walk`), the node itself included."""
+    if not isinstance(node, tuple):
+        return None
+    if node[0] == rule:
+        return node
+    stack = [iter(node[1])]
+    while stack:
+        for c in stack[-1]:
+            if isinstance(c, tuple):
+                if c[0] == rule:
+                    return c
+                stack.append(iter(c[1]))
+                break
+        else:
+            stack.pop()
     return None
 
 
@@ -116,12 +159,58 @@ def region_operators(node) -> set:
 
 
 def tokens(node) -> List[Token]:
+    """Every token below `node` in order, skipping each `inferredLambdaHead` node below it."""
     if isinstance(node, Token):
         return [node]
     out: List[Token] = []
-    for c in (node[1] if is_node(node) else []):
-        if name(c) != "inferredLambdaHead":
-            out.extend(tokens(c))
+    if not isinstance(node, tuple):
+        return out
+    stack = [iter(node[1])]
+    while stack:
+        for c in stack[-1]:
+            if isinstance(c, Token):
+                out.append(c)
+            elif isinstance(c, tuple) and c[0] != "inferredLambdaHead":
+                stack.append(iter(c[1]))
+                break
+        else:
+            stack.pop()
+    return out
+
+
+def first_tokens(node, k: int) -> List[Token]:
+    """`tokens(node)[:k]`, without reading the tokens after the k-th."""
+    if isinstance(node, Token):
+        return [node] if k > 0 else []
+    out: List[Token] = []
+    if not isinstance(node, tuple) or k <= 0:
+        return out
+    stack = [iter(node[1])]
+    while stack:
+        for c in stack[-1]:
+            if isinstance(c, Token):
+                out.append(c)
+                if len(out) == k:
+                    return out
+            elif isinstance(c, tuple) and c[0] != "inferredLambdaHead":
+                stack.append(iter(c[1]))
+                break
+        else:
+            stack.pop()
+    return out
+
+
+def first_of(node, rules) -> dict:
+    """{rule: find(node, rule)} for each of `rules` that `find` finds, from one walk instead of one walk per rule.
+    Valid while the tree does not change."""
+    want = set(rules)
+    out: dict = {}
+    for n in walk(node):
+        r = n[0]
+        if r in want and r not in out:
+            out[r] = n
+            if len(out) == len(want):
+                break
     return out
 
 

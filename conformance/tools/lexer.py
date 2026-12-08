@@ -10,6 +10,8 @@ lexical shape `view [Name [(...)]] {` at the start of a statement.
 from __future__ import annotations
 
 import re
+import bisect
+import characters
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
@@ -24,9 +26,11 @@ discard defer await scope
 true false null present success failure self Self
 capture record report observation required version encoding
 test cases property forall fuzz bench expect
-application context model component view explore server client hybrid
-inject provide state action resource
+application context model component view explore
+inject provide action resource embed
 """.split())
+# `state` is not reserved (X-890): the `application` head's key and its `run(state:)` argument are ordinary names.
+# Nor are the head prefixes `server`, `client` and `hybrid` (X-893): the grammar reads them by position, before a head word.
 
 # Trailing tokens that continue the line (LR 3.2). The refinement delimiters are not among them.
 TRAILING_CONTINUATION = {
@@ -50,6 +54,9 @@ PUNCT = [
 ]
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# PUNCT as one alternation, tried in the list's order: a match is the first entry that starts at the position, as the
+# entries were once tried one by one with str.startswith
+_PUNCT = re.compile("|".join(re.escape(p) for p in PUNCT))
 _DIGITS = r"[0-9](?:_?[0-9])*"
 # Literal categories, LR 3.5 and the EBNF terminals; tried in this order.
 _NUMBERS: List[Tuple[str, re.Pattern]] = [
@@ -62,9 +69,12 @@ _NUMBERS: List[Tuple[str, re.Pattern]] = [
 
 
 class LexError(Exception):
-    def __init__(self, message: str, line: int, col: int, code: str = "E-SYN-000"):
+    def __init__(self, message: str, line: int, col: int, code: str = "E-SYN-000", found: str = ""):
         super().__init__(f"{code}: {message} at {line}:{col}")
         self.line, self.col, self.code = line, col, code
+        # the source text the record's `found_token` names, rendered as its message quotes it (characters.render;
+        # X-1298): the character no token starts with, the `;`, or nothing
+        self.message, self.found = message, found
 
 
 @dataclass
@@ -80,10 +90,213 @@ class Token:
         return f"{self.kind}({self.text!r})@{self.line}:{self.col}"
 
 
-def _scan_string(src: str, i: int, line: int, col: int, interps: Optional[list]) -> int:
+@dataclass
+class Block:
+    """A fenced token's decoded text. Positions index Unicode scalars in text, including holes."""
+    tag: str
+    text: str
+    segments: List[str]
+    holes: List[Tuple[str, int, int]]
+    positions: List[Tuple[int, int]]
+    end: int
+    margin: str
+    multiline: bool
+
+
+def _scan_block_hole(src, at, pos):
+    def error(code, message, offset):
+        raise LexError(message, *pos(offset), code)
+    j, depth = at, 1
+    while j < len(src):
+        if src[j] == '\n' or src.startswith('\r\n', j):
+            error('E-SYN-013', 'a block hole must stay on one line', j)
+        if src.startswith('```', j):
+            error('E-SYN-013', 'a block hole cannot contain a fence', j)
+        if src.startswith('//', j):
+            error('E-SYN-013', 'a block hole cannot contain a comment', j)
+        if src[j] == '"' or src.startswith('b"', j):
+            begin = j
+            try:
+                if src.startswith('"""', j):
+                    end = src.find('"""', j+3)
+                    if end < 0:
+                        error('E-SYN-013', 'unclosed raw string in a block hole', j)
+                    j = end+3
+                elif src.startswith('b"', j):
+                    j = _scan_string(src,j+1,*pos(j+1),None)
+                else:
+                    j = _scan_string(src,j,*pos(j),[])
+            except LexError as exc:
+                if exc.code == "E-LIM-002":
+                    raise
+                # A forbidden fence or line end remains the precise cause even inside a string.
+                for offset in range(begin,len(src)):
+                    if src[offset] == '\n' or src.startswith('\r\n',offset) or src.startswith('```',offset):
+                        error('E-SYN-013','a block hole cannot contain a line end or fence',offset)
+                error('E-SYN-013', 'unclosed string in a block hole', begin)
+            for offset in range(begin,j):
+                if src[offset] == '\n' or src.startswith('\r\n',offset) or src.startswith('```',offset):
+                    error('E-SYN-013','a block hole cannot contain a line end or fence',offset)
+            continue
+        if src[j] == '{':
+            depth += 1
+        elif src[j] == '}':
+            depth -= 1
+            if depth == 0:
+                if not src[at:j].strip():
+                    error('E-SYN-013', 'a block hole needs an expression', at)
+                return j + 1
+        j += 1
+    error('E-SYN-013', 'unclosed block hole', at)
+
+
+def scan_region_holes(text: str, line: int, col: int):
+    """Scan holes only after the raw region's every-brace extent has been fixed (SP-23 2.6)."""
+    newlines = [i for i, char in enumerate(text) if char == "\n"]
+    def pos(at):
+        count = bisect.bisect_left(newlines, at)
+        return line + count, at - newlines[count-1] if count else col + at
+    holes, i = [], 0
+    while (opener := text.find("${", i)) >= 0:
+        at = opener + 2
+        stop = _scan_block_hole(text, at, pos)
+        holes.append((text[at:stop-1], *pos(at)))
+        i = stop
+    return holes
+
+
+def scan_block(src: str, i: int = 0, line: int = 1, col: int = 1) -> Block:
+    """Read one block; end is the source scalar index after its closing fence (SP-23 2)."""
+    start = i
+    newlines, position_scan = [], start
+    def pos(at):
+        nonlocal position_scan
+        while position_scan < at:
+            found = src.find("\n", position_scan, at)
+            if found < 0:
+                position_scan = at
+                break
+            newlines.append(found)
+            position_scan = found + 1
+        count = bisect.bisect_left(newlines, at)
+        return (line + count, at - newlines[count-1] if count else col + at - start)
+    def error(code, message, at):
+        raise LexError(message, *pos(at), code)
+    fence = 0
+    while i < len(src) and src[i] == '`':
+        fence += 1
+        i += 1
+    tag_at = i
+    match = re.compile(r'[a-z_][A-Za-z0-9_]*').match(src, i)
+    if not match:
+        error('E-SYN-010' if i == len(src) or src[i] in ' \t\r\n`' else 'E-SYN-012', 'expected a block tag', start if i == len(src) or src[i] in ' \t\r\n`' else i)
+    tag = match.group()
+    if tag in KEYWORDS:
+        error('E-SYN-012', 'a keyword cannot name a block binding', tag_at)
+    i += len(tag)
+    mark_at = i
+    while i < len(src) and src[i] == '$':
+        i += 1
+    mark = i - mark_at
+    if mark == 1:
+        error('E-SYN-012', 'a hole mark needs at least two dollar signs', mark_at)
+    mark = max(1, mark)
+    line_end = i
+    while line_end < len(src) and src[line_end] in ' \t':
+        line_end += 1
+    multiline = line_end == len(src) or src[line_end] == '\n' or src.startswith('\r\n', line_end)
+    if multiline:
+        if line_end == len(src):
+            error('E-SYN-010', 'unclosed block', start)
+        body = i = line_end + (2 if src[line_end] == '\r' else 1)
+    else:
+        if i >= len(src) or src[i] != ' ':
+            error('E-SYN-012', 'an inline block needs a space after its tag', i)
+        body = i = i + 1
+    raw_holes = []
+    margin = ''
+    while i < len(src):
+        if multiline and (i == body or src[i-1] == '\n'):
+            j = i
+            while j < len(src) and src[j] in ' \t':
+                j += 1
+            k = j
+            while k < len(src) and src[k] == '`':
+                k += 1
+            if k-j == fence:
+                margin, close, end = src[i:j], i, k
+                break
+        if not multiline and src[i] in '\r\n' and (src[i] == '\n' or src.startswith('\r\n', i)):
+            error('E-SYN-010', 'inline block is not closed on its line', start)
+        if src[i] == '$':
+            j = i
+            while j < len(src) and src[j] == '$':
+                j += 1
+            if j-i >= mark and j < len(src) and src[j] == '{':
+                stop = _scan_block_hole(src, j+1, pos)
+                raw_holes.append((j-mark, j+1, stop))
+                i = stop
+                continue
+            i = j
+            continue
+        if src[i] == '`':
+            j = i
+            while j < len(src) and src[j] == '`':
+                j += 1
+            if not multiline and j-i == fence:
+                close, end = i, j
+                break
+            i = j
+            continue
+        i += 1
+    else:
+        error('E-SYN-010', 'unclosed block', start)
+    chars, positions, offsets = [], [], []
+    if multiline:
+        stop = close
+        if stop > body and src[stop-1] == '\n':
+            stop -= 1
+            if stop > body and src[stop-1] == '\r':
+                stop -= 1
+        j = body
+        while j < stop:
+            k = src.find('\n', j, stop)
+            k = stop if k < 0 else k
+            content_end = k-1 if k > j and src[k-1] == '\r' and k < stop else k
+            content = src[j:content_end]
+            if content.startswith(margin):
+                begin = j + len(margin)
+            elif not content.strip(' \t'):
+                begin = content_end
+            else:
+                error('E-SYN-011', 'text does not start with the closing fence margin', j)
+            for at in range(begin, content_end):
+                chars.append(src[at]); positions.append(pos(at)); offsets.append(at)
+            if k < stop:
+                chars.append('\n'); positions.append(pos(k)); offsets.append(k)
+            j = k + 1
+    else:
+        for at in range(body, close):
+            chars.append(src[at]); positions.append(pos(at)); offsets.append(at)
+    text = ''.join(chars)
+    segments, holes, last = [], [], 0
+    by_offset = {offset: index for index, offset in enumerate(offsets)}
+    for opener, at, stop in raw_holes:
+        lo, hi = by_offset[opener], by_offset[stop-1] + 1
+        segments.append(text[last:lo])
+        holes.append((src[at:stop-1], *pos(at)))
+        last = hi
+    segments.append(text[last:])
+    positions.append(pos(offsets[-1] + 1 if offsets else body))
+    return Block(tag, text, segments, holes, positions, end, margin, multiline)
+
+
+def _scan_string(src: str, i: int, line: int, col: int, interps: Optional[list], _depth: int = 0) -> int:
     """Return the index just past a double-quoted string starting at src[i] == '"'. Handles
     escapes and ${ } interpolation (which may contain strings, raw strings and byte strings);
     records each interpolation's source in `interps` when given (None for byte strings)."""
+    if _depth > 256:
+        raise LexError("string interpolation exceeds nesting depth 256", line, col, "E-LIM-002")
     j = i + 1
     while j < len(src):
         c = src[j]
@@ -109,14 +322,14 @@ def _scan_string(src: str, i: int, line: int, col: int, interps: Optional[list])
                     depth -= 1
                     j += 1
                 elif c == "b" and src.startswith('b"', j) and not (j > 0 and (src[j - 1].isalnum() or src[j - 1] == "_")):
-                    j = _scan_string(src, j + 1, line, col, None)
+                    j = _scan_string(src, j + 1, line, col, None, _depth + 1)
                 elif src.startswith('"""', j):
                     end = src.find('"""', j + 3)
                     if end < 0 or "\n" in src[j:end]:
                         raise LexError("unterminated raw string inside interpolation", line, col)
                     j = end + 3
                 elif c == '"':
-                    j = _scan_string(src, j, line, col, [])
+                    j = _scan_string(src, j, line, col, [], _depth + 1)
                 elif src.startswith("//", j):
                     raise LexError("comment inside an interpolation", line, col)
                 elif c == "\n":
@@ -169,7 +382,7 @@ def _opens_template(out: List[Token], stack: List[str]) -> bool:
     if not (k >= 0 and out[k].kind == "KW" and out[k].text == "view"):
         return False
     k -= 1
-    if k >= 0 and out[k].kind == "KW" and out[k].text in ("server", "client", "hybrid"):
+    if k >= 0 and out[k].kind in ("KW", "LOWER") and out[k].text in ("server", "client", "hybrid"):
         k -= 1                            # at most one execution prefix
     if k >= 0 and out[k].kind == "KW" and out[k].text == "export":
         k -= 1                            # at most one export
@@ -226,7 +439,16 @@ def _raw_tokens(src: str) -> List[Token]:
             i = n if j < 0 else j
             continue
         if c == ";":
-            raise LexError("';' is not a token", line, col, "E-SYN-001")
+            raise LexError("';' is not a token", line, col, "E-SYN-001", ";")
+        if src.startswith("```", i):
+            block = scan_block(src, i, line, col)
+            text = src[i:block.end]
+            push(Token("BLOCK", text, line, col, block.holes))
+            line += text.count("\n")
+            if "\n" in text:
+                line_start = i + text.rfind("\n") + 1
+            i = block.end
+            continue
         if src.startswith('"""', i):
             j = src.find('"""', i + 3)
             if j < 0:
@@ -281,7 +503,7 @@ def _raw_tokens(src: str) -> List[Token]:
                 raise LexError("unterminated view body", line, col)
             push(Token("PUNCT", "{", line, col))
             text = src[i + 1:j - 1]
-            push(Token("TEMPLATE", text, line, col + 1))
+            push(Token("TEMPLATE", text, line, col + 1, scan_region_holes(text, line, col + 1)))
             # the "}" below closes it; nothing is pushed on the delimiter stack for a raw region
             line += text.count("\n")
             if "\n" in text:
@@ -289,50 +511,84 @@ def _raw_tokens(src: str) -> List[Token]:
             push(Token("PUNCT", "}", line, j - line_start))
             i = j
             continue
-        for p_text in PUNCT:
-            if src.startswith(p_text, i):
-                kind = "PUNCT"
-                p = prev()
-                if p_text == "<" and p is not None and (
-                    (p.kind == "UPPER" and not _is_member_of_type(sig))
-                    or (p.text == "]" and p.kind == "PUNCT" and p.closes_type_args)
-                ):
-                    kind = "REF_OPEN"
-                    ref_depth += 1
-                elif p_text == ">" and ref_depth > 0:
-                    kind = "REF_CLOSE"
-                    ref_depth -= 1
-                elif p_text == ">=" and ref_depth > 0:
-                    push(Token("REF_CLOSE", ">", line, col))
-                    ref_depth -= 1
-                    push(Token("PUNCT", "=", line, col + 1))
-                    i += 2
-                    break
-                elif p_text == ">>" and ref_depth > 0:
-                    # a refinement closes before the shift operator can form: Int<0..Int<1..2>>
-                    push(Token("REF_CLOSE", ">", line, col))
-                    ref_depth -= 1
-                    i += 1
-                    break
-                tok = Token(kind, p_text, line, col)
-                if p_text == "[":
-                    square_after_upper.append(p is not None and p.kind == "UPPER")
-                elif p_text == "]":
-                    tok.closes_type_args = square_after_upper.pop() if square_after_upper else False
-                if p_text in ("(", "["):
-                    stack.append(p_text)
-                elif p_text == "{":
-                    is_expr = p is not None and p.kind in ("PUNCT", "KW") and p.text in EXPRESSION_BRACE_AFTER
-                    stack.append("expr{" if is_expr else "body{")
-                elif p_text in (")", "]", "}") and stack:
-                    stack.pop()
-                push(tok)
-                i += len(p_text)
-                break
-        else:
-            raise LexError(f"unexpected character {c!r}", line, col)
+        pm = _PUNCT.match(src, i)          # the first of PUNCT that starts here (D-2234)
+        if pm is None:
+            # the character rendered one way, in the message and as the record's found token (X-1298)
+            found = characters.render(c)
+            raise LexError(f"unexpected character '{found}'", line, col, "E-SYN-000", found)
+        p_text = pm.group(0)
+        kind = "PUNCT"
+        p = prev()
+        if p_text == "<" and p is not None and (
+            (p.kind == "UPPER" and not _is_member_of_type(sig))
+            or (p.text == "]" and p.kind == "PUNCT" and p.closes_type_args)
+        ):
+            kind = "REF_OPEN"
+            ref_depth += 1
+        elif p_text == ">" and ref_depth > 0:
+            kind = "REF_CLOSE"
+            ref_depth -= 1
+        elif p_text == ">=" and ref_depth > 0:
+            push(Token("REF_CLOSE", ">", line, col))
+            ref_depth -= 1
+            push(Token("PUNCT", "=", line, col + 1))
+            i += 2
+            continue
+        elif p_text == ">>" and ref_depth > 0:
+            # a refinement closes before the shift operator can form: Int<0..Int<1..2>>
+            push(Token("REF_CLOSE", ">", line, col))
+            ref_depth -= 1
+            i += 1
+            continue
+        tok = Token(kind, p_text, line, col)
+        if p_text == "[":
+            square_after_upper.append(p is not None and p.kind == "UPPER")
+        elif p_text == "]":
+            tok.closes_type_args = square_after_upper.pop() if square_after_upper else False
+        if p_text in ("(", "["):
+            stack.append(p_text)
+        elif p_text == "{":
+            is_expr = p is not None and p.kind in ("PUNCT", "KW") and p.text in EXPRESSION_BRACE_AFTER
+            stack.append("expr{" if is_expr else "body{")
+        elif p_text in (")", "]", "}") and stack:
+            stack.pop()
+        push(tok)
+        i += len(p_text)
     out.append(Token("NEWLINE", "\n", line, i - line_start + 1))
     return out
+
+
+def _block_limits(toks):
+    """Block holes share the surrounding token and nesting budgets, before any hole is parsed."""
+    total = 0
+    def group(tokens, base):
+        nonlocal total
+        total += len(tokens)
+        if total > 2_000_000:
+            raise LexError("source exceeds 2000000 tokens", 1, 1, "E-LIM-002")
+        depth, run, prev = base, 0, None
+        for token in tokens:
+            if token.kind == "PUNCT":
+                if token.text in ("(", "[", "{"):
+                    depth += 1
+                elif token.text in (")", "]", "}"):
+                    depth = max(0, depth - 1)
+            prefix = token.text in ("!", "-", "~") and (prev is None or prev.kind == "PUNCT" and prev.text not in (")", "]", "}"))
+            run = run + 1 if prefix else 0
+            if depth > 256 or run + base > 256:
+                raise LexError("block hole exceeds nesting depth 256", token.line, token.col, "E-LIM-002")
+            if token.kind in ("BLOCK", "TEMPLATE") or base > 0 and token.kind == "STR":
+                for source, line, col in token.interps:
+                    try:
+                        inner = lex(source)
+                    except LexError:
+                        continue  # the syntax judgement reports the malformed expression
+                    for t in inner:
+                        t.line += line - 1
+                        t.col += col - 1
+                    group(inner, depth + 1)
+            prev = token
+    group(toks, 0)
 
 
 def lex(src: str) -> List[Token]:
@@ -375,6 +631,8 @@ def lex(src: str) -> List[Token]:
     if out and out[-1].kind != "NL":
         out.append(Token("NL", "\n", raw[-1].line, raw[-1].col))
     out.append(Token("EOF", "", raw[-1].line, raw[-1].col))
+    if any(t.kind in ("BLOCK", "TEMPLATE") for t in out):
+        _block_limits(out)
     return out
 
 

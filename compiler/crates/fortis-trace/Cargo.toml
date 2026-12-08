@@ -1,0 +1,15 @@
+[package]
+name = "fortis-trace"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "`fortis trace` (v0.9 R11; X-349): feature tracing from spec items to the code and tests that name them"
+
+[dependencies]
+fortis-diag = { path = "../fortis-diag" }
+fortis-names = { path = "../fortis-names" }
+fortis-syntax = { path = "../fortis-syntax" }
+fortis-view = { path = "../fortis-view" }
+
+[dev-dependencies]
+fortis-testkit = { path = "../fortis-testkit" }

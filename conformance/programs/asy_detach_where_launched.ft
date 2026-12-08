@@ -1,0 +1,54 @@
+// reject: E-ASY-003 (at the marked lines)
+// covers: LANG-12-05
+// What a future borrows is not part of its type, so `detach` takes a task where it is launched (12.5; X-956, D-1123):
+// the launch written there, or an immutable `let` that one initialised on the same scope. A launch written there is
+// judged by what its future borrows; a task reached any other way (a move, a call that hands it back, a parameter, a
+// `let mut`, a closure) or a future launched from a binding is refused, whatever it borrows.
+import fortis.host { Supervisor }
+
+async func child(m: Shared[Mutex[Int]]) Int {
+  checkpoint()
+  return 1
+}
+
+async func owner(m: owned Shared[Mutex[Int]]) Int {
+  checkpoint()
+  return 1
+}
+
+func pass(t: owned Task[Int]) Task[Int] => move t
+
+async func wrap(t: owned Task[Int]) Int {
+  return await t
+}
+
+func det(tasks: Scope, t: owned Task[Int], supervisor: Supervisor) {
+  tasks.detach(move t, supervisor)        // reject: E-ASY-003 — a parameter: what its future borrows is not seen here
+}
+
+async func run(supervisor: Supervisor) {
+  let s = Shared.create(Mutex.create(1))
+  let s2 = s.retain()
+  scope tasks {
+    tasks.detach(tasks.launch(child(s2)), supervisor)        // reject: E-ASY-003 — the future borrows `s2`
+    let t = tasks.launch(child(s2))
+    let u = pass(move t)
+    tasks.detach(move u, supervisor)        // reject: E-ASY-003 — `u` is a call's result, not a launch
+    let p = tasks.launch(child(s2))
+    det(tasks, move p, supervisor)
+    let f = owner(s.retain())
+    tasks.detach(tasks.launch(move f), supervisor)        // reject: E-ASY-003 — a future launched from a binding
+    let inner = tasks.launch(owner(s.retain()))
+    let w = tasks.launch(wrap(move inner))
+    tasks.detach(move w, supervisor)        // reject: E-ASY-003 — its future takes a task, whose loans are not seen
+    let mut m = tasks.launch(owner(s.retain()))
+    tasks.detach(move m, supervisor)        // reject: E-ASY-003 — a `let mut` may be reassigned
+    let c = tasks.launch(child(s2))
+    let g = fn once[move c]() Task[Int] => move c
+    tasks.detach(move g(), supervisor)        // reject: E-ASY-003 — a closure's result
+  }
+}
+
+async func main(supervisor: Supervisor) {
+  await run(supervisor)
+}

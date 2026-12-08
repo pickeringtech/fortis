@@ -85,6 +85,15 @@ impl<'a> N<'a> {
         }
         kids
     }
+    /// The children `kids` gives, in its order, without collecting them: a node with no inferred head (all but the
+    /// checked lambdas) yields its own children as they are (D-2242; the tree searches allocated a vector per node).
+    pub fn kids_iter(self) -> Kids<'a> {
+        if self.node.inferred_head.get().is_some() {
+            Kids::Spliced(self.kids().into_iter())
+        } else {
+            Kids::Plain(self.node.children.iter(), self.toks)
+        }
+    }
     pub fn nkids(self) -> usize {
         self.node.children.len()
     }
@@ -96,10 +105,10 @@ impl<'a> N<'a> {
     }
     /// Direct child nodes with the given rule name.
     pub fn child_nodes(self, rule: &str) -> Vec<N<'a>> {
-        self.kids().into_iter().filter_map(|c| c.node()).filter(|n| n.name() == rule).collect()
+        self.kids_iter().filter_map(|c| c.node()).filter(|n| n.name() == rule).collect()
     }
     pub fn child_node(self, rule: &str) -> Option<N<'a>> {
-        self.kids().into_iter().filter_map(|c| c.node()).find(|n| n.name() == rule)
+        self.kids_iter().filter_map(|c| c.node()).find(|n| n.name() == rule)
     }
     /// Pre-order over nodes (not tokens), self first.
     pub fn walk(self) -> Vec<N<'a>> {
@@ -120,7 +129,7 @@ impl<'a> N<'a> {
             if n.name() == rule {
                 return Some(n);
             }
-            for c in n.kids() {
+            for c in n.kids_iter() {
                 if let C::N(m) = c {
                     if let Some(r) = go(m, rule) {
                         return Some(r);
@@ -148,7 +157,7 @@ impl<'a> N<'a> {
         out
     }
     pub fn direct_tokens(self) -> Vec<&'a Token> {
-        self.kids().into_iter().filter_map(|c| c.tok()).collect()
+        self.kids_iter().filter_map(|c| c.tok()).collect()
     }
     pub fn first_token(self) -> Option<&'a Token> {
         fn go<'a>(n: N<'a>) -> Option<&'a Token> {
@@ -171,6 +180,31 @@ impl<'a> N<'a> {
     }
     pub fn words(self) -> Vec<&'a str> {
         self.direct_tokens().into_iter().map(|t| t.text.as_str()).collect()
+    }
+}
+
+/// A node's children in `N::kids` order (`N::kids_iter`).
+pub enum Kids<'a> {
+    Plain(std::slice::Iter<'a, Child>, &'a [Token]),
+    Spliced(std::vec::IntoIter<C<'a>>),
+}
+
+impl<'a> Iterator for Kids<'a> {
+    type Item = C<'a>;
+    fn next(&mut self) -> Option<C<'a>> {
+        match self {
+            Kids::Plain(children, toks) => children.next().map(|c| match c {
+                Child::Tok(i) => C::T(&toks[*i]),
+                Child::Node(n) => C::N(N { node: n, toks }),
+            }),
+            Kids::Spliced(kids) => kids.next(),
+        }
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        match self {
+            Kids::Plain(children, _) => children.size_hint(),
+            Kids::Spliced(kids) => kids.size_hint(),
+        }
     }
 }
 
@@ -209,13 +243,13 @@ pub struct DeclInfo<'a> {
 /// Every top-level declaration of a module tree (tree.declarations).
 pub fn declarations<'a>(module: N<'a>) -> Vec<DeclInfo<'a>> {
     let mut out = Vec::new();
-    for decl in module.kids() {
+    for decl in module.kids_iter() {
         let decl = match decl.node() {
             Some(d) if d.name() == "declaration" => d,
             _ => continue,
         };
-        let exported = decl.kids().iter().any(|c| c.text_is("export"));
-        let inner = decl.kids().into_iter().filter_map(|c| c.node()).find(|n| DECL_KINDS.iter().any(|(r, _)| *r == n.name()));
+        let exported = decl.kids_iter().any(|c| c.text_is("export"));
+        let inner = decl.kids_iter().filter_map(|c| c.node()).find(|n| DECL_KINDS.iter().any(|(r, _)| *r == n.name()));
         let inner = match inner {
             Some(i) => i,
             None => continue,
@@ -237,14 +271,14 @@ pub fn declarations<'a>(module: N<'a>) -> Vec<DeclInfo<'a>> {
         // Only declaration and member attachment points can contain examples.
         let mut blocks = Vec::new();
         if kind == "class" || kind == "enum" {
-            for member in inner.kids().into_iter().filter_map(|c| c.node()) {
+            for member in inner.kids_iter().filter_map(|c| c.node()) {
                 let member = if member.name() == "enumMember" { member.child_node("classMember") } else { Some(member) };
                 if let Some(member) = member.filter(|m| m.name() == "classMember") { blocks.extend(member.child_nodes("examplesBlock")); }
             }
         }
         blocks.extend(decl.child_nodes("examplesBlock"));
         for examples in blocks {
-            for test in examples.kids().into_iter().filter_map(|c| c.node()) {
+            for test in examples.kids_iter().filter_map(|c| c.node()) {
                 let kind = match test.name() { "testDecl" => "test", "propertyDecl" => "property", _ => continue };
                 let title = test.direct_tokens()[1];
                 out.push(DeclInfo { kind, name: Some(title.text.clone()), exported: false, node: test, token: Some(title), aspects: vec![] });
@@ -265,7 +299,7 @@ pub struct ImportInfo<'a> {
 /// Every import of a module tree (tree.imports).
 pub fn imports<'a>(module: N<'a>) -> Vec<ImportInfo<'a>> {
     let mut out = Vec::new();
-    for imp in module.kids() {
+    for imp in module.kids_iter() {
         let imp = match imp.node() {
             Some(i) if i.name() == "import" => i,
             _ => continue,

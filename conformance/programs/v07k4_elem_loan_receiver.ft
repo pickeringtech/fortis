@@ -1,0 +1,20 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+// D-1593: an element that is itself a loan carries the loan it holds.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+async func main(console: Console, supervisor: Supervisor) {
+  scope tasks {
+    let w = Word(s: "abc")
+    let t = (w.lent(), 0)
+    tasks.detach(tasks.launch(t.0.show(console)), supervisor)
+  }
+  console.print("done")
+}

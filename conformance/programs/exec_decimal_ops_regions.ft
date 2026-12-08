@@ -1,0 +1,49 @@
+// execute: 7.50 10.50 1.50 -1.50|-3.00 0.5000000000000000000000000000|12.00|numeric.overflow|numeric.divide_by_zero|numeric.divide_by_zero|left|numeric.overflow|0|9
+// requires: runtime
+// covers: LANG-06-04
+// X-1164: checked Decimal arithmetic preserves scale, precedence, failure identity and evaluation order.
+import fortis.host { Console }
+
+func noisy(console: Console, label: StringView, n: Decimal) Decimal {
+  console.print(label)
+  return n
+}
+
+try func mixed(price: Decimal, count: Int) Decimal {
+  return price * (count + count or fail) as Decimal or fail
+}
+
+try recovers func main(console: Console) {
+  let a = 1.50d + 2d * 3d or fail
+  let b = (1.50d + 2d) * 3d or fail
+  let r = 7.50d % 2d or fail
+  let nr = -7.50d % 2d or fail
+  console.print("${a} ${b} ${r} ${nr}")
+  let neg = -(1.50d + 1.50d) or fail
+  let half = 1d / 2d or fail
+  console.print("${neg} ${half}")
+  let total = mixed(1.50d, 4) or fail
+  console.print("${total}")
+  let overflow = 79228162514264337593543950335d + 1d catch e {
+    console.print(e.code)
+    recover 0d
+  }
+  discard overflow
+  let zero = 1d / 0d catch e {
+    console.print(e.code)
+    recover 0d
+  }
+  discard zero
+  let remZero = 1d % 0d catch e {
+    console.print(e.code)
+    recover 0d
+  }
+  discard remZero
+  let first = noisy(console, "left", 79228162514264337593543950335d) * 2d + noisy(console, "unreachable", 1d) catch e {
+    console.print(e.code)
+    recover 0d
+  }
+  console.print("${first}")
+  let recovered = 1d / 0d or recover 9d
+  console.print("${recovered}")
+}

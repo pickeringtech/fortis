@@ -19,9 +19,45 @@ pub fn gather(vals: Vec<(String, Value)>) -> Vec<Value> {
     vals.into_iter().map(|(_, v)| v.deref()).collect()
 }
 
+/// A log statement (13, LANG-13-04): one `log` record on the diagnostic plane, never the program's output. `vals`
+/// are the message, then each named field (Q8, X-889) in source order; the record carries `fields` only when the
+/// statement names some, each field's text being its canonical text (6.10), a JSON string as its own content. The
+/// flat record keeps `fields` as its JSON object (keys sorted, as every record's JSON line), and `field_order` as
+/// the names in source order, which the text rendering follows.
+pub fn log(vm: &mut Vm, name: &str, vals: Vec<(String, Value)>) -> R<Value> {
+    // the writing function by its source name: a lambda's is its enclosing function's, as native names it
+    let function = vm.stack.last().map(|n| n.split('#').next().unwrap_or("").to_string()).unwrap_or_else(|| "main".into());
+    let mut vals = vals.into_iter().map(|(k, v)| (k, v.deref()));
+    let message = vals.next().map(|(_, v)| display(&v)).unwrap_or_default();
+    let mut fields: Vec<(String, String)> = Vec::new();
+    for (k, v) in vals {
+        let canonical = crate::codec::to_text(vm.prog, &v)?;
+        fields.push((k, field_text(canonical)));
+    }
+    let mut rec: Record = vec![("kind".into(), "log".into()), ("level".into(), name[4..].to_string()), ("message".into(), message), ("function".into(), function)];
+    if !fields.is_empty() {
+        let obj = fortis_diag::Json::obj(fields.iter().map(|(k, v)| (k.as_str(), fortis_diag::Json::str(v.as_str()))));
+        rec.push(("fields".into(), obj.to_line()));
+        rec.push(("field_order".into(), fields.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(",")));
+    }
+    vm.emit(rec);
+    Ok(Value::Void)
+}
+
+/// A log field's text (13, Q8; X-889): its value's canonical text (6.10), a JSON string as its own content.
+pub fn field_text(canonical: String) -> String {
+    if canonical.starts_with('"') {
+        if let Ok(fortis_diag::Json::Str(s)) = fortis_diag::Json::parse(&canonical) {
+            return s;
+        }
+    }
+    canonical
+}
+
 pub fn builtin_type(v: &Value) -> &'static str {
     match v {
         Value::Array(_) => "Array",
+        Value::FixedList(_, _) => "FixedList",
         Value::List(_) => "List",
         Value::Future(_) => "Future",
         Value::Task(_) => "Task",
@@ -49,6 +85,12 @@ pub fn builtin_type(v: &Value) -> &'static str {
         Value::Cap(c) => cap_type(&c.kind),
         Value::Path(_) => "Path",
         Value::Secret(_) => "Secret",
+        #[cfg(feature = "data")]
+        Value::Database(_) => "Database",
+        #[cfg(feature = "data")]
+        Value::Db(_) => "Db",
+        #[cfg(feature = "data")]
+        Value::Tx(_) => "Tx",
         Value::File(_) => "File",
         Value::Scalar(_) => "Scalar",
         Value::SharedRef(_) => "Shared",
@@ -80,11 +122,137 @@ pub(crate) fn cap_kind(type_name: &str) -> Option<&'static str> {
     ["fileSystem", "network", "clock", "random", "environment", "process", "supervisor", "console", "secretAccess", "rawSql"].into_iter().find(|k| cap_type(k) == type_name)
 }
 
+/// Whether an intrinsic's result is a new value its caller owns, not a loan: `start`'s running server, which stops
+/// when its owner destroys it, and the HTTP client's values (Platform 2.3; R13, X-932).
+pub fn owned_result(name: &str) -> bool {
+    matches!(name, "LocalPath.parse" | "Passwords.hash" | "Sessions.cookie" | "SafeUrl.parse" | "Page.html" | "Page.redirect" | "Shown.blank" | "Shown.text" | "Shown.error" | "Shown.input" | "start" | "RunningServer.client" | "Header.of" | "kit:fortis.http.client:Header" | "kit:fortis.http.client:Client" | "kit:fortis.runtime:Tls" | "Response.text" | "Response.header") || name.starts_with("Client.")
+}
+
+/// A field of a kit object (`Client`, `Response`, `Header`) by name.
+fn obj_field(v: &Value, field: &str) -> R<Value> {
+    match v.deref() {
+        Value::Obj(o) => o.borrow().fields.iter().find(|(k, _)| &**k == field).map(|(_, v)| v.clone()).map_or_else(|| dynamic(format!("no field `{field}`")), Ok),
+        other => dynamic(format!("`{field}` of {}", display(&other))),
+    }
+}
+
+fn header_value(name: &str, value: &str) -> Value {
+    Value::Obj(shared(Obj::new(Rc::from("Header"), vec![(Rc::from("name"), Value::str(name)), (Rc::from("value"), Value::str(value))])))
+}
+
+/// A `Client` (Platform 4.6; v0.3 R6, R13; X-932, X-940): an object holding fortis-runtime's client settings, its
+/// `base` (a running server's, or null), whether its `Network` reaches loopback only, its limits and the PEM texts it
+/// trusts.
+fn client_value(s: &fortis_runtime::client::Settings) -> Value {
+    let trust: Vec<Value> = s.trust.iter().map(|t| Value::str(t)).collect();
+    Value::Obj(shared(Obj::new(Rc::from("Client"), vec![
+        (Rc::from("base"), s.base.as_deref().map_or(Value::Null, Value::str)),
+        (Rc::from("loopback"), Value::Bool(s.loopback)),
+        (Rc::from("timeout"), Value::Int(s.timeout_ns)),
+        (Rc::from("maxBody"), Value::Int(s.max_body as i128)),
+        (Rc::from("maxRedirects"), Value::Int(s.max_redirects as i128)),
+        (Rc::from("trust"), Value::List(shared(trust))),
+    ])))
+}
+
+fn client_settings(v: &Value) -> R<fortis_runtime::client::Settings> {
+    let int = |f: &str| -> R<i128> {
+        match obj_field(v, f)? {
+            Value::Int(n) => Ok(n),
+            _ => dynamic(format!("a client's `{f}`")),
+        }
+    };
+    let trust = match obj_field(v, "trust")?.deref() {
+        Value::List(l) => l.borrow().iter().map(|t| text(t).map(|t| t.to_string())).collect::<R<Vec<_>>>()?,
+        _ => return dynamic("a client's `trust`"),
+    };
+    Ok(fortis_runtime::client::Settings {
+        base: match obj_field(v, "base")? {
+            Value::Null => None,
+            b => Some(text(&b)?.to_string()),
+        },
+        loopback: matches!(obj_field(v, "loopback")?, Value::Bool(true)),
+        timeout_ns: int("timeout")?,
+        max_body: int("maxBody")?.clamp(0, u64::MAX as i128) as u64,
+        max_redirects: int("maxRedirects")?.clamp(0, u32::MAX as i128) as u32,
+        trust,
+    })
+}
+
+/// `Client.create(network)` and its `with...` and `trusting` copies (R6, X-940).
+fn client_make(name: &str, a: &[Value]) -> R<Value> {
+    use fortis_runtime::client::{self, Settings};
+    let arg = |i: usize| -> Value { a.get(i).cloned().unwrap_or(Value::Void) };
+    if name == "kit:fortis.http.client:Client" || name == "Client.create" {
+        let loopback = match arg(0).deref() {
+            Value::Cap(c) => matches!(c.state.borrow().get("loopback"), Some(Value::Bool(true))),
+            _ => false,
+        };
+        return Ok(client_value(&Settings { loopback, ..Settings::default() }));
+    }
+    let mut s = client_settings(&arg(0))?;
+    match name {
+        "Client.withTimeout" => match arg(1) {
+            Value::Dur(ns) => s.timeout_ns = ns as i128,
+            _ => return dynamic("withTimeout of a non-duration"),
+        },
+        "Client.withMaxBody" => match arg(1) {
+            Value::Int(n) => s.max_body = n.clamp(0, u64::MAX as i128) as u64,
+            _ => return dynamic("withMaxBody of a non-integer"),
+        },
+        "Client.withMaxRedirects" => match arg(1) {
+            Value::Int(n) => s.max_redirects = n.clamp(0, u32::MAX as i128) as u32,
+            _ => return dynamic("withMaxRedirects of a non-integer"),
+        },
+        _ => {
+            let pem = text(&arg(1))?.to_string();
+            if let Err(e) = client::check_trust(&pem) {
+                return Ok(failure(e.code, e.payload.iter().map(|(k, v)| (*k, Value::str(v))).collect()));
+            }
+            s.trust.push(pem);
+        }
+    }
+    Ok(client_value(&s))
+}
+
+/// A client's request (v0.3 R6, R13; X-932, X-940): `send(method, target, headers, body)`, or a verb with no body or
+/// a JSON one; a `Response`, or the client's failure.
+fn client_request(name: &str, a: &[Value]) -> R<Value> {
+    use fortis_runtime::client;
+    let arg = |i: usize| -> Value { a.get(i).cloned().unwrap_or(Value::Void) };
+    let settings = client_settings(&arg(0))?;
+    let verb = name.trim_start_matches("Client.");
+    let (method, path, headers, body): (String, Rc<str>, Vec<(String, String)>, String) = match verb {
+        "send" => {
+            let hs = match arg(3).deref() {
+                Value::List(l) => l.borrow().iter().map(|h| Ok((text(&obj_field(h, "name")?)?.to_string(), text(&obj_field(h, "value")?)?.to_string()))).collect::<R<Vec<_>>>()?,
+                _ => vec![],
+            };
+            (text(&arg(1))?.to_string(), text(&arg(2))?, hs, text(&arg(4))?.to_string())
+        }
+        "get" | "delete" => (verb.to_uppercase(), text(&arg(1))?, vec![], String::new()),
+        _ => (verb.to_uppercase(), text(&arg(1))?, vec![("Content-Type".to_string(), "application/json".to_string())], text(&arg(2))?.to_string()),
+    };
+    Ok(match client::request(&settings, &method, &path, &headers, &body) {
+        Ok(r) => {
+            let hs: Vec<Value> = r.headers.iter().map(|(k, v)| header_value(k, v)).collect();
+            Value::Obj(shared(Obj::new(Rc::from("Response"), vec![
+                (Rc::from("status"), Value::Int(r.status as i128)),
+                (Rc::from("headers"), Value::List(shared(hs))),
+                (Rc::from("body"), Value::str(&r.body)),
+            ])))
+        }
+        Err(e) => failure(e.code, e.payload.iter().map(|(k, v)| (*k, Value::str(v))).collect()),
+    })
+}
+
 pub fn failure(code: &str, payload: Vec<(&str, Value)>) -> Value {
     Value::Failure(shared(FailureVal { identity: Rc::from(""),
         code: Rc::from(code),
         payload: payload.into_iter().map(|(k, v)| (Rc::from(k), v)).collect(),
         origin: Rc::from(""),
+        module: Rc::from(""),
+        line: 0,
         message: Rc::from(""),
         cause: None,
         annotations: vec![],
@@ -100,6 +268,57 @@ fn text(v: &Value) -> R<Rc<str>> {
         other => dynamic(format!("expected a string, got {}", other.type_name())),
     }
 }
+/// `fortis.security`'s `Tokens` (v0.3 R19; X-926 to X-929): fortis-runtime's auth core, ring's signatures. An absent
+/// optional is null; a failure carries its code alone, never the token, the key or a claim.
+fn tokens(name: &str, a: &[Value]) -> R<Value> {
+    use fortis_runtime::auth;
+    let arg = |i: usize| -> Value { a.get(i).map(Value::deref).unwrap_or(Value::Void) };
+    let secret = |i: usize| -> R<Rc<str>> {
+        match arg(i) {
+            Value::Secret(v) => text(&v),
+            other => dynamic(format!("expected a secret, got {}", other.type_name())),
+        }
+    };
+    let optional = |i: usize| -> R<Option<Rc<str>>> {
+        match arg(i) {
+            Value::Null => Ok(None),
+            v => text(&v).map(Some),
+        }
+    };
+    let opt = |v: Option<Value>| v.unwrap_or(Value::Null);
+    Ok(match name {
+        "Tokens.checkKey" => match auth::check_key(&text(&arg(0))?, &secret(1)?) {
+            None => Value::Void,
+            Some(code) => failure(code, vec![]),
+        },
+        "Tokens.verify" => {
+            let now = match arg(5) {
+                Value::Time(ns) => (ns as i128).div_euclid(1_000_000_000),
+                other => return dynamic(format!("expected a Timestamp, got {}", other.type_name())),
+            };
+            let (issuer, audience) = (optional(3)?, optional(4)?);
+            match auth::verify_with(crate::auth_ring::verify_signature, &text(&arg(0))?, &text(&arg(1))?, &secret(2)?, issuer.as_deref(), audience.as_deref(), now) {
+                Ok(payload) => Value::str(&payload),
+                Err(code) => failure(code, vec![]),
+            }
+        }
+        "Tokens.claimText" | "Tokens.claimInteger" | "Tokens.claimFlag" => {
+            let kind = match name {
+                "Tokens.claimText" => "text",
+                "Tokens.claimInteger" => "integer",
+                _ => "flag",
+            };
+            opt(auth::claim(&text(&arg(0))?, &text(&arg(1))?, kind).map(|c| match c {
+                auth::Claim::Text(t) => Value::str(&t),
+                auth::Claim::Integer(n) => Value::Int(n as i128),
+                auth::Claim::Flag(b) => Value::Bool(b),
+            }))
+        }
+        "Tokens.bearer" => opt(auth::bearer(Some(&text(&arg(0))?)).map(Value::str)),
+        _ => Value::Bool(auth::same_key(&text(&arg(0))?, &secret(1)?)),
+    })
+}
+
 fn checked(r: i128, op: &str) -> Value {
     if !(INT_MIN..=INT_MAX).contains(&r) {
         failure("numeric.overflow", vec![("operation", Value::str(op))])
@@ -136,7 +355,7 @@ fn variant_name(v: &Value) -> R<String> {
 }
 fn items(v: &Value) -> R<Shared<Vec<Value>>> {
     match v.deref() {
-        Value::List(x) | Value::Array(x) => Ok(x),
+        Value::List(x) | Value::Array(x) | Value::FixedList(x, _) => Ok(x),
         other => dynamic(format!("expected a list, got {}", other.type_name())),
     }
 }
@@ -148,29 +367,40 @@ fn dur(ns: i128) -> Value {
     }
 }
 
-fn dev_root() -> String {
-    thread_local! {
-        static ROOT: RefCell<Option<String>> = const { RefCell::new(None) };
-    }
-    ROOT.with(|r| {
-        let mut r = r.borrow_mut();
-        if r.is_none() {
-            let root = std::env::var("FORTIS_DEV_ROOT").unwrap_or_else(|_| {
-                let p = std::env::temp_dir().join(format!("fortis-dev-{}", std::process::id()));
-                let _ = std::fs::create_dir_all(&p);
-                p.display().to_string()
-            });
-            *r = Some(root);
-        }
-        r.clone().unwrap()
+thread_local! {
+    /// The run's development root and whether the run made it (D-1298).
+    static DEV_ROOT: RefCell<Option<(Option<String>, bool)>> = const { RefCell::new(None) };
+}
+
+/// `FORTIS_DEV_ROOT`, or a fresh directory that only its owner can enter, as the interpreter's is; none if that
+/// cannot be made, and then every path is outside the file system (D-1297).
+fn dev_root() -> Option<String> {
+    DEV_ROOT.with(|r| {
+        r.borrow_mut()
+            .get_or_insert_with(|| {
+                let (root, ours) = fortis_runtime::test_capabilities::development_root();
+                (root.map(|p| p.to_string_lossy().into_owned()), ours)
+            })
+            .0
+            .clone()
     })
+}
+
+/// At the end of a run: remove the development root if this run made it (never a `FORTIS_DEV_ROOT`), as native
+/// code does, and forget it, so the next run on this thread makes its own (D-1298).
+pub(crate) fn release_dev_root() {
+    if let Some((Some(root), true)) = DEV_ROOT.with(|r| r.borrow_mut().take()) {
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
 
 pub(crate) fn cap(kind: &str) -> Value {
     Value::Cap(Rc::new(CapVal { kind: Rc::from(kind), state: RefCell::new(HashMap::new()) }))
 }
 
-fn fs_resolve(c: &CapVal, path: &str) -> Result<String, Value> {
+/// The path below the capability's root, for the data kit, which opens it through SQLite (Platform 5).
+#[cfg_attr(not(feature = "data"), allow(dead_code))]
+pub(crate) fn fs_resolve(c: &CapVal, path: &str) -> Result<String, Value> {
     let root = match c.state.borrow().get("root") {
         Some(Value::Str(r)) => r.to_string(),
         _ => return Err(failure("fs.outside_root", vec![("path", Value::str(path))])),
@@ -188,7 +418,29 @@ fn splitmix(state: u64) -> (u64, u64) {
     (state, z ^ (z >> 31))
 }
 
+/// The enum type was checked before execution; omitted arguments keep the legacy seqcst default.
+fn atomic_order(value: &Value) -> std::sync::atomic::Ordering {
+    use std::sync::atomic::Ordering;
+    match value {
+        Value::Enum(e) if &*e.variant == "Acquire" => Ordering::Acquire,
+        Value::Enum(e) if &*e.variant == "Release" => Ordering::Release,
+        _ => Ordering::SeqCst,
+    }
+}
+
+fn atomic_number(value: &Value) -> R<i64> {
+    match value { Value::Bool(b) => Ok(i64::from(*b)), _ => int(value).map(|n| n as i64) }
+}
+
 pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
+    if name.starts_with("FixedList.") || name.starts_with("FixedMap.") { return crate::fixed::call(vm, name, a); }
+    if matches!(name, "LocalPath.parse" | "SafeUrl.parse" | "Page.html" | "Page.redirect" | "Shown.text" | "Shown.error" | "Shown.input") { return crate::web::call(name, &a); }
+    if matches!(name, "Sqlite.open" | "kit:fortis.data.sqlite:Sqlite" | "Database.migrate" | "Database.connect" | "Database.reachable" | "Db.transaction" | "Tx.commit" | "Tx.rollback" | "Tx.abandon" | "fortis.data.execute" | "fortis.data.query") {
+        #[cfg(feature = "data")]
+        return crate::data::call(vm, name, &a);
+        #[cfg(not(feature = "data"))]
+        return dynamic("data kit unavailable: this VM was built without the data feature");
+    }
     if let Some(value) = crate::test_capabilities::call(name, &a) { return value; }
     let arg = |i: usize| -> Value { a.get(i).cloned().unwrap_or(Value::Void) };
     if let Some(target) = name.strip_prefix("enum_parse:") {
@@ -259,6 +511,14 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
         "Int.saturatingMul" => Value::Int(sat(int(&arg(0))?.saturating_mul(int(&arg(1))?))),
         "Int.validate" => arg(0),
         // ---- floats (6.5)
+        "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "atan2" | "sinh" | "cosh" | "tanh" | "exp" | "ln" | "log2" | "log10" | "pow" | "hypot" | "cbrt" => {
+            let Value::Float(x) = arg(0) else { return dynamic("math argument is not Float"); };
+            let y = if matches!(name, "atan2" | "pow" | "hypot") {
+                let Value::Float(y) = arg(1) else { return dynamic("math argument is not Float"); };
+                y
+            } else { 0.0 };
+            Value::Float(fortis_runtime::float::math(name, x, y))
+        },
         "Float.sqrt" => match arg(0) {
             Value::Float(x) => Value::Float(fortis_runtime::float::sqrt(x)),
             v => return dynamic(format!("Float.sqrt of {}", v.type_name())),
@@ -389,12 +649,28 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
         "String.asciiUpper" | "StringView.asciiUpper" => Value::str(&fortis_runtime::text::ascii_upper(&text(&arg(0))?)),
         "String.asciiLower" | "StringView.asciiLower" => Value::str(&fortis_runtime::text::ascii_lower(&text(&arg(0))?)),
         "graphemes" => Value::Int(graphemes(&text(&arg(0))?)),
+        // Unicode 15.1 case mapping and normalisation (6.6; v0.8 R2 to R4): the runtime's tables, as native code's
+        "Text.upper" => Value::str(&fortis_runtime::case::upper(&text(&arg(0))?)),
+        "Text.lower" => Value::str(&fortis_runtime::case::lower(&text(&arg(0))?)),
+        "Text.nfc" => Value::str(&fortis_runtime::normalise::nfc(&text(&arg(0))?)),
+        "Text.nfd" => Value::str(&fortis_runtime::normalise::nfd(&text(&arg(0))?)),
         // ---- time
-        "Duration.days" => dur(int(&arg(0))? * 86_400_000_000_000),
-        "Duration.hours" => dur(int(&arg(0))? * 3_600_000_000_000),
-        "Duration.minutes" => dur(int(&arg(0))? * 60_000_000_000),
-        "Duration.seconds" => dur(int(&arg(0))? * 1_000_000_000),
-        "Duration.milliseconds" => dur(int(&arg(0))? * 1_000_000),
+        // the unit constructors are total: a count whose nanoseconds leave the signed 64-bit range is a defect, as
+        // natively (`rt::value`), never a failure kept as the duration's value (10.8; D-1684)
+        "Duration.days" | "Duration.hours" | "Duration.minutes" | "Duration.seconds" | "Duration.milliseconds" => {
+            let unit: i128 = match name {
+                "Duration.days" => 86_400_000_000_000,
+                "Duration.hours" => 3_600_000_000_000,
+                "Duration.minutes" => 60_000_000_000,
+                "Duration.seconds" => 1_000_000_000,
+                _ => 1_000_000,
+            };
+            let ns = int(&arg(0))? * unit;
+            if !(INT_MIN..=INT_MAX).contains(&ns) {
+                return defect("numeric.overflow");
+            }
+            Value::Dur(ns as i64)
+        }
         "Duration.add" | "Duration.sub" | "Duration.multiply" => match (arg(0), arg(1)) {
             (Value::Dur(x), Value::Dur(y)) if name == "Duration.add" => dur(x as i128 + y as i128),
             (Value::Dur(x), Value::Dur(y)) if name == "Duration.sub" => dur(x as i128 - y as i128),
@@ -477,6 +753,8 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                 if name == "Array.set" {
                     return dynamic(format!("Array.set index {i} outside 0..{len} (proof-required)"));
                 }
+                // the owned value is not stored, so it is destroyed, as `FixedList.set` and the other backends do (D-1682)
+                vm.destroy(arg(2))?;
                 failure("collection.index", vec![("index", Value::Int(i))])
             } else {
                 let old = std::mem::replace(&mut xs.borrow_mut()[i as usize], arg(2));
@@ -573,15 +851,22 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                         Some(i) => {
                             let old = std::mem::replace(&mut m.borrow_mut().entries[i].1, val);
                             vm.destroy(old)?;               // replacing keeps the first insertion's position
+                            vm.destroy(key)?;               // and its key: the one given is not stored (D-1001)
                         }
                         None => m.borrow_mut().entries.push((key, val)),
                     }
                     Value::Void
                 } else {
                     let k = freeze(&key).map_err(|e| Exit::Halt(Halt::Dynamic(e)))?;
-                    let old = m.borrow_mut().insert(k, key, val);
-                    if let Some(o) = old {
-                        vm.destroy(o)?;
+                    let present = m.borrow().get(&k).is_some();
+                    if present {
+                        let old = m.borrow_mut().insert(k, Value::Void, val);
+                        if let Some(o) = old {
+                            vm.destroy(o)?;
+                        }
+                        vm.destroy(key)?;                   // the key given is not stored (D-1001)
+                    } else {
+                        m.borrow_mut().insert(k, key, val);
                     }
                     Value::Void
                 }
@@ -652,6 +937,59 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             Value::Map(m) | Value::Set(m) => Value::Int(m.borrow().len() as i128),
             _ => return dynamic("count"),
         },
+        // ---- ordered and variant maps (LR 6.7, 6.9; stream O, X-1173, X-1174)
+        "OrderedMap.default" => Value::Map(shared(OrderedMap { sorted: true, ..OrderedMap::default() })),
+        "OrderedMap.count" => match arg(0) {
+            Value::Map(m) => Value::Int(m.borrow().len() as i128),
+            _ => return dynamic("OrderedMap.count"),
+        },
+        "OrderedMap.get" | "OrderedMap.containsKey" => match arg(0) {
+            Value::Map(m) => {
+                let found = ordered_find(vm, &m, &arg(1))?;
+                match (name, found) {
+                    ("OrderedMap.get", Ok(i)) => m.borrow().entries[i].1.clone().present(),
+                    ("OrderedMap.get", Err(_)) => Value::Null,
+                    (_, found) => Value::Bool(found.is_ok()),
+                }
+            }
+            _ => return dynamic(name.to_string()),
+        },
+        // inserts or replaces: replacing drops the old value and the key given, keeping the stored key (D-1001); a new
+        // key takes its place in key order, the entries after it moving up one
+        "OrderedMap.set" => match arg(0) {
+            Value::Map(m) => {
+                let (key, val) = (arg(1), arg(2));
+                match ordered_find(vm, &m, &key)? {
+                    Ok(i) => {
+                        let old = std::mem::replace(&mut m.borrow_mut().entries[i].1, val);
+                        vm.destroy(old)?;
+                        vm.destroy(key)?;
+                    }
+                    Err(i) => m.borrow_mut().entries.insert(i, (key, val)),
+                }
+                Value::Void
+            }
+            _ => return dynamic("OrderedMap.set"),
+        },
+        "OrderedMap.remove" => match arg(0) {
+            Value::Map(m) => match ordered_find(vm, &m, &arg(1))? {
+                Ok(i) => {
+                    let (k, v) = m.borrow_mut().entries.remove(i);
+                    vm.destroy(k)?;
+                    v.present()
+                }
+                Err(_) => Value::Null,
+            },
+            _ => return dynamic("OrderedMap.remove"),
+        },
+        // `VariantMap.get`: the entry for a variant, by its name; the literal has one for every variant (X-1173, D-1643)
+        "VariantMap.get" => match (arg(0), arg(1)) {
+            (Value::Record(r), Value::Enum(e)) => match r.borrow().fields.iter().find(|(k, _)| **k == *e.variant) {
+                Some((_, v)) => v.clone(),
+                None => return dynamic(format!("VariantMap.get: no entry for {}, which the checker proves cannot happen", e.variant)),
+            },
+            _ => return dynamic("VariantMap.get"),
+        },
         "Set.default" => Value::Set(shared(OrderedMap::default())),
         "Set.add" => match arg(0) {
             Value::Set(m) => {
@@ -660,6 +998,7 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                     let entries = m.borrow().entries.clone();
                     for (k, _) in entries.iter() {
                         if vm.equal(k, &key)? {
+                            vm.destroy(key)?;           // a duplicate is not stored, so it is destroyed (D-1001)
                             return Ok(Value::Bool(false));
                         }
                     }
@@ -668,6 +1007,7 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                 } else {
                     let k = freeze(&key).map_err(|e| Exit::Halt(Halt::Dynamic(e)))?;
                     if m.borrow().get(&k).is_some() {
+                        vm.destroy(key)?;               // a duplicate is not stored, so it is destroyed (D-1001)
                         Value::Bool(false)
                     } else {
                         m.borrow_mut().insert(k, key, Value::Void);
@@ -702,16 +1042,33 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
         "Outcome.success" => arg(0).success(),
         "Outcome.failure" => arg(0),
         "Outcome.collect" => {
-            let xs = items(&arg(0))?.borrow().clone();
-            match xs.iter().find(|x| x.is_failure()) {
-                Some(f) => f.clone(),
-                None => Value::list(xs.into_iter().map(Value::outcome_value).collect()),
+            let list = items(&arg(0))?;
+            let failed = list.borrow().iter().position(|x| x.is_failure());
+            match failed {
+                // the first failure is the result; the call owns every other element and destroys each in index
+                // order, a success's value with its cleanup (7.9, 10.7; D-1682)
+                Some(i) => {
+                    let xs = std::mem::take(&mut *list.borrow_mut());
+                    let mut first = Value::Null;
+                    for (j, x) in xs.into_iter().enumerate() {
+                        if j == i {
+                            first = x;
+                        } else if !x.is_failure() {
+                            vm.destroy(x.outcome_value())?;
+                        }
+                    }
+                    first
+                }
+                None => {
+                    let xs = list.borrow().clone();
+                    Value::list(xs.into_iter().map(Value::outcome_value).collect())
+                }
             }
         }
         "Failures.aggregate" => {
             let fs: Vec<Shared<FailureVal>> = items(&arg(0))?.borrow().iter().filter_map(|x| if let Value::Failure(f) = x { Some(f.clone()) } else { None }).collect();
             let origin = vm.stack.last().cloned().unwrap_or_else(|| "main".into());
-            let agg = shared(FailureVal { identity: Rc::from(""), code: Rc::from("failure.aggregate"), payload: vec![(Rc::from("count"), Value::Int(fs.len() as i128))], origin: Rc::from(origin), message: Rc::from(""), cause: None, annotations: vec![] });
+            let agg = shared(FailureVal { identity: Rc::from(""), code: Rc::from("failure.aggregate"), payload: vec![(Rc::from("count"), Value::Int(fs.len() as i128))], origin: Rc::from(origin), module: Rc::from(""), line: 0, message: Rc::from(""), cause: None, annotations: vec![] });
             let mut prev = agg.clone();
             for f in fs {
                 prev.borrow_mut().cause = Some(f.clone());
@@ -754,7 +1111,7 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             Value::WeakRef(b) => Value::WeakRef(b),
             _ => return dynamic("Weak.retain"),
         },
-        "Mutex.create" => Value::Mutex(shared(MutexVal { value: arg(0), held: false })),
+        "Mutex.create" => Value::Mutex(shared(MutexVal { value: arg(0), held: false, poisoned: false, holder: (0, 0) })),
         // ---- structured concurrency (12.3–12.6; the executor in executor.rs)
         "Scope.launch" | "Scope.launchParallel" | "Scope.launchBlocking" => {
             let sc = match arg(0).deref() {
@@ -768,6 +1125,7 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             };
             match arg(1).deref() {
                 Value::Future(f) => vm.launch_future(&f, Some(&sc), executor)?,
+                join @ Value::Join(_) => vm.launch(crate::executor::Work::Join(join), "join", Some(&sc), executor)?,
                 c @ (Value::Closure(_) | Value::Func(_)) => vm.launch(crate::executor::Work::Closure(c), "work", Some(&sc), executor)?,
                 other => return dynamic(format!("{name} of {}, which is not a future", display(&other))),
             }
@@ -800,18 +1158,25 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             return defect(kind);
         }
         "Clock.sleep" => match arg(1).deref() {
-            Value::Dur(ns) => Value::Sleep(ns),
+            Value::Dur(ns) => Value::Future(Rc::new(FutureVal::new("Clock.sleep", crate::executor::Work::Intrinsic { name: "Clock.sleep", args: vec![Value::Sleep(ns)] }))),
             other => return dynamic(format!("Clock.sleep of {}", display(&other))),
         },
-        // `lock` completes without suspending on the development executor: one logical thread holds no lock
-        // across an await of another task (12.7)
-        "Mutex.lock" => Value::Ready(Rc::new(call(vm, "Mutex.lockBlocking", a.clone())?)),
+        // `await m.lock()` suspends until the lock is free: another task may hold it across a `checkpoint()` (12.7;
+        // X-1153, D-1614)
+        "Mutex.lock" => Value::Future(Rc::new(FutureVal::new("Mutex.lock", crate::executor::Work::Intrinsic { name: "Mutex.lock", args: a.clone() }))),
         "Mutex.lockBlocking" => match arg(0) {
+            // a holder stopped on a defect while it held the lock (12.7, 10.8; X-952, D-1124)
+            Value::Mutex(m) if m.borrow().poisoned => failure("concurrency.poisoned", vec![]),
+            // the task already holds it: an expected condition, so an outcome, not a halt (12.7, 10.8; X-917, D-1066)
+            Value::Mutex(m) if m.borrow().held => failure("mutex.deadlock", vec![]),
             Value::Mutex(m) => {
-                if m.borrow().held {
-                    return dynamic("lockBlocking on a held mutex would block forever on the single-threaded VM");
+                let holder = vm.task_identity();
+                {
+                    let mut b = m.borrow_mut();
+                    b.held = true;
+                    b.holder = holder;
                 }
-                m.borrow_mut().held = true;
+                vm.held_guards.push(m.clone());
                 Value::Guard(m)
             }
             _ => return dynamic("lockBlocking"),
@@ -833,26 +1198,33 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             Value::Guard(m) => std::mem::replace(&mut m.borrow_mut().value, arg(1)),
             _ => return dynamic("MutexGuard.replace"),
         },
-        "AtomicInt.create" => Value::Atomic(Rc::from("AtomicInt"), shared(arg(0))),
-        "AtomicBool.create" => Value::Atomic(Rc::from("AtomicBool"), shared(arg(0))),
+        "AtomicInt.create" => Value::Atomic(Rc::from("AtomicInt"), Rc::new(std::sync::atomic::AtomicI64::new(int(&arg(0))? as i64))),
+        "AtomicBool.create" => Value::Atomic(Rc::from("AtomicBool"), Rc::new(std::sync::atomic::AtomicI64::new(if matches!(arg(0), Value::Bool(true)) { 1 } else { 0 }))),
         "AtomicInt.load" | "AtomicBool.load" => match arg(0) {
-            Value::Atomic(_, v) => v.borrow().clone(),
+            Value::Atomic(kind, v) => {
+                let n = v.load(atomic_order(&arg(1)));
+                if &*kind == "AtomicBool" { Value::Bool(n != 0) } else { Value::Int(n as i128) }
+            }
             _ => return dynamic("load"),
         },
         "AtomicInt.store" | "AtomicBool.store" => match arg(0) {
             Value::Atomic(_, v) => {
-                *v.borrow_mut() = arg(1);
+                v.store(atomic_number(&arg(1))?, atomic_order(&arg(2)));
                 Value::Void
             }
             _ => return dynamic("store"),
         },
         "AtomicInt.fetchAdd" => match arg(0) {
-            Value::Atomic(_, v) => {
-                let old = int(&v.borrow())?;
-                *v.borrow_mut() = Value::Int(wrap(old + int(&arg(1))?));
-                Value::Int(old)
-            }
+            Value::Atomic(_, v) => Value::Int(v.fetch_add(int(&arg(1))? as i64, atomic_order(&arg(2))) as i128),
             _ => return dynamic("fetchAdd"),
+        },
+        "AtomicInt.compareExchange" | "AtomicBool.compareExchange" => match arg(0) {
+            Value::Atomic(_, v) => {
+                let order = atomic_order(&arg(3));
+                let failure = if order == std::sync::atomic::Ordering::Release { std::sync::atomic::Ordering::Relaxed } else { order };
+                Value::Bool(v.compare_exchange(atomic_number(&arg(1))?, atomic_number(&arg(2))?, order, failure).is_ok())
+            }
+            _ => return dynamic("compareExchange"),
         },
         // ---- host: development adapters (15, 11.6)
         "Host.capabilities" => {
@@ -866,8 +1238,8 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
             for k in kinds {
                 let c = cap(k);
                 if let Value::Cap(cv) = &c {
-                    if k == "fileSystem" {
-                        cv.state.borrow_mut().insert("root".into(), Value::str(&dev_root()));
+                    if let ("fileSystem", Some(root)) = (k, dev_root()) {
+                        cv.state.borrow_mut().insert("root".into(), Value::str(&root));
                     }
                     if k == "random" {
                         let seed: i128 = std::env::var("FORTIS_DEV_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -886,18 +1258,67 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                 Value::Path(t)
             }
         }
+        // the configuration class, loaded from its layers (Platform 10.1, X-905)
+        "Config.load" => return crate::config::load(vm, &a),
+        // the Runtime host kit's `serve` and `start`, which the `application` head's `run` and `start` call (X-923)
+        "serve" | "start" => return crate::http::intrinsic(vm, name, &a),
+        // `fortis.runtime`'s `Tls.load` (X-942), the kit class's one associated function, which the IR names by its class
+        "kit:fortis.runtime:Tls" | "Tls.load" => return crate::http::tls_load(&a),
+        "RunningServer.port" => match arg(0).deref() {
+            Value::Obj(o) => o.borrow().fields.iter().find(|(k, _)| &**k == "port").map(|(_, v)| v.clone()).unwrap_or(Value::Int(0)),
+            _ => return dynamic("RunningServer.port of a non-server"),
+        },
+        // `fortis.http.client` (v0.3 R6, R13; X-932): a running server's client sends to it over loopback, through
+        // fortis-runtime's `client::exchange`
+        "RunningServer.client" => match arg(0).deref() {
+            Value::Obj(o) => {
+                let port = o.borrow().fields.iter().find(|(k, _)| &**k == "port").map(|(_, v)| v.clone()).unwrap_or(Value::Int(0));
+                let port = match port {
+                    Value::Int(p) if (0..=65535).contains(&p) => p as u16,
+                    _ => return dynamic("RunningServer.client of a server without a port"),
+                };
+                let tls = matches!(o.borrow().fields.iter().find(|(k, _)| &**k == "tls").map(|(_, v)| v.clone()), Some(Value::Bool(true)));
+                client_value(&fortis_runtime::client::Settings::server(port, tls))
+            }
+            _ => return dynamic("RunningServer.client of a non-server"),
+        },
+        "Client.send" | "Client.get" | "Client.delete" | "Client.post" | "Client.put" | "Client.patch" => {
+            // the program and a started server's handlers take turns, and a request is where the turn passes (D-1153)
+            let _outside = crate::http::outside(vm);
+            return client_request(name, &a);
+        }
+        "kit:fortis.http.client:Client" | "Client.create" | "Client.withTimeout" | "Client.withMaxBody" | "Client.withMaxRedirects" | "Client.trusting" => return client_make(name, &a),
+        // `Header.of(name, value)`, the kit class's one associated function, which the IR names by its class
+        "Header.of" | "kit:fortis.http.client:Header" => header_value(&text(&arg(0))?, &text(&arg(1))?),
+        "Response.text" => obj_field(&arg(0), "body")?,
+        "Response.header" => {
+            let want = text(&arg(1))?;
+            let headers = match obj_field(&arg(0), "headers")? {
+                Value::List(l) => l.borrow().clone(),
+                _ => return dynamic("Response.header of a response without headers"),
+            };
+            let mut found = Value::Null;
+            for h in headers {
+                if text(&obj_field(&h, "name")?)?.eq_ignore_ascii_case(&want) {
+                    found = obj_field(&h, "value")?.present();
+                    break;
+                }
+            }
+            found
+        }
         "reveal" => match arg(0) {
-            Value::Secret(v) => deep_copy(&v),
+            Value::Secret(v) => {
+                vm.emit(vec![("kind".into(), "audit".into()), ("event".into(), "secret.reveal".into()),
+                    ("secret".into(), display(&Value::Secret(v.clone()))), ("at".into(), vm.intrinsic_at.clone())]);
+                deep_copy(&v)
+            },
             _ => return dynamic("reveal of a non-secret"),
         },
+        // the token verifiers of `fortis.security` (v0.3 R19; X-926 to X-929): fortis-runtime's auth core on ring,
+        // as natively; a failure carries its code alone
+        "Tokens.checkKey" | "Tokens.verify" | "Tokens.claimText" | "Tokens.claimInteger" | "Tokens.claimFlag" | "Tokens.bearer" | "Tokens.sameKey" => return tokens(name, &a),
         // a log statement (13, LANG-13-04): one `log` record on the diagnostic plane, never the program's output
-        "log.info" | "log.warn" | "log.error" => {
-            // the writing function by its source name: a lambda's is its enclosing function's, as native names it
-            let function = vm.stack.last().map(|n| n.split('#').next().unwrap_or("").to_string()).unwrap_or_else(|| "main".into());
-            let rec = vec![("kind".into(), "log".into()), ("level".into(), name[4..].to_string()), ("message".into(), display(&arg(0))), ("function".into(), function)];
-            vm.emit(rec);
-            Value::Void
-        }
+        "log.info" | "log.warn" | "log.error" => return log(vm, name, vec![(String::new(), arg(0))]),
         "Console.print" => {
             let s = display(&arg(1));
             // a session attributes each line to its root invocation and generation (SP-07 design 2)
@@ -906,7 +1327,11 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                 let root = if vm.root != 0 { vm.root } else { vm.sched.as_ref().map(|sc| sc.lock().tasks[vm.task].root).unwrap_or(0) };
                 vm.reports.push(vec![("kind".into(), "print".into()), ("root".into(), root.to_string()), ("gen".into(), g.id.to_string()), ("text".into(), s.clone())]);
             }
-            vm.out.push(s);
+            // the live host writes the line now, before any record the program writes after it (LR 15; X-1296)
+            match &vm.host {
+                crate::Host::Live(live) => live.console(&s),
+                crate::Host::Kept => vm.out.push(s),
+            }
             Value::Void
         }
         "Network.resolve" => {
@@ -991,6 +1416,7 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
         }
         "RawSql.execute" => failure("sql.unavailable", vec![]),
         "FileSystem.readText" | "FileSystem.readAll" | "FileSystem.writeAll" | "FileSystem.open" | "FileSystem.create" | "FileSystem.subtree" => {
+            use fortis_runtime::test_capabilities::{self as confine, Refusal};
             let c = match arg(0) {
                 Value::Cap(c) => c,
                 _ => return dynamic(name.to_string()),
@@ -999,48 +1425,69 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                 Value::Path(p) => p,
                 _ => return dynamic("expected a Path"),
             };
+            let root = match c.state.borrow().get("root") {
+                Some(Value::Str(r)) => Some(r.to_string()),
+                _ => None,
+            };
+            let pv = || vec![("path", Value::Path(p.clone()))];
+            // every open is below the root and follows no link (D-1305); a host that cannot do that refuses loudly
+            let refused = |r: Refusal, not_a_file: &str| -> R<Value> {
+                Ok(match r {
+                    Refusal::Outside => failure("fs.outside_root", pv()),
+                    Refusal::NotFound => failure("fs.not_found", pv()),
+                    Refusal::NotAFile => failure(not_a_file, pv()),
+                    Refusal::Unsupported => return dynamic(confine::UNSUPPORTED),
+                })
+            };
             if name == "FileSystem.subtree" {
                 let sub = cap("fileSystem");
-                if let (Ok(full), Value::Cap(sc)) = (fs_resolve(&c, &p), &sub) {
-                    let _ = std::fs::create_dir_all(&full);
-                    sc.state.borrow_mut().insert("root".into(), Value::str(&full));
+                if let (Some(root), Value::Cap(sc)) = (&root, &sub) {
+                    match confine::make_dir(std::path::Path::new(root), &p) {
+                        Ok(full) => { sc.state.borrow_mut().insert("root".into(), Value::str(&full.to_string_lossy())); }
+                        Err(Refusal::Unsupported) => return dynamic(confine::UNSUPPORTED),
+                        Err(_) => {}
+                    }
                 }
                 return Ok(sub);
             }
-            let full = match fs_resolve(&c, &p) {
-                Ok(f) => f,
-                Err(e) => return Ok(e),
-            };
-            let fp = std::path::Path::new(&full);
-            let pv = || vec![("path", Value::Path(p.clone()))];
+            let Some(root) = root else { return Ok(failure("fs.outside_root", pv())) };
+            let root = std::path::Path::new(&root);
             match name {
                 "FileSystem.readText" | "FileSystem.readAll" | "FileSystem.open" => {
-                    if !fp.exists() {
+                    let mut file = match confine::open_read(root, &p) {
+                        Ok(f) => f,
+                        Err(r) => return refused(r, if name == "FileSystem.open" { "fs.not_found" } else { "fs.not_a_file" }),
+                    };
+                    if name == "FileSystem.open" {
+                        return Ok(Value::File(shared(FileVal { handle: Some(file), mode: 'r' })));
+                    }
+                    use std::io::Read;
+                    let mut bytes = Vec::new();
+                    if file.read_to_end(&mut bytes).is_err() {
                         return Ok(failure("fs.not_found", pv()));
                     }
-                    if !fp.is_file() {
-                        return Ok(failure(if name == "FileSystem.open" { "fs.not_found" } else { "fs.not_a_file" }, pv()));
-                    }
-                    match name {
-                        "FileSystem.readText" => match std::fs::read_to_string(fp) {
+                    if name == "FileSystem.readAll" {
+                        Value::Bytes(Rc::new(bytes))
+                    } else {
+                        match String::from_utf8(bytes) {
                             Ok(s) => Value::str(&s),
                             Err(_) => failure("fs.invalid_text", pv()),
-                        },
-                        "FileSystem.readAll" => Value::Bytes(Rc::new(std::fs::read(fp).unwrap_or_default())),
-                        _ => Value::File(shared(FileVal { path: full.clone(), mode: 'r', closed: false, pos: 0 })),
+                        }
                     }
                 }
                 _ => {
-                    let parent_ok = fp.parent().map_or(true, |d| d.is_dir());
-                    if !parent_ok {
-                        return Ok(failure("fs.not_found", pv()));
-                    }
+                    let mut file = match confine::open_write(root, &p) {
+                        Ok(f) => f,
+                        Err(r) => return refused(r, "fs.not_found"),
+                    };
                     if name == "FileSystem.writeAll" {
-                        let _ = std::fs::write(fp, text(&arg(2))?.as_bytes());
-                        Value::Void
+                        use std::io::Write;
+                        match file.write_all(text(&arg(2))?.as_bytes()) {
+                            Ok(()) => Value::Void,
+                            Err(_) => failure("fs.not_found", pv()),
+                        }
                     } else {
-                        let _ = std::fs::write(fp, b"");
-                        Value::File(shared(FileVal { path: full.clone(), mode: 'w', closed: false, pos: 0 }))
+                        Value::File(shared(FileVal { handle: Some(file), mode: 'w' }))
                     }
                 }
             }
@@ -1050,36 +1497,102 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
                 Value::File(f) => f,
                 _ => return dynamic(name.to_string()),
             };
+            let mut f = f.borrow_mut();
             if name == "File.close" {
-                f.borrow_mut().closed = true;
+                f.handle = None;
                 return Ok(Value::Void);
             }
-            if f.borrow().closed {
-                return Ok(failure("fs.closed", vec![]));
-            }
+            let mode = f.mode;
+            let Some(handle) = f.handle.as_mut() else { return Ok(failure("fs.closed", vec![])); };
             if name == "File.readAll" {
-                if f.borrow().mode != 'r' {
-                    return Ok(failure("fs.wrong_mode", vec![]));
-                }
-                let data = std::fs::read(&f.borrow().path).unwrap_or_default();
-                let pos = f.borrow().pos.min(data.len());
-                let rest = data[pos..].to_vec();
-                f.borrow_mut().pos += rest.len();
+                if mode != 'r' { return Ok(failure("fs.wrong_mode", vec![])); }
+                use std::io::Read;
+                let mut rest = Vec::new();
+                if handle.read_to_end(&mut rest).is_err() { return defect("runtime_invariant"); }
                 Value::Bytes(Rc::new(rest))
             } else {
-                if f.borrow().mode != 'w' {
-                    return Ok(failure("fs.wrong_mode", vec![]));
-                }
+                if mode != 'w' { return Ok(failure("fs.wrong_mode", vec![])); }
                 let bytes = match arg(1) {
                     Value::Bytes(b) => b,
                     _ => return dynamic("File.writeAll of non-bytes"),
                 };
                 use std::io::Write;
-                if let Ok(mut h) = std::fs::OpenOptions::new().append(true).open(&f.borrow().path) {
-                    let _ = h.write_all(&bytes);
-                }
+                if handle.write_all(&bytes).is_err() { return defect("runtime_invariant"); }
                 Value::Void
             }
+        }
+
+        "CsrfToken.markup" => {
+            let token = text(&obj_field(&arg(0), "value")?)?.to_string();
+            Value::str(&fortis_runtime::csrf::markup(&token))
+        },
+        "Authenticators.requireApi" => {
+            if !matches!(obj_field(&arg(0),"session")?, Value::Null) || !matches!(obj_field(&arg(1),"session")?, Value::Null) {
+                return dynamic("a session authenticator cannot be combined");
+            }
+            Value::Void
+        }
+        "Session.start" | "Session.end" | "Sessions.cookie" | "Sessions.createTable" => {
+            #[cfg(all(feature = "http", feature = "data"))]
+            {
+                match name {
+                    "Sessions.cookie" => {
+                        let Value::Database(db) = arg(0) else { return dynamic("session requires Database"); };
+                        let Value::Secret(key) = arg(1) else { return dynamic("session requires Secret[String]"); };
+                        let Value::Dur(lifetime) = arg(2) else { return dynamic("session requires Duration"); };
+                        let handle = match fortis_runtime::sessions::configure(db, &text(&key)?, lifetime as i128, &text(&obj_field(&arg(3),"value")?)?) {
+                            Ok(h) => h, Err(_) => return dynamic("invalid session configuration"),
+                        };
+                        Value::Obj(shared(Obj::new(Rc::from("Authenticator"), vec![(Rc::from("session"),Value::str(&handle)),
+                            (Rc::from("token"),Value::Null), (Rc::from("identify"),Value::Null), (Rc::from("keys"),Value::List(shared(vec![])))])))
+                    }
+                    "Sessions.createTable" => {
+                        let Value::Db(db) = arg(0) else { return dynamic("session table requires Db"); };
+                        db.execute(fortis_runtime::data::sessions::TABLE, &[]).map_or_else(crate::data::error, |_| Value::Void)
+                    }
+                    _ => {
+                        let handle = text(&obj_field(&arg(0),"handle")?)?;
+                        if handle.is_empty() { return dynamic("session operation requires a session authenticator"); }
+                        let result = if name == "Session.start" { fortis_runtime::sessions::start(&handle, &crate::codec::to_json(vm.prog, &arg(1))?) }
+                            else { fortis_runtime::sessions::end(&handle) };
+                        result.map_or_else(crate::data::error, |_| Value::Void)
+                    }
+                }
+            }
+            #[cfg(not(all(feature = "http", feature = "data")))]
+            { return dynamic("sessions require HTTP and data runtimes"); }
+        }
+        "Passwords.hash" | "Passwords.dummyMatch" | "PasswordHash.matches" => {
+            #[cfg(feature = "http")]
+            {
+                let secret = if name == "PasswordHash.matches" { arg(1) } else { arg(0) };
+                let Value::Secret(v) = secret else { return dynamic("password requires Secret[String]"); };
+                let password = text(&v)?;
+                match name {
+                    "Passwords.hash" => {
+                        let hash = fortis_runtime::passwords::hash(&password).map_err(|e| Exit::Halt(Halt::Dynamic(e.into())))?;
+                        Value::Obj(shared(Obj::new(Rc::from("PasswordHash"), vec![(Rc::from("value"), Value::str(&hash))])))
+                    }
+                    "Passwords.dummyMatch" => Value::Bool(fortis_runtime::passwords::dummy_match(&password)),
+                    _ => Value::Bool(fortis_runtime::passwords::matches(&text(&obj_field(&arg(0), "value")?)?, &password)),
+                }
+            }
+            #[cfg(not(feature = "http"))]
+            { return dynamic("passwords require the security runtime"); }
+        }
+        "SafeUrl.parse" | "Page.html" | "Page.redirect"
+        | "Shown.blank" | "Shown.text" | "Shown.error" | "Shown.input"
+        => {
+            let (owner, _) = name.split_once('.').unwrap();
+            let module = match owner {
+                "Passwords" | "PasswordHash" => "fortis.security",
+                "Database" => "fortis.data",
+                "LocalPath" | "Session" | "CsrfToken" => "fortis.http.server",
+                "Shown" => "fortis.web.forms",
+                "Sessions" => "fortis.security.sessions",
+                _ => "fortis.web.ssr",
+            };
+            return dynamic(format!("kit not available: `{owner}` comes from {module}, which this kernel does not implement"));
         }
         other => {
             if let Some(rest) = other.strip_prefix("kit:") {
@@ -1126,6 +1639,22 @@ pub fn call(vm: &mut Vm, name: &str, a: Vec<Value>) -> R<Value> {
     })
 }
 
+/// The position of the entry of an `OrderedMap` whose key `compare`s equal to `key` (`Ok`), or the position it would
+/// take (`Err`): a binary search, O(log n) comparisons, each of which may run the key's own `compare` (6.7; X-1174).
+pub(crate) fn ordered_find(vm: &mut Vm, m: &Shared<OrderedMap>, key: &Value) -> R<Result<usize, usize>> {
+    let (mut lo, mut hi) = (0, m.borrow().entries.len());
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let probe = m.borrow().entries[mid].0.clone();
+        match vm.compare(&probe, key)? {
+            std::cmp::Ordering::Less => lo = mid + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+            std::cmp::Ordering::Equal => return Ok(Ok(mid)),
+        }
+    }
+    Ok(Err(lo))
+}
+
 /// The shared Unicode grapheme implementation (D-713).
 fn graphemes(s: &str) -> i128 {
     fortis_runtime::graphemes::count(s) as i128
@@ -1134,6 +1663,40 @@ fn graphemes(s: &str) -> i128 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reveal_records_its_fingerprint_and_call_site() {
+        let prog = fortis_mir::Program::default();
+        let mut vm = Vm::new(&prog, "audit.ft");
+        vm.intrinsic_at = "audit.ft:12".into();
+        let secret = Value::Secret(crate::sync::Rc::new(Value::str("never in records")));
+        let fingerprint = display(&secret);
+        assert_eq!(display(&call(&mut vm, "reveal", vec![secret]).unwrap()), "never in records");
+        let r: std::collections::BTreeMap<_, _> = vm.reports[0].iter().cloned().collect();
+        assert_eq!(r["kind"], "audit");
+        assert_eq!(r["event"], "secret.reveal");
+        assert_eq!(r["secret"], fingerprint);
+        assert_eq!(r["at"], "audit.ft:12");
+        assert!(!format!("{r:?}").contains("never in records"));
+    }
+
+    #[test]
+    fn seed_calls_refuse_before_reading_placeholder_values() {
+        let prog = fortis_mir::model::Program::default();
+        let mut vm = Vm::new(&prog, "seed.ft");
+        let request = crate::http::request_context("seed", "/");
+        for field in ["session", "csrf"] {
+            assert!(vm.field(&request, field).is_ok());
+        }
+        for name in [
+            "kit:fortis.web.forms:Shown", "kit:fortis.web.ssr:Page",
+        ] {
+            match call(&mut vm, name, vec![]) {
+                Err(Exit::Halt(Halt::Dynamic(message))) => assert!(message.starts_with("kit not available:"), "{name}: {message}"),
+                other => panic!("{name}: expected unavailable kit, got {other:?}"),
+            }
+        }
+    }
 
     /// D-110's backstop: the checker admits one creation of the capabilities per run; the VM refuses a second one
     /// with the runtime-invariant defect (10.8), shared by every VM of the run.
@@ -1149,6 +1712,173 @@ mod tests {
             _ => panic!("a second creation in the run must be the runtime-invariant defect"),
         }
         assert!(call(&mut Vm::new(&prog, "t.ft"), "Host.capabilities", vec![]).is_ok(), "another run creates its own");
-        let _ = std::fs::remove_dir_all(dev_root());
+        release_dev_root();
     }
+
+    fn code(v: &Value) -> Option<String> {
+        match v {
+            Value::Failure(f) => Some(f.borrow().code.to_string()),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn files_keep_handles_and_report_io_defects() {
+        let folder = fortis_runtime::test_capabilities::Folder::new().unwrap();
+        let path = folder.path().join("probe");
+        std::fs::write(&path, "keep").unwrap();
+        let prog = fortis_mir::model::Program::default();
+        let mut vm = Vm::new(&prog, "file.ft");
+        let fs = cap("fileSystem");
+        if let Value::Cap(c) = &fs { c.state.borrow_mut().insert("root".into(), Value::str(&folder.path().to_string_lossy())); }
+        let file = call(&mut vm, "FileSystem.open", vec![fs, Value::Path(Rc::from("probe"))]).unwrap();
+        // POSIX removes an open file's name and the handle reads on; Windows shares an open file for reading and
+        // writing, never for deletion, so nothing removes or renames it while it is open (D-2106), and the handle reads
+        // on there too (D-2229)
+        let removed = std::fs::remove_file(&path);
+        assert_eq!(removed.is_err(), cfg!(windows), "{removed:?}");
+        match call(&mut vm, "File.readAll", vec![file.clone()]).unwrap() {
+            Value::Bytes(bytes) => assert_eq!(&*bytes, b"keep"),
+            other => panic!("expected retained file contents, got {other:?}"),
+        }
+        call(&mut vm, "File.close", vec![file.clone()]).unwrap();
+        if cfg!(windows) {
+            std::fs::remove_file(&path).unwrap();
+        }
+        assert_eq!(code(&call(&mut vm, "File.readAll", vec![file]).unwrap()).as_deref(), Some("fs.closed"));
+        // A write-only OS handle tagged as readable injects an I/O error after open.
+        let bad = Value::File(shared(FileVal { handle: Some(std::fs::File::create(folder.path().join("write")).unwrap()), mode: 'r' }));
+        assert!(matches!(call(&mut vm, "File.readAll", vec![bad]), Err(Exit::Halt(Halt::Defect(k))) if k == "runtime_invariant"));
+    }
+
+    /// D-1305: each refusal of a confined open is its operation's contract failure (`fs.not_a_file` for a directory
+    /// read, `fs.not_found` for a directory opened or written and for a missing parent, `fs.outside_root` for an
+    /// escape), and a subtree made through the no-follow walk confines the operations below it.
+    #[test]
+    fn confined_opens_keep_each_contract_failure() {
+        let folder = fortis_runtime::test_capabilities::Folder::new().unwrap();
+        std::fs::create_dir(folder.path().join("dir")).unwrap();
+        let prog = fortis_mir::model::Program::default();
+        let mut vm = Vm::new(&prog, "file.ft");
+        let fs = cap("fileSystem");
+        if let Value::Cap(c) = &fs { c.state.borrow_mut().insert("root".into(), Value::str(&folder.path().to_string_lossy())); }
+        let mut run = |name: &str, path: &str, extra: Option<Value>| {
+            let mut args = vec![fs.clone(), Value::Path(Rc::from(path))];
+            args.extend(extra);
+            call(&mut vm, name, args).unwrap()
+        };
+        assert_eq!(code(&run("FileSystem.readText", "dir", None)).as_deref(), Some("fs.not_a_file"));
+        assert_eq!(code(&run("FileSystem.readAll", "dir", None)).as_deref(), Some("fs.not_a_file"));
+        assert_eq!(code(&run("FileSystem.open", "dir", None)).as_deref(), Some("fs.not_found"));
+        assert_eq!(code(&run("FileSystem.writeAll", "dir", Some(Value::str("x")))).as_deref(), Some("fs.not_found"));
+        assert_eq!(code(&run("FileSystem.create", "missing/new", None)).as_deref(), Some("fs.not_found"));
+        assert_eq!(code(&run("FileSystem.readText", "../escape", None)).as_deref(), Some("fs.outside_root"));
+        assert_eq!(code(&run("FileSystem.writeAll", "dir/new", Some(Value::str("written")))), None);
+        assert_eq!(std::fs::read_to_string(folder.path().join("dir/new")).unwrap(), "written");
+        let sub = run("FileSystem.subtree", "made/deeper", None);
+        assert!(folder.path().join("made/deeper").is_dir());
+        assert_eq!(code(&call(&mut vm, "FileSystem.writeAll", vec![sub.clone(), Value::Path(Rc::from("inner")), Value::str("x")]).unwrap()), None);
+        assert!(folder.path().join("made/deeper/inner").is_file());
+        assert_eq!(code(&call(&mut vm, "FileSystem.readText", vec![sub, Value::Path(Rc::from("../../dir/new"))]).unwrap()).as_deref(), Some("fs.outside_root"));
+    }
+
+    /// D-1298: the development root a run made is removed when the run ends, with what was written there; a
+    /// FORTIS_DEV_ROOT is kept. Each case runs in a child process, which owns its environment.
+    #[test]
+    fn a_made_development_root_is_released() {
+        const CHILD: &str = "FORTIS_VM_RELEASE_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let root = dev_root().expect("a development root");
+            std::fs::write(std::path::Path::new(&root).join("written"), "x").unwrap();
+            release_dev_root();
+            println!("still there: {}", std::path::Path::new(&root).exists());
+            return;
+        }
+        let parent = fortis_runtime::test_capabilities::Folder::new().unwrap();
+        let kept = fortis_runtime::test_capabilities::Folder::new().unwrap();
+        let run = |explicit: Option<&std::path::Path>| {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child.args(["--exact", "intrinsics::tests::a_made_development_root_is_released", "--nocapture"]).env(CHILD, "1").env("TMPDIR", parent.path());
+            match explicit { Some(p) => { child.env("FORTIS_DEV_ROOT", p); } None => { child.env_remove("FORTIS_DEV_ROOT"); } }
+            let out = child.output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        assert!(run(None).contains("still there: false"));
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0, "nothing left under TMPDIR");
+        assert!(run(Some(kept.path())).contains("still there: true"));
+        assert!(kept.path().join("written").is_file());
+    }
+
+    #[test]
+    fn failed_test_folder_supplies_no_root() {
+        const CHILD: &str = "FORTIS_VM_FOLDER_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let supplied = crate::test_capabilities::Supplied::new(&[("files".into(), "FileSystem".into())], 42).unwrap();
+            let Value::Cap(c) = &supplied.args[0].1 else { panic!("file system"); };
+            assert_eq!(code(&fs_resolve(c, "probe").unwrap_err()).as_deref(), Some("fs.outside_root"));
+            return;
+        }
+        let folder = fortis_runtime::test_capabilities::Folder::new().unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "intrinsics::tests::failed_test_folder_supplies_no_root", "--nocapture"])
+            .env(CHILD, "1").env("TMPDIR", folder.path().join("missing")).output().unwrap();
+        assert!(out.status.success(), "{} {}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(!folder.path().join("missing").exists());
+    }
+
+    /// X-952, D-1124: the guards a stopped task took (from the mark on) are released and their mutexes poisoned, so a
+    /// later lock fails `concurrency.poisoned`; a guard taken before the mark keeps its lock, and a dropped guard
+    /// leaves the list.
+    #[test]
+    fn a_stopped_task_poisons_the_mutexes_it_held() {
+        let prog = fortis_mir::model::Program::default();
+        let mut vm = Vm::new(&prog, "t.ft");
+        let before = call(&mut vm, "Mutex.create", vec![Value::Int(1)]).unwrap();
+        let during = call(&mut vm, "Mutex.create", vec![Value::Int(2)]).unwrap();
+        let kept = call(&mut vm, "Mutex.lockBlocking", vec![before.clone()]).unwrap();
+        let mark = vm.held_guards.len();
+        let dropped = call(&mut vm, "Mutex.lockBlocking", vec![during.clone()]).unwrap();
+        vm.destroy(dropped).unwrap();
+        assert_eq!(vm.held_guards.len(), mark, "a dropped guard leaves the list");
+        let _held = call(&mut vm, "Mutex.lockBlocking", vec![during.clone()]).unwrap();
+        vm.poison_guards(mark);
+        assert!(vm.held_guards.len() == mark);
+        assert_eq!(code(&call(&mut vm, "Mutex.lockBlocking", vec![during.clone()]).unwrap()).as_deref(), Some("concurrency.poisoned"));
+        assert_eq!(code(&call(&mut vm, "Mutex.lockBlocking", vec![before.clone()]).unwrap()).as_deref(), Some("mutex.deadlock"), "the guard taken before the mark still holds its lock");
+        vm.destroy(kept).unwrap();
+        assert!(code(&call(&mut vm, "Mutex.lockBlocking", vec![before]).unwrap()).is_none(), "released by its own guard, it locks again");
+    }
+    #[test]
+    fn atomic_compare_exchange_reports_success_and_keeps_mismatch() {
+        let prog = fortis_mir::model::Program::default();
+        let mut vm = Vm::new(&prog, "atomic.ft");
+        for kind in ["AtomicInt", "AtomicBool"] {
+            let (before, after) = if kind == "AtomicInt" { (Value::Int(4), Value::Int(9)) } else { (Value::Bool(false), Value::Bool(true)) };
+            let value = call(&mut vm, &format!("{kind}.create"), vec![before.clone()]).unwrap();
+            assert!(matches!(call(&mut vm, &format!("{kind}.compareExchange"), vec![value.clone(), after.clone(), before.clone()]).unwrap(), Value::Bool(false)));
+            assert!(matches!(call(&mut vm, &format!("{kind}.compareExchange"), vec![value.clone(), before, after]).unwrap(), Value::Bool(true)));
+        }
+    }
+
+    #[test]
+    fn atomic_ordered_load_store_fetch_add_and_failure_order() {
+        use std::sync::atomic::Ordering;
+        let prog = fortis_mir::model::Program::default();
+        let mut vm = Vm::new(&prog, "atomic.ft");
+        for (variant, wanted) in [("SeqCst", Ordering::SeqCst), ("Acquire", Ordering::Acquire), ("Release", Ordering::Release)] {
+            let order = Value::Enum(Rc::new(EnumVal { ty: Rc::from("UpdateOrder"), variant: Rc::from(variant), fields: vec![] }));
+            assert_eq!(atomic_order(&order), wanted);
+            let value = call(&mut vm, "AtomicInt.create", vec![Value::Int(i64::MAX as i128)]).unwrap();
+            assert!(matches!(call(&mut vm, "AtomicInt.fetchAdd", vec![value.clone(), Value::Int(1), order.clone()]).unwrap(), Value::Int(n) if n == i64::MAX as i128));
+            assert!(matches!(call(&mut vm, "AtomicInt.load", vec![value.clone()]).unwrap(), Value::Int(n) if n == i64::MIN as i128));
+            assert!(matches!(call(&mut vm, "AtomicInt.compareExchange", vec![value.clone(), Value::Int(0), Value::Int(1), order]).unwrap(), Value::Bool(false)));
+            call(&mut vm, "AtomicInt.store", vec![value.clone(), Value::Int(7)]).unwrap();
+            assert!(matches!(call(&mut vm, "AtomicInt.load", vec![value]).unwrap(), Value::Int(7)));
+        }
+        assert_eq!(atomic_order(&Value::Void), Ordering::SeqCst);
+        assert_eq!(atomic_number(&Value::Bool(false)).unwrap(), 0);
+        assert_eq!(atomic_number(&Value::Bool(true)).unwrap(), 1);
+    }
+
 }

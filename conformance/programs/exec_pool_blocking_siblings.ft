@@ -1,0 +1,35 @@
+// execute: a start|a done|total 6
+// execute-trace: launch work#1 on blocking|launch work#2 on blocking|suspend main|start work#1|checkpoint work#1|start work#2|checkpoint work#2|resume work#1|complete work#1|resume work#2|checkpoint work#2|checkpoint work#2|complete work#2|resume main|join work#2|join work#1|loans-end
+// requires: runtime
+// covers: LANG-12-03, LANG-12-05
+// D-1526 (12.5, 12.7): natively, blocking work whose captures and result own plain values runs on the blocking
+// pool's threads, so sibling calls overlap. Each piece runs from one checkpoint to the next when the scheduler
+// reaches it, and what it prints is released at that point, so the output and the trace are the same on every
+// backend.
+import fortis.host { Console }
+
+func measure(console: owned Console, n: Int) (Console, Int) {
+  console.print("a start")
+  checkpoint()
+  console.print("a done")
+  return (move console, Int.wrappingAdd(n, 1))
+}
+
+func count(n: Int) Int {
+  let mut i = 0
+  while i < n {
+    checkpoint()
+    i = Int.wrappingAdd(i, 1)
+  }
+  return i
+}
+
+async func main(console: Console) {
+  scope tasks {
+    let a = tasks.launchBlocking(fn once[move console]() (Console, Int) => measure(move console, 2))
+    let b = tasks.launchBlocking(fn once() Int => count(3))
+    let y = await b
+    let (out, x) = await a
+    out.print("total ${Int.wrappingAdd(x, y)}")
+  }
+}

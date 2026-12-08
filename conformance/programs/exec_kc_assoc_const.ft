@@ -1,0 +1,52 @@
+// execute: box 40 80 3 2 true shape 81 7|line 1|7 2
+// requires: runtime
+// covers: LANG-04-08, LANG-06-01
+// Associated constants of a class and an enum, typed by their initialisers where no type is written, folded over each
+// other and over module constants in constant expressions, and read as `Type.name` in bodies and methods: the
+// interpreter, the VM and native code print the same (9.3; X-1317, X-1318, D-2070).
+import fortis.host { Console }
+
+const base: Int<0..10> = 2
+
+class Box {
+  n: Int<0..100>
+  const label = "box"
+  const limit = 40
+  const twice = Box.limit * 2
+  const items = List.of(1, 2, 3)
+  const point = { x: 1, y: 2 }
+  const flag = true
+  const step = base + 5
+
+  pure func scaled(self) Int<0..1000> => self.n * Box.step
+}
+
+enum Shape {
+  Dot
+  Line(length: Int)
+  const unit = Shape.Line(length: 1)
+  const name = "shape"
+  const longest = Box.twice + 1
+
+  pure func size(self) Int {
+    return match self {
+      Dot => 0
+      Line(length) => length
+    }
+  }
+}
+
+func main(console: Console) {
+  let s: String = Box.label
+  let n: Int<0..100> = Box.limit
+  let t: Int<80..80> = Box.twice
+  let k: Int<81..81> = Shape.longest
+  let step: Int<7..7> = Box.step
+  console.print("${s} ${n} ${t} ${Box.items.count()} ${Box.point.y} ${Box.flag} ${Shape.name} ${k} ${step}")
+  match Shape.unit {
+    Dot => console.print("dot")
+    Line(length) => console.print("line ${length}")
+  }
+  let b = Box(n: 1)
+  console.print("${b.scaled()} ${Shape.Line(length: 2).size()}")
+}

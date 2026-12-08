@@ -20,8 +20,8 @@
 | Values | `true` `false` `null` `present` `success` `failure` `self` `Self` | LR A |
 | Observation | `capture` `record` `report` `observation` `required` `version` `encoding` | LR A |
 | Testing | `test` `cases` `property` `forall` `fuzz` `bench` `expect` | LR A |
-| Kit heads (reserved by the core) | `application` `context` `model` `component` `view` `explore`; prefixes `server` `client` `hybrid`; in head bodies `inject` `provide` `state` `action` `view` `resource` | LR A, LR 16 |
-| Contextual, not reserved | `launch` `launchParallel` `launchBlocking` `detach` `retain` `validate` `checkpoint` `join` `annotate` `cleanup` `capability` `lazy`; `log` (the log statements `log.info`/`log.warn`/`log.error`, LR 13) | LR A |
+| Kit heads (reserved by the core) | `application` `context` `model` `component` `view` `explore`; in head bodies `inject` `provide` `action` `view` `resource` | LR A, LR 16 |
+| Contextual, not reserved | `launch` `launchParallel` `launchBlocking` `detach` `retain` `validate` `checkpoint` `join` `annotate` `cleanup` `capability` `lazy` `state`; the head prefixes `server` `client` `hybrid` (LR 16); `api`, kept free for a later version's API contracts head (an ordinary name in 1.x; `api Name {` at a module's top level is rejected; X-1344); `log` (the log statements `log.info`/`log.warn`/`log.error`, LR 13) | LR A |
 
 ## Diagnostics
 

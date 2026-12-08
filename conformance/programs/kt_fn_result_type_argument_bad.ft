@@ -1,0 +1,28 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-08-04, LANG-06-01
+// D-2081 (X-1320): a function type's result refinement is judged through every type argument of its result, as D-1870
+// judges the result itself (8.4): a call through a `fn() Box[Int<0..5>]` trusts the type's argument, so a callable
+// returning `Box[Int<0..10>]` is not that type. Both checkers accepted these, and `let n: Int<0..5> = f().n` held 9 on
+// every backend. The callable whose result is the type's runs (conformance/programs/exec_kt_fn_result_type_argument.ft).
+class Box[T] {
+  export n: T
+}
+
+func wide() Box[Int<0..10>] { return Box(n: 9) }
+func wides() List[Int<0..10>] { return List.of(9) }
+func pairs() List[(Int<0..10>, String)] { return List.of((9, "a")) }
+func maybe() Map[String, Box[Int<0..10>?]] { return Map[String, Box[Int<0..10>?]].default() }
+
+func use(f: fn() Box[Int<0..5>]) Int => f().n
+
+func main() {
+  let f: fn() Box[Int<0..5>] = wide  // reject: E-TYP-040
+  let g: fn() List[Int<0..5>] = wides  // reject: E-TYP-040
+  let h: fn() List[(Int<0..5>, String)] = pairs  // reject: E-TYP-040
+  let k: fn() Map[String, Box[Int<0..5>?]] = maybe  // reject: E-TYP-040
+  discard use(wide)  // reject: E-TYP-040
+  discard f
+  discard g
+  discard h
+  discard k
+}

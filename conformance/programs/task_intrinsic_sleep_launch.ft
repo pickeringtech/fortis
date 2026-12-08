@@ -1,0 +1,19 @@
+// execute: done
+// execute-trace: launch Clock.sleep#1|suspend main|start Clock.sleep#1|suspend Clock.sleep#1|time 1ms|complete Clock.sleep#1|resume main|join Clock.sleep#1|launch Clock.sleep#2|suspend main|start Clock.sleep#2|suspend Clock.sleep#2|time 3ms|complete Clock.sleep#2|resume main|join Clock.sleep#2|loans-end
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1517: intrinsic futures are cold, named task operands.
+import fortis.host { Console, Clock }
+async func main(console: Console, clock: Clock) {
+  scope tasks {
+    let f = clock.sleep(1ms)
+    let t = tasks.launch(move f)
+    let a = await t
+    discard a
+    let f2 = clock.sleep(2ms)
+    let t2 = tasks.launch(move f2)
+    let b = await t2
+    discard b
+  }
+  console.print("done")
+}

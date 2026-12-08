@@ -1,0 +1,309 @@
+[
+  {
+    "name": "valid",
+    "input": {
+      "block": "{style: hexagonal, domain: [shop.domain], application: [], adapters: []}"
+    },
+    "expect": {
+      "code": ""
+    }
+  },
+  {
+    "name": "duplicate",
+    "input": {
+      "block": "{style: hexagonal, domain: [], domain: []}"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "stray_square",
+    "input": {
+      "block": "{style: hexagonal, domain: [shop.domain], note: x], domain: []}"
+    },
+    "expect": {
+      "code": "E-ARC-004"
+    }
+  },
+  {
+    "name": "stray_brace",
+    "input": {
+      "block": "{style: hexagonal}, domain: [], domain: []}"
+    },
+    "expect": {
+      "code": "E-ARC-004"
+    }
+  },
+  {
+    "name": "missing_square",
+    "input": {
+      "block": "{style: hexagonal, domain: [shop.domain, application: [], domain: []}"
+    },
+    "expect": {
+      "code": "E-ARC-004"
+    }
+  },
+  {
+    "name": "missing_brace",
+    "input": {
+      "block": "{style: hexagonal, domain: [], domain: []"
+    },
+    "expect": {
+      "code": "E-ARC-004"
+    }
+  },
+  {
+    "name": "crossed",
+    "input": {
+      "block": "{style: hexagonal, domain: [shop.domain}, domain: []}"
+    },
+    "expect": {
+      "code": "E-ARC-004"
+    }
+  },
+  {
+    "name": "nested_flow",
+    "input": {
+      "block": "{style: hexagonal, note: {domain: [], domain: []}, domain: []}"
+    },
+    "expect": {
+      "code": "E-ARC-004"
+    }
+  },
+  {
+    "name": "quoted_keys",
+    "input": {
+      "block": "{\"style\": hexagonal, 'domain': [\"shop.domain\"], adapters: []}"
+    },
+    "expect": {
+      "code": ""
+    }
+  },
+  {
+    "name": "quoted_duplicate",
+    "input": {
+      "block": "{style: hexagonal, \"domain\": [], domain: []}"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "comment",
+    "input": {
+      "block": "{style: hexagonal, domain: [shop.domain]} # domain: [], ] }"
+    },
+    "expect": {
+      "code": ""
+    }
+  },
+  {
+    "name": "quoted_delimiters",
+    "input": {
+      "block": "{style: \"hexagonal\", domain: [\"shop.domain\"], note: \"],}\"}"
+    },
+    "expect": {
+      "code": "E-ARC-004"
+    }
+  },
+  {
+    "name": "unfinished_quote",
+    "input": {
+      "block": "{style: hexagonal, domain: [\"shop.domain]}"
+    },
+    "expect": {
+      "code": "E-ARC-004"
+    }
+  },
+  {
+    "name": "trailing_comma",
+    "input": {
+      "block": "{style: hexagonal, domain: [shop.domain],}"
+    },
+    "expect": {
+      "code": ""
+    }
+  },
+  {
+    "name": "quoted_block_duplicate_single",
+    "input": {
+      "block": "'{style: hexagonal, domain: [], domain: []}'"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "quoted_block_duplicate_double",
+    "input": {
+      "block": "\"{style: hexagonal, domain: [], domain: []}\""
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "quoted_block_malformed",
+    "input": {
+      "block": "'{style: hexagonal, domain: [], domain: [}'"
+    },
+    "expect": {
+      "code": "E-ARC-004"
+    }
+  },
+  {
+    "name": "quoted_comma_prefix",
+    "input": {
+      "block": "{style: hexagonal, domain: [\"shop.bad,shop.edge\"]}"
+    },
+    "expect": {
+      "code": "",
+      "domain": [
+        "shop.bad,shop.edge"
+      ]
+    }
+  },
+  {
+    "name": "single_quoted_comma_prefix",
+    "input": {
+      "block": "{style: hexagonal, domain: ['shop.bad,shop.edge', shop.domain]}"
+    },
+    "expect": {
+      "code": "",
+      "domain": [
+        "shop.bad,shop.edge",
+        "shop.domain"
+      ]
+    }
+  },
+  {
+    "name": "quoted_delimiter_prefix",
+    "input": {
+      "block": "{style: hexagonal, domain: [\"shop.[bad],edge\"]}"
+    },
+    "expect": {
+      "code": "",
+      "domain": [
+        "shop.[bad],edge"
+      ]
+    }
+  },
+  {
+    "name": "quoted_comment_prefix",
+    "input": {
+      "block": "{style: hexagonal, domain: [\"shop.bad # ,shop.edge\"]}"
+    },
+    "expect": {
+      "code": "",
+      "domain": [
+        "shop.bad # ,shop.edge"
+      ]
+    }
+  },
+  {
+    "name": "indented_quoted_comma_prefix",
+    "input": {
+      "block": "\n  style: hexagonal\n  domain: [\"shop.bad,shop.edge\"]"
+    },
+    "expect": {
+      "code": "",
+      "domain": [
+        "shop.bad,shop.edge"
+      ]
+    }
+  },
+  {
+    "name": "indented_unfinished_quote",
+    "input": {
+      "block": "\n  style: hexagonal\n  domain: [\"shop.bad]"
+    },
+    "expect": {
+      "code": "E-ARC-004"
+    }
+  },
+  {
+    "name": "indented_mismatched_brackets",
+    "input": {
+      "block": "\n  style: hexagonal\n  domain: [shop.bad}]"
+    },
+    "expect": {
+      "code": "E-ARC-004"
+    }
+  },
+  {
+    "name": "quoted_block_valid",
+    "input": {
+      "block": "'{style: hexagonal, domain: [\"shop.domain\"]}'"
+    },
+    "expect": {
+      "code": "",
+      "domain": [
+        "shop.domain"
+      ]
+    }
+  },
+  {
+    "name": "quoted_block_quoted_key_duplicate",
+    "input": {
+      "block": "'{style: hexagonal, \"domain\": [], domain: []}'"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "indented_layer_comment",
+    "input": {
+      "block": "\n  style: hexagonal\n  domain: [shop.domain] # , ] }"
+    },
+    "expect": {
+      "code": "",
+      "domain": [
+        "shop.domain"
+      ]
+    }
+  },
+  {
+    "name": "quoted_block_quoted_comma",
+    "input": {
+      "block": "'{style: hexagonal, domain: [\"shop.domain,shop.edge\"]}'"
+    },
+    "expect": {
+      "code": "",
+      "domain": [
+        "shop.domain,shop.edge"
+      ]
+    }
+  },
+  {
+    "name": "indented_quoted_keys",
+    "input": {
+      "block": "\n  \"style\": hexagonal\n  \"domain\": [shop.domain]"
+    },
+    "expect": {
+      "code": "",
+      "domain": [
+        "shop.domain"
+      ]
+    }
+  },
+  {
+    "name": "indented_quoted_duplicate",
+    "input": {
+      "block": "\n  style: hexagonal\n  \"domain\": []\n  domain: []"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  },
+  {
+    "name": "indented_single_quoted_duplicate",
+    "input": {
+      "block": "\n  style: hexagonal\n  domain: []\n  'domain': []"
+    },
+    "expect": {
+      "code": "E-NAM-001"
+    }
+  }
+]

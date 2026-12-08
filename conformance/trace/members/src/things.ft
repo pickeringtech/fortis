@@ -1,0 +1,20 @@
+// A box.
+// implements BOX-01
+export class Box {
+  // Its size.
+  // implements BOX-02
+  export size: Int
+
+  // implements BOX-03
+  export const limit = 10
+
+  // implements BOX-04
+  export func count(self) Int => self.size
+}
+
+// implements BOX-05
+export const origin = 1
+
+export class Plain {
+  export n: Int
+}

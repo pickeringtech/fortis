@@ -1,0 +1,46 @@
+// execute: {"id":3,"big":"9007199254740993","small":-9007199254740991,"status":{"kind":"Shipped","day":"mon","count":2},"plain":"Open","data":"RlRCAQYDPj4-","price":"19.99","note":null,"tags":["a","b"],"line":{"sku":"T-1","quantity":4}}|3 9007199254740993 -9007199254740991 2 4|same|{"id":1,"big":0,"small":0,"status":"Open","plain":"Open","data":"","price":"0","note":"hi","tags":[],"line":{"sku":"x","quantity":1}}
+// requires: runtime
+// covers: PLAT-04-10
+// Platform 4.5 (v0.3 R7, X-903): the JSON wire format through `fortis.codec.json`'s mixins. An integer beyond the
+// IEEE-safe range is a string, `Bytes` are base64url without padding (here a String's canonical bytes), an enum variant with a payload is
+// `{"kind": ...}`, `Decimal` is a string, `T?` is the value or null; a value decodes back to itself.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised, JsonSerialised }
+export enum Status derive Codec {
+  Open
+  Shipped(day: String, count: Int)
+}
+export class Line derive Codec {
+  export sku: String
+  export quantity: Int<1..100>
+}
+export class Order derive Codec with JsonSerialised, JsonDeserialised {
+  export id: Int
+  export big: Int
+  export small: Int
+  export status: Status
+  export plain: Status
+  export data: Bytes
+  export price: Decimal
+  export note: String?
+  export tags: List[String]
+  export line: Line
+}
+try func main(console: Console) {
+  let order = Order(id: 3, big: 9007199254740993, small: -9007199254740991, status: Shipped(day: "mon", count: 2), plain: Open, data: (">>>" as String).toBytes(), price: 19.99d, note: null, tags: List.of("a", "b"), line: Line(sku: "T-1", quantity: 4))
+  let text = order.toJson()
+  console.print(text)
+  let back = Order.fromJson(text) or fail
+  let count = match back.status {
+    Shipped(day: _, count: n) => n
+    Open => 0
+  }
+  console.print("${back.id} ${back.big} ${back.small} ${count} ${back.line.quantity}")
+  if back.toJson() == text {
+    console.print("same")
+  } else {
+    console.print("different")
+  }
+  let other = Order.fromJson("{\"id\":1,\"big\":0,\"small\":0,\"status\":\"Open\",\"plain\":\"Open\",\"data\":\"\",\"price\":\"0\",\"note\":\"hi\",\"tags\":[],\"line\":{\"sku\":\"x\",\"quantity\":1}}") or fail
+  console.print(other.toJson())
+}

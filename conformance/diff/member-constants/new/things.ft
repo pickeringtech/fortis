@@ -1,0 +1,12 @@
+// X-1292: after. A constant removed or changed and a conversion removed break their users; a private constant
+// added to an exported type is a member added.
+export class Box {
+  export n: Int
+  export const limit = 5
+  const hidden = 2
+  const secret = 3
+}
+
+export interface Sized {
+  const size: String
+}

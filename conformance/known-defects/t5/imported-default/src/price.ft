@@ -1,3 +1,0 @@
-// accept
-export const defaultPrice = 10
-export func price(value: Int = defaultPrice) Int { return value }

@@ -1,0 +1,51 @@
+// reject: E-APP-004, E-TYP-040, E-TYP-130 (at the marked lines)
+// covers: PLAT-02-07, PLAT-10-01, LANG-05-09
+// A name is spelt in snake case as a configuration key, a counter and a label (Platform 6.6, 10.1; D-1137), so two
+// names that spell alike would be one key, one series or one label, and the backends would disagree on which wins.
+// A `record` gives each field once, as a call binds each parameter once.
+import fortis.config { Config }
+import fortis.host { Environment, FileSystem, Network }
+import fortis.http.server { operations }
+
+export class Settings {
+  export poolSize: Int = 1
+  export pool_size: Int = 2
+}
+
+observation FooBar {
+  a: Bool
+}
+
+observation Foo_Bar {
+  b: Bool
+}
+
+observation Twin {
+  fooBar: Bool
+  foo_bar: Bool
+}
+
+observation HttpRequests {
+  ok: Bool
+}
+
+export class Shop {
+  n: Int
+}
+
+application App {
+  state: Shop
+  routes: [operations]
+  metrics: [
+    FooBar,
+    Foo_Bar,                   // reject: E-APP-004 — both counted as `foo_bar_total`
+    Twin,                      // reject: E-APP-004 — `fooBar` and `foo_bar` are both the label `foo_bar`
+    HttpRequests,              // reject: E-APP-004 — `http_requests_total` is the host's own family
+  ]
+}
+
+try func main(network: Network, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: Settings = Config.load(environment, files, args) or fail      // reject: E-TYP-040 — both the key `pool_size`
+  record FooBar(a: true, a: false)       // reject: E-TYP-130 — the field `a` twice
+  App.run(network, state: Shop(n: config.poolSize)) or fail
+}

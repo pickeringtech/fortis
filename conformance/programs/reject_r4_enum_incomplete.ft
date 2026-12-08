@@ -1,5 +1,7 @@
-// reject: E-TYP-040
-// covers: LANG-06-01
+// reject: E-TYP-160, E-TYP-040
+// covers: LANG-06-01, LANG-06-11
+// the function type's result `Choice` is written without its type argument (6.10; X-1319), and the constructor's
+// expected function type is not complete
 enum Choice[T] { Some(value: T) }
 func main() { let f: fn(Int) Choice = Choice.Some
   let n = f(1) }

@@ -11,11 +11,11 @@ from checker import api
 def check(test, data, expect):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / 'project.yaml'
-        path.write_text('name: shop\nversion: 1.0.0\n' + data['manifest'])
+        path.write_text('name: shop\nversion: 1.0.0\n' + data['manifest'], encoding='utf-8', newline='')
         for file, source in data.get('files', {}).items():
             target = Path(directory) / file
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(source)
+            target.write_text(source, encoding='utf-8', newline='')
         try:
             manifest = project.read_manifest(str(path))
             opts, _ = api.options(data.get('flags', []))

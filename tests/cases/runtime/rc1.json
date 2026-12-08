@@ -20,7 +20,7 @@
   {
     "name": "list_write",
     "input": {
-      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet mut xs: List[Int] = List.of(1, 2)\nxs[0] = 9\nconsole.print(\"${xs.get(0) ?? 0}\")\n}\n"
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\nlet mut xs: List[Int] = List.of(1, 2)\nif 0 < xs.count() {\nxs[0] = 9\n}\nconsole.print(\"${xs.get(0) ?? 0}\")\n}\n"
     },
     "expect": [
       "9"
@@ -38,7 +38,7 @@
   {
     "name": "module_import",
     "input": {
-      "source": "import fortis.host { Console }\nimport fortis.text\nfunc main(console: Console) {\nconsole.print(\"${text.graphemes(\"a\u00e9\")}\")\n}\n"
+      "source": "import fortis.host { Console }\nimport fortis.text\nfunc main(console: Console) {\nconsole.print(\"${text.graphemes(\"aé\")}\")\n}\n"
     },
     "expect": [
       "2"
@@ -83,7 +83,7 @@
   {
     "name": "module_alias",
     "input": {
-      "source": "import fortis.host { Console }\nimport fortis.text as words\nfunc main(console: Console) {\nconsole.print(\"${words.graphemes(\"a\u00e9\")}\")\n}\n"
+      "source": "import fortis.host { Console }\nimport fortis.text as words\nfunc main(console: Console) {\nconsole.print(\"${words.graphemes(\"aé\")}\")\n}\n"
     },
     "expect": [
       "2"
@@ -92,7 +92,7 @@
   {
     "name": "optional_list_write",
     "input": {
-      "source": "import fortis.host { Console }\nfunc main(console: Console) {\n  let mut xs: List[Int<0..3>?] = List.of(1)\n  xs[0] = 3\n  console.print(\"${xs.get(0) ?? 0}\")\n  xs[0] = null\n  console.print(\"${xs.get(0) ?? 0}\")\n  console.print(\"${xs.get(9) ?? 0}\")\n}\n"
+      "source": "import fortis.host { Console }\nfunc main(console: Console) {\n  let mut xs: List[Int<0..3>?] = List.of(1)\n  if 0 < xs.count() {\n    xs[0] = 3\n  }\n  console.print(\"${xs.get(0) ?? 0}\")\n  if 0 < xs.count() {\n    xs[0] = null\n  }\n  console.print(\"${xs.get(0) ?? 0}\")\n  console.print(\"${xs.get(9) ?? 0}\")\n}\n"
     },
     "expect": [
       "3",

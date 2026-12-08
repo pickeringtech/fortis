@@ -1,0 +1,21 @@
+// execute: cleanup|9
+// requires: runtime
+// covers: LANG-11-09
+import fortis.host { Console }
+error Bad {
+  code: "method.bad"
+}
+aspect stop() { before { if self.value == 4 { fail Bad() } } }
+class Counter {
+  value: Int
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup") }
+  @stop
+  try func work(owned self) Int => self.value
+}
+recovers func main(out: Console) {
+  let console = Shared.create(move out)
+  let c = Counter(value: 4, console: console.retain())
+  let result = move c.work() or recover 9
+  console.print("${result}")
+}

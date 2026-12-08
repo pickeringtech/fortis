@@ -1,0 +1,19 @@
+// Kit module `fortis.web.forms` (Platform 4.1, 7.1; v0.4 R5; X-1000).
+import fortis.web.ssr { Html, Flow }
+
+/// A validated form value, or the submitted non-secret values and field messages.
+export enum Form[T] {
+  Valid(value: T)
+  Invalid(shown: Shown[T])
+}
+export class Shown[T] {
+  state: String
+  /// An empty form.
+  export trusted pure func blank() Shown[T]
+  /// The submitted text of a field, never a secret's value.
+  export trusted pure func text(self, field: StringView) String
+  /// The message of a failing field, or null.
+  export trusted pure func error(self, field: StringView) String?
+  /// An accessible labelled input with its field's message.
+  export trusted pure func input(self, field: StringView, label: StringView) Html[Flow]
+}

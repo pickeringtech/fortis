@@ -1,0 +1,28 @@
+// execute: 9
+// requires: runtime
+// records: ordered
+// reports: runtime-failure:test.broken|log:message=drop,n=7|log:message=drop,n=9
+import fortis.host { Console }
+observation Seen {}
+class Token {
+  n: Int
+  cleanup(editable self) {
+    log.info("drop", n: self.n)
+  }
+}
+error Broken {
+  code: "test.broken"
+}
+aspect mark() {
+  after(result: Token) { fail Broken() }
+  on failure(f: Failure) Token {
+    report move f
+    return Token(n: 9)
+  }
+}
+@mark
+try func visit() Token { return Token(n: 7) }
+try func main(console: Console) {
+  let t = visit() or fail
+  console.print("${t.n}")
+}

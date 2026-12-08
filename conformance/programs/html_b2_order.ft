@@ -1,0 +1,23 @@
+// accept
+// A hole is evaluated once, before the following hole.
+import fortis.web.ssr { Html, Flow }
+
+class Sequence {
+  value: String
+  parts: List[String]
+  func first(editable self) String {
+    if self.value == "start" {
+      self.value = "once"
+    } else {
+      self.value = "twice"
+    }
+    self.parts.push("added")
+    return "<first>"
+  }
+  func second(self) String => copy self.value
+}
+
+func render() Html[Flow] {
+  let mut sequence = Sequence(value: "start", parts: List[String].of("start"))
+  return ```html <p>${sequence.parts}:${sequence.first()}:${sequence.parts}:${sequence.second()}</p>```
+}

@@ -1,0 +1,2 @@
+// accept
+export func receive[T](value: T) {}

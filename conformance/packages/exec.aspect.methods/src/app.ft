@@ -1,0 +1,14 @@
+import fortis.host { Console, Environment, Secret, SecretAccess }
+import exec.aspect.methods.notes { logged }
+class Counter {
+  export value: Int
+  @logged
+  func work(self, console: Console, secret: Secret[String], cap: SecretAccess) Int => self.value
+}
+func main(console: Console, environment: Environment, secretAccess: SecretAccess) {
+  let counter = Counter(value: 6)
+  match environment.get("PATH") {
+    present(secret) => { console.print("${counter.work(console, secret, secretAccess)}") }
+    null => {}
+  }
+}

@@ -114,7 +114,7 @@ class OptionalCheckerLibrary(unittest.TestCase):
         import names
         import interpreter.eval as runtime
         from support import ROOT
-        rows = json.loads((ROOT / 'tests/cases/runtime/optional_layers.json').read_text())
+        rows = json.loads((ROOT / 'tests/cases/runtime/optional_layers.json').read_text(encoding='utf-8'))
         cases = [next(row for row in rows if row['name'] == key)
                  for key in ('inner_absent', 'absent')]
         with patch('interpreter.eval._CHECKER_LIBRARY', None, create=True), \

@@ -1,0 +1,23 @@
+// execute: end
+// execute-trace: launch hold#1 on parallel|cancel hold#1|suspend main|cancelled hold#1|complete hold#1|resume main|join hold#1|loans-end
+// reports: task-lifecycle:function=hold|runtime-failure:code=probe.bad,reported_by=abandoned
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-12-05
+// D-1603 variant: a parallel launch abandoned before it starts owns all its arguments; the failure among them is
+// reported as abandoned.
+import fortis.host { Console }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int { fail Bad() }
+async func hold(r: owned Outcome[Int], label: String) Outcome[Int] {
+  log.info("polled unexpectedly")
+  return move r
+}
+async func main(console: Console) {
+  scope tasks {
+    let t = tasks.launchParallel(hold(failer(), "p"))
+    move t.abandon()
+  }
+  console.print("end")
+}

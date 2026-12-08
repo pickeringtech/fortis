@@ -1,11 +1,10 @@
 // reject: E-TYP-150 (at the marked line)
 // covers: LANG-11-09
-import fortis.http.server { PublicApi, get, Identity, PublicProblem }
-export enum Lookup {
-  Found(value: Int)
-  Missing
+// 11.8: the target has exactly one parameter of the type a `needs` names; here it has none.
+import fortis.host { Clock }
+export aspect timed() {
+  needs clock: Clock
+  metadata
 }
-@get("/items/{id}", responses: { Found: 200, Missing: 404 })   // reject: E-TYP-150 — http needs who: Identity
-export PublicApi async try func getItem(id: Int) Lookup {
-  return Missing
-}
+@timed   // reject: E-TYP-150 — timed needs clock: Clock
+export func work(n: Int) Int => n

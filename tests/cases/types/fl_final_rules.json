@@ -1,0 +1,382 @@
+[
+  {
+    "name": "const_place_push_refused",
+    "input": {
+      "source": "class Hidden {\n  export n: Int\n  export inner: List[Int]\n}\nclass Box {\n  k: Int\n  const h: Hidden = Hidden(n: 5, inner: List.of(1))\n  const xs: List[Int] = List.of(1, 2)\n}\nfunc main() {\n  Box.xs.push(3)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "`Box.xs` is an associated constant",
+      "edits": []
+    }
+  },
+  {
+    "name": "const_place_let_refused_no_correction",
+    "input": {
+      "source": "class Hidden {\n  export n: Int\n  export inner: List[Int]\n}\nclass Box {\n  k: Int\n  const h: Hidden = Hidden(n: 5, inner: List.of(1))\n  const xs: List[Int] = List.of(1, 2)\n}\nfunc main() {\n  let mut a = Box.h\n  a.n = 9\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "const h = Box.h",
+      "edits": []
+    }
+  },
+  {
+    "name": "const_place_owned_argument_refused",
+    "input": {
+      "source": "class Hidden {\n  export n: Int\n  export inner: List[Int]\n}\nclass Box {\n  k: Int\n  const h: Hidden = Hidden(n: 5, inner: List.of(1))\n  const xs: List[Int] = List.of(1, 2)\n}\nfunc take(x: owned Hidden) Int => x.n\nfunc main() {\n  let n = take(Box.h)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "associated constant",
+      "edits": []
+    }
+  },
+  {
+    "name": "const_place_return_refused",
+    "input": {
+      "source": "class Hidden {\n  export n: Int\n  export inner: List[Int]\n}\nclass Box {\n  k: Int\n  const h: Hidden = Hidden(n: 5, inner: List.of(1))\n  const xs: List[Int] = List.of(1, 2)\n}\nfunc make() Hidden {\n  return Box.h\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "associated constant",
+      "edits": []
+    }
+  },
+  {
+    "name": "const_place_field_initialiser_refused",
+    "input": {
+      "source": "class Hidden {\n  export n: Int\n  export inner: List[Int]\n}\nclass Box {\n  k: Int\n  const h: Hidden = Hidden(n: 5, inner: List.of(1))\n  const xs: List[Int] = List.of(1, 2)\n}\nclass Holder {\n  export inner: Hidden\n}\nfunc main() {\n  let o = Holder(inner: Box.h)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "associated constant",
+      "edits": []
+    }
+  },
+  {
+    "name": "const_place_part_refused",
+    "input": {
+      "source": "class Hidden {\n  export n: Int\n  export inner: List[Int]\n}\nclass Box {\n  k: Int\n  const h: Hidden = Hidden(n: 5, inner: List.of(1))\n  const xs: List[Int] = List.of(1, 2)\n}\nfunc main() {\n  let i = Box.h.inner\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "or a part of one",
+      "edits": []
+    }
+  },
+  {
+    "name": "const_place_enum_editable_method_refused",
+    "input": {
+      "source": "class Counter {\n  export n: Int\n  export func bump(editable self) { self.n = Int.wrappingAdd(self.n, 1) }\n}\nenum Shape {\n  Dot\n  const c: Counter = Counter(n: 0)\n}\nfunc main() {\n  Shape.c.bump()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "`Shape.c` is an associated constant",
+      "edits": []
+    }
+  },
+  {
+    "name": "const_place_editable_argument_refused",
+    "input": {
+      "source": "class Hidden {\n  export n: Int\n  export inner: List[Int]\n}\nclass Box {\n  k: Int\n  const h: Hidden = Hidden(n: 5, inner: List.of(1))\n  const xs: List[Int] = List.of(1, 2)\n}\nfunc bump(x: editable Hidden) { x.n = 9 }\nfunc main() {\n  bump(Box.h)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "associated constant",
+      "edits": []
+    }
+  },
+  {
+    "name": "const_place_reads_accepted",
+    "input": {
+      "source": "class Hidden {\n  export n: Int\n  export inner: List[Int]\n}\nclass Box {\n  k: Int\n  const h: Hidden = Hidden(n: 5, inner: List.of(1))\n  const xs: List[Int] = List.of(1, 2)\n}\nfunc show(x: Hidden) Int => x.n\nfunc main() {\n  let a = show(Box.h)\n  let b = Box.h.n\n  let c = Box.xs.count()\n  let mut t = 0\n  for x in Box.xs {\n    t = Int.wrappingAdd(t, x)\n  }\n  let s = \"${Box.h.n} ${Box.xs.count()}\"\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "const_place_copy_through_module_constant_accepted",
+    "input": {
+      "source": "class Hidden {\n  export n: Int\n  export inner: List[Int]\n}\nclass Box {\n  k: Int\n  const h: Hidden = Hidden(n: 5, inner: List.of(1))\n  const xs: List[Int] = List.of(1, 2)\n}\nconst h = Box.h\nfunc main() {\n  let mut a = copy h\n  a.n = 99\n  let mut ys = copy h.inner\n  ys.push(2)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "module_const_push_still_refused",
+    "input": {
+      "source": "const ys: List[Int] = List.of(1, 2)\nfunc main() {\n  ys.push(3)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ],
+      "message": "`ys` cannot change"
+    }
+  },
+  {
+    "name": "aspect_r_forwarded_into_interval",
+    "input": {
+      "source": "aspect lim(n: Int<0..5>) {\n  before {}\n}\naspect pass[R](item: R) = lim(n: item)\n@pass(item: 50)\nfunc work() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "message": "not within Int<0..5>"
+    }
+  },
+  {
+    "name": "aspect_r_own_parameter_judged",
+    "input": {
+      "source": "aspect show[R](value: R) {\n  before {}\n}\naspect pass[R](item: R) = show[R](value: item)\n@pass(item: 50)\nfunc work() String => \"ok\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ],
+      "message": "expected String"
+    }
+  },
+  {
+    "name": "aspect_r_forwarded_string_into_int",
+    "input": {
+      "source": "aspect lim(n: Int) {\n  before {}\n}\naspect wide[R](m: R) = lim(n: m)\n@wide(m: \"hello\")\nfunc work() String => \"x\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ],
+      "message": "String is not Int"
+    }
+  },
+  {
+    "name": "aspect_r_two_levels",
+    "input": {
+      "source": "aspect lim(n: Int<0..5>) {\n  before {}\n}\naspect mid[R](m: R) = lim(n: m)\naspect top[R](t: R) = mid[R](m: t)\n@top(t: 3)\nfunc work() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "message": "not within Int<0..5>"
+    }
+  },
+  {
+    "name": "aspect_r_accepted",
+    "input": {
+      "source": "aspect show[R](value: R) {\n  before {}\n}\naspect pass[R](item: R) = show[R](value: item)\n@pass(item: \"fine\")\nfunc work() String => \"ok\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aspect_callback_specialisation_judged",
+    "input": {
+      "source": "aspect call(f: fn() Int) {\n  before {}\n}\nfunc word() String => \"oops\"\nfunc seven() Int => 7\naspect via(g: fn() Int) = call(f: g)\n@via(g: word)\nfunc work() {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ],
+      "message": "callback `g` has type fn() String"
+    }
+  },
+  {
+    "name": "aspect_callback_chain_judged",
+    "input": {
+      "source": "aspect call(f: fn() Int) {\n  before {}\n}\nfunc word() String => \"oops\"\nfunc seven() Int => 7\naspect via(g: fn() Int) = call(f: g)\naspect top(h: fn() Int) = via(g: h)\n@top(h: word)\nfunc work() {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ],
+      "message": "callback `h` has type fn() String"
+    }
+  },
+  {
+    "name": "aspect_callback_r_judged",
+    "input": {
+      "source": "aspect call(f: fn() Int) {\n  before {}\n}\nfunc word() String => \"oops\"\nfunc seven() Int => 7\naspect via[R](g: fn() R) = call(f: g)\n@via(g: word)\nfunc work() String => \"s\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ],
+      "message": "callback `f`"
+    }
+  },
+  {
+    "name": "aspect_callback_accepted",
+    "input": {
+      "source": "aspect call(f: fn() Int) {\n  before {}\n}\nfunc word() String => \"oops\"\nfunc seven() Int => 7\naspect via(g: fn() Int) = call(f: g)\n@via(g: seven)\nfunc work() {}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "fn_result_count_hides_no_element",
+    "input": {
+      "source": "func wide() List[Int<0..10>] => List.of(9)\nfunc main() {\n  let f: fn() List[Int<0..5>]<length: 0..10> = wide\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "is not within List[Int<0..5>]<length: 0..10>"
+    }
+  },
+  {
+    "name": "fn_result_refined_have_element_outside",
+    "input": {
+      "source": "func wide(xs: owned List[Int<0..10>]<length: 0..3>) List[Int<0..10>]<length: 0..3> => move xs\nfunc main() {\n  let f: fn(owned List[Int<0..10>]<length: 0..3>) List[Int<0..5>] = wide\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "Int<0..10> is not within Int<0..5>"
+    }
+  },
+  {
+    "name": "fn_result_count_and_element_within",
+    "input": {
+      "source": "func narrow(xs: owned List[Int<0..3>]<length: 0..2>) List[Int<0..3>]<length: 0..2> => move xs\nfunc main() {\n  let f: fn(owned List[Int<0..3>]<length: 0..2>) List[Int<0..3>]<length: 0..10> = narrow\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "const_cycle_through_interpolation",
+    "input": {
+      "source": "const a: String = \"${b}\"\nconst b: String = \"${a}\"\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "`a` -> `b` -> `a`"
+    }
+  },
+  {
+    "name": "const_cycle_through_associated_interpolation",
+    "input": {
+      "source": "class Box {\n  k: Int\n  const a: String = \"x${Box.b}\"\n  const b: String = \"y${Box.a}\"\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "`Box.a` -> `Box.b` -> `Box.a`"
+    }
+  },
+  {
+    "name": "const_interpolation_without_cycle",
+    "input": {
+      "source": "const base: String = \"b\"\nclass Box {\n  k: Int\n  const a: String = \"x${base}\"\n}\nconst top: String = \"t${Box.a}${base}\"\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "const_cycle_through_derived_default",
+    "input": {
+      "source": "class A derive Default { b: B }\nclass B derive Default { back: A? = root }\nconst root: A = A.default()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "`root` -> `A.default()` -> `B.default()` -> `B.back` -> `root`"
+    }
+  },
+  {
+    "name": "const_cycle_through_nested_derived_defaults",
+    "input": {
+      "source": "class A derive Default { b: B }\nclass B derive Default { c: C }\nclass C derive Default { back: A? = Box.start }\nclass Box {\n  k: Int\n  const start: A = A.default()\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "`C.back`"
+    }
+  },
+  {
+    "name": "const_derived_default_without_cycle",
+    "input": {
+      "source": "class A derive Default { b: B }\nclass B derive Default { n: Int = seed }\nconst seed: Int = 4\nconst root: A = A.default()\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "type_parameter_takes_no_type_arguments",
+    "input": {
+      "source": "func identity[T](x: owned T[Int]) T[String] => move x\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "`T[Int]` gives T 1 type argument; it takes none"
+    }
+  },
+  {
+    "name": "type_parameter_field_takes_no_type_arguments",
+    "input": {
+      "source": "class Box[T] {\n  export n: T[String]\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "it takes none: write `T`"
+    }
+  },
+  {
+    "name": "type_parameter_shadowing_a_generic_takes_none",
+    "input": {
+      "source": "class Holder[Box] {\n  export m: Box[Int]\n}\nclass Box[T] { export n: T }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "`Box[Int]` gives Box 1 type argument; it takes none"
+    }
+  },
+  {
+    "name": "generic_owner_constant_in_constant_expression",
+    "input": {
+      "source": "class Box[T] { const n: Int = 2 }\nconst k: Int = Box.n\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

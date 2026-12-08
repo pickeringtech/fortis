@@ -1,0 +1,38 @@
+// execute: codec.unknown_field|codec.invalid|codec.invalid|codec.invalid|refinement.out_of_range|codec.invalid|codec.invalid|codec.invalid|codec.invalid|codec.invalid|codec.invalid|ok 2
+// requires: runtime
+// covers: PLAT-04-10
+// Platform 4.5 (v0.3 R7, X-903): a body that does not decode fails as `fromText` does, with `codec.unknown_field`
+// for an undeclared key, `codec.invalid` for malformed input, a wrong kind, a missing field, an integer written in
+// the wrong form, an unknown variant or padded base64, and the refinement's own failure; a good body decodes.
+import fortis.host { Console }
+import fortis.codec.json { JsonDeserialised }
+export enum Size derive Codec {
+  Small
+  Large(weight: Int)
+}
+export class Item derive Codec with JsonDeserialised {
+  export quantity: Int<1..10>
+  export big: Int
+  export size: Size
+  export data: Bytes
+}
+recovers func code(input: StringView) String {
+  let item = Item.fromJson(input) catch err {
+    return err.code as String
+  }
+  return "ok ${item.quantity}"
+}
+recovers func main(console: Console) {
+  console.print(code("{\"quantity\":1,\"big\":1,\"size\":\"Small\",\"data\":\"\",\"admin\":true}"))      // undeclared key
+  console.print(code("{\"quantity\":1,\"big\":1,\"size\":\"Small\""))                                    // truncated
+  console.print(code("{\"quantity\":\"1\",\"big\":1,\"size\":\"Small\",\"data\":\"\"}"))                // a string for a narrow integer
+  console.print(code("{\"big\":1,\"size\":\"Small\",\"data\":\"\"}"))                                   // missing field
+  console.print(code("{\"quantity\":11,\"big\":1,\"size\":\"Small\",\"data\":\"\"}"))                   // refinement
+  console.print(code("{\"quantity\":1,\"big\":9007199254740993,\"size\":\"Small\",\"data\":\"\"}"))     // unsafe as a number
+  console.print(code("{\"quantity\":1,\"big\":\"5\",\"size\":\"Small\",\"data\":\"\"}"))               // a safe value as a string
+  console.print(code("{\"quantity\":1,\"big\":1,\"size\":\"Medium\",\"data\":\"\"}"))                  // unknown variant
+  console.print(code("{\"quantity\":1,\"big\":1,\"size\":{\"Large\":{\"weight\":2}},\"data\":\"\"}"))  // the canonical variant shape
+  console.print(code("{\"quantity\":1,\"big\":1,\"size\":\"Small\",\"data\":\"Zm9vYg==\"}"))           // padded base64
+  console.print(code("{\"quantity\":1,\"big\":1,\"size\":{\"kind\":\"Large\"},\"data\":\"\"}"))        // a payload field missing
+  console.print(code("{\"quantity\":2,\"big\":1,\"size\":{\"kind\":\"Large\",\"weight\":5},\"data\":\"Zm9vYg\"}"))
+}

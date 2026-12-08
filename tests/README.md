@@ -9,8 +9,9 @@ interactions between components.
 The owner chose to build this foundation alongside the v0.1 release candidate on 30 October 2026. The follow-on
 streams U1 (front end), U2 (ownership and obligations) and U3 (back ends and runtime) target about **1,500 Python
 and 2,500 Rust unit tests**, with each language's unit suite taking **under a minute on a laptop**, after building.
-These are targets, not current counts. Python units use the standard library and the Rust workspace has no
-external dependencies. Optional coverage tools produce the reports described below.
+These are targets, not current counts. Python units use the standard library, and the Rust tests use no external
+crate (the vendored HTTP stack is only under `fortis-runtime`'s `http` feature, which no test build turns on).
+Optional coverage tools produce the reports described below.
 
 ## Layout and commands
 
@@ -19,6 +20,9 @@ external dependencies. Optional coverage tools produce the reports described bel
   importable even under `python3 -I`. Use area names distinct from production modules, such as `lexing`.
 - Rust: `#[cfg(test)] mod tests` beside the function, or `compiler/crates/<crate>/tests/` for public functions.
   Add `fortis-testkit = { path = "../fortis-testkit" }` under `[dev-dependencies]` when using the helpers.
+  A Rust test that starts another program uses `fortis_testkit::process`, so it runs on every tier-1 host: Python
+  through `python()`, a deadline through `output_within` or `status_within` (never coreutils `timeout`), and a
+  served program's graceful stop through `served` and `stop` (never `kill`).
 - Shared data: `tests/cases/<component>/<name>.json`. See [the case schema](cases/README.md).
 
 Run from the repository root:
@@ -44,6 +48,10 @@ generator's five-minute quick-tier budget.
 For whole programs, run `python3 -I conformance/tools/gate.py --tier quick`. Checker agreement is
 `python3 -I conformance/tools/frontend_check.py --binary compiler/target/release/fortisc` after a release build.
 The full gate belongs to the release candidate, not an individual PR. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+An execute fixture that pins record order adds `// records: ordered` beside its `// reports:` marker.
+All three runners then compare the listed records in order, including log messages and fields, on success
+and defect exits. The native executor trace is checked separately and is not part of that record list.
 
 ## Copying the first tests
 

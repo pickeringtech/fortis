@@ -45,14 +45,12 @@
     }
   },
   {
-    "name": "refuse_network",
+    "name": "network",
     "input": {
       "source": "import fortis.host { Network }\ntest \"cap\" (value: Network) { expect true }"
     },
     "expect": {
-      "codes": [
-        "E-TST-002"
-      ]
+      "codes": []
     }
   },
   {
@@ -102,7 +100,7 @@
   {
     "name": "all_capabilities",
     "input": {
-      "source": "import fortis.host { Clock, Console, Random, FileSystem, Environment }\ntest \"all\" (clock: Clock, console: Console, random: Random, fs: FileSystem, env: Environment) { expect true }"
+      "source": "import fortis.host { Clock, Console, Random, FileSystem, Environment, Network }\ntest \"all\" (clock: Clock, console: Console, random: Random, fs: FileSystem, env: Environment, net: Network) { expect true }"
     },
     "expect": {
       "codes": []

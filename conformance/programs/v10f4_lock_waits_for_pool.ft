@@ -1,0 +1,35 @@
+// execute: 5 5
+// execute-trace: launch work#1 on blocking|launch taker#2|suspend main|start work#1|checkpoint work#1|start taker#2|suspend taker#2|resume work#1|complete work#1|resume main|join work#1|suspend main|resume taker#2|complete taker#2|resume main|join taker#2|loans-end
+// reports: log:message=taker locks|log:message=pool releases|log:message=taker holds
+// requires: runtime
+// covers: LANG-12-03, LANG-12-05, LANG-12-06
+// D-1614 (X-1153): `await m.lock()` suspends while pool work holds the lock across `checkpoint()`, and takes it once
+// the work's guard is dropped; `mutex.deadlock` is only for a task that already holds the lock (X-917).
+import fortis.host { Console }
+func hold(m: Shared[Mutex[Int]]) Int {
+  let g = m.lockBlocking() catch e {
+    report e
+    return -1
+  }
+  checkpoint()
+  log.info("pool releases")
+  return g.get()
+}
+async try func taker(m: Shared[Mutex[Int]]) Int {
+  log.info("taker locks")
+  let g = await m.lock() or fail
+  log.info("taker holds")
+  return g.get()
+}
+async recovers func main(console: Console) {
+  let m = Shared.create(Mutex.create(5))
+  let m2 = m.retain()
+  let m3 = m.retain()
+  scope tasks {
+    let w = tasks.launchBlocking(fn once[move m2]() Int => hold(m2))
+    let t = tasks.launch(taker(move m3))
+    let a = await w
+    let b = await t or recover -2
+    console.print("${a} ${b}")
+  }
+}

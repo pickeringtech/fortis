@@ -1,0 +1,237 @@
+[
+  {
+    "name": "grouped_match",
+    "input": {
+      "source": "func take(c: owned Counter) {}\naspect hook() { before { match move (self) { gone => { discard gone } } } }\nclass Counter { value: Int\n @hook\n func work(owned self) Int => self.value\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "call",
+    "input": {
+      "source": "func take(c: owned Counter) {}\naspect hook() { before { take(move self) } }\nclass Counter { value: Int\n @hook\n func work(owned self) Int => self.value\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "capture",
+    "input": {
+      "source": "func take(c: owned Counter) {}\naspect hook() { before { let f = fn [move self]() Int => self.value\n discard f() } }\nclass Counter { value: Int\n @hook\n func work(owned self) Int => self.value\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "plain_match",
+    "input": {
+      "source": "func take(c: owned Counter) {}\naspect hook() { before { match move self { gone => { discard gone } } } }\nclass Counter { value: Int\n @hook\n func work(owned self) Int => self.value\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "receiver_alias",
+    "input": {
+      "source": "func both(a: editable Counter, b: editable Counter) {}\naspect hook() { needs me: editable Counter\n before { both(editable self, editable me) } }\nclass Counter { value: Int\n @hook\n func work(editable self) {}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-012"
+      ]
+    }
+  },
+  {
+    "name": "parameter_alias",
+    "input": {
+      "source": "func both(a: editable Counter, b: editable Counter) {}\naspect hook() { needs me: editable Counter\n needs other: editable Counter\n before { both(editable other, editable me) } }\nclass Counter { value: Int }\n@hook\nfunc work(value: editable Counter) {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-012"
+      ]
+    }
+  },
+  {
+    "name": "sequential_alias",
+    "input": {
+      "source": "func touch(c: editable Counter) {}\naspect hook() { needs me: editable Counter\n before { touch(editable self)\n touch(editable me) } }\nclass Counter { value: Int\n @hook\n func work(editable self) {}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "owned_needs_match",
+    "input": {
+      "source": "aspect hook() { needs item: Counter\n before { match move (item) { gone => { discard gone } } } }\nclass Counter { value: Int }\nclass Worker {\n @hook\n func work(self, value: owned Counter) {}\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "local_move",
+    "input": {
+      "source": "aspect hook() { needs item: Counter\n before { let local = Counter(value: 3)\n discard move local } }\nclass Counter { value: Int }\nclass Worker {\n @hook\n func work(self, value: owned Counter) {}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "constant_shadow_target",
+    "input": {
+      "source": "aspect hook(value: Int = 3) { needs item: Counter\n before { discard item.value } }\nclass Counter { value: Int }\nclass Worker {\n @hook\n func work(self, value: Counter) {}\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "cursor_holder",
+    "input": {
+      "source": "func work() {\n let mut xs: List[String] = List.default()\n xs.push(\"a\" as String)\n let mut c = alias xs.iterate()\n let a = c.next()\n let b = c.next()\n discard a\n discard b\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "moved_loan_value",
+    "input": {
+      "source": "class Item { value: Int }\nerror Missing {\n code: \"test.missing\"\n}\ntry func find(xs: List[Item]) alias Item from xs {\n match xs.get(0) {\n  present(t) => { return t }\n  null => { fail Missing() }\n }\n}\nfunc show(t: Item) {}\nrecovers func work() {\n let mut xs: List[Item] = List.default()\n xs.push(Item(value: 1))\n let d1 = Item(value: 2)\n let d2 = Item(value: 3)\n {\n  let t = find(alias xs) or recover move d1\n  show(move t)\n }\n {\n  let u = find(alias xs) catch e { recover move d2 }\n  show(move u)\n }\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "function_call",
+    "input": {
+      "source": "class Counter { value: Int }\nfunc take(c: owned Counter) {}\naspect hook() { needs item: owned Counter\n before { take(move item) }\n}\n@hook\nfunc work(value: owned Counter) Int => value.value\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "function_grouped_match",
+    "input": {
+      "source": "class Counter { value: Int }\nfunc take(c: owned Counter) {}\naspect hook() { needs item: owned Counter\n before { match move (item) { gone => { discard gone } } }\n}\n@hook\nfunc work(value: owned Counter) Int => value.value\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "function_capture",
+    "input": {
+      "source": "class Counter { value: Int }\nfunc take(c: owned Counter) {}\naspect hook() { needs item: owned Counter\n before { let f = fn [move item]() Int => item.value\n discard f() }\n}\n@hook\nfunc work(value: owned Counter) Int => value.value\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "function_local_move",
+    "input": {
+      "source": "class Counter { value: Int }\nfunc take(c: owned Counter) {}\naspect hook() { needs item: owned Counter\n before { let local = Counter(value: 3)\n take(move local) }\n}\n@hook\nfunc work(value: owned Counter) Int => value.value\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "function_borrow",
+    "input": {
+      "source": "class Counter { value: Int }\nfunc take(c: owned Counter) {}\naspect hook() { needs item: owned Counter\n before { discard item.value }\n}\n@hook\nfunc work(value: owned Counter) Int => value.value\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "needs_owned_function_before",
+    "input": {
+      "source": "class Token { n: Int }\naspect mark() { needs tok: Token\n before { discard tok.n }\n}\n@mark\ntry func visit(t: owned Token) Int { return 7 }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "needs_owned_function_after",
+    "input": {
+      "source": "class Token { n: Int }\naspect mark() { needs tok: Token\n after(result: Int) { discard tok.n }\n}\n@mark\ntry func visit(t: owned Token) Int { return 7 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "needs_owned_function_failure",
+    "input": {
+      "source": "class Token { n: Int }\naspect mark() { needs tok: Token\n on failure(f: Failure) Int { discard tok.n\n fail move f }\n}\n@mark\ntry func visit(t: owned Token) Int { return 7 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "needs_owned_method_before",
+    "input": {
+      "source": "class Token { n: Int }\naspect mark() { needs tok: Token\n before { discard tok.n }\n}\nclass State {\n @mark\n try func visit(self, t: owned Token) Int { return 7 }\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "needs_owned_method_after",
+    "input": {
+      "source": "class Token { n: Int }\naspect mark() { needs tok: Token\n after(result: Int) { discard tok.n }\n}\nclass State {\n @mark\n try func visit(self, t: owned Token) Int { return 7 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "needs_owned_method_failure",
+    "input": {
+      "source": "class Token { n: Int }\naspect mark() { needs tok: Token\n on failure(f: Failure) Int { discard tok.n\n fail move f }\n}\nclass State {\n @mark\n try func visit(self, t: owned Token) Int { return 7 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  }
+]

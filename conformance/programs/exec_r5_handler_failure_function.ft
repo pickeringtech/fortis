@@ -1,0 +1,21 @@
+// execute: done
+// requires: runtime
+// records: ordered
+// reports: observation-frame:function=visit,outcome=success,schema=Seen|runtime-failure:test.broken
+import fortis.host { Console }
+observation Seen {}
+error Broken {
+  code: "test.broken"
+}
+aspect rescue() {
+  before { fail Broken() }
+  on failure(f: Failure) Failure { return move f }
+}
+@observe(Seen)
+@rescue
+func visit() Failure { return Broken() }
+func main(console: Console) {
+  let f = visit()
+  report move f
+  console.print("done")
+}

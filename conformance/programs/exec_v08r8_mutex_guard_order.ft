@@ -1,0 +1,25 @@
+// execute: drop 4|end|drop 6|drop 5|drop 3|drop 2|drop 1
+// requires: runtime
+// covers: LANG-07-07
+// 7.9, 12.7 (D-1683): a block's locals are destroyed in reverse order, and a guard ends in its own turn: the mutex it
+// locked, and so the value the guard set, is destroyed in the mutex's turn, before the locals declared earlier, on
+// every backend (natively the guard once outlived the block's explicit drops).
+import fortis.host { Console }
+
+class Token {
+  n: Int
+  out: Shared[Console]
+  cleanup(editable self) { self.out.print("drop ${self.n}") }
+}
+
+try func main(console: Console) {
+  let out = Shared.create(move console)
+  let a = Token(n: 1, out: out.retain())
+  let mx = Mutex.create(Token(n: 2, out: out.retain()))
+  let b = Token(n: 3, out: out.retain())
+  let held = Mutex.create(Token(n: 4, out: out.retain()))
+  let g = held.lockBlocking() or fail
+  g.set(Token(n: 5, out: out.retain()))
+  let c = Token(n: 6, out: out.retain())
+  out.print("end")
+}

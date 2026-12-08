@@ -1,0 +1,13 @@
+{
+ "files": {
+  "config/base.yaml": "# shared settings\nport: 9000\ngreeting: \"hello, world\"\nregion: eu\nlimits:\n  per_minute: 50\n",
+  "config/development.yaml": "port: 9001\nworkers: 2\n",
+  "config/production.yaml": "port: 1\n"
+ },
+ "dotenv": "APP__WORKERS=3\nAPP__DEBUG=true\n",
+ "env": {"APP__WORKERS": "5", "APP__LIMITS__BURST": "20", "OTHER_SETTING": "ignored"},
+ "args": ["--port=9002", "--limits.per-minute", "70"],
+ "stdout": ["port 9002 debug true", "greeting hello, world region eu", "workers 5 limits 70 20"],
+ "exit": 0,
+ "absent": []
+}

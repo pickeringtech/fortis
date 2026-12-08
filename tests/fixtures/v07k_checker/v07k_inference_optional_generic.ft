@@ -1,0 +1,8 @@
+// accept
+// covers: LANG-06-11
+// D-1550: the direct generic dynamic conversion has a native lowering gap.
+import fortis.host { Console }
+interface Box[T] { func code(self) Int }
+class Both[T] implements Box[T] { func code(self) Int => 4 }
+func apply[T](callback: fn(T) Int, value: dynamic Box[T]?) Int => 4
+func main(console: Console) { let n = apply(fn(item) => 1, Both[Int]()) }

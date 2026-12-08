@@ -42,7 +42,7 @@ class Diff(unittest.TestCase):
     def write(self, path, text="fixture\n"):
         file = self.root / path
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(text)
+        file.write_text(text, encoding="utf-8", newline="")
 
     def commit(self):
         self.git("add", ".")
@@ -109,19 +109,40 @@ class Plans(unittest.TestCase):
                     redirect_stdout(io.StringIO()):
                 output, report = Path(tmp, "output"), Path(tmp, "plan.json")
                 code = ci_plan.main(["--base", "base", "--head", "head", "--github-output", str(output), "--json", str(report)])
-                values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+                values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
                 self.assertEqual(code, 0)
-                self.assertEqual(json.loads(report.read_text()), plan)
+                self.assertEqual(json.loads(report.read_text(encoding="utf-8")), plan)
                 self.assertEqual(json.loads(values["plan"]), plan)
                 self.assertEqual(json.loads(values["build"]), plan["build"])
                 self.assertEqual(json.loads(values["rust_tests"]), plan["rust_tests"])
                 self.assertEqual(json.loads(values["python_matrix"]) + json.loads(values["toolchain_matrix"]),
                                  list(range(1, plan["shards"] + 1)))
 
+    def test_a_change_of_thousands_of_files_fits_one_environment_string(self):
+        # a vendored crate tree (v0.3 R14): CI_PLAN must stay under Linux's 128 KiB for one environment string
+        paths = [f"compiler/vendor/crate-{i // 100}/src/file_{i}.rs" for i in range(5000)] + ["AGENTS.md", "tests/new.py"]
+        plan = ci_plan.plan(paths)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ci_plan, "from_diff", return_value=plan), \
+                redirect_stdout(io.StringIO()):
+            output, report = Path(tmp, "output"), Path(tmp, "plan.json")
+            self.assertEqual(ci_plan.main(["--base", "base", "--github-output", str(output), "--json", str(report)]), 0)
+            values = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+            self.assertEqual(json.loads(report.read_text(encoding="utf-8")), plan)          # the report keeps every path
+        sent = json.loads(values["plan"])
+        self.assertLess(len(values["plan"].encode()), 128 * 1024)
+        self.assertEqual({k: v for k, v in sent.items() if k != "reasons"}, {k: v for k, v in plan.items() if k != "reasons"})
+        self.assertEqual(sorted((r["class"], r["why"]) for r in sent["reasons"]),
+                         sorted({(r["class"], r["why"]) for r in plan["reasons"]}))
+        full = next(r for r in sent["reasons"] if r["class"] == "full")
+        self.assertTrue(full["path"].startswith("5000 paths, compiler/vendor/"), full["path"])
+        # a plan of ordinary size goes out unchanged
+        small = ci_plan.plan(["AGENTS.md", "README.md"])
+        self.assertIs(ci_plan.for_output(small), small)
+
     def test_ci_shard_cli_records_the_plan_and_combines(self):
         plan = ci_plan.plan(["AGENTS.md"])
         calls = []
-        def run(tree, name, command, minutes):
+        def run(tree, name, command, minutes, cores=None):
             calls.append(name)
             return {"step": name, "status": "pass", "seconds": 0, "tail": []}
         with tempfile.TemporaryDirectory() as tmp, patch.object(gate, "run_step", side_effect=run), \
@@ -130,8 +151,9 @@ class Plans(unittest.TestCase):
             args = ["--tree", tmp, "--tier", "quick", "--ci-plan", json.dumps(plan)]
             self.assertEqual(gate.main(args + ["--shard", "1/1", "--json", str(report)]), 0)
             self.assertEqual(gate.main(args + ["--combine", str(report)]), 0)
-            self.assertEqual(json.loads(report.read_text())["plan"], plan)
-        self.assertEqual(calls, plan["steps"])
+            self.assertEqual(json.loads(report.read_text(encoding="utf-8"))["plan"], plan)
+        # the shard's steps run within its runner's cores, so in any order; each runs once
+        self.assertEqual(sorted(calls), sorted(plan["steps"]))
 
     def reports(self, plan):
         shards = gate.plan_shards("quick", plan["shards"], plan["py_shards"], plan["build_seconds"], plan["steps"])
@@ -145,7 +167,7 @@ class Plans(unittest.TestCase):
             paths = []
             for i, report in enumerate(reports):
                 path = Path(tmp, f"{i}.json")
-                path.write_text(json.dumps(report))
+                path.write_text(json.dumps(report), encoding="utf-8", newline="")
                 paths.append(str(path))
             with redirect_stdout(io.StringIO()):
                 unit = {"tier": "quick", "commit": "same", "verdict": "PASS",
@@ -160,7 +182,8 @@ class Plans(unittest.TestCase):
                     self.assertTrue(set(gate.PREREQS.get(step, ())) <= set(plan["steps"]))
                 self.assertEqual(self.combine(self.reports(plan), plan), "PASS")
         full = ci_plan.plan(["compiler/new.rs"])
-        self.assertEqual(gate.plan_shards("quick", 14, 3, 100, full["steps"]), gate.plan_shards("quick", 14, 3, 100))
+        self.assertEqual((full["shards"], full["py_shards"]), (4, 1))
+        self.assertEqual(gate.plan_shards("quick", 4, 1, 100, full["steps"]), gate.plan_shards("quick", 4, 1, 100))
 
     def test_combine_rejects_missing_duplicate_extra_failed_and_skipped_steps(self):
         plan = ci_plan.plan(["AGENTS.md"])
@@ -199,7 +222,7 @@ class Plans(unittest.TestCase):
     def test_local_changed_runs_exact_plan_without_a_build(self):
         plan = ci_plan.plan(["AGENTS.md"])
         calls = []
-        def run(tree, name, command, minutes):
+        def run(tree, name, command, minutes, cores=None):
             calls.append(name)
             return {"step": name, "status": "pass", "seconds": 0, "tail": []}
         with tempfile.TemporaryDirectory() as tmp, patch.object(ci_plan, "from_diff", return_value=plan), \
@@ -217,7 +240,7 @@ class Plans(unittest.TestCase):
         spec.loader.exec_module(website)
         paths = set(docset_check.doc_pages()) | set(extract.DOCS.values())
         paths |= set(website.rendered_pages()) | set(website.docsite.pages())
-        paths |= {note["source"].split("#")[0] for note in json.loads((ROOT / "website/src/notes.json").read_text())}
+        paths |= {note["source"].split("#")[0] for note in json.loads((ROOT / "website/src/notes.json").read_text(encoding="utf-8"))}
         for path in paths:
             with self.subTest(path=path):
                 self.assertEqual(ci_plan.classify(path)[0], "documentation")

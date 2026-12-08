@@ -1,0 +1,19 @@
+// execute: 1
+// requires: runtime
+// covers: LANG-08-04, LANG-11-03
+// D-2101 (X-1323): a generic class's `noalloc` callable field made over `T = String` (it takes the text as a lent
+// `String`) and called as `noalloc fn(String) Int`, which passes a `&str`. The adapter would copy the text for every
+// call where `noalloc` holds, so native code refuses it with E-INT-001 naming `function main`. The interpreter and the
+// VM print 1. Workaround: declare the field over `String` itself, or call the value outside `noalloc`.
+import fortis.host { Console }
+
+class Holder[T] {
+  f: noalloc fn(T) Int
+}
+
+noalloc func apply(f: noalloc fn(String) Int, text: String) Int => f(text)
+
+func main(console: Console) {
+  let h = Holder[String](f: noalloc fn(s: String) Int => 1)
+  console.print("${apply(h.f, "x")}")
+}

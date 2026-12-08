@@ -1,0 +1,8 @@
+// accept
+// Tests inspect returned markup through the host harness, keeping content private in Fortis.
+import fortis.web.ssr { Html, Items }
+
+pure func render() Html[Items] {
+  let values: List[String] = List.of("<img src=x>", " & ", "😀")
+  return ```html <li>${values}</li><li>second</li>```
+}

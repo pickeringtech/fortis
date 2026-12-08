@@ -88,7 +88,12 @@ pub struct Failure {
     pub code: &'static str,
     pub identity: &'static str,
     pub payload: Vec<(&'static str, Dyn)>,
+    pub inline_payload: Option<(&'static str, Dyn)>,
     pub origin: &'static str,
+    /// where the failure first appeared in the program (LR 10.3; D-57.3): the module of `origin`'s function and the
+    /// line of the expression; empty and 0 until a program expression yields it (`placed`)
+    pub module: &'static str,
+    pub line: u32,
     pub message: String,
     pub cause: Option<Box<Failure>>,
     pub annotations: Vec<String>,
@@ -96,10 +101,28 @@ pub struct Failure {
 
 impl Failure {
     pub fn new(code: &'static str, origin: &'static str) -> Failure {
-        Failure { code, identity: "", payload: vec![], origin, message: String::new(), cause: None, annotations: vec![] }
+        Failure { code, identity: "", payload: vec![], inline_payload: None, origin, module: "", line: 0, message: String::new(), cause: None, annotations: vec![] }
+    }
+    /// The failure placed where it first appears as the value of an expression written in the program (LR 10.3;
+    /// D-57.3, X-1218): that expression's function, module and line. One already placed keeps its place, so a
+    /// failure a library body passes on is placed at the program's expression that received it.
+    #[inline]
+    pub fn placed(mut self, function: &'static str, module: &'static str, line: u32) -> Failure {
+        if self.line == 0 && line > 0 {
+            self.origin = function;
+            self.module = module;
+            self.line = line;
+        }
+        self
     }
     pub fn identity(mut self, identity: &'static str) -> Self { self.identity = identity; self }
     pub fn matches(&self, code: &str, identity: &str) -> bool { self.code == code && self.identity == identity }
+    pub fn with_inline(mut self, field: &'static str, value: Dyn) -> Self {
+        self.inline_payload = Some((field, value)); self
+    }
+    pub fn fields(&self) -> impl Iterator<Item = &(&'static str, Dyn)> {
+        self.inline_payload.iter().chain(self.payload.iter())
+    }
     pub fn with(mut self, field: &'static str, v: Dyn) -> Failure {
         self.payload.push((field, v));
         self
@@ -112,7 +135,7 @@ impl Failure {
         self.code.to_string()
     }
     pub fn field(&self, name: &str) -> Dyn {
-        self.payload.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).unwrap_or(Dyn::Null)
+        self.fields().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).unwrap_or(Dyn::Null)
     }
     pub fn int(&self, name: &str) -> i64 {
         match self.field(name) {
@@ -154,7 +177,7 @@ impl Failure {
 /// Two failures are equal when their codes and payloads are (a class holding an outcome derives equality).
 impl PartialEq for Failure {
     fn eq(&self, o: &Failure) -> bool {
-        self.code == o.code && self.payload == o.payload
+        self.code == o.code && self.fields().eq(o.fields())
     }
 }
 
@@ -182,6 +205,15 @@ impl Show for Report {
 }
 
 pub type Outcome<T> = Result<T, Failure>;
+
+/// An outcome whose failure is placed at a program expression (`Failure::placed`; D-57.3).
+#[inline]
+pub fn placed<T>(o: Outcome<T>, function: &'static str, module: &'static str, line: u32) -> Outcome<T> {
+    match o {
+        Ok(v) => Ok(v),
+        Err(f) => Err(f.placed(function, module, line)),
+    }
+}
 
 /// The error of an outcome. The result is destroyed here, before the caller runs block-exit drops. An inlined
 /// match would keep the result's destructor in the caller, and a guard's borrow would then outlive an explicit
@@ -216,5 +248,28 @@ mod identity_tests {
         assert!(a.matches("shared.code", "one.Error"));
         assert!(!a.matches("shared.code", b.identity));
         assert!(a.clone().matches("shared.code", "one.Error"));
+    }
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::*;
+
+    /// D-57.3: the first program expression that yields a failure places it; later ones leave it where it is.
+    #[test]
+    fn a_failure_is_placed_once() {
+        let f = Failure::new("o.bad", "").placed("read", "main", 7).placed("main", "main", 12);
+        assert_eq!((f.origin, f.module, f.line), ("read", "main", 7));
+        let made = Failure::new("o.bad", "half");
+        assert_eq!((made.module, made.line), ("", 0));
+        let kept = made.placed("half", "pkg.util", 0);
+        assert_eq!((kept.origin, kept.module, kept.line), ("half", "", 0), "a generated expression has no line to give");
+    }
+
+    #[test]
+    fn an_outcome_places_only_its_failure() {
+        assert_eq!(placed(Ok::<i64, Failure>(3), "f", "main", 2).ok(), Some(3));
+        let f = placed(Err::<i64, Failure>(Failure::new("o.bad", "")), "f", "pkg.mod", 2).err().unwrap();
+        assert_eq!((f.origin, f.module, f.line), ("f", "pkg.mod", 2));
     }
 }

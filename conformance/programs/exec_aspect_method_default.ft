@@ -1,0 +1,13 @@
+// execute: 3
+// requires: runtime
+// covers: LANG-11-09
+import fortis.host { Console }
+aspect peek() { before { discard self.value } }
+class Counter {
+  value: Int
+  @peek
+  func work(self, n: Int = 3) Int => n
+}
+func main(console: Console) { let c = Counter(value: 4)
+  console.print("${c.work()}")
+}

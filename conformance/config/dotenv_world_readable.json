@@ -1,0 +1,10 @@
+{
+ "dotenv": "APP__TOKEN={canary1}\n",
+ "dotenv_mode": "0644",
+ "env": {},
+ "args": [],
+ "stdout": [],
+ "exit": 1,
+ "stderr_contains": ["config.env_file", "is readable by every user"],
+ "absent": ["{canary1}"]
+}

@@ -1,0 +1,6 @@
+// reject: E-TYP-040 (at the marked line)
+// covers: PLAT-04-09
+// v0.3 R10: `Routes.of` takes endpoints and route groups; an ordinary function is neither.
+import fortis.http.server { Routes }
+func helper() Int => 1
+const routes: Routes = Routes.of(helper)   // reject: E-TYP-040 — helper carries no http aspect

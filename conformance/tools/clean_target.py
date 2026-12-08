@@ -51,25 +51,25 @@ def main(argv):
             src = open(os.path.join(root, f), encoding="utf-8").read()
             for m in re.finditer(r"thread::(spawn|Builder|scope)", src):
                 threaded.append(f"{f}: thread::{m.group(1)}")
-    out = subprocess.run([FORTISC, "native"] + [p for p, _, _ in PROGRAMS], capture_output=True, text=True, cwd=ROOT, timeout=3600).stdout
+    out = subprocess.run([FORTISC, "native"] + [p for p, _, _ in PROGRAMS], capture_output=True, text=True, cwd=ROOT, timeout=3600, encoding="utf-8").stdout
     observed = dict(re.findall(r"^=== (.+)\n(?:.*\n)*?observed: (.*)$", out, re.M))
     for path, executor, records in PROGRAMS:
         crate = crate_of(path)
         diags = []
         tree = subprocess.run(["cargo", "tree", "--offline", "-e", "normal", "--prefix", "none"], capture_output=True, text=True,
-                              cwd=os.path.join(BUILD, crate), env={**os.environ, "CARGO_TARGET_DIR": os.path.join(BUILD, "target")})
+                              cwd=os.path.join(BUILD, crate), env={**os.environ, "CARGO_TARGET_DIR": os.path.join(BUILD, "target")}, encoding="utf-8")
         crates = sorted({l.split()[0] for l in tree.stdout.splitlines() if l.strip()} - {crate})
         if tree.returncode != 0 or not set(crates) <= ALLOWED:
             diags.append(f"dependencies {crates} (cargo tree exit {tree.returncode})")
         exe = os.path.join(BUILD, "target", "release", crate)
-        syms = subprocess.run(["nm", "-C", exe], capture_output=True, text=True).stdout
+        syms = subprocess.run(["nm", "-C", exe], capture_output=True, text=True, encoding="utf-8").stdout
         count = lambda pat: len(re.findall(pat, syms))
         vm, probe, export, task = count(r"fortis_vm"), count(r"fortis_native::probe"), count(r"(?i)exporter|metrics::registry|telemetry"), count(r"fortis_native::task::")
         if vm or probe or export:
             diags.append(f"linked: fortis_vm {vm}, probe {probe}, exporter/registry {export}")
         if not executor and task:
             diags.append(f"a synchronous program links {task} executor symbols")
-        run = subprocess.run(["env", "-i", exe], capture_output=True, text=True, timeout=120)
+        run = subprocess.run(["env", "-i", exe], capture_output=True, text=True, timeout=120, encoding="utf-8")
         kinds = {json.loads(l).get("kind") for l in run.stderr.splitlines() if l.startswith("{")}
         if not kinds <= records:
             diags.append(f"unrequested records on standard error: {sorted(kinds - records)}")
@@ -89,9 +89,12 @@ def main(argv):
     print(f"\nclean target: {len(rows)} programs, {sum(r['ok'] for r in rows)} need only fortis-native and fortis-runtime and carry nothing unrequested")
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
-        json.dump({"rule": "PROG-FND-03", "programs": rows, "runtime_threads": threaded}, open(os.path.join(ROOT, "build", "clean-target.json"), "w"), indent=1)
+        json.dump({"rule": "PROG-FND-03", "programs": rows, "runtime_threads": threaded}, open(os.path.join(ROOT, "build", "clean-target.json"), "w", encoding="utf-8", newline=""), indent=1)
     return 1 if problems else 0
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,19 @@
+// execute: abc abc 3
+// requires: runtime
+// covers: LANG-12-05
+// D-1593: an owned tuple element is marked as a place (`copy t[0]`, `alias t[0]`), as a field is.
+import fortis.host { Console }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+}
+func eat(w: owned Word) Int => w.s.scalarCount()
+async func main(console: Console) {
+  let t = (Word(s: "abc"), 0)
+  let a = copy t[0]
+  let b = alias t[0]
+  let c = eat(copy t[0])
+  console.print("${a.s} ${b.s} ${c}")
+}

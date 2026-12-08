@@ -1,0 +1,29 @@
+// A parameter's default and a field's initialiser are written here, and name this module's own declarations: a
+// private constant, an enum the caller does not import, and a constant computed from another (D-859).
+const basePrice = 10
+const bulkPrice = basePrice * 4
+
+export enum Tier {
+  Standard
+  Premium
+}
+
+export func price(value: Int = basePrice) Int {
+  return value
+}
+
+export func label(tier: Tier = Tier.Premium) String {
+  return match tier {
+    Standard => "standard"
+    Premium => "premium"
+  }
+}
+
+export class Order {
+  export item: String
+  export quantity: Int = bulkPrice
+
+  export func total(self, each: Int = basePrice) String {
+    return "${self.quantity}x${each}"
+  }
+}

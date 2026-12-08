@@ -1,0 +1,13 @@
+// Before: `parse` declares that it fails with Malformed.
+error Malformed {
+  code: "parse.malformed"
+}
+
+error Missing {
+  code: "parse.missing"
+}
+
+export try func parse(x: Int) Int fails Malformed {
+  if x == 0 { fail Malformed() }
+  return x
+}

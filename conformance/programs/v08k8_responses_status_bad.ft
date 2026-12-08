@@ -1,0 +1,20 @@
+// reject: E-TYP-150 (at the marked lines)
+// covers: LANG-11-09
+// D-1646 (X-1182): each `responses:` entry is the status of its variant, an integer literal from 100 to 599 in any
+// spelling (Platform 4.1); the map's keys are judged as any VariantMap's.
+import fortis.http.server { PublicApi, get, PublicProblem }
+
+export enum Lookup {
+  Found(value: Int)
+  Missing
+  Unavailable(problem: PublicProblem)
+}
+
+@get("/a/{id}", responses: { Found: 99999, Missing: 404, Unavailable: 503 }, fallback: Unavailable)  // reject: E-TYP-150
+export PublicApi async try func a(id: Int) Lookup => Missing
+
+@get("/b/{id}", responses: { Found: 200, Missing: "gone", Unavailable: 503 }, fallback: Unavailable)  // reject: E-TYP-150
+export PublicApi async try func b(id: Int) Lookup => Missing
+
+@get("/c/{id}", responses: { Found: 0xC8, Missing: 4_04, Unavailable: 0b111110111 }, fallback: Unavailable)
+export PublicApi async try func c(id: Int) Lookup => Missing

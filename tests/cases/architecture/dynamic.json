@@ -1,0 +1,110 @@
+[
+  {
+    "name": "parameter",
+    "input": {
+      "source": "func use[T](value: dynamic T) {}"
+    },
+    "expect": {
+      "code": "E-TYP-172"
+    }
+  },
+  {
+    "name": "result",
+    "input": {
+      "source": "func use[T]() dynamic T { return null }"
+    },
+    "expect": {
+      "code": "E-TYP-172"
+    }
+  },
+  {
+    "name": "field",
+    "input": {
+      "source": "class Box[T] { value: dynamic T }"
+    },
+    "expect": {
+      "code": "E-TYP-172"
+    }
+  },
+  {
+    "name": "lambda",
+    "input": {
+      "source": "func use[T]() { let f = fn(callback: fn(dynamic T) Int) => 1 }"
+    },
+    "expect": {
+      "code": "E-TYP-172"
+    }
+  },
+  {
+    "name": "argument",
+    "input": {
+      "source": "func use[T](value: List[dynamic T]) {}"
+    },
+    "expect": {
+      "code": "E-TYP-172"
+    }
+  },
+  {
+    "name": "alias",
+    "input": {
+      "source": "class Box {}\ntype Wrapped = dynamic Box"
+    },
+    "expect": {
+      "code": "E-TYP-172"
+    }
+  },
+  {
+    "name": "class",
+    "input": {
+      "source": "class Box {}\nfunc use(value: dynamic Box) {}"
+    },
+    "expect": {
+      "code": "E-TYP-172"
+    }
+  },
+  {
+    "name": "enum",
+    "input": {
+      "source": "enum Box { A }\nfunc use(value: dynamic Box) {}"
+    },
+    "expect": {
+      "code": "E-TYP-172"
+    }
+  },
+  {
+    "name": "nominal_alias",
+    "input": {
+      "source": "type Box = Int\nfunc use(value: dynamic Box) {}"
+    },
+    "expect": {
+      "code": "E-TYP-172"
+    }
+  },
+  {
+    "name": "valid",
+    "input": {
+      "source": "interface Tag { func code(self) Int }\nfunc use(value: dynamic Tag) Int => value.code()"
+    },
+    "expect": {
+      "code": ""
+    }
+  },
+  {
+    "name": "valid_generic",
+    "input": {
+      "source": "interface Tag[T] { func code(self) Int }\nfunc use[T](value: dynamic Tag[T]) Int => value.code()"
+    },
+    "expect": {
+      "code": ""
+    }
+  },
+  {
+    "name": "constructor_argument",
+    "input": {
+      "source": "class Bad {}\nclass Holder[T] {}\nfunc main() { let held = Holder[dynamic Bad]() }"
+    },
+    "expect": {
+      "code": "E-TYP-172"
+    }
+  }
+]

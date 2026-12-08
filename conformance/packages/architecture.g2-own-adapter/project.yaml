@@ -1,0 +1,6 @@
+name: shop
+version: 1.0.0
+entry: main
+dependencies:
+  architecture.g2_mid: "1.0.0"
+architecture: {style: hexagonal, domain: [shop.domain]}

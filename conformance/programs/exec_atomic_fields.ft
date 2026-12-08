@@ -1,0 +1,15 @@
+// execute: 42|true
+// requires: runtime
+// covers: LANG-12-05
+// D-1521: an atomic field does not ask the native class to derive handle equality.
+import fortis.host { Console }
+class State {
+  value: AtomicInt
+  ready: AtomicBool
+}
+func main(console: Console) {
+  let state = State(value: AtomicInt.create(0), ready: AtomicBool.create(false))
+  state.value.store(42)
+  state.ready.store(true)
+  console.print("${state.value.load()}|${state.ready.load()}")
+}

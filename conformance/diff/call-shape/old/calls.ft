@@ -1,0 +1,42 @@
+// X-1291: what a call of each function or method depends on, before.
+export error Empty {
+  code: "calls.empty"
+}
+
+export try func total(n: Int) Int {
+  if n == 0 { fail Empty() }
+  return n
+}
+
+export async func fetch() Int => 1
+
+export recovers func safe() Int => 1
+
+export func plain(x: Int) Int => x
+
+export func small(x: Int) Int<0..10> => 1
+
+export func takes(x: Int<0..10>) Int => 1
+
+export class Meter {
+  export n: Int
+
+  export func scale(self, k: Int<0..10>) Int => k
+
+  export func label(self) Int => 1
+
+  export func make(k: Int) Int => k
+}
+
+export try func bounded(n: Int) Int fails Empty {
+  if n == 0 { fail Empty() }
+  return n
+}
+
+export try func unbounded(n: Int) Int {
+  if n == 0 { fail Empty() }
+  return n
+}
+
+@ignorable
+export func tick() Int => 1

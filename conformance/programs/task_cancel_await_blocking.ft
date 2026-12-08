@@ -1,0 +1,36 @@
+// execute: -1 1
+// execute-trace: launch waiting#1|launch bad#2|suspend main|start waiting#1|launch work#3 on blocking|suspend waiting#1|start bad#2|suspend bad#2|start work#3|complete work#3|time 1ms|resume bad#2|complete bad#2|resume main|join bad#2|loans-end|cancel waiting#1|suspend main|resume waiting#1|cancelled waiting#1|loans-end|join work#3|loans-end|defer|complete waiting#1|resume main|join waiting#1
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-12-05
+// D-1561: a sibling failure cancels an awaiting task before its continuation.
+import fortis.host { Console, Clock }
+error Broken {
+  code: "stream.stop"
+}
+async try func bad(clock: Clock) Int {
+  await clock.sleep(1ms)
+  fail Broken()
+}
+async func waiting(clock: Clock, count: Shared[AtomicInt]) Int {
+  defer { discard count.fetchAdd(1) }
+  scope work {
+    let t = work.launchBlocking(fn once() Int => 4)
+    await clock.sleep(3ms)
+    let value = await t
+    discard count.fetchAdd(100)
+    return value
+  }
+}
+async try func run(clock: Clock, count: Shared[AtomicInt]) Int {
+  scope tasks {
+    let w = tasks.launch(waiting(clock, count))
+    let b = tasks.launch(bad(clock))
+    let value = await b or fail
+    return await w
+  }
+}
+async recovers func main(console: Console, clock: Clock) {
+  let count = Shared.create(AtomicInt.create(0))
+  let value = await run(clock, count) or recover -1
+  console.print("${value} ${count.load()}")
+}

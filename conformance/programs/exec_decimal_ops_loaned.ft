@@ -1,0 +1,25 @@
+// execute: 2.25|5.75|-1.00|true
+// requires: runtime
+// covers: LANG-06-04
+// D-1656: an operand read through a collection's `get` is a loan of a Decimal, and its checked region is a Decimal
+// region on every backend, as it is for an owned Decimal; the VM had run it as an Int region and native code had
+// refused to build it.
+import fortis.host { Console }
+
+try func main(console: Console) {
+  let mut totals: Map[String, Decimal] = Map.default()
+  let missing = totals.get("rent") ?? 0d
+  let first = missing + 2.25d or fail
+  console.print("${first}")
+  totals.set("rent", 3.50d)
+  let rent = totals.get("rent") ?? 0d
+  let more = rent + 2.25d or fail
+  console.print("${more}")
+  let mut ordered: OrderedMap[String, Decimal] = OrderedMap.default()
+  ordered.set("fee", 1.00d)
+  let fee = ordered.get("fee") ?? 0d
+  let negated = -fee
+  console.print("${negated}")
+  let same = fee * 2d - fee / 1d or fail
+  console.print("${same == fee}")
+}

@@ -1,0 +1,15 @@
+// accept
+// D-1297: with no FORTIS_DEV_ROOT, every backend's development root is a fresh directory that only its owner can
+// enter (Platform 10.1, X-943), so a `.env` the program writes there under the usual umask is read on all three.
+import fortis.config { Config }
+import fortis.host { Console, Environment, FileSystem, Path, Secret }
+
+export class AppConfig {
+  export token: Secret[String]
+}
+
+try func main(console: Console, environment: Environment, files: FileSystem, args: List[String]) {
+  files.writeAll(Path.parse(".env") or fail, "APP__TOKEN=written-by-the-program\n") or fail
+  let config: AppConfig = Config.load(environment, files, args) or fail
+  console.print("loaded")
+}

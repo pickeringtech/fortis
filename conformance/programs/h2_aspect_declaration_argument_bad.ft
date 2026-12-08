@@ -1,0 +1,78 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-11-09, LANG-06-01
+// D-1678 (X-1313): an aspect's argument is a value of its parameter's type (X-1182), so a declaration name passed
+// as one is typed as every value is. A type name (an enum, a class, a generic class, a newtype, an interface, an
+// observation schema) is no value, whatever the parameter's type, even the type it names, and is E-TYP-040 as
+// everywhere; it was taken as a declaration reference for any parameter type, so `@weigh(weight: Colour)` checked
+// for `weight: Int`. Only an `ObservationSchema` parameter and the HTTP kit's own forms name a declaration.
+enum Colour {
+  Red
+  Green
+}
+
+class Box {
+  export n: Int
+}
+
+class Pair[T] {
+  export a: T
+}
+
+type Count = Int
+
+interface Shape {
+  func area(self) Int
+}
+
+observation Trace {
+  label: String<scalars: 0..64>      required: none
+}
+
+aspect weigh(weight: Int? = null, name: String? = null, flag: Bool? = null, colour: Colour? = null, box: Box? = null, marks: List[Int]? = null) {
+  before {}
+}
+
+aspect paint(colour: Colour) {
+  before {}
+}
+
+aspect heavy(name: String? = null) = weigh(weight: Box, name: name)  // reject: E-TYP-040
+
+@weigh(weight: Colour)  // reject: E-TYP-040
+func a() Int => 1
+
+@weigh(weight: Box)  // reject: E-TYP-040
+func b() Int => 1
+
+@weigh(name: Count)  // reject: E-TYP-040
+func c() Int => 1
+
+@weigh(flag: Shape)  // reject: E-TYP-040
+func d() Int => 1
+
+@weigh(colour: Colour)  // reject: E-TYP-040
+func e() Int => 1
+
+@weigh(box: Box)  // reject: E-TYP-040
+func f() Int => 1
+
+@weigh(marks: Pair)  // reject: E-TYP-040
+func g() Int => 1
+
+@weigh(weight: Trace)  // reject: E-TYP-040
+func h() Int => 1
+
+@weigh(Colour)  // reject: E-TYP-040
+func i() Int => 1
+
+@heavy(name: "x")
+func j() Int => 1
+
+@weigh(weight: 3, colour: Colour.Red, box: Box(n: 1))
+func k() Int => 1
+
+@paint(colour: Green)
+func l() Int => 1
+
+@paint(Colour)  // reject: E-TYP-040
+func m() Int => 1

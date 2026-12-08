@@ -132,7 +132,7 @@ def pkg_of(size):
 
 def ensure_workload(size):
     d = os.path.join(ROOT, pkg_of(size))
-    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "generate.py"), "--lines", str(SIZES[size]), "--out", d], capture_output=True, text=True, check=True, timeout=600)
+    r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "generate.py"), "--lines", str(SIZES[size]), "--out", d], capture_output=True, text=True, check=True, timeout=600, encoding="utf-8")
     return r.stdout.strip()
 
 
@@ -156,7 +156,7 @@ def batch(fortisc, d, timeout=1200):
     with no error record or 1 with one, writes nothing to standard error, and every line is a record (apparatus
     review 5)."""
     try:
-        r = subprocess.run([fortisc, "check", "--format", "json", d], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run([fortisc, "check", "--format", "json", d], cwd=ROOT, capture_output=True, text=True, timeout=timeout, encoding="utf-8")
     except subprocess.TimeoutExpired:
         return False, [], {"status": "timeout"}
     lines = [l for l in r.stdout.splitlines() if l.strip()]
@@ -205,8 +205,8 @@ def stream(size, mode, run):
 
 class Daemon:
     def __init__(self, fortisc, pkg, env, errlog):
-        self.err = open(errlog, "w")
-        self.p = subprocess.Popen([fortisc, "daemon", pkg], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, cwd=ROOT, env=env, text=True, bufsize=1)
+        self.err = open(errlog, "w", encoding="utf-8", newline="")
+        self.p = subprocess.Popen([fortisc, "daemon", pkg], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, cwd=ROOT, env=env, text=True, bufsize=1, encoding="utf-8")
         self.q = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
 
@@ -279,7 +279,7 @@ class Daemon:
 def conditions():
     def read(p):
         try:
-            return open(p).read().strip()
+            return open(p, encoding="utf-8").read().strip()
         except OSError:
             return None
     temps = []
@@ -294,7 +294,7 @@ def conditions():
         "temperatures_c": temps,
         "kernel": platform.release(),
         "python": platform.python_version(),
-        "rustc": subprocess.run(["rustc", "--version"], capture_output=True, text=True, timeout=60).stdout.strip(),
+        "rustc": subprocess.run(["rustc", "--version"], capture_output=True, text=True, timeout=60, encoding="utf-8").stdout.strip(),
     }
 
 
@@ -304,7 +304,7 @@ def session(fortisc, size, mode, run, log_path, env, stop_after=None):
     reply), which is a failed P check of the system and leaves the results complete."""
     pkg = pkg_of(size)
     st = States(pkg)
-    out = open(log_path, "w")
+    out = open(log_path, "w", encoding="utf-8", newline="")
     d = Daemon(fortisc, pkg, env, log_path + ".err")
 
     def write(entry):
@@ -375,7 +375,7 @@ def fixtures_session(fortisc, out_dir, env):
     batch check of the same state, written to a working copy and checked with the same fortisc (the lockfile
     fixture's records name the running compiler's digest)."""
     steps = json.load(open(os.path.join(ROOT, FIXTURES, "steps.json"), encoding="utf-8"))
-    log = open(os.path.join(out_dir, "fixtures.jsonl"), "w")
+    log = open(os.path.join(out_dir, "fixtures.jsonl"), "w", encoding="utf-8", newline="")
     for name in sorted(k for k in steps if k != "about"):
         work = os.path.join("build", "incremental", "fixture-work", os.path.basename(out_dir.rstrip("/")), name)
         if os.path.isdir(os.path.join(ROOT, work)):
@@ -402,7 +402,7 @@ def fixtures_session(fortisc, out_dir, env):
                 assert old in texts[f], (name, n, old)
                 texts[f] = texts[f].replace(old, new, 1)
             r, _ = d.ask({"op": "edit", "file": f, "text": texts[f]})
-            open(os.path.join(ROOT, work, f), "w", encoding="utf-8").write(texts[f])
+            open(os.path.join(ROOT, work, f), "w", encoding="utf-8", newline="").write(texts[f])
             ok, lines, status = batch(fortisc, work)
             log.write(json.dumps({"fixture": name, "op": "edit", "step": n, "file": f, "reply": r, "batch": lines, "batch_ok": ok, "batch_status": status}) + "\n")
             if r is None:
@@ -440,14 +440,14 @@ def witness_session(fortisc, out_dir, env):
         shutil.rmtree(os.path.join(ROOT, work))
     shutil.copytree(os.path.join(ROOT, FIXTURES, WITNESS), os.path.join(ROOT, work))
     texts = {f"src/{f}": open(os.path.join(ROOT, work, "src", f), encoding="utf-8").read() for f in ("a.ft", "b.ft")}
-    log = open(os.path.join(out_dir, "witness.jsonl"), "w")
+    log = open(os.path.join(out_dir, "witness.jsonl"), "w", encoding="utf-8", newline="")
     d = Daemon(fortisc, work, env, os.path.join(out_dir, "witness.err"))
     reason = "completed"
     for op, point, f, text in witness_histories(texts):
         req = {"op": op} if f is None else {"op": op, "file": f, "text": text}
         if f is not None:
             texts[f] = text
-            open(os.path.join(ROOT, work, f), "w", encoding="utf-8").write(text)
+            open(os.path.join(ROOT, work, f), "w", encoding="utf-8", newline="").write(text)
         r, ms = d.ask(req)
         entry = {"op": op, "point": point, "file": f, "state": sha(json.dumps(texts, sort_keys=True)), "reply": r, "error": None if r else ms}
         if op in ("open", "edit"):
@@ -468,7 +468,7 @@ def cold(size, fortisc, out_dir):
     for _ in range(5):
         t = time.perf_counter()
         try:
-            r = subprocess.run([fortisc, "check", pkg], cwd=ROOT, capture_output=True, text=True, timeout=600)
+            r = subprocess.run([fortisc, "check", pkg], cwd=ROOT, capture_output=True, text=True, timeout=600, encoding="utf-8")
             ok = r.returncode == 0 and not r.stdout.strip() and not r.stderr.strip()
             status = {"exit": r.returncode, "stdout": r.stdout[-300:], "stderr": r.stderr[-300:]}
         except subprocess.TimeoutExpired:
@@ -484,7 +484,7 @@ def cold(size, fortisc, out_dir):
         rows["daemon_ok"].append(bool(r and r.get("ok") and isinstance(r.get("records"), list)))
         rows["daemon_error"].append(ms if r is None else r.get("error"))
         d.close()
-    json.dump(rows, open(os.path.join(out_dir, "cold.json"), "w"), indent=1)
+    json.dump(rows, open(os.path.join(out_dir, "cold.json"), "w", encoding="utf-8", newline=""), indent=1)
     return rows
 
 
@@ -505,7 +505,7 @@ def run(size, out_dir, fortisc=FORTISC, env=None, mode="full", generate=True):
     witness_session(fortisc, out_dir, env)
     for name in RUNS:
         session(fortisc, size, mode, name, os.path.join(out_dir, f"{name}.jsonl"), env)
-    json.dump(info, open(os.path.join(out_dir, "run.json"), "w"), indent=1)
+    json.dump(info, open(os.path.join(out_dir, "run.json"), "w", encoding="utf-8", newline=""), indent=1)
     return True
 
 
@@ -537,7 +537,7 @@ def worker(args):
         shutil.rmtree(os.path.join(ROOT, wdir))
     shutil.copytree(os.path.join(ROOT, pkg), os.path.join(ROOT, wdir))
     written = dict(States(pkg).texts)
-    out = open(answers_path(size) + f".w{k}", "a")
+    out = open(answers_path(size) + f".w{k}", "a", encoding="utf-8", newline="")
     done, failures = set(), []
 
     def answer(st):
@@ -546,7 +546,7 @@ def worker(args):
             return
         for f, t in st.texts.items():
             if written[f] != t:
-                open(os.path.join(ROOT, wdir, f), "w", encoding="utf-8").write(t)
+                open(os.path.join(ROOT, wdir, f), "w", encoding="utf-8", newline="").write(t)
                 written[f] = t
         ok, lines, status = batch(FORTISC, wdir)
         out.write(json.dumps({"state": dg, "identity": ident, "ok": ok, "lines": normalise(lines, wdir), "status": status}) + "\n")
@@ -679,7 +679,7 @@ def report(size, out_dir, mode="full"):
     def check(name, ok, detail=None):
         checks[name] = {"pass": bool(ok), "detail": detail}
 
-    info = json.load(open(os.path.join(out_dir, "run.json"))) if os.path.exists(os.path.join(out_dir, "run.json")) else {}
+    info = json.load(open(os.path.join(out_dir, "run.json"), encoding="utf-8")) if os.path.exists(os.path.join(out_dir, "run.json")) else {}
     # the answers are those of the measured run's identity, and the daemon measured is the executable named
     if info.get("identity") != ident:
         missing.append("the batch answers' identity is not the one recorded before the run")
@@ -913,7 +913,7 @@ def one_mutation(out_dir, name, fault, workers):
     run("50k", d, fortisc=FAULT_FORTISC, env=env, mode="reduced", generate=False)
     verify("50k", d, workers, mode="reduced")
     res = report("50k", d, mode="reduced")
-    json.dump(res, open(os.path.join(d, "results.json"), "w"), indent=1, sort_keys=True)
+    json.dump(res, open(os.path.join(d, "results.json"), "w", encoding="utf-8", newline=""), indent=1, sort_keys=True)
     fails = families(res)
     if not res["complete"]:
         status = "incomplete" if fault is None else "apparatus-failure"
@@ -934,7 +934,7 @@ def mutations(out_dir, json_out, workers, parallel=6):
     results = {}
 
     def save():
-        json.dump({"complete": len(results) == 1 + len(FAULTS), "control": results.get("control"), "results": results}, open(json_out, "w"), indent=1)
+        json.dump({"complete": len(results) == 1 + len(FAULTS), "control": results.get("control"), "results": results}, open(json_out, "w", encoding="utf-8", newline=""), indent=1)
     name, res = one_mutation(out_dir, "control", None, workers)
     results[name] = res
     print(f"control: {res['status']} (failed: {', '.join(res['failed_families']) or 'none'}; missing: {res['missing']}) in {res['seconds']} s", flush=True)
@@ -970,7 +970,7 @@ def main(argv):
     if a.cmd == "report":
         res = report(a.size, a.out, mode=a.mode)
         if a.json:
-            json.dump(res, open(a.json, "w"), indent=1, sort_keys=True)
+            json.dump(res, open(a.json, "w", encoding="utf-8", newline=""), indent=1, sort_keys=True)
         for k, c in sorted(res["checks"].items()):
             print(f"{'PASS' if c['pass'] else 'FAIL'} {k} {json.dumps(c['detail'])[:300]}")
         print(f"complete: {res['complete']} {res['missing']}")
@@ -981,4 +981,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "conformance", "tools"))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

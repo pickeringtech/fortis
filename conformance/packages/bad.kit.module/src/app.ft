@@ -1,0 +1,8 @@
+// D-1055 (LR 4.3): after `fortis.` an import names a core module or a kit's signature module whole. A prefix of a
+// kit's module path, a misspelt module and a path below a module each name no module of the standard package.
+import fortis.http { get }
+import fortis.http.servers { PublicApi }
+import fortis.runtime.server { RunningServer }
+
+func main() {
+}

@@ -1,0 +1,55 @@
+{
+ "schema": "fortis.effects/v1",
+ "package": "fortis.security",
+ "about": "v0.4 seed effects and failure contracts (X-1000).",
+ "operations": [
+  {
+   "module": "fortis.security",
+   "owner": "Passwords",
+   "name": "hash",
+   "effects": [
+    "alloc",
+    "nondet"
+   ],
+   "why": "Allocates scrypt workspace and obtains a random salt; no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "Passwords",
+   "name": "dummyMatch",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Allocates scrypt workspace for an unknown account; no declared failures."
+  },
+  {
+   "module": "fortis.security",
+   "owner": "PasswordHash",
+   "name": "matches",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Allocates scrypt workspace for constant-time comparison; no declared failures."
+  },
+  {
+   "module": "fortis.security.sessions",
+   "owner": "Sessions",
+   "name": "cookie",
+   "effects": [
+    "alloc"
+   ],
+   "why": "Stores the cookie authenticator configuration; no declared failures."
+  },
+  {
+   "module": "fortis.security.sessions",
+   "owner": "Sessions",
+   "name": "createTable",
+   "effects": [
+    "io",
+    "block",
+    "alloc"
+   ],
+   "why": "Waits on SQLite and creates session storage; fails data.busy or data.unavailable."
+  }
+ ]
+}

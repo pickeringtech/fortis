@@ -1,9 +1,12 @@
-// execute: dynamic:kit not available: `Db` comes from fortis.data, which this kernel does not implement
+// execute: path.invalid
 // requires: runtime
-import fortis.host { Console }
-import fortis.data { Db }
+// SQLite requires a file for WAL; the old unavailable-kit expectation is now a declared failure.
+import fortis.host { Console, FileSystem }
+import fortis.data.sqlite { Sqlite }
 
-try func main(console: Console) {
-  let db = Db.connect("postgres://localhost/app") or fail
-  console.print("unreachable")
+recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, ":memory:") catch e {
+    console.print(e.code)
+    recover null
+  }
 }

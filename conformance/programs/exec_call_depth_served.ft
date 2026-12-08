@@ -1,0 +1,44 @@
+// execute: status 200 body 1998|sender 1998
+// requires: runtime
+// covers: LANG-10-06
+// LR 10.8 (D-2036): a served request's handler runs as a task of its own, with its own count of live activations, on
+// every backend. `ask` sends the request 500 activations deep, yet the handler and 1,999 activations of `deep` are
+// the request's 2,000; once it is answered, `main` and 1,999 activations of `deep` are main's own 2,000. (The
+// interpreter and native code once counted a handler's activations against the task that sent the request.)
+import fortis.host { Console, Network }
+import fortis.http.server { PublicApi, get, operations }
+
+func deep(n: Int) Int {
+  if n == 0 {
+    return 0
+  }
+  return Int.wrappingAdd(deep(Int.wrappingSub(n, 1)), 1)
+}
+
+export class Shelf {
+  count: Int<0..100>
+
+  @get("/d")
+  export PublicApi func items(self) Int {
+    return deep(1998)
+  }
+}
+
+application Shop {
+  state: Shelf
+  routes: [Shelf.items, operations]
+}
+
+try func ask(network: Network, n: Int) String {
+  if n > 0 {
+    return ask(network, Int.wrappingSub(n, 1)) or fail
+  }
+  let server = Shop.start(network, state: Shelf(count: 3)) or fail
+  let r = server.client().get("/d") or fail
+  return "status ${r.status} body ${r.body}"
+}
+
+try func main(network: Network, console: Console) {
+  console.print(ask(network, 500) or fail)
+  console.print("sender ${deep(1998)}")
+}

@@ -1,0 +1,310 @@
+[
+  {
+    "name": "ambiguous",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Int], Box[Bool] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]) Int => 4\nfunc main() { let n = apply(fn(item) => item, Both()) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-160",
+          "message": "type argument `T` of apply is ambiguous between dynamic interface instantiations: annotate an argument or the receiving binding (6.10)",
+          "rule": "LANG-06-11",
+          "file": "inference.ft",
+          "line": 4,
+          "column": 23,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "one interface instantiation",
+            "actual_type": "ambiguous interface instantiations",
+            "primary_span": "apply"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "ambiguous_reverse",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Bool], Box[Int] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]) Int => 4\nfunc main() { let n = apply(fn(item) => item, Both()) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-160",
+          "message": "type argument `T` of apply is ambiguous between dynamic interface instantiations: annotate an argument or the receiving binding (6.10)",
+          "rule": "LANG-06-11",
+          "file": "inference.ft",
+          "line": 4,
+          "column": 23,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "one interface instantiation",
+            "actual_type": "ambiguous interface instantiations",
+            "primary_span": "apply"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "unique",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Int] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]) Int => 4\nfunc main() { let n = apply(fn(item) => item, Both()) }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "typed_callback",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Int], Box[Bool] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]) Int => 4\nfunc main() { let n = apply(fn(item: Int) => item, Both()) }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "later_argument",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Int], Box[Bool] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T], sample: T) Int => 4\nfunc main() { let n = apply(fn(item) => item, Both(), 1) }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "earlier_argument",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Int], Box[Bool] { func code(self) Int => 4 }\nfunc apply[T](sample: T, callback: fn(T) Int, value: dynamic Box[T]) Int => 4\nfunc main() { let n = apply(1, fn(item) => item, Both()) }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "expected_result",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Int], Box[Bool] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]) T? => null\nfunc main() { let n: Int? = apply(fn(item) => item, Both()) }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "optional_injection",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Int] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]?) Int => 4\nfunc main() { let n = apply(fn(item) => item, Both()) }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "optional_null",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Int], Box[Bool] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]?) Int => 4\nfunc main() { let n = apply(fn(item) => 1, null) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040",
+        "E-TYP-160"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-040",
+          "message": "lambda parameter `item` needs a type: no known function type gives it one here (8.2)",
+          "rule": "LANG-08-02",
+          "file": "inference.ft",
+          "line": 4,
+          "column": 32,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "an explicit type or a known function type",
+            "actual_type": "uninferred lambda parameter",
+            "primary_span": "item"
+          }
+        },
+        {
+          "class": "Type",
+          "code": "E-TYP-160",
+          "message": "type argument `T` of apply is fixed by none of the arguments (`null` fixes nothing): pass a value of a typed optional (6.10)",
+          "rule": "LANG-06-11",
+          "file": "inference.ft",
+          "line": 4,
+          "column": 23,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "an argument that fixes it",
+            "actual_type": "an unfixed type argument",
+            "primary_span": "apply"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "inherited_ambiguous",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\ninterface Child[T] requires Box[T] {}\nclass Both implements Child[Int], Child[Bool], Box[Int], Box[Bool] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]) Int => 4\nfunc main() { let n = apply(fn(item) => item, Both()) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-160"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-160",
+          "message": "type argument `T` of apply is ambiguous between dynamic interface instantiations: annotate an argument or the receiving binding (6.10)",
+          "rule": "LANG-06-11",
+          "file": "inference.ft",
+          "line": 5,
+          "column": 23,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "one interface instantiation",
+            "actual_type": "ambiguous interface instantiations",
+            "primary_span": "apply"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "inherited_unique",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\ninterface Child[T] requires Box[T] {}\nclass Both implements Child[Int], Box[Int] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]) Int => 4\nfunc main() { let n = apply(fn(item) => item, Both()) }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "optional_generic",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both[T] implements Box[T] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]?) Int => 4\nfunc main() { let n = apply(fn(item) => 1, Both[Int]()) }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "optional_typed",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Int] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]?) Int => 4\nfunc main() { let box: dynamic Box[Int]? = Both()\n let n = apply(fn(item) => item, box) }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "inherited_dynamic_ambiguous",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\ninterface Child[T] requires Box[T] {}\ninterface Both requires Child[Int], Child[Bool] {}\nfunc apply[T](callback: fn(T) Int, value: dynamic Box[T]) Int => 4\nfunc use(value: dynamic Both) Int => apply(fn(item) => item, value)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040",
+        "E-TYP-160"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-040",
+          "message": "argument `value` has type dynamic Both, expected dynamic Box[T]: Both is not Box[T] and does not require it (9.5)",
+          "rule": "LANG-09-07",
+          "file": "inference.ft",
+          "line": 5,
+          "column": 62,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "dynamic Box[T]",
+            "actual_type": "dynamic Both",
+            "primary_span": "argument `value`"
+          }
+        },
+        {
+          "class": "Type",
+          "code": "E-TYP-160",
+          "message": "type argument `T` of apply is ambiguous between dynamic interface instantiations: annotate an argument or the receiving binding (6.10)",
+          "rule": "LANG-06-11",
+          "file": "inference.ft",
+          "line": 5,
+          "column": 38,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "one interface instantiation",
+            "actual_type": "ambiguous interface instantiations",
+            "primary_span": "apply"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "later_callback",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Int], Box[Bool] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, typed: fn(T) Int, value: dynamic Box[T]) Int => 4\nfunc main() { let n = apply(fn(item) => item, fn(other: Int) => other, Both()) }\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "later_callback_checks_body",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass Both implements Box[Int], Box[Bool] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, typed: fn(T) Int, value: dynamic Box[T]) Int => 4\nfunc main() { let n = apply(fn(item) => true, fn(other: Int) => other, Both()) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "records": [
+        {
+          "class": "Type",
+          "code": "E-TYP-040",
+          "message": "lambda result has type Bool, expected Int: Bool is not Int",
+          "rule": "LANG-06-01",
+          "file": "inference.ft",
+          "line": 4,
+          "column": 41,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "Int",
+            "actual_type": "Bool",
+            "primary_span": "lambda result"
+          }
+        }
+      ]
+    }
+  }
+]

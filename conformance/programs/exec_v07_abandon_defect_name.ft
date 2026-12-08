@@ -1,0 +1,16 @@
+// execute: defect:contract_violation
+// requires: runtime
+// reports: defect:class=contract_violation,task=worker#1
+import fortis.host { Console, Clock }
+async func worker(clock: Clock) Int {
+  await clock.sleep(1ms)
+  injectDefect("contract_violation")
+  return 1
+}
+async func main(console: Console, clock: Clock) {
+  scope tasks {
+    let t = tasks.launch(worker(clock))
+    await clock.sleep(10ms)
+    move t.abandon()
+  }
+}

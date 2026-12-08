@@ -1,0 +1,19 @@
+// accept
+// D-1310: the host wrapper must preserve the caller's failure origin.
+import fortis.host { Network, Environment, FileSystem }
+import fortis.config { Config }
+import fortis.http.server { PublicApi, get }
+class State {}
+class Settings {
+  export address: String = "127.0.0.1"
+}
+@get("/ok")
+export PublicApi func ok() Int => 7
+application Probe {
+  state: State
+  routes: [ok]
+}
+try func main(network: Network, environment: Environment, files: FileSystem) {
+  let settings: Settings = Config.load(environment, files, List.of()) or fail
+  let server = Probe.start(network, state: State(), address: settings.address) or fail
+}

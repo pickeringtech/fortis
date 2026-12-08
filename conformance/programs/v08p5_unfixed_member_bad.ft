@@ -1,0 +1,37 @@
+// reject: E-TYP-160 (at the marked lines)
+// covers: LANG-06-11
+// D-2051 (X-1311): a member written on a temporary whose type arguments nothing fixed is E-TYP-160 at the member
+// (LR 6.10). Before, both checkers accepted it unjudged: the wiper's failure was lost on the interpreter, a missing
+// method and a discarded outcome passed, and the VM and native builds refused the program.
+error Lost {
+  code: "demo.lost"
+}
+
+class Wiper[T] {
+  n: Int
+  func make(n: Int) Wiper[T] => Wiper(n: n)
+  func size(self) Int => self.n
+  func wipe2(self, xs: editable List[T]) {
+    xs.clear()
+  }
+}
+
+func mk[U]() Wiper[U] => Wiper(n: 1)
+
+func wipes(xs: editable List[Outcome[Int]]) {
+  Wiper.make(1).wipe2(editable xs)                         // reject: E-TYP-160
+}
+
+func missing() {
+  mk().alsoMissing("x")                                    // reject: E-TYP-160
+}
+
+func field() Int => Wiper.make(2).n                        // reject: E-TYP-160
+
+func lost() {
+  discard Outcome.failure(Lost()).map(fn(x: Int) Int => x) // reject: E-TYP-160
+}
+
+func fixed() Int => Wiper[Int].make(3).size()
+
+func counted() Int => List.of(1, 2).count()

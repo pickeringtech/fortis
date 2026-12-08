@@ -1,0 +1,21 @@
+// execute: 8
+// requires: runtime
+// covers: LANG-10-01, LANG-09-05, LANG-11-09
+import fortis.host { Console }
+error A { code: "unit.a"
+}
+error B { code: "unit.b"
+}
+aspect change[R]() {
+  on failure(f: Failure) R { report f
+    fail B() }
+}
+class Worker {
+  @change()
+  try func work(self) Int fails B { fail A() }
+}
+recovers func main(console: Console) {
+  let worker = Worker()
+  let value = worker.work() catch f { recover match move f { is B => 8 } }
+  console.print("${value}")
+}

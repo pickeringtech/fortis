@@ -1,0 +1,22 @@
+// execute: 3
+// requires: runtime
+// covers: LANG-07-06
+// D-1596: a tuple that holds a loan, moved into a parameter that is a tuple of values. Native code refuses it with
+// E-INT-001 naming main, szs and the parameter: it would have to copy what the tuple borrows. Workaround: pass the
+// tuple's elements as separate arguments.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+}
+func szs(t: (Word, Int)) Int => t.0.s.scalarCount()
+async func sz(console: Console, t: (Word, Int)) {
+  console.print("late ${t.0.s}")
+}
+async func main(console: Console, supervisor: Supervisor) {
+  let w = Word(s: "abc")
+  let v = w.lent()
+  let t = (v, 0)
+  console.print("${szs(move t)}")
+}

@@ -1,0 +1,48 @@
+// execute: 8|4|lambda 3|applied 9|chosen 16 5
+// requires: runtime
+// covers: LANG-08-04
+// D-965: a `let mut` binding that holds a named function and is later given another function value, a named one
+// (`f = move twice`) or a lambda, on a branch or straight on, then called, passed to a function parameter and
+// returned. Natively such a binding is a function pointer, which holds every function that captures nothing (one that
+// captures is D-1101).
+import fortis.host { Console }
+
+func inc(x: Int) Int => Int.wrappingAdd(x, 1)
+
+func twice(x: Int) Int => Int.wrappingMul(x, 2)
+
+func triple(x: Int) Int => Int.wrappingMul(x, 3)
+
+func square(x: Int) Int => Int.wrappingMul(x, x)
+
+func pick(flag: Bool) fn(Int) Int {
+  let mut f = inc
+  if flag {
+    f = move twice
+  }
+  return f
+}
+
+func apply(g: fn(Int) Int, n: Int) Int => g(n)
+
+func choose(n: Int) Int {
+  let mut f = triple
+  if n > 3 {
+    f = move square
+  } else {
+    f = fn(x: Int) Int => Int.wrappingAdd(x, 2)
+  }
+  return f(n)
+}
+
+func main(console: Console) {
+  let g = pick(true)
+  let h = pick(false)
+  console.print("${g(4)}")
+  console.print("${h(3)}")
+  let mut k = triple
+  k = fn(x: Int) Int => Int.wrappingSub(x, 1)
+  console.print("lambda ${k(4)}")
+  console.print("applied ${apply(k, 10)}")
+  console.print("chosen ${choose(4)} ${choose(3)}")
+}

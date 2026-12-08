@@ -1,0 +1,2 @@
+// implements GRT-01
+export func broken( String => "no"

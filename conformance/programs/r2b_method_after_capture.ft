@@ -1,0 +1,9 @@
+// reject: E-OBS-012
+// covers: LANG-13-01
+observation Seen { value: Bool required: none }
+aspect mark() { after(result: Int) { capture value = true } }
+class State {
+  @observe(Seen)
+  @mark
+  func visit(self) Int => 7
+}

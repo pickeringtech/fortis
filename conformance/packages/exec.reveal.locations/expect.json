@@ -1,0 +1,1 @@
+{"verdict": "execute", "expected": "done", "covers": ["PLAT-08-01", "LANG-04-04"], "runfile": "src/app.ft", "audit_at": ["src/bbb.ft:3", "src/bbb.ft:6", "src/bbb.ft:10", "src/bbb.ft:14", "src/bbb.ft:19", "src/app.ft:7", "src/hooks.ft:6", "src/hooks.ft:8", "src/hooks.ft:6", "src/hooks.ft:8"]}

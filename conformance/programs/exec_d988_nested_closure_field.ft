@@ -1,0 +1,75 @@
+// execute: 3|run 13|through 11|deep 4 9|go 41|in 6|bye 2
+// requires: runtime
+// covers: LANG-08-04
+// D-988: a class whose field is a class holding a closure (`Outer { k: Keeper }`, `Keeper { f: fn(Int) Int }`), two
+// levels deep too, built, read through an alias, passed, returned, given a method, implementing an interface and
+// destroyed by its cleanup. Natively each holder is generic over the closure it holds, as `Keeper` is: no box.
+import fortis.host { Console }
+
+interface Runner {
+  func go(self) Int
+}
+
+class Keeper {
+  f: fn(Int) Int
+}
+
+class Outer {
+  k: Keeper
+  tag: Int
+  func run(self, n: Int) Int {
+    let g = alias self.k.f
+    return Int.wrappingAdd(g(n), self.tag)
+  }
+}
+
+class Deep {
+  o: Outer
+  g: fn() Int
+}
+
+class Logged {
+  k: Keeper
+  out: Console
+  cleanup(editable self) {
+    let g = alias self.k.f
+    self.out.print("bye ${g(1)}")
+  }
+}
+
+implement Runner for Outer {
+  export func go(self) Int {
+    let g = alias self.k.f
+    return g(40)
+  }
+}
+
+func keeper() Keeper => Keeper(f: fn(n: Int) Int => Int.wrappingAdd(n, 1))
+
+func make(tag: Int) Outer => Outer(k: keeper(), tag)
+
+func through(o: Outer) Int {
+  let g = alias o.k.f
+  return g(10)
+}
+
+func runIt[R](r: R) Int where R implements Runner => r.go()
+
+func main(out: Console) {
+  let o = make(0)
+  let g = alias o.k.f
+  out.print("${g(2)}")
+  let t = make(10)
+  out.print("run ${t.run(2)}")
+  out.print("through ${through(t)}")
+  let d = Deep(o: make(5), g: fn() Int => 9)
+  let h = alias d.o.k.f
+  let dg = alias d.g
+  out.print("deep ${h(3)} ${dg()}")
+  out.print("go ${runIt(o)}")
+  {
+    let l = Logged(k: keeper(), out: move out)
+    let lf = alias l.k.f
+    l.out.print("in ${lf(5)}")
+  }
+}

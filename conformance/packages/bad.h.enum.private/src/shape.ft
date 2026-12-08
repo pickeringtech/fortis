@@ -1,0 +1,27 @@
+// An exported enum's exported members are visible in another module (4.4, D-2028): the `export` of an enum's member
+// is the class member's that `enumMember` wraps.
+export enum Shape {
+  Dot
+  Line(length: Int)
+
+  export const unit = 1
+
+  export func label(self) Int {
+    return match self {
+      Dot => Shape.unit
+      Line(length: n) => n
+    }
+  }
+
+  export func line(n: Int) Shape {
+    return Line(length: n)
+  }
+
+  func hidden(self) Int<0..5> {
+    return 0
+  }
+
+  export func shown(self) Int {
+    return self.hidden() + 7
+  }
+}

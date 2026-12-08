@@ -1,0 +1,26 @@
+// execute: -1
+// reports: runtime-failure:code=demo.bad,reported_by=abandoned
+// requires: runtime
+// covers: LANG-12-03
+// D-1519: a completed pool failure is reported when its scope consumes the unawaited result.
+import fortis.host { Console }
+error Bad {
+  code: "demo.bad"
+}
+error Stop {
+  code: "demo.stop"
+}
+async try func bad() Int { fail Bad() }
+async try func stop() Int { fail Stop() }
+async try func run() Int {
+  scope tasks {
+    let first = tasks.launchParallel(bad())
+    let second = tasks.launch(stop())
+    let value = await second or fail
+    return Int.wrappingAdd(value, await first or fail)
+  }
+}
+async recovers func main(console: Console) {
+  let value = await run() or recover -1
+  console.print("${value}")
+}

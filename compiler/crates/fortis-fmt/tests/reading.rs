@@ -62,5 +62,6 @@ fortis_testkit::case_tests!("formatting/reading.json", check;
     shift_right_associative,
     sum_nested_product,
     literal_nested_argument,
-    variant_nested_comparison
+    variant_nested_comparison,
+    operator_form_keeps_string_operand
 );

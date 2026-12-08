@@ -1,0 +1,7 @@
+// accept
+import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }
+import fortis.web.ssr { Page, Html, Body, Flow, Phrasing, Rows }
+error Missing { code: "test.missing"
+}
+@get("/", failures: { Missing: 404 })
+export PublicApi try func index() Page { fail Missing() }

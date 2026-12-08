@@ -32,7 +32,7 @@ impl std::fmt::Display for ParseError {
         let exp: Vec<&str> = self.expected.iter().map(|s| s.as_str()).collect();
         let mut joined = exp.join(", ");
         joined.truncate(120);
-        write!(f, "unexpected {} {} at {}:{}; expected one of: {}", self.found_kind, py_repr(&self.found_text), self.line, self.col, joined)
+        write!(f, "unexpected {} {} at {}:{}; expected one of: {}", self.found_kind, crate::characters::quote(&self.found_text), self.line, self.col, joined)
     }
 }
 
@@ -62,7 +62,7 @@ fn key_index() -> &'static HashMap<&'static str, u16> {
 }
 
 fn kind_only(kind: Kind) -> bool {
-    matches!(kind, Kind::Str | Kind::Raw | Kind::Bytes | Kind::Eof | Kind::RefOpen | Kind::RefClose | Kind::Nl)
+    matches!(kind, Kind::Block | Kind::Str | Kind::Raw | Kind::Bytes | Kind::Eof | Kind::RefOpen | Kind::RefClose | Kind::Nl)
 }
 
 struct Frame {
@@ -167,7 +167,7 @@ impl<'a> Parser<'a> {
 
     pub fn leave(&mut self) {
         let f = self.stack.pop().expect("frame");
-        let node = Node { inferred_head: Default::default(), rule: f.rule, children: f.children };
+        let node = Node { html_expansion: Default::default(), inferred_head: Default::default(), rule: f.rule, children: f.children };
         if let Some(top) = self.stack.last_mut() {
             top.children.push(Child::Node(node));
         }
@@ -203,7 +203,7 @@ impl<'a> Parser<'a> {
     pub fn lit(&mut self, text: &str) -> PResult {
         let i = self.tok();
         let t = &self.toks[i];
-        if matches!(t.kind, Kind::Str | Kind::Raw | Kind::Bytes | Kind::Eof | Kind::RefOpen | Kind::RefClose) || t.text != text {
+        if matches!(t.kind, Kind::Block | Kind::Str | Kind::Raw | Kind::Bytes | Kind::Eof | Kind::RefOpen | Kind::RefClose) || t.text != text {
             return self.fail([py_repr(text)]);
         }
         self.pos += 1;
@@ -229,7 +229,7 @@ impl<'a> Parser<'a> {
     pub fn head_body(&mut self) -> PResult {
         match head_body_end(self.toks, self.pos) {
             Some(end) => {
-                let node = Node { inferred_head: Default::default(), rule: rule_id("headBody").unwrap_or(u16::MAX), children: (self.pos..end).map(Child::Tok).collect() };
+                let node = Node { html_expansion: Default::default(), inferred_head: Default::default(), rule: rule_id("headBody").unwrap_or(u16::MAX), children: (self.pos..end).map(Child::Tok).collect() };
                 if let Some(top) = self.stack.last_mut() {
                     top.children.push(Child::Node(node));
                 }

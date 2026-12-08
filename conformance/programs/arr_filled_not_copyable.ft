@@ -1,0 +1,47 @@
+// reject: E-TYP-090 (at the marked line)
+// covers: LANG-06-10
+// D-1007 (X-894): `Array.filled` makes N copies of a value it only reads, so its element type is Copyable (6.11), which
+// no `dynamic I` is.
+import fortis.host { Console }
+
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+func main(console: Console) {
+  let p = Plain(k: 1)
+  let a: Array[dynamic Getter, 2] = Array.filled(p)                                    // reject: E-TYP-090 — dynamic Getter is not Copyable
+  console.print("v ${a.count()}")
+}

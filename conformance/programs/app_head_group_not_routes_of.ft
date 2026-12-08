@@ -1,0 +1,33 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: PLAT-04-09, PLAT-02-07
+// A route group is a constant initialised with `Routes.of(...)` (Platform 4.1; D-1156). `extra`, initialised with
+// another group's name, named routes that no checker saw and no backend served: here `/items/new` would match
+// `Shop.named` unseen. Naming it as a group is refused, so the conflict cannot hide; `Routes.of(raw)` is the group.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, Routes, get }
+
+export class Shop {
+  count: Int
+
+  @get("/items/{name}")
+  export PublicApi func named(self, name: String<scalars: 1..40>) Int => self.count
+}
+
+@get("/items/new")
+export PublicApi func newItem() String => "form"
+
+const raw: Routes = Routes.of(newItem)
+const extra: Routes = raw
+const nested: Routes = Routes.of(extra)        // reject: E-TYP-040 — `extra` is not initialised with `Routes.of`
+
+application Store {
+  state: Shop
+  routes: [
+    Shop.named,
+    extra,                     // reject: E-TYP-040 — nor is it a group here
+  ]
+}
+
+try func main(network: Network) {
+  Store.run(network, state: Shop(count: 0)) or fail
+}

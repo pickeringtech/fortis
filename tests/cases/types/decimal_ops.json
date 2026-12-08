@@ -1,0 +1,380 @@
+[
+  {
+    "name": "add",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a + b or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "add_outside",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a + b\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "or fail",
+      "correction": "or fail",
+      "replacement": "(a + b or fail)"
+    }
+  },
+  {
+    "name": "sub",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a - b or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "sub_outside",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a - b\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "or fail",
+      "correction": "or fail"
+    }
+  },
+  {
+    "name": "mul",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a * b or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "mul_outside",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a * b\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "or fail",
+      "correction": "or fail"
+    }
+  },
+  {
+    "name": "div",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a / b or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "div_outside",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a / b\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "or fail",
+      "correction": "or fail"
+    }
+  },
+  {
+    "name": "rem",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a % b or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "rem_outside",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a % b\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "or fail",
+      "correction": "or fail"
+    }
+  },
+  {
+    "name": "literal",
+    "input": {
+      "source": "try func f(a: Decimal) Decimal => a * 2d or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "integer_literal",
+    "input": {
+      "source": "try func f(a: Decimal) Decimal => a * 2 or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "d",
+      "correction": "2d",
+      "replacement": "2d"
+    }
+  },
+  {
+    "name": "integer_operand",
+    "input": {
+      "source": "try func f(a: Decimal, n: Int) Decimal => a * n or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "as Decimal",
+      "correction": "as Decimal",
+      "replacement": "n as Decimal"
+    }
+  },
+  {
+    "name": "integer_left",
+    "input": {
+      "source": "try func f(a: Decimal, n: Int) Decimal => n * a or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "as Decimal",
+      "correction": "as Decimal",
+      "replacement": "n as Decimal"
+    }
+  },
+  {
+    "name": "converted",
+    "input": {
+      "source": "try func f(a: Decimal, n: Int) Decimal => a * n as Decimal or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "mixed_regions",
+    "input": {
+      "source": "try func f(a: Decimal, n: Int) Decimal => a * (n + n or fail) as Decimal or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "precedence",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal, c: Decimal) Decimal => a + b * c or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "unary",
+    "input": {
+      "source": "func f(a: Decimal) Decimal => -a\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "unary_in_region",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => -(a + b) or fail\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "unary_handler",
+    "input": {
+      "source": "try func f(a: Decimal) Decimal => -a or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "left_shift",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a << b or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "right_shift",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a >> b or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "implied",
+    "input": {
+      "source": "test \"decimal\" { let a = 2d\n expect a * 3d == 6d }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "failure_assertion",
+    "input": {
+      "source": "test \"decimal\" { expect 2d / 0d fails }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "lambda_boundary",
+    "input": {
+      "source": "test \"decimal\" { let f = fn(a: Decimal, b: Decimal) => a + b\n expect f(1d, 2d) == 3d }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "call_boundary",
+    "input": {
+      "source": "func id(a: Decimal) Decimal => a\ntry func f(a: Decimal) Decimal => id(a * a)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "noalloc",
+    "input": {
+      "source": "noalloc try func f(a: Decimal, b: Decimal) Decimal => a % b or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "integer_expression_left",
+    "input": {
+      "source": "try func f(a: Decimal, n: Int) Decimal => n + n + a or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "correction": "or fail) as Decimal",
+      "replacement": "(n + n or fail) as Decimal"
+    }
+  },
+  {
+    "name": "integer_expression_right",
+    "input": {
+      "source": "try func f(a: Decimal, n: Int) Decimal => a + (n + n) or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "correction": "or fail) as Decimal",
+      "replacement": "(n + n or fail) as Decimal"
+    }
+  },
+  {
+    "name": "integer_field",
+    "input": {
+      "source": "class Line {\n  quantity: Int\n}\ntry func f(price: Decimal, line: Line) Decimal => price * line.quantity or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "correction": "Decimal",
+      "replacement": "line.quantity as Decimal"
+    }
+  },
+  {
+    "name": "integer_call",
+    "input": {
+      "source": "func count() Int => 3\ntry func f(price: Decimal) Decimal => price * count() or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "correction": "Decimal",
+      "replacement": "count() as Decimal"
+    }
+  },
+  {
+    "name": "integer_negated",
+    "input": {
+      "source": "try func f(a: Decimal, n: Int<0..10>) Decimal => a * -n or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "correction": "Decimal",
+      "replacement": "(-n) as Decimal"
+    }
+  },
+  {
+    "name": "decimal_fields_outside",
+    "input": {
+      "source": "class Line {\n  total: Decimal\n}\ntry func f(a: Line, b: Line) Decimal => a.total + b.total\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "correction": "or fail",
+      "replacement": "(a.total + b.total or fail)"
+    }
+  },
+  {
+    "name": "property_implied",
+    "input": {
+      "source": "property \"decimal\" forall(n: Int<0..100>) { let d = n as Decimal\n expect d + d == d * 2d }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

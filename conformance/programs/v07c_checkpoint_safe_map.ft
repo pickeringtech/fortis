@@ -1,0 +1,9 @@
+// accept
+// covers: LANG-12-05, LANG-12-03, LANG-06-09
+class Ticket { token: Must }
+func probe() List[Ticket] {
+  let values = List.of(1, 2)
+  return values.map(fn(n: Int) => Ticket(token: Must.create()))
+}
+
+func main() {}

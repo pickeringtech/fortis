@@ -1,0 +1,182 @@
+[
+  {
+    "name": "statements_alone",
+    "input": "let x = 1\n",
+    "expect": {
+      "check": {
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1,
+        "found_token": "let"
+      },
+      "judge": {
+        "ok": true,
+        "form": "statements"
+      }
+    }
+  },
+  {
+    "name": "statements_with_misordered_lambda",
+    "input": "let g = try pure fn() Int => 1\ndiscard g\n",
+    "expect": {
+      "check": {
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1,
+        "found_token": "let"
+      },
+      "judge": {
+        "ok": false,
+        "code": "E-SYN-014",
+        "line": 1,
+        "column": 13
+      }
+    }
+  },
+  {
+    "name": "misordered_lambda_after_a_statement",
+    "input": "let a = 1\nlet g = try pure fn() Int => a\ndiscard g\n",
+    "expect": {
+      "check": {
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1,
+        "found_token": "let"
+      },
+      "judge": {
+        "ok": false,
+        "code": "E-SYN-014",
+        "line": 2,
+        "column": 13
+      }
+    }
+  },
+  {
+    "name": "repeated_lambda_modifier_in_statements",
+    "input": "let g = pure pure fn() Int => 1\ndiscard g\n",
+    "expect": {
+      "check": {
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1,
+        "found_token": "let"
+      },
+      "judge": {
+        "ok": false,
+        "code": "E-SYN-014",
+        "line": 1,
+        "column": 14
+      }
+    }
+  },
+  {
+    "name": "expression_statement_alone",
+    "input": "discard 1\n",
+    "expect": {
+      "check": {
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1,
+        "found_token": "discard"
+      },
+      "judge": {
+        "ok": true,
+        "form": "statements"
+      }
+    }
+  },
+  {
+    "name": "statement_before_declaration",
+    "input": "let x = 1\nfunc main() {\n}\n",
+    "expect": {
+      "check": {
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1,
+        "found_token": "let"
+      },
+      "judge": {
+        "ok": false,
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1
+      }
+    }
+  },
+  {
+    "name": "misordered_head_after_statement",
+    "input": "let x = 1\nnoalloc pure func f() Int => 1\n",
+    "expect": {
+      "check": {
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1,
+        "found_token": "let"
+      },
+      "judge": {
+        "ok": false,
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1
+      }
+    }
+  },
+  {
+    "name": "misordered_head_in_module",
+    "input": "noalloc pure func f() Int => 1\n",
+    "expect": {
+      "check": {
+        "code": "E-SYN-014",
+        "line": 1,
+        "column": 9,
+        "found_token": "pure"
+      },
+      "judge": {
+        "ok": false,
+        "code": "E-SYN-014",
+        "line": 1,
+        "column": 9
+      }
+    }
+  },
+  {
+    "name": "misordered_lambda_in_module",
+    "input": "func f() Int {\n  let g = try pure fn() Int => 1\n  return g() or recover 0\n}\n",
+    "expect": {
+      "check": {
+        "code": "E-SYN-014",
+        "line": 2,
+        "column": 15,
+        "found_token": "pure"
+      },
+      "judge": {
+        "ok": false,
+        "code": "E-SYN-014",
+        "line": 2,
+        "column": 15
+      }
+    }
+  },
+  {
+    "name": "empty_file",
+    "input": "",
+    "expect": {
+      "check": null,
+      "judge": {
+        "ok": true,
+        "form": "module"
+      }
+    }
+  },
+  {
+    "name": "comment_only",
+    "input": "// nothing here\n",
+    "expect": {
+      "check": null,
+      "judge": {
+        "ok": true,
+        "form": "module"
+      }
+    }
+  }
+]

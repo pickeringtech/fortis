@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-07
+import fortis.data { Database }
+export class Order { export total: Int }

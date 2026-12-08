@@ -1,0 +1,24 @@
+// execute: 200
+// requires: runtime
+// covers: LANG-12-05
+import fortis.host { Console }
+async func increment(counter: owned Shared[AtomicInt]) {
+  let mut done = 0
+  while done < 100 {
+    let old = counter.load(order: Acquire)
+    if counter.compareExchange(expected: old, new: Int.wrappingAdd(old, 1), order: SeqCst) {
+      done = Int.wrappingAdd(done, 1)
+    }
+    checkpoint()
+  }
+}
+async func main(console: Console) {
+  let counter = Shared.create(AtomicInt.create(0))
+  scope tasks {
+    let first = tasks.launchParallel(increment(counter.retain()))
+    let second = tasks.launchParallel(increment(counter.retain()))
+    await first
+    await second
+  }
+  console.print("${counter.load()}")
+}

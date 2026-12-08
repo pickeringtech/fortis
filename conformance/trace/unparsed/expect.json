@@ -1,0 +1,18 @@
+{
+  "exit": 1,
+  "codes": [
+    "E-SYN-000",
+    "E-SYN-014"
+  ],
+  "views": [
+    [
+      "--why",
+      "DIR/src/good.ft:2"
+    ],
+    [
+      "--spec",
+      "GRT-01",
+      "DIR/"
+    ]
+  ]
+}

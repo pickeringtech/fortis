@@ -1,0 +1,31 @@
+// execute: fs.outside_root|fs.outside_root|path.invalid|path.invalid|path.invalid|true
+// requires: runtime
+// covers: LANG-11-07
+import fortis.host { Console, FileSystem, Path }
+import fortis.data.sqlite { Sqlite }
+
+try recovers func main(console: Console, files: FileSystem) {
+  let escaped = Sqlite.open(files, "../escape.db") catch e {
+    console.print(e.code)
+    recover null
+  }
+  let absolute = Sqlite.open(files, "/escape.db") catch e {
+    console.print(e.code)
+    recover null
+  }
+  let empty = Sqlite.open(files, "") catch e {
+    console.print(e.code)
+    recover null
+  }
+  let nul = Sqlite.open(files, "\0") catch e {
+    console.print(e.code)
+    recover null
+  }
+  let memory = Sqlite.open(files, ":memory:") catch e {
+    console.print(e.code)
+    recover null
+  }
+  let sub = files.subtree(Path.parse("databases") or fail)
+  let database = Sqlite.open(sub, "ok.db") or fail
+  console.print("${database.reachable()}")
+}

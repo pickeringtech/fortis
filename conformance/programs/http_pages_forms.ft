@@ -1,0 +1,179 @@
+// accept
+// covers: PLAT-04-06, PLAT-08-01, PLAT-08-04, PLAT-07-01
+// v0.4 P1: real loopback requests, with the same byte assertions on all three backends.
+import fortis.host { Network, Secret }
+import fortis.http.client { Header, Response }
+import fortis.http.server { HttpLimits, LocalPath, PublicApi, get, post }
+import fortis.web.ssr { Html, Flow, Page }
+import fortis.web.forms { Form, Shown }
+
+export enum Size derive Displayable {
+  Small
+  Large
+}
+
+export class Entry {
+  name: String<scalars: 1..80>
+  count: Int<1..100>
+  agree: Bool
+  size: Size
+  note: String?
+  password: Secret[String]
+}
+
+error Missing {
+  code: "shop.missing"
+  payload { detail: String<scalars: 0..80> }
+}
+
+export class Pages {
+  @get("/page", status: 201)
+  export PublicApi func page(self) Html[Flow] {
+    let shown = Shown[Entry].blank()
+    return shown.input("name", label: "Name <&")
+  }
+
+  @get("/escaped-label")
+  export PublicApi func escapedLabel(self) Html[Flow] {
+    return Shown[Entry].blank().input("name", label: "&<>\0\r\"'😀")
+  }
+
+  @get("/block-label")
+  export PublicApi func blockLabel(self) Html[Flow] {
+    let label: String = "&<>\0\r\"'😀"
+    return ```html
+    <label for="name">${label}</label><input id="name" name="name" type="text" value="" required>
+    ```
+  }
+
+  @get("/block-form")
+  export PublicApi func blockForm(self) Html[Flow] {
+    let value: String = "\"'<&\0\r"
+    return ```html
+    <label for="name">Name</label><input id="name" name="name" type="text" value="${value}" required aria-invalid="true" aria-describedby="name-error"><span id="name-error">Enter this field once</span>
+    ```
+  }
+
+  @get("/redirect")
+  export PublicApi try func redirect(self) Page {
+    return Page.redirect("/page")
+  }
+
+  @get("/unicode")
+  export PublicApi try func unicode(self) Page {
+    return Page.redirect("/café/東京?x=%2f")
+  }
+
+  @get("/literal")
+  export PublicApi func literal(self) Page {
+    let path: LocalPath? = if true { give "/literal%2Fvalue" } else { give null }
+    return Page.redirect(path ?? "/fallback")
+  }
+
+  @get("/parsed")
+  export PublicApi try func parsed(self) Page {
+    return Page.redirect(LocalPath.parse("/parsed") or fail)
+  }
+
+  @get("/missing", failures: { Missing: 404 })
+  export PublicApi try func missing(self) Html[Flow] {
+    fail Missing(detail: "never expose this payload")
+  }
+
+  @get("/unexpected")
+  export PublicApi try func unexpected(self) Html[Flow] {
+    fail Missing(detail: "never expose this payload")
+  }
+
+  @post("/form", limits: HttpLimits(bodyBytes: 512))
+  export PublicApi func submit(self, form: Form[Entry]) Html[Flow] {
+    match form {
+      Valid(value) => {
+        let shown = Shown[Entry].blank()
+        return shown.input("name", label: "${value.name}:${value.count}:${value.agree}:${value.size}:${value.note}")
+      }
+      Invalid(shown) => { return shown.input("name", label: "Name") }
+    }
+  }
+
+  @post("/password")
+  export PublicApi func password(self, form: Form[Entry]) Html[Flow] {
+    match form {
+      Valid(value) => { return Shown[Entry].blank().input("password", label: "Password") }
+      Invalid(shown) => { return shown.input("password", label: "Password") }
+    }
+  }
+}
+
+application Shop {
+  state: Pages
+  routes: [Pages.page, Pages.escapedLabel, Pages.blockLabel, Pages.blockForm, Pages.redirect, Pages.unicode, Pages.literal, Pages.parsed, Pages.missing, Pages.unexpected, Pages.submit, Pages.password]
+}
+
+try func main(network: Network) {
+  Shop.run(network, state: Pages()) or fail
+}
+
+func headers(response: Response) Bool => response.header("Content-Type") == "text/html; charset=utf-8" &&
+  response.header("Content-Security-Policy") == "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" &&
+  response.header("X-Content-Type-Options") == "nosniff" &&
+  response.header("Referrer-Policy") == "same-origin"
+
+func doc(body: StringView) String => "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Shop</title></head><body>${body}</body></html>"
+
+test "pages redirects and failure pages" (network: Network) {
+  let server = Shop.start(network, state: Pages())
+  let client = server.client().withMaxRedirects(0)
+  let page = client.get("/page")
+  expect page.status == 201
+  expect headers(page)
+  expect page.body == doc("<label for=\"name\">Name &lt;&amp;</label><input id=\"name\" name=\"name\" type=\"text\" value=\"\" required>")
+  let escaped = client.get("/escaped-label")
+  let block = client.get("/block-label")
+  expect headers(escaped) && headers(block)
+  expect escaped.body == block.body
+  let redirect = client.get("/redirect")
+  expect redirect.status == 303
+  expect redirect.header("Location") == "/page"
+  expect redirect.body == ""
+  let unicode = client.get("/unicode")
+  expect unicode.status == 303
+  expect unicode.header("Location") == "/caf%C3%A9/%E6%9D%B1%E4%BA%AC?x=%2f"
+  let literal = client.get("/literal")
+  expect literal.status == 303
+  expect literal.header("Location") == "/literal%2Fvalue"
+  expect literal.body == ""
+  let parsed = client.get("/parsed")
+  expect parsed.status == 303
+  expect parsed.header("Location") == "/parsed"
+  let missing = client.get("/missing")
+  expect headers(missing)
+  expect missing.status == 404
+  expect missing.body == "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>404</title></head><body><h1>404</h1><p>shop.missing</p></body></html>"
+  let unexpected = client.get("/unexpected")
+  expect headers(unexpected)
+  expect unexpected.status == 500
+  expect unexpected.body == "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>500</title></head><body><h1>500</h1><p>http.internal_error</p></body></html>"
+}
+
+test "valid invalid hostile and secret form fields" (network: Network) {
+  let server = Shop.start(network, state: Pages())
+  let client = server.client()
+  let formHeaders = List.of(Header.of("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8"))
+  let valid = client.send("POST", "/form", formHeaders, "name=Ada+Lovelace&count=2&agree=on&size=Large&note=&password=never-reshown&_csrf=ignored&other=ignored")
+  expect headers(valid)
+  expect valid.body == doc("<label for=\"name\">Ada Lovelace:2:true:Large:null</label><input id=\"name\" name=\"name\" type=\"text\" value=\"\" required>")
+  let invalid = client.send("POST", "/form", formHeaders, "name=&count=no&size=Small&password=never-reshown")
+  expect headers(invalid)
+  expect invalid.body == doc("<label for=\"name\">Name</label><input id=\"name\" name=\"name\" type=\"text\" value=\"\" required aria-invalid=\"true\" aria-describedby=\"name-error\"><span id=\"name-error\">Enter 1 to 80 characters</span>")
+  let hostile = client.send("POST", "/form", formHeaders, "name=%22%27%3C%26%00%0D&name=repeat&count=1&size=Small&password=secret")
+  expect hostile.body == doc("<label for=\"name\">Name</label><input id=\"name\" name=\"name\" type=\"text\" value=\"&quot;&#39;&lt;&amp;�&#13;\" required aria-invalid=\"true\" aria-describedby=\"name-error\"><span id=\"name-error\">Enter this field once</span>")
+  let blockForm = client.get("/block-form")
+  expect headers(blockForm)
+  expect hostile.body == blockForm.body
+  let password = client.send("POST", "/password", formHeaders, "password=never-reshown&password=another-secret")
+  expect password.body == doc("<label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" required aria-invalid=\"true\" aria-describedby=\"password-error\"><span id=\"password-error\">Enter this field once</span>")
+  expect client.send("POST", "/form", formHeaders, "name=%ff").status == 400
+  expect client.post("/form", "{}").status == 415
+  expect client.send("POST", "/form", formHeaders, "name=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx").status == 413
+}

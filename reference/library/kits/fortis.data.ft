@@ -1,11 +1,73 @@
-// Kit signature fixture (DEL-06).
-export interface Connection {}
-export class Db implements Connection {
-  export trusted try func connect(url: StringView) Db
-  export trusted func transaction(self) Tx
+// Data kit declarations (Platform 5; v0.3.1 R1, R5, R9; X-964, X-967, X-969, X-971).
+// The runtime implements these trusted operations. Model validation and elaboration follow D1.
+import fortis.host { FileSystem }
+
+/// The authority a generated model member borrows. Db and Tx hold one connection each.
+export interface Connection requires Authority {}
+
+/// Inside a request, data operations started after its deadline, or still running at it, fail Busy.
+/// Transaction cleanup still rolls back.
+/// A database opened from FileSystem by Sqlite.open. Shareable; connections belong to their activations.
+export class Database implements Authority {
+  /// Opens a connection for this activation.
+  export trusted try func connect(self) Db
+  /// A trivial query succeeds; false when the database cannot be reached.
+  export trusted func reachable(self) Bool
+  /// Applies pending numbered migration files; blocks, fails Busy, Unavailable or MigrationMismatch.
+  export trusted try func migrate(self, files: FileSystem, directory: StringView) Int
 }
-export class Tx implements Connection, Abandonable {
-  export trusted async try func commit(owned self)
+
+/// One activation's connection. Neither copyable nor Shareable (LR 11.6; X-970).
+export class Db implements Authority, Connection {
+  /// Begins a write transaction with BEGIN IMMEDIATE; calls through this Db fail Busy while it is live.
+  export trusted try func transaction(self) Tx
+}
+
+/// A linear transaction. Normal exit consumes it; failure unwinds through abandon (LR 6.12, 12.4).
+export class Tx implements Authority, Connection, Abandonable {
+  must: Must
+
+  export trusted try func commit(owned self)
   export trusted func rollback(owned self)
-  func abandon(owned self) {}
+  export trusted func abandon(owned self)
+}
+
+/// The database is still busy after its five-second timeout, the request deadline has passed,
+/// or the connection has a live transaction.
+export error Busy {
+  code: "data.busy"
+  payload { message: String }
+  message: "${message}"
+}
+
+/// A unique or foreign-key constraint was violated.
+export error Conflict {
+  code: "data.conflict"
+  payload { message: String }
+  message: "${message}"
+}
+
+/// The database cannot be opened, read or written, or the engine cannot perform the operation (X-977 revised).
+export error Unavailable {
+  code: "data.unavailable"
+  payload { message: String }
+  message: "${message}"
+}
+
+/// A stored column failed decoding, or an existing table has an incompatible column.
+export error BadRow {
+  code: "data.bad_row"
+  payload { column: String, message: String }
+  message: "${column}: ${message}"
+}
+
+// Private elaboration intrinsics, not an application raw-SQL API (X-967, X-971). Each parameter is canonical
+// JSON value text, bound in order. Statements are fixed at check time; values never enter their text.
+// execute returns affected rows; query returns canonical JSON object text per row, using model field names.
+trusted try func execute[C](conn: editable C, statement: StringView, params: ListView[String]) Int where C implements Connection
+trusted try func query[C](conn: C, statement: StringView, params: ListView[String]) List[String] where C implements Connection
+
+/// The applied migration history differs, or the file sequence has a gap or duplicate number.
+export error MigrationMismatch {
+  code: "data.migration_mismatch"
 }

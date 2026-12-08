@@ -1,0 +1,14 @@
+// execute: done
+// execute-trace: launch Clock.sleep#1|launch Clock.sleep#2|launch Clock.sleep#3|suspend main|start Clock.sleep#1|suspend Clock.sleep#1|start Clock.sleep#2|suspend Clock.sleep#2|start Clock.sleep#3|suspend Clock.sleep#3|time 1ms|resume Clock.sleep#1|complete Clock.sleep#1|resume main|join Clock.sleep#1|suspend main|time 2ms|resume Clock.sleep#2|complete Clock.sleep#2|resume main|join Clock.sleep#2|suspend main|time 3ms|resume Clock.sleep#3|complete Clock.sleep#3|resume main|join Clock.sleep#3
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1517: intrinsic futures are cold, named task operands.
+import fortis.host { Console, Clock }
+async func main(console: Console, clock: Clock) {
+  let (inner, c) = await join(join(clock.sleep(1ms), clock.sleep(2ms)), clock.sleep(3ms))
+  let (a, b) = move inner
+  discard a
+  discard b
+  discard c
+  console.print("done")
+}

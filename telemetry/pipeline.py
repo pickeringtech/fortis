@@ -24,8 +24,8 @@ INTEGER = re.compile(r"-?[0-9]+")
 DECIMAL = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?")
 BOUNDS = {"Int8": (-2**7, 2**7 - 1), "Int16": (-2**15, 2**15 - 1), "Int32": (-2**31, 2**31 - 1), "Int64": (-2**63, 2**63 - 1), "Int": (-2**63, 2**63 - 1),
           "UInt8": (0, 2**8 - 1), "UInt16": (0, 2**16 - 1), "UInt32": (0, 2**32 - 1), "UInt64": (0, 2**64 - 1), "UInt": (0, 2**64 - 1), "Byte": (0, 255)}
-FRAME_KEYS = {"fields", "function", "id", "kind", "outcome", "schema", "truncated", "version", "withheld"}
-EVENT_KEYS = FRAME_KEYS - {"function", "outcome"}
+FRAME_KEYS = {"fields", "function", "id", "kind", "outcome", "schema", "truncated", "version", "withheld", "start", "duration"}
+EVENT_KEYS = FRAME_KEYS - {"function", "outcome", "start", "duration"}
 OVERFLOW = "__overflow__"
 
 
@@ -157,7 +157,8 @@ def validate(line: bytes, registry: Registry, plan: planmod.Plan):
     if not (isinstance(rec["schema"], str) and isinstance(rec["version"], int) and isinstance(rec["withheld"], int) and isinstance(rec["fields"], dict)
             and isinstance(rec["truncated"], list) and all(isinstance(t, str) for t in rec["truncated"])):
         return who, "malformed"
-    if kind == "observation-frame" and not (isinstance(rec["function"], str) and rec["outcome"] in planmod.OUTCOMES):
+    if kind == "observation-frame" and not (isinstance(rec["function"], str) and rec["outcome"] in planmod.OUTCOMES
+            and all(type(rec[k]) is int and rec[k] >= 0 for k in ("start", "duration"))):
         return who, "malformed"
     if registry.latest(rec["schema"]) is None:
         return who, "unknown-schema"

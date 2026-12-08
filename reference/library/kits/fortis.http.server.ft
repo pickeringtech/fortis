@@ -1,4 +1,7 @@
-// Kit signature fixture (DEL-06): names of `fortis.http.server` the corpus uses; not an inventory.
+// Kit module `fortis.http.server` (Platform 4; v0.3 R5, R10, R11, R20). The kit's validator (checker/http.py and
+// fortis-types' http.rs) checks every application of `http` and its specialisations, and every `Routes.of`; the
+// server that runs the endpoints arrives with the host. A kit module imports nothing, so `Identity` and
+// `Authorisation` repeat `fortis.security`'s; the validator treats the two declarations of each as one.
 export contract PublicApi {
   excludes capability RawSql
   forbids recovers
@@ -9,6 +12,7 @@ export class PublicProblem {
 export class Router {}
 export enum HttpMethod derive Equatable {
   GET
+  HEAD
   POST
   PUT
   PATCH
@@ -18,31 +22,97 @@ export error Forbidden {
   code: "http.forbidden"
 }
 export class HttpStatus {}
-export class HttpLimits derive Default {}
-export aspect http[R](method: HttpMethod, path: StringView, responses: VariantMap[R, HttpStatus], auth: dynamic Authorisation? = null, fallback: (fn(PublicProblem) R)? = null, limits: HttpLimits = HttpLimits.default()) {
-  needs who: Identity
+/// A rate: at most `requests` in each `per`, refilled continuously (R7).
+export class Rate {
+  export requests: Int<1..1000000>
+  export per: Duration
+}
+export class HttpLimits derive Default {
+  export bodyBytes: Int<0..1073741824> = 8388608
+  /// The time from routing to the response; at the deadline, 503 `http.timeout` (R6).
+  export timeout: Duration? = null
+  /// Requests per key; over it, 429 `http.rate_limited` with Retry-After (R7).
+  export rate: Rate? = null
+}
+// The statuses of declared errors, written `{ NoSuchOrder: 404 }`: each key an error type, each value 400 to 599.
+export class FailureMap[V] {}
+// The request-bound parameters that ignore keys their type does not declare, at any depth, written
+// `{ note: true }`: each key a body- or query-bound parameter (Platform 4.5; v0.3 X-920).
+export class LenientSet {}
+// A type the server binds from the request's context, never from its path, query or body (Platform 4.1).
+export interface ServerContext {}
+export interface Identity {}
+export interface Authorisation[C] {
+  pure func grantedTo(self, who: C) Bool
+}
+// `status:` is the success status of a handler that returns its body type; `responses:` maps an envelope enum's
+// variants instead. `failures:` gives declared errors their statuses; any other failure is a 500 problem. `auth:`
+// names a rule whose type implements `Authorisation[C]`, `C` being the type of the endpoint's `who` parameter.
+export aspect http[R](
+  method: HttpMethod,
+  path: StringView,
+  status: Int<200..299> = 200,
+  responses: VariantMap[R, HttpStatus]? = null,
+  failures: FailureMap[Int]? = null,
+  lenient: LenientSet? = null,
+  auth: dynamic Authorisation[Identity]? = null,
+  fallback: (fn(PublicProblem) R)? = null,
+  limits: HttpLimits = HttpLimits.default(),
+  observe: ObservationSchema? = null,
+) {
   needs PublicApi
-  before {
-    if auth != null && !auth.grantedTo(who) {
-      fail Forbidden()
-    }
-  }
-  on failure(f: Failure) R {
-    if fallback == null {
-      fail move f
-    }
-    report annotate(move f, path) as receipt
-    return fallback(PublicProblem.from(receipt))
-  }
   metadata
 }
 export aspect get[R](path: StringView, ...rest) = http[R](method: GET, path: path, ...rest)
 export aspect post[R](path: StringView, ...rest) = http[R](method: POST, path: path, ...rest)
-export interface Authorisation {
-  pure func grantedTo(self, who: Identity) Bool
+export aspect put[R](path: StringView, ...rest) = http[R](method: PUT, path: path, ...rest)
+export aspect patch[R](path: StringView, ...rest) = http[R](method: PATCH, path: path, ...rest)
+export aspect delete[R](path: StringView, ...rest) = http[R](method: DELETE, path: path, ...rest)
+// A request's logger: minted with the request's context, it writes to the diagnostic plane only, and every record
+// written through it carries the request's ID and route (LR 11.6, 11.7).
+export class Logger implements Authority, ServerContext {
+  export trusted func info(self, message: StringView)
+  export trusted func warn(self, message: StringView)
+  export trusted func error(self, message: StringView)
 }
-export class Identity {
-  export accountId: Int
-  export trusted pure func hasRole(self, role: Role) Bool
+/// A redirect path beginning with one slash, with no authority, scheme or backslash.
+export class LocalPath {
+  value: String
+  /// Parses a local path; fails path.invalid for other text.
+  export trusted pure try func parse(text: StringView) LocalPath
 }
-export class Role {}
+/// The session of this request; the host supplies its storage and cookie context.
+export class Session {
+  handle: String
+  /// Rotates the session and records the caller; blocks, fails data.busy or data.unavailable.
+  export trusted try func start[C](self, caller: C)
+  /// Deletes the session and expires its cookie; blocks, fails data.busy or data.unavailable.
+  export trusted try func end(self)
+}
+/// A request's CSRF token. Only the server makes one (LR 9.2).
+export class CsrfToken {
+  value: String
+  /// The hidden form input carrying the token, as markup; an html block's CsrfToken hole writes it.
+  export trusted pure func markup(self) String
+}
+// A request's context, a per-activation authority the server mints for each request (LR 11.6).
+export class RequestContext implements Authority, ServerContext {
+  export id: String
+  export route: String
+  export log: Logger
+  export session: Session
+  export csrf: CsrfToken
+}
+// A route: an endpoint (a function or method carrying `http` or a specialisation), or a group of routes.
+export interface Route {}
+// A group of routes. `Routes.of` takes endpoints and other groups, named by declaration, and is a constant.
+export class Routes implements Route {
+  export trusted pure func of(...routes: Route) Routes
+}
+@get("/health")
+export PublicApi trusted func health() String
+@get("/ready")
+export PublicApi trusted func ready() String
+@get("/metrics")
+export PublicApi trusted func metrics() String
+export const operations: Routes = Routes.of(health, ready, metrics)

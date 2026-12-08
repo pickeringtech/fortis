@@ -1,0 +1,15 @@
+// execute: 1 1 1 4
+// requires: runtime
+// covers: LANG-08-02, LANG-09-07
+import fortis.host { Console }
+interface Box[T] { func code(self) Int }
+interface Tag { func code(self) Int }
+class Value implements Tag { export func code(self) Int => 4 }
+func use[T](callback: fn(dynamic Box[T]) Int, value: T) Int => 1
+func earlier[T](value: T, callback: fn(dynamic Box[T]) Int) Int => 1
+func enclosing[T](value: T) Int { let f: fn(dynamic Box[T]) Int = fn(item) => 1
+  return 1 }
+func code(value: dynamic Tag) Int => value.code()
+func main(console: Console) {
+  console.print("${use(fn(item) => 1, 7)} ${earlier(7, fn(item) => 1)} ${enclosing(7)} ${code(Value())}")
+}

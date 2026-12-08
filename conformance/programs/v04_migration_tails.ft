@@ -1,0 +1,147 @@
+// accept
+// covers: PLAT-05-04
+// D-1294: the shared migration tails, including rollback, on all three backends.
+import fortis.host { FileSystem, Path }
+import fortis.data.sqlite { Sqlite }
+import fortis.codec.json { JsonDeserialised }
+
+// JSON escapes keep the control scalars out of source lines while preserving the SQL bytes.
+class SqlText derive Codec with JsonDeserialised {
+  export value: String
+}
+
+test "tail_nbsp" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER);\\u00a0\"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  let mut failed = ""
+  let count = database.migrate(files, ".") catch e {
+    failed = e.code
+    recover -1
+  }
+  expect count == -1
+  expect failed == "data.unavailable"
+  // The failed file left neither its table nor its ledger row behind.
+  files.writeAll(Path.parse("0001_a.sql"), "CREATE TABLE t(a INTEGER);")
+  expect database.migrate(files, ".") == 1
+}
+
+test "tail_vt" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER);\\u000b\"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  let mut failed = ""
+  let count = database.migrate(files, ".") catch e {
+    failed = e.code
+    recover -1
+  }
+  expect count == -1
+  expect failed == "data.unavailable"
+  // The failed file left neither its table nor its ledger row behind.
+  files.writeAll(Path.parse("0001_a.sql"), "CREATE TABLE t(a INTEGER);")
+  expect database.migrate(files, ".") == 1
+}
+
+test "tail_nel" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER);\\u0085\"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  let mut failed = ""
+  let count = database.migrate(files, ".") catch e {
+    failed = e.code
+    recover -1
+  }
+  expect count == -1
+  expect failed == "data.unavailable"
+  // The failed file left neither its table nor its ledger row behind.
+  files.writeAll(Path.parse("0001_a.sql"), "CREATE TABLE t(a INTEGER);")
+  expect database.migrate(files, ".") == 1
+}
+
+test "tail_ideographic_space" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER);\\u3000\"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  let mut failed = ""
+  let count = database.migrate(files, ".") catch e {
+    failed = e.code
+    recover -1
+  }
+  expect count == -1
+  expect failed == "data.unavailable"
+  // The failed file left neither its table nor its ledger row behind.
+  files.writeAll(Path.parse("0001_a.sql"), "CREATE TABLE t(a INTEGER);")
+  expect database.migrate(files, ".") == 1
+}
+
+test "tail_em_space" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER);\\u2003\"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  let mut failed = ""
+  let count = database.migrate(files, ".") catch e {
+    failed = e.code
+    recover -1
+  }
+  expect count == -1
+  expect failed == "data.unavailable"
+  // The failed file left neither its table nor its ledger row behind.
+  files.writeAll(Path.parse("0001_a.sql"), "CREATE TABLE t(a INTEGER);")
+  expect database.migrate(files, ".") == 1
+}
+
+test "tail_ff" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER);\\f\"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  expect database.migrate(files, ".") == 1
+  expect database.migrate(files, ".") == 0
+}
+
+test "tail_space" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER); \"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  expect database.migrate(files, ".") == 1
+  expect database.migrate(files, ".") == 0
+}
+
+test "tail_tab" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER);\\t\"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  expect database.migrate(files, ".") == 1
+  expect database.migrate(files, ".") == 0
+}
+
+test "tail_lf" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER);\\n\"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  expect database.migrate(files, ".") == 1
+  expect database.migrate(files, ".") == 0
+}
+
+test "tail_cr" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER);\\r\"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  expect database.migrate(files, ".") == 1
+  expect database.migrate(files, ".") == 0
+}
+
+test "tail_line_comment" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER);-- trailing comment\"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  expect database.migrate(files, ".") == 1
+  expect database.migrate(files, ".") == 0
+}
+
+test "tail_block_comment" (files: FileSystem) {
+  let sql = SqlText.fromJson("{\"value\": \"CREATE TABLE t(a INTEGER);/* trailing comment */\"}")
+  files.writeAll(Path.parse("0001_a.sql"), sql.value)
+  let database = Sqlite.open(files, "app.db")
+  expect database.migrate(files, ".") == 1
+  expect database.migrate(files, ".") == 0
+}

@@ -1,0 +1,38 @@
+// execute: 4 passed, 0 failed
+// requires: runtime
+// tests: run
+// covers: LANG-14-06
+// DW-02 (v1.0): each test activation receives its own deterministic, isolated capability state (14; X-817, X-818),
+// whatever another test did: a clock at the epoch, an empty development root and a console that has printed
+// nothing. Each test checks this for itself, so the order the tests run in does not matter.
+import fortis.host { Clock, Console, FileSystem, Path }
+
+test "writes, sleeps and prints" (fs: FileSystem, clock: Clock, console: Console) {
+  let path = Path.parse("note.txt")
+  expect fs.readText(path) fails
+  fs.writeAll(path, "one")
+  expect fs.readText(path) == "one"
+  expect clock.now() == Timestamp.epoch()
+  await clock.sleep(Duration.seconds(5))
+  expect clock.elapsedSince(Timestamp.epoch()).nanoseconds() == 5000000000
+  console.print("first")
+  expect console.printed() == List.of("first")
+}
+
+test "starts fresh" (fs: FileSystem, clock: Clock, console: Console) {
+  expect fs.readText(Path.parse("note.txt")) fails
+  expect clock.now() == Timestamp.epoch()
+  console.print("second")
+  expect console.printed() == List.of("second")
+}
+
+test "each case starts fresh" (fs: FileSystem, clock: Clock) cases {
+  "a": { n: 1 }
+  "b": { n: 2 }
+} as row {
+  let path = Path.parse("row.txt")
+  expect fs.readText(path) fails
+  fs.writeAll(path, "row")
+  expect clock.now() == Timestamp.epoch()
+  await clock.sleep(Duration.seconds(row.n))
+}

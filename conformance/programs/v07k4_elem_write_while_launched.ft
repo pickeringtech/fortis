@@ -1,0 +1,21 @@
+// reject: E-OWN-010
+// covers: LANG-12-05
+// D-1593: a write to a tuple's element while a launched task's loan of it is live is refused, as for a binding.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+async func main(console: Console) {
+  let mut t = (Word(s: "abc"), 0)
+  scope tasks {
+    let j = tasks.launch(t.0.size())
+    t.0.set("longer")
+    let n = await j
+    console.print("${n} ${t.0.s}")
+  }
+}

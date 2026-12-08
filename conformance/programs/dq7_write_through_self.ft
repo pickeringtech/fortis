@@ -1,0 +1,24 @@
+// reject: E-NAM-002 (at the marked line)
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): a route reads the state through `self`, so it cannot write a field of it.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+export class Tally {
+  hits: Int
+
+  @post("/hits")
+  export PublicApi func hit(self) Int {
+    self.hits = 1          // reject: E-NAM-002 — `self` is a read loan
+    return self.hits
+  }
+}
+
+application Counter {
+  state: Tally
+  routes: [Tally.hit]
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally(hits: 0)) or fail
+}

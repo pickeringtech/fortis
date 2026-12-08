@@ -1,0 +1,27 @@
+// execute: 1
+// reports: log:level=info,message=moved,to={"x":1}|log:level=info,message=looked up,missing=null,found=7|log:level=warn,message=greeted,name=Ada Lovelace,count=12345678901234
+// requires: runtime
+// covers: LANG-13-04
+// Q8 (X-889): each log field is its value's canonical text (6.10): a class as its canonical JSON, an absent
+// optional as null, a present one as its value, a string as its own text. The fields are evaluated in order.
+import fortis.host { Console }
+
+class Point derive Encodable {
+  export x: Int
+}
+
+func find(n: Int) Int? {
+  if n > 0 {
+    return n
+  }
+  return null
+}
+
+func main(console: Console) {
+  let point = Point(x: 1)
+  log.info("moved", to: point)
+  log.info("looked up", missing: find(0), found: find(7))
+  let name = "Ada Lovelace"
+  log.warn("greeted", name: name, count: 12345678901234)
+  console.print("${point.x}")
+}

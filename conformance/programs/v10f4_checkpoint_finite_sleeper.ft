@@ -1,0 +1,30 @@
+// execute: 3 1
+// execute-trace: launch work#1 on blocking|launch tick#2|suspend main|start work#1|checkpoint work#1|start tick#2|suspend tick#2|resume work#1|checkpoint work#1|time 1ms|resume tick#2|complete tick#2|resume work#1|checkpoint work#1|complete work#1|resume main|join work#1|join tick#2|loans-end
+// reports: log:message=tick
+// requires: runtime
+// covers: LANG-12-03, LANG-12-05
+// D-1619: a parked loop never holds virtual time back, so a sleeping task wakes at the first checkpoint where nothing
+// else can run, before finite pool work finishes; the work goes on when the sleeper next suspends.
+import fortis.host { Console, Clock }
+func count(n: Int) Int {
+  let mut i = 0
+  while i < n {
+    checkpoint()
+    i = Int.wrappingAdd(i, 1)
+  }
+  return i
+}
+async func tick(clock: Clock) Int {
+  await clock.sleep(1ms)
+  log.info("tick")
+  return 1
+}
+async func main(console: Console, clock: Clock) {
+  scope tasks {
+    let w = tasks.launchBlocking(fn once() Int => count(3))
+    let t = tasks.launch(tick(clock))
+    let n = await w
+    let one = await t
+    console.print("${n} ${one}")
+  }
+}

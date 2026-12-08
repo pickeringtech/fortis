@@ -1,0 +1,13 @@
+// reject: E-DATA-006
+// covers: PLAT-05-01
+import fortis.data { Db }
+
+export model Item {
+  table: "items"
+  key id: Int
+  note: String?
+}
+
+func query() {
+  let items = Item.where(note: "tea")
+}

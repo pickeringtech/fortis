@@ -1,0 +1,2434 @@
+[
+ {
+  "name": "malformed_requests_on_the_reference_service",
+  "input": {
+   "program": "conformance/programs/http_boundary_served.ft",
+   "run": "Boundary.run(network, state: fresh())",
+   "connections": [
+    {
+     "name": "a_good_request_is_served",
+     "send": [
+      "GET /items/2 HTTP/1.1\r\nHost: t\r\nX-Request-Id: b01\r\n\r\n"
+     ]
+    },
+    {
+     "name": "bad_json_is_422",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b02\r\nContent-Length: 15\r\n\r\n{\"name\": \"tea\","
+     ]
+    },
+    {
+     "name": "an_unknown_field_is_422",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b03\r\nContent-Length: 42\r\n\r\n{\"name\":\"tea\",\"quantity\":2,\"colour\":\"red\"}"
+     ]
+    },
+    {
+     "name": "a_wrong_type_is_422",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b04\r\nContent-Length: 31\r\n\r\n{\"name\":\"tea\",\"quantity\":\"two\"}"
+     ]
+    },
+    {
+     "name": "a_refinement_failure_is_422",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b05\r\nContent-Length: 27\r\n\r\n{\"name\":\"tea\",\"quantity\":0}"
+     ]
+    },
+    {
+     "name": "an_empty_body_is_422",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b06\r\nContent-Length: 0\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_body_that_is_not_utf8_is_400",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b07\r\nContent-Length: 2\r\n\r\n\u00ff\u00fe"
+     ]
+    },
+    {
+     "name": "a_body_cut_short_is_400",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b08\r\nContent-Length: 20\r\n\r\n{\"name\"",
+      {
+       "shutdown": true
+      }
+     ]
+    },
+    {
+     "name": "an_oversized_body_is_413",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b09\r\nContent-Length: 2000000\r\n\r\n",
+      {
+       "repeat": "x",
+       "times": 2000000
+      }
+     ]
+    },
+    {
+     "name": "an_oversized_body_announced_with_expect_is_413_at_once",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b10\r\nExpect: 100-continue\r\nContent-Length: 2000000\r\n\r\n"
+     ]
+    },
+    {
+     "name": "expect_continue_gets_its_answer",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b11\r\nExpect: 100-continue\r\nContent-Length: 28\r\n\r\n{\"name\":\"tea\",\"quantity\":12}"
+     ]
+    },
+    {
+     "name": "an_encoded_slash_is_a_bad_path",
+     "send": [
+      "GET /items/%2F HTTP/1.1\r\nHost: t\r\nX-Request-Id: b12\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_dot_dot_segment_is_a_bad_path",
+     "send": [
+      "GET /items/.. HTTP/1.1\r\nHost: t\r\nX-Request-Id: b13\r\n\r\n"
+     ]
+    },
+    {
+     "name": "an_encoded_dot_dot_is_a_bad_path",
+     "send": [
+      "GET /items/%2e%2E HTTP/1.1\r\nHost: t\r\nX-Request-Id: b14\r\n\r\n"
+     ]
+    },
+    {
+     "name": "an_empty_segment_is_a_bad_path",
+     "send": [
+      "GET /items//2 HTTP/1.1\r\nHost: t\r\nX-Request-Id: b15\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_malformed_escape_is_a_bad_path",
+     "send": [
+      "GET /items/%zz HTTP/1.1\r\nHost: t\r\nX-Request-Id: b16\r\n\r\n"
+     ]
+    },
+    {
+     "name": "an_escape_that_is_not_utf8_is_a_bad_path",
+     "send": [
+      "GET /items/%C3%28 HTTP/1.1\r\nHost: t\r\nX-Request-Id: b17\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_failure_maps_to_404",
+     "send": [
+      "GET /items/9 HTTP/1.1\r\nHost: t\r\nX-Request-Id: b18\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_path_value_outside_the_domain_matches_no_route",
+     "send": [
+      "GET /items/0 HTTP/1.1\r\nHost: t\r\nX-Request-Id: b19\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_malformed_query_is_400",
+     "send": [
+      "GET /search?name=%zz HTTP/1.1\r\nHost: t\r\nX-Request-Id: b20\r\n\r\n"
+     ]
+    },
+    {
+     "name": "an_unknown_query_key_is_422",
+     "send": [
+      "GET /search?name=tea&colour=red HTTP/1.1\r\nHost: t\r\nX-Request-Id: b21\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_query_value_of_the_wrong_type_is_422",
+     "send": [
+      "GET /search?name=tea&limit=many HTTP/1.1\r\nHost: t\r\nX-Request-Id: b22\r\n\r\n"
+     ]
+    },
+    {
+     "name": "an_unknown_method_is_405",
+     "send": [
+      "BREW /items/1 HTTP/1.1\r\nHost: t\r\nX-Request-Id: b23\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_request_line_past_8_kib_is_414",
+     "send": [
+      "GET /items/",
+      {
+       "repeat": "a",
+       "times": 9000
+      },
+      " HTTP/1.1\r\nHost: t\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_header_line_past_8_kib_is_431",
+     "send": [
+      "GET /items/1 HTTP/1.1\r\nHost: t\r\nX-Request-Id: b25\r\nX-Big: ",
+      {
+       "repeat": "b",
+       "times": 9000
+      },
+      "\r\n\r\n"
+     ]
+    },
+    {
+     "name": "an_oversized_token_is_431",
+     "send": [
+      "GET /items/1 HTTP/1.1\r\nHost: t\r\nAuthorization: Bearer ",
+      {
+       "repeat": "t",
+       "times": 9000
+      },
+      "\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_hundred_and_one_fields_are_431",
+     "send": [
+      "GET /items/1 HTTP/1.1\r\nHost: t\r\nX-F0: 0\r\nX-F1: 1\r\nX-F2: 2\r\nX-F3: 3\r\nX-F4: 4\r\nX-F5: 5\r\nX-F6: 6\r\nX-F7: 7\r\nX-F8: 8\r\nX-F9: 9\r\nX-F10: 10\r\nX-F11: 11\r\nX-F12: 12\r\nX-F13: 13\r\nX-F14: 14\r\nX-F15: 15\r\nX-F16: 16\r\nX-F17: 17\r\nX-F18: 18\r\nX-F19: 19\r\nX-F20: 20\r\nX-F21: 21\r\nX-F22: 22\r\nX-F23: 23\r\nX-F24: 24\r\nX-F25: 25\r\nX-F26: 26\r\nX-F27: 27\r\nX-F28: 28\r\nX-F29: 29\r\nX-F30: 30\r\nX-F31: 31\r\nX-F32: 32\r\nX-F33: 33\r\nX-F34: 34\r\nX-F35: 35\r\nX-F36: 36\r\nX-F37: 37\r\nX-F38: 38\r\nX-F39: 39\r\nX-F40: 40\r\nX-F41: 41\r\nX-F42: 42\r\nX-F43: 43\r\nX-F44: 44\r\nX-F45: 45\r\nX-F46: 46\r\nX-F47: 47\r\nX-F48: 48\r\nX-F49: 49\r\nX-F50: 50\r\nX-F51: 51\r\nX-F52: 52\r\nX-F53: 53\r\nX-F54: 54\r\nX-F55: 55\r\nX-F56: 56\r\nX-F57: 57\r\nX-F58: 58\r\nX-F59: 59\r\nX-F60: 60\r\nX-F61: 61\r\nX-F62: 62\r\nX-F63: 63\r\nX-F64: 64\r\nX-F65: 65\r\nX-F66: 66\r\nX-F67: 67\r\nX-F68: 68\r\nX-F69: 69\r\nX-F70: 70\r\nX-F71: 71\r\nX-F72: 72\r\nX-F73: 73\r\nX-F74: 74\r\nX-F75: 75\r\nX-F76: 76\r\nX-F77: 77\r\nX-F78: 78\r\nX-F79: 79\r\nX-F80: 80\r\nX-F81: 81\r\nX-F82: 82\r\nX-F83: 83\r\nX-F84: 84\r\nX-F85: 85\r\nX-F86: 86\r\nX-F87: 87\r\nX-F88: 88\r\nX-F89: 89\r\nX-F90: 90\r\nX-F91: 91\r\nX-F92: 92\r\nX-F93: 93\r\nX-F94: 94\r\nX-F95: 95\r\nX-F96: 96\r\nX-F97: 97\r\nX-F98: 98\r\nX-F99: 99\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_head_past_64_kib_is_431",
+     "send": [
+      "GET /items/1 HTTP/1.1\r\nHost: t\r\n",
+      "X-F0: ",
+      {
+       "repeat": "v",
+       "times": 8000
+      },
+      "\r\n",
+      "X-F1: ",
+      {
+       "repeat": "v",
+       "times": 8000
+      },
+      "\r\n",
+      "X-F2: ",
+      {
+       "repeat": "v",
+       "times": 8000
+      },
+      "\r\n",
+      "X-F3: ",
+      {
+       "repeat": "v",
+       "times": 8000
+      },
+      "\r\n",
+      "X-F4: ",
+      {
+       "repeat": "v",
+       "times": 8000
+      },
+      "\r\n",
+      "X-F5: ",
+      {
+       "repeat": "v",
+       "times": 8000
+      },
+      "\r\n",
+      "X-F6: ",
+      {
+       "repeat": "v",
+       "times": 8000
+      },
+      "\r\n",
+      "X-F7: ",
+      {
+       "repeat": "v",
+       "times": 8000
+      },
+      "\r\n",
+      "X-F8: ",
+      {
+       "repeat": "v",
+       "times": 8000
+      },
+      "\r\n",
+      "\r\n"
+     ]
+    },
+    {
+     "name": "transfer_encoding_is_411",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b29\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+     ]
+    },
+    {
+     "name": "two_content_lengths_are_400",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b30\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}"
+     ]
+    },
+    {
+     "name": "binary_garbage_is_400",
+     "send": [
+      "\u0000\u0001\u0002garbage\u00ff\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_bare_line_feed_is_400",
+     "send": [
+      "GET /health HTTP/1.1\nHost: t\n\n"
+     ]
+    },
+    {
+     "name": "pipelined_garbage_after_a_good_request",
+     "send": [
+      "GET /items/1 HTTP/1.1\r\nHost: t\r\nX-Request-Id: b33\r\n\r\nBLAH BLAH BLAH\r\n\r\n"
+     ]
+    },
+    {
+     "name": "pipelined_requests_are_answered_in_order",
+     "send": [
+      "GET /items/1 HTTP/1.1\r\nHost: t\r\nX-Request-Id: b34\r\n\r\nGET /items/3 HTTP/1.1\r\nHost: t\r\nX-Request-Id: b35\r\nConnection: close\r\n\r\n"
+     ]
+    },
+    {
+     "name": "http10_is_served_and_closed",
+     "send": [
+      "GET /items/2 HTTP/1.0\r\nX-Request-Id: b36\r\n\r\n"
+     ]
+    },
+    {
+     "name": "the_absolute_form_is_served",
+     "send": [
+      "GET http://localhost/items/3 HTTP/1.1\r\nHost: localhost\r\nX-Request-Id: b37\r\n\r\n"
+     ]
+    },
+    {
+     "name": "empty_lines_before_a_request_are_ignored",
+     "send": [
+      "\r\n\r\nGET /health HTTP/1.1\r\nHost: t\r\nX-Request-Id: b38\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_slow_client_is_served",
+     "send": [
+      "GE",
+      {
+       "pause": 60
+      },
+      "T /items/1 HT",
+      {
+       "pause": 60
+      },
+      "TP/1.1\r\nHost: t\r\nX-Requ",
+      {
+       "pause": 60
+      },
+      "est-Id: b39\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_stalled_client_holds_only_its_connection",
+     "send": [
+      "GET /items/2 HTTP/1.1\r\nHo"
+     ],
+     "hold": true,
+     "then": [
+      "st: t\r\nX-Request-Id: b40\r\n\r\n"
+     ]
+    },
+    {
+     "name": "another_client_is_served_meanwhile",
+     "send": [
+      "GET /items/3 HTTP/1.1\r\nHost: t\r\nX-Request-Id: b41\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_head_cut_short_is_400",
+     "send": [
+      "GET /items/1 HTTP/1.1\r\nHo",
+      {
+       "shutdown": true
+      }
+     ]
+    },
+    {
+     "name": "a_body_nested_129_deep_is_422",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b45\r\nContent-Length: 278\r\n\r\n{\"name\":",
+      {
+       "repeat": "[",
+       "times": 128
+      },
+      {
+       "repeat": "]",
+       "times": 128
+      },
+      ",\"quantity\":2}"
+     ]
+    },
+    {
+     "name": "a_body_nested_40000_deep_is_422",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: b46\r\nContent-Length: 80022\r\n\r\n{\"name\":",
+      {
+       "repeat": "[",
+       "times": 40000
+      },
+      {
+       "repeat": "]",
+       "times": 40000
+      },
+      ",\"quantity\":2}"
+     ]
+    },
+    {
+     "name": "the_service_still_serves",
+     "send": [
+      "GET /health HTTP/1.1\r\nHost: t\r\nX-Request-Id: b43\r\n\r\n",
+      "GET /ready HTTP/1.1\r\nHost: t\r\nX-Request-Id: b44\r\n\r\n"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "connections": {
+    "a_good_request_is_served": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b01",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "2"
+      }
+     ],
+     "closed": false
+    },
+    "bad_json_is_422": {
+     "responses": [
+      {
+       "status": 422,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b02",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"b02\",\"parameter\":\"item\"}"
+      }
+     ],
+     "closed": false
+    },
+    "an_unknown_field_is_422": {
+     "responses": [
+      {
+       "status": 422,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b03",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.unknown_field\",\"requestId\":\"b03\",\"parameter\":\"item\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_wrong_type_is_422": {
+     "responses": [
+      {
+       "status": 422,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b04",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"b04\",\"parameter\":\"item\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_refinement_failure_is_422": {
+     "responses": [
+      {
+       "status": 422,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b05",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"refinement.out_of_range\",\"requestId\":\"b05\",\"parameter\":\"item\"}"
+      }
+     ],
+     "closed": false
+    },
+    "an_empty_body_is_422": {
+     "responses": [
+      {
+       "status": 422,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b06",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"b06\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_body_that_is_not_utf8_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b07",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"b07\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_body_cut_short_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b08",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"b08\"}"
+      }
+     ],
+     "closed": true
+    },
+    "an_oversized_body_is_413": {
+     "responses": [
+      {
+       "status": 413,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b09",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Content Too Large\",\"status\":413,\"code\":\"http.too_large\",\"requestId\":\"b09\"}"
+      }
+     ],
+     "closed": true
+    },
+    "an_oversized_body_announced_with_expect_is_413_at_once": {
+     "responses": [
+      {
+       "status": 413,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b10",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Content Too Large\",\"status\":413,\"code\":\"http.too_large\",\"requestId\":\"b10\"}"
+      }
+     ],
+     "closed": true
+    },
+    "expect_continue_gets_its_answer": {
+     "responses": [
+      {
+       "status": 201,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b11",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "12"
+      }
+     ],
+     "closed": false
+    },
+    "an_encoded_slash_is_a_bad_path": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b12",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_path\",\"requestId\":\"b12\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_dot_dot_segment_is_a_bad_path": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b13",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_path\",\"requestId\":\"b13\"}"
+      }
+     ],
+     "closed": false
+    },
+    "an_encoded_dot_dot_is_a_bad_path": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b14",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_path\",\"requestId\":\"b14\"}"
+      }
+     ],
+     "closed": false
+    },
+    "an_empty_segment_is_a_bad_path": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b15",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_path\",\"requestId\":\"b15\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_malformed_escape_is_a_bad_path": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b16",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_path\",\"requestId\":\"b16\"}"
+      }
+     ],
+     "closed": false
+    },
+    "an_escape_that_is_not_utf8_is_a_bad_path": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b17",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_path\",\"requestId\":\"b17\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_failure_maps_to_404": {
+     "responses": [
+      {
+       "status": 404,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b18",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"code\":\"items.no_such_item\",\"requestId\":\"b18\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_path_value_outside_the_domain_matches_no_route": {
+     "responses": [
+      {
+       "status": 404,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b19",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404,\"code\":\"http.not_found\",\"requestId\":\"b19\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_malformed_query_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b20",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_query\",\"requestId\":\"b20\"}"
+      }
+     ],
+     "closed": false
+    },
+    "an_unknown_query_key_is_422": {
+     "responses": [
+      {
+       "status": 422,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b21",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.unknown_field\",\"requestId\":\"b21\",\"parameter\":\"colour\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_query_value_of_the_wrong_type_is_422": {
+     "responses": [
+      {
+       "status": 422,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b22",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"b22\",\"parameter\":\"limit\"}"
+      }
+     ],
+     "closed": false
+    },
+    "an_unknown_method_is_405": {
+     "responses": [
+      {
+       "status": 405,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b23",
+        "allow": "GET",
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Method Not Allowed\",\"status\":405,\"code\":\"http.method_not_allowed\",\"requestId\":\"b23\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_request_line_past_8_kib_is_414": {
+     "responses": [
+      {
+       "status": 414,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"URI Too Long\",\"status\":414,\"code\":\"http.uri_too_long\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_header_line_past_8_kib_is_431": {
+     "responses": [
+      {
+       "status": 431,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Request Header Fields Too Large\",\"status\":431,\"code\":\"http.headers_too_large\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "an_oversized_token_is_431": {
+     "responses": [
+      {
+       "status": 431,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Request Header Fields Too Large\",\"status\":431,\"code\":\"http.headers_too_large\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_hundred_and_one_fields_are_431": {
+     "responses": [
+      {
+       "status": 431,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Request Header Fields Too Large\",\"status\":431,\"code\":\"http.headers_too_large\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_head_past_64_kib_is_431": {
+     "responses": [
+      {
+       "status": 431,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Request Header Fields Too Large\",\"status\":431,\"code\":\"http.headers_too_large\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "transfer_encoding_is_411": {
+     "responses": [
+      {
+       "status": 411,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b29",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Length Required\",\"status\":411,\"code\":\"http.length_required\",\"requestId\":\"b29\"}"
+      }
+     ],
+     "closed": true
+    },
+    "two_content_lengths_are_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b30",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_request\",\"requestId\":\"b30\"}"
+      }
+     ],
+     "closed": true
+    },
+    "binary_garbage_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_request\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_bare_line_feed_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_request\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "pipelined_garbage_after_a_good_request": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b33",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "1"
+      },
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_request\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "pipelined_requests_are_answered_in_order": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b34",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "1"
+      },
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b35",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "3"
+      }
+     ],
+     "closed": true
+    },
+    "http10_is_served_and_closed": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b36",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "2"
+      }
+     ],
+     "closed": true
+    },
+    "the_absolute_form_is_served": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b37",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "3"
+      }
+     ],
+     "closed": false
+    },
+    "empty_lines_before_a_request_are_ignored": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b38",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"ok\""
+      }
+     ],
+     "closed": false
+    },
+    "a_slow_client_is_served": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b39",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "1"
+      }
+     ],
+     "closed": false
+    },
+    "another_client_is_served_meanwhile": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b41",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "3"
+      }
+     ],
+     "closed": false
+    },
+    "a_stalled_client_holds_only_its_connection": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b40",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "2"
+      }
+     ],
+     "closed": false
+    },
+    "a_head_cut_short_is_400": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_request\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "the_service_still_serves": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b43",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"ok\""
+      },
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "b44",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"ready\""
+      }
+     ],
+     "closed": false
+    },
+    "a_body_nested_129_deep_is_422": {
+     "responses": [
+      {
+       "status": 422,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b45",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"b45\",\"parameter\":\"item\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_body_nested_40000_deep_is_422": {
+     "responses": [
+      {
+       "status": 422,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "b46",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"b46\",\"parameter\":\"item\"}"
+      }
+     ],
+     "closed": false
+    }
+   },
+   "access": [
+    [
+     "b01",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "b02",
+     "POST",
+     "/items",
+     422,
+     "codec.invalid"
+    ],
+    [
+     "b03",
+     "POST",
+     "/items",
+     422,
+     "codec.unknown_field"
+    ],
+    [
+     "b04",
+     "POST",
+     "/items",
+     422,
+     "codec.invalid"
+    ],
+    [
+     "b05",
+     "POST",
+     "/items",
+     422,
+     "refinement.out_of_range"
+    ],
+    [
+     "b06",
+     "POST",
+     "/items",
+     422,
+     "codec.invalid"
+    ],
+    [
+     "b07",
+     "POST",
+     "/items",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "b08",
+     "POST",
+     "/items",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "b09",
+     "POST",
+     "/items",
+     413,
+     "http.too_large"
+    ],
+    [
+     "b10",
+     "POST",
+     "/items",
+     413,
+     "http.too_large"
+    ],
+    [
+     "b11",
+     "POST",
+     "/items",
+     201,
+     null
+    ],
+    [
+     "b12",
+     "GET",
+     "unmatched",
+     400,
+     "http.bad_path"
+    ],
+    [
+     "b13",
+     "GET",
+     "unmatched",
+     400,
+     "http.bad_path"
+    ],
+    [
+     "b14",
+     "GET",
+     "unmatched",
+     400,
+     "http.bad_path"
+    ],
+    [
+     "b15",
+     "GET",
+     "unmatched",
+     400,
+     "http.bad_path"
+    ],
+    [
+     "b16",
+     "GET",
+     "unmatched",
+     400,
+     "http.bad_path"
+    ],
+    [
+     "b17",
+     "GET",
+     "unmatched",
+     400,
+     "http.bad_path"
+    ],
+    [
+     "b18",
+     "GET",
+     "/items/{id}",
+     404,
+     "items.no_such_item"
+    ],
+    [
+     "b19",
+     "GET",
+     "unmatched",
+     404,
+     "http.not_found"
+    ],
+    [
+     "b20",
+     "GET",
+     "/search",
+     400,
+     "http.bad_query"
+    ],
+    [
+     "b21",
+     "GET",
+     "/search",
+     422,
+     "codec.unknown_field"
+    ],
+    [
+     "b22",
+     "GET",
+     "/search",
+     422,
+     "codec.invalid"
+    ],
+    [
+     "b23",
+     "BREW",
+     "unmatched",
+     405,
+     "http.method_not_allowed"
+    ],
+    [
+     "<generated>",
+     "-",
+     "unmatched",
+     414,
+     "http.uri_too_long"
+    ],
+    [
+     "<generated>",
+     "GET",
+     "/items/{id}",
+     431,
+     "http.headers_too_large"
+    ],
+    [
+     "<generated>",
+     "GET",
+     "/items/{id}",
+     431,
+     "http.headers_too_large"
+    ],
+    [
+     "<generated>",
+     "GET",
+     "/items/{id}",
+     431,
+     "http.headers_too_large"
+    ],
+    [
+     "<generated>",
+     "GET",
+     "/items/{id}",
+     431,
+     "http.headers_too_large"
+    ],
+    [
+     "b29",
+     "POST",
+     "/items",
+     411,
+     "http.length_required"
+    ],
+    [
+     "b30",
+     "POST",
+     "/items",
+     400,
+     "http.bad_request"
+    ],
+    [
+     "<generated>",
+     "-",
+     "unmatched",
+     400,
+     "http.bad_request"
+    ],
+    [
+     "<generated>",
+     "-",
+     "unmatched",
+     400,
+     "http.bad_request"
+    ],
+    [
+     "b33",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "<generated>",
+     "-",
+     "unmatched",
+     400,
+     "http.bad_request"
+    ],
+    [
+     "b34",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "b35",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "b36",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "b37",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "b38",
+     "GET",
+     "/health",
+     200,
+     null
+    ],
+    [
+     "b39",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "b41",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "b40",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "<generated>",
+     "-",
+     "unmatched",
+     400,
+     "http.bad_request"
+    ],
+    [
+     "b45",
+     "POST",
+     "/items",
+     422,
+     "codec.invalid"
+    ],
+    [
+     "b46",
+     "POST",
+     "/items",
+     422,
+     "codec.invalid"
+    ],
+    [
+     "b43",
+     "GET",
+     "/health",
+     200,
+     null
+    ],
+    [
+     "b44",
+     "GET",
+     "/ready",
+     200,
+     null
+    ]
+   ],
+   "exit": 0
+  }
+ },
+ {
+  "name": "malformed_credentials",
+  "input": {
+   "program": "conformance/programs/http_auth_served.ft",
+   "run": "Orders.run(network, clock, authenticate:",
+   "served": "Orders.run(network, testClock(clock) or fail, port: {port}, authenticate:",
+   "environment": {
+    "JWT_KEY": "a-shared-secret-of-at-least-32-bytes!",
+    "API_KEY": "k-orders-0123456789-test"
+   },
+   "connections": [
+    {
+     "name": "a_public_endpoint_is_served",
+     "send": [
+      "GET /about HTTP/1.1\r\nHost: t\r\nX-Request-Id: t01\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_scheme_without_a_token_is_401",
+     "send": [
+      "GET /orders HTTP/1.1\r\nHost: t\r\nX-Request-Id: t02\r\nAuthorization: Bearer\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_token_of_two_segments_is_401",
+     "send": [
+      "GET /orders HTTP/1.1\r\nHost: t\r\nX-Request-Id: t03\r\nAuthorization: Bearer abc.def\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_token_that_is_not_base64_is_401",
+     "send": [
+      "GET /orders HTTP/1.1\r\nHost: t\r\nX-Request-Id: t04\r\nAuthorization: Bearer !!!.@@@.###\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_token_whose_header_is_not_json_is_401",
+     "send": [
+      "GET /orders HTTP/1.1\r\nHost: t\r\nX-Request-Id: t05\r\nAuthorization: Bearer bm90IGpzb24.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMH0.c2ln\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_token_with_alg_none_is_401",
+     "send": [
+      "GET /orders HTTP/1.1\r\nHost: t\r\nX-Request-Id: t06\r\nAuthorization: Bearer eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMH0.\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_token_with_a_bad_signature_is_401",
+     "send": [
+      "GET /orders HTTP/1.1\r\nHost: t\r\nX-Request-Id: t07\r\nAuthorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0MiIsImlzcyI6Imh0dHBzOi8vaWQuZXhhbXBsZSIsImF1ZCI6Im9yZGVycyIsImV4cCI6MTgwMDAwMzYwMH0.eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg\r\n\r\n"
+     ]
+    },
+    {
+     "name": "another_scheme_is_401",
+     "send": [
+      "GET /orders HTTP/1.1\r\nHost: t\r\nX-Request-Id: t08\r\nAuthorization: Basic dXNlcjpwYXNz\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_long_token_within_the_limits_is_401",
+     "send": [
+      "GET /orders HTTP/1.1\r\nHost: t\r\nX-Request-Id: t09\r\nAuthorization: Bearer ",
+      {
+       "repeat": "a",
+       "times": 7000
+      },
+      ".",
+      {
+       "repeat": "b",
+       "times": 500
+      },
+      ".c\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_long_api_key_is_401",
+     "send": [
+      "GET /orders HTTP/1.1\r\nHost: t\r\nX-Request-Id: t10\r\nX-Api-Key: ",
+      {
+       "repeat": "k",
+       "times": 7000
+      },
+      "\r\n\r\n"
+     ]
+    },
+    {
+     "name": "an_api_key_with_spaces_is_401",
+     "send": [
+      "GET /orders HTTP/1.1\r\nHost: t\r\nX-Request-Id: t11\r\nX-Api-Key: k orders\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_token_past_8_kib_is_431",
+     "send": [
+      "GET /orders HTTP/1.1\r\nHost: t\r\nAuthorization: Bearer ",
+      {
+       "repeat": "a",
+       "times": 9000
+      },
+      "\r\n\r\n"
+     ]
+    },
+    {
+     "name": "the_service_still_serves",
+     "send": [
+      "GET /about HTTP/1.1\r\nHost: t\r\nX-Request-Id: t13\r\n\r\n"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "connections": {
+    "a_public_endpoint_is_served": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "t01",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"orders 1.0\""
+      }
+     ],
+     "closed": false
+    },
+    "a_scheme_without_a_token_is_401": {
+     "responses": [
+      {
+       "status": 401,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "t02",
+        "allow": null,
+        "www-authenticate": "Bearer"
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"t02\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_token_of_two_segments_is_401": {
+     "responses": [
+      {
+       "status": 401,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "t03",
+        "allow": null,
+        "www-authenticate": "Bearer"
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"t03\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_token_that_is_not_base64_is_401": {
+     "responses": [
+      {
+       "status": 401,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "t04",
+        "allow": null,
+        "www-authenticate": "Bearer"
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"t04\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_token_whose_header_is_not_json_is_401": {
+     "responses": [
+      {
+       "status": 401,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "t05",
+        "allow": null,
+        "www-authenticate": "Bearer"
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"t05\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_token_with_alg_none_is_401": {
+     "responses": [
+      {
+       "status": 401,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "t06",
+        "allow": null,
+        "www-authenticate": "Bearer"
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"t06\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_token_with_a_bad_signature_is_401": {
+     "responses": [
+      {
+       "status": 401,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "t07",
+        "allow": null,
+        "www-authenticate": "Bearer"
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"t07\"}"
+      }
+     ],
+     "closed": false
+    },
+    "another_scheme_is_401": {
+     "responses": [
+      {
+       "status": 401,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "t08",
+        "allow": null,
+        "www-authenticate": "Bearer"
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"t08\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_long_token_within_the_limits_is_401": {
+     "responses": [
+      {
+       "status": 401,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "t09",
+        "allow": null,
+        "www-authenticate": "Bearer"
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"t09\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_long_api_key_is_401": {
+     "responses": [
+      {
+       "status": 401,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "t10",
+        "allow": null,
+        "www-authenticate": "Bearer"
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"t10\"}"
+      }
+     ],
+     "closed": false
+    },
+    "an_api_key_with_spaces_is_401": {
+     "responses": [
+      {
+       "status": 401,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "t11",
+        "allow": null,
+        "www-authenticate": "Bearer"
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,\"code\":\"http.unauthorized\",\"requestId\":\"t11\"}"
+      }
+     ],
+     "closed": false
+    },
+    "a_token_past_8_kib_is_431": {
+     "responses": [
+      {
+       "status": 431,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Request Header Fields Too Large\",\"status\":431,\"code\":\"http.headers_too_large\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "the_service_still_serves": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "t13",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"orders 1.0\""
+      }
+     ],
+     "closed": false
+    }
+   },
+   "access": [
+    [
+     "t01",
+     "GET",
+     "/about",
+     200,
+     null
+    ],
+    [
+     "t02",
+     "GET",
+     "/orders",
+     401,
+     "http.unauthorized"
+    ],
+    [
+     "t03",
+     "GET",
+     "/orders",
+     401,
+     "http.unauthorized"
+    ],
+    [
+     "t04",
+     "GET",
+     "/orders",
+     401,
+     "http.unauthorized"
+    ],
+    [
+     "t05",
+     "GET",
+     "/orders",
+     401,
+     "http.unauthorized"
+    ],
+    [
+     "t06",
+     "GET",
+     "/orders",
+     401,
+     "http.unauthorized"
+    ],
+    [
+     "t07",
+     "GET",
+     "/orders",
+     401,
+     "http.unauthorized"
+    ],
+    [
+     "t08",
+     "GET",
+     "/orders",
+     401,
+     "http.unauthorized"
+    ],
+    [
+     "t09",
+     "GET",
+     "/orders",
+     401,
+     "http.unauthorized"
+    ],
+    [
+     "t10",
+     "GET",
+     "/orders",
+     401,
+     "http.unauthorized"
+    ],
+    [
+     "t11",
+     "GET",
+     "/orders",
+     401,
+     "http.unauthorized"
+    ],
+    [
+     "<generated>",
+     "GET",
+     "/orders",
+     431,
+     "http.headers_too_large"
+    ],
+    [
+     "t13",
+     "GET",
+     "/about",
+     200,
+     null
+    ]
+   ],
+   "exit": 0
+  }
+ },
+ {
+  "name": "malformed_requests_over_https",
+  "input": {
+   "program": "conformance/programs/http_boundary_served.ft",
+   "run": "try func main(network: Network) {\n  Boundary.run(network, state: fresh()) or fail\n}",
+   "served": "try func main(network: Network, files: FileSystem) {\n  Boundary.run(network, port: {port}, tls: Tls.load(files, Path.parse(\"server.pem\") or fail, Path.parse(\"server.key\") or fail) or fail, state: fresh()) or fail\n}",
+   "replace": [
+    [
+     "import fortis.host { Network }",
+     "import fortis.host { FileSystem, Network, Path }\nimport fortis.runtime { Tls }"
+    ]
+   ],
+   "tls": true,
+   "environment": {
+    "FORTIS_DEV_ROOT": "tests/fixtures/tls"
+   },
+   "connections": [
+    {
+     "name": "a_good_request_is_served_over_https",
+     "send": [
+      "GET /items/2 HTTP/1.1\r\nHost: t\r\nX-Request-Id: s01\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_hundred_and_one_fields_are_431_over_https",
+     "send": [
+      "GET /items/1 HTTP/1.1\r\nHost: t\r\nX-F0: 0\r\nX-F1: 1\r\nX-F2: 2\r\nX-F3: 3\r\nX-F4: 4\r\nX-F5: 5\r\nX-F6: 6\r\nX-F7: 7\r\nX-F8: 8\r\nX-F9: 9\r\nX-F10: 10\r\nX-F11: 11\r\nX-F12: 12\r\nX-F13: 13\r\nX-F14: 14\r\nX-F15: 15\r\nX-F16: 16\r\nX-F17: 17\r\nX-F18: 18\r\nX-F19: 19\r\nX-F20: 20\r\nX-F21: 21\r\nX-F22: 22\r\nX-F23: 23\r\nX-F24: 24\r\nX-F25: 25\r\nX-F26: 26\r\nX-F27: 27\r\nX-F28: 28\r\nX-F29: 29\r\nX-F30: 30\r\nX-F31: 31\r\nX-F32: 32\r\nX-F33: 33\r\nX-F34: 34\r\nX-F35: 35\r\nX-F36: 36\r\nX-F37: 37\r\nX-F38: 38\r\nX-F39: 39\r\nX-F40: 40\r\nX-F41: 41\r\nX-F42: 42\r\nX-F43: 43\r\nX-F44: 44\r\nX-F45: 45\r\nX-F46: 46\r\nX-F47: 47\r\nX-F48: 48\r\nX-F49: 49\r\nX-F50: 50\r\nX-F51: 51\r\nX-F52: 52\r\nX-F53: 53\r\nX-F54: 54\r\nX-F55: 55\r\nX-F56: 56\r\nX-F57: 57\r\nX-F58: 58\r\nX-F59: 59\r\nX-F60: 60\r\nX-F61: 61\r\nX-F62: 62\r\nX-F63: 63\r\nX-F64: 64\r\nX-F65: 65\r\nX-F66: 66\r\nX-F67: 67\r\nX-F68: 68\r\nX-F69: 69\r\nX-F70: 70\r\nX-F71: 71\r\nX-F72: 72\r\nX-F73: 73\r\nX-F74: 74\r\nX-F75: 75\r\nX-F76: 76\r\nX-F77: 77\r\nX-F78: 78\r\nX-F79: 79\r\nX-F80: 80\r\nX-F81: 81\r\nX-F82: 82\r\nX-F83: 83\r\nX-F84: 84\r\nX-F85: 85\r\nX-F86: 86\r\nX-F87: 87\r\nX-F88: 88\r\nX-F89: 89\r\nX-F90: 90\r\nX-F91: 91\r\nX-F92: 92\r\nX-F93: 93\r\nX-F94: 94\r\nX-F95: 95\r\nX-F96: 96\r\nX-F97: 97\r\nX-F98: 98\r\nX-F99: 99\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_header_line_past_8_kib_is_431_over_https",
+     "send": [
+      "GET /items/1 HTTP/1.1\r\nHost: t\r\nX-Request-Id: s03\r\nX-Big: ",
+      {
+       "repeat": "b",
+       "times": 9000
+      },
+      "\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_request_line_past_8_kib_is_414_over_https",
+     "send": [
+      "GET /items/",
+      {
+       "repeat": "a",
+       "times": 9000
+      },
+      " HTTP/1.1\r\nHost: t\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_slow_client_is_served_over_https",
+     "send": [
+      "GE",
+      {
+       "pause": 60
+      },
+      "T /items/1 HT",
+      {
+       "pause": 60
+      },
+      "TP/1.1\r\nHost: t\r\nX-Requ",
+      {
+       "pause": 60
+      },
+      "est-Id: s05\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_stalled_client_holds_only_its_connection_over_https",
+     "send": [
+      "GET /items/2 HTTP/1.1\r\nHo"
+     ],
+     "hold": true,
+     "then": [
+      "st: t\r\nX-Request-Id: s06\r\n\r\n"
+     ]
+    },
+    {
+     "name": "another_client_is_served_meanwhile_over_https",
+     "send": [
+      "GET /items/3 HTTP/1.1\r\nHost: t\r\nX-Request-Id: s07\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_body_that_is_not_utf8_is_400_over_https",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: s08\r\nContent-Length: 2\r\n\r\n\u00ff\u00fe"
+     ]
+    },
+    {
+     "name": "bad_json_is_422_over_https",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: s09\r\nContent-Length: 15\r\n\r\n{\"name\": \"tea\","
+     ]
+    },
+    {
+     "name": "an_oversized_body_is_413_over_https",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: s10\r\nContent-Length: 2000000\r\n\r\n"
+     ]
+    },
+    {
+     "name": "transfer_encoding_is_411_over_https",
+     "send": [
+      "POST /items HTTP/1.1\r\nHost: t\r\nX-Request-Id: s11\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+     ]
+    },
+    {
+     "name": "pipelined_garbage_after_a_good_request_over_https",
+     "send": [
+      "GET /items/1 HTTP/1.1\r\nHost: t\r\nX-Request-Id: s12\r\n\r\nBLAH BLAH BLAH\r\n\r\n"
+     ]
+    },
+    {
+     "name": "the_service_still_serves_over_https",
+     "send": [
+      "GET /health HTTP/1.1\r\nHost: t\r\nX-Request-Id: s13\r\n\r\n"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "connections": {
+    "a_good_request_is_served_over_https": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "s01",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "2"
+      }
+     ],
+     "closed": false
+    },
+    "a_hundred_and_one_fields_are_431_over_https": {
+     "responses": [
+      {
+       "status": 431,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Request Header Fields Too Large\",\"status\":431,\"code\":\"http.headers_too_large\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_header_line_past_8_kib_is_431_over_https": {
+     "responses": [
+      {
+       "status": 431,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Request Header Fields Too Large\",\"status\":431,\"code\":\"http.headers_too_large\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_request_line_past_8_kib_is_414_over_https": {
+     "responses": [
+      {
+       "status": 414,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"URI Too Long\",\"status\":414,\"code\":\"http.uri_too_long\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_slow_client_is_served_over_https": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "s05",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "1"
+      }
+     ],
+     "closed": false
+    },
+    "another_client_is_served_meanwhile_over_https": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "s07",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "3"
+      }
+     ],
+     "closed": false
+    },
+    "a_stalled_client_holds_only_its_connection_over_https": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "s06",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "2"
+      }
+     ],
+     "closed": false
+    },
+    "a_body_that_is_not_utf8_is_400_over_https": {
+     "responses": [
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "s08",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"s08\"}"
+      }
+     ],
+     "closed": true
+    },
+    "bad_json_is_422_over_https": {
+     "responses": [
+      {
+       "status": 422,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "s09",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Unprocessable Content\",\"status\":422,\"code\":\"codec.invalid\",\"requestId\":\"s09\",\"parameter\":\"item\"}"
+      }
+     ],
+     "closed": false
+    },
+    "an_oversized_body_is_413_over_https": {
+     "responses": [
+      {
+       "status": 413,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "s10",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Content Too Large\",\"status\":413,\"code\":\"http.too_large\",\"requestId\":\"s10\"}"
+      }
+     ],
+     "closed": true
+    },
+    "transfer_encoding_is_411_over_https": {
+     "responses": [
+      {
+       "status": 411,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "s11",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Length Required\",\"status\":411,\"code\":\"http.length_required\",\"requestId\":\"s11\"}"
+      }
+     ],
+     "closed": true
+    },
+    "pipelined_garbage_after_a_good_request_over_https": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "s12",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "1"
+      },
+      {
+       "status": 400,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_request\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "the_service_still_serves_over_https": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "s13",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"ok\""
+      }
+     ],
+     "closed": false
+    }
+   },
+   "access": [
+    [
+     "s01",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "<generated>",
+     "GET",
+     "/items/{id}",
+     431,
+     "http.headers_too_large"
+    ],
+    [
+     "<generated>",
+     "GET",
+     "/items/{id}",
+     431,
+     "http.headers_too_large"
+    ],
+    [
+     "<generated>",
+     "-",
+     "unmatched",
+     414,
+     "http.uri_too_long"
+    ],
+    [
+     "s05",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "s07",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "s06",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "s08",
+     "POST",
+     "/items",
+     400,
+     "http.bad_body"
+    ],
+    [
+     "s09",
+     "POST",
+     "/items",
+     422,
+     "codec.invalid"
+    ],
+    [
+     "s10",
+     "POST",
+     "/items",
+     413,
+     "http.too_large"
+    ],
+    [
+     "s11",
+     "POST",
+     "/items",
+     411,
+     "http.length_required"
+    ],
+    [
+     "s12",
+     "GET",
+     "/items/{id}",
+     200,
+     null
+    ],
+    [
+     "<generated>",
+     "-",
+     "unmatched",
+     400,
+     "http.bad_request"
+    ],
+    [
+     "s13",
+     "GET",
+     "/health",
+     200,
+     null
+    ]
+   ],
+   "exit": 0
+  }
+ },
+ {
+  "name": "slow_clients_on_the_host",
+  "input": {
+   "settings": {
+    "idleMs": 400,
+    "headMs": 400,
+    "bodyMs": 400,
+    "writeMs": 2000
+   },
+   "connections": [
+    {
+     "name": "an_idle_connection_is_closed_without_an_answer",
+     "send": []
+    },
+    {
+     "name": "a_head_that_stalls_is_408",
+     "send": [
+      "GET /hel"
+     ]
+    },
+    {
+     "name": "a_slow_head_past_the_timeout_is_408",
+     "send": [
+      "GET /hello HTTP/1.1\r\n",
+      {
+       "pause": 300
+      },
+      "Host: t\r\n",
+      {
+       "pause": 300
+      },
+      "X-A: 1\r\n",
+      {
+       "pause": 300
+      },
+      "\r\n"
+     ]
+    },
+    {
+     "name": "a_body_that_stalls_is_408",
+     "send": [
+      "POST /echo HTTP/1.1\r\nHost: t\r\nX-Request-Id: h04\r\nContent-Length: 10\r\n\r\nabc"
+     ]
+    },
+    {
+     "name": "a_keep_alive_connection_idles_out_after_its_answer",
+     "send": [
+      "GET /hello HTTP/1.1\r\nHost: t\r\nX-Request-Id: h05\r\n\r\n"
+     ]
+    },
+    {
+     "name": "a_request_in_time_is_served",
+     "send": [
+      "GET /hello HTTP/1.1\r\nHost: t\r\nX-Request-Id: h06\r\nConnection: close\r\n\r\n"
+     ]
+    }
+   ]
+  },
+  "expect": {
+   "connections": {
+    "an_idle_connection_is_closed_without_an_answer": {
+     "responses": [],
+     "closed": true
+    },
+    "a_head_that_stalls_is_408": {
+     "responses": [
+      {
+       "status": 408,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Request Timeout\",\"status\":408,\"code\":\"http.timeout\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_slow_head_past_the_timeout_is_408": {
+     "responses": [
+      {
+       "status": 408,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "<generated>",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Request Timeout\",\"status\":408,\"code\":\"http.timeout\",\"requestId\":\"<generated>\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_body_that_stalls_is_408": {
+     "responses": [
+      {
+       "status": 408,
+       "headers": {
+        "content-type": "application/problem+json",
+        "x-request-id": "h04",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "{\"type\":\"about:blank\",\"title\":\"Request Timeout\",\"status\":408,\"code\":\"http.timeout\",\"requestId\":\"h04\"}"
+      }
+     ],
+     "closed": true
+    },
+    "a_keep_alive_connection_idles_out_after_its_answer": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "h05",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"hi\""
+      }
+     ],
+     "closed": true
+    },
+    "a_request_in_time_is_served": {
+     "responses": [
+      {
+       "status": 200,
+       "headers": {
+        "content-type": "application/json",
+        "x-request-id": "h06",
+        "allow": null,
+        "www-authenticate": null
+       },
+       "body": "\"hi\""
+      }
+     ],
+     "closed": true
+    }
+   },
+   "access": [
+    [
+     "<generated>",
+     "-",
+     "unmatched",
+     408,
+     "http.timeout"
+    ],
+    [
+     "<generated>",
+     "-",
+     "unmatched",
+     408,
+     "http.timeout"
+    ],
+    [
+     "h04",
+     "POST",
+     "/echo",
+     408,
+     "http.timeout"
+    ],
+    [
+     "h05",
+     "GET",
+     "/hello",
+     200,
+     null
+    ],
+    [
+     "h06",
+     "GET",
+     "/hello",
+     200,
+     null
+    ]
+   ]
+  }
+ }
+]

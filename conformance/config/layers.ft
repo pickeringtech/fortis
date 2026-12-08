@@ -1,0 +1,26 @@
+// accept
+// R8 (Platform 10.1; X-905): every layer in order, each replacing a field the one below set: the field initialisers,
+// `config/base.yaml`, `config/development.yaml`, `.env`, the APP__ environment variables and the arguments.
+import fortis.config { Config }
+import fortis.host { Console, Environment, FileSystem }
+
+export class Limits {
+  export perMinute: Int<1..10000> = 600
+  export burst: Int<0..100> = 10
+}
+
+export class AppConfig {
+  export port: Int<1..65535> = 8080
+  export debug: Bool = false
+  export greeting: String<scalars: 1..80> = "welcome"
+  export region: String<scalars: 2..2>
+  export workers: Int<1..64> = 4
+  export limits: Limits = Limits(perMinute: 1, burst: 1)
+}
+
+try func main(console: Console, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: AppConfig = Config.load(environment, files, args) or fail
+  console.print("port ${config.port} debug ${config.debug}")
+  console.print("greeting ${config.greeting} region ${config.region}")
+  console.print("workers ${config.workers} limits ${config.limits.perMinute} ${config.limits.burst}")
+}

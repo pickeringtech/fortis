@@ -20,6 +20,18 @@ VIEW_OF = {("String", "StringView"), ("Bytes", "BytesView"), ("List", "ListView"
 FLOAT32 = Named("Float32")
 
 
+def snake_case(name: str) -> str:
+    """A name as a configuration key, a metric or a label spells it (Platform 6.6, 10.1): an underscore before each
+    capital that follows a lower-case letter or a digit, then lower case (`poolSize` and `pool_size` give
+    `pool_size`); interpreter/config.py and interpreter/metrics.py `snake`, which every backend shares."""
+    out = []
+    for i, c in enumerate(name):
+        if "A" <= c <= "Z" and i > 0 and ("a" <= name[i - 1] <= "z" or "0" <= name[i - 1] <= "9"):
+            out.append("_")
+        out.append(c.lower() if "A" <= c <= "Z" else c)
+    return "".join(out)
+
+
 def is_strlit(t: Type) -> bool:
     return t == STRLIT or (isinstance(t, Refined) and t.base == STRLIT)
 
@@ -34,6 +46,60 @@ def scalar_count(text: str) -> int:
             i += 1
         n += 1
     return n
+
+
+def decimal_spelling(text: str) -> str:
+    """The `Decimal` literal of an integer literal's value (3.5, 6.4; X-1184, D-1664): a decimal spelling takes `d`
+    (`1_000` gives `1_000d`), and a hexadecimal, binary or octal one is written in decimal first, since `d` after
+    `0x10` is a hexadecimal digit (`0x10d` is the Int 269). fortis-types' `decimal_spelling`."""
+    if text.lower().startswith(("0x", "0b", "0o")):
+        return f"{int(text.replace('_', ''), 0)}d"
+    return text + "d"
+
+
+# The largest `Decimal` coefficient, 2^96 - 1, and scale (6.5): every backend represents a `Decimal` as a sign, a
+# coefficient and a scale within these, as interpreter/numeric.py and fortis-runtime's decimal.rs do.
+MAX_DECIMAL_COEFFICIENT = "79228162514264337593543950335"
+MAX_DECIMAL_SCALE = 28
+
+
+def decimal_literal_problem(text: str) -> Optional[Tuple[str, Optional[str]]]:
+    """Why a `Decimal` literal (a DEC token, `12.50d`) does not fit `Decimal`, and, where rounding its fraction half to
+    even at 28 digits makes it fit, that spelling (3.5, 6.5; X-1184, D-1669): its digits are its coefficient and its
+    fractional digits its scale, exactly as every backend reads it. fortis-types' `decimal_literal_problem`."""
+    t = text.rstrip("d").replace("_", "")
+    ip, _, fp = t.partition(".")
+
+    def fits(digits: str) -> bool:
+        d = digits.lstrip("0")
+        return len(d) < len(MAX_DECIMAL_COEFFICIENT) or (len(d) == len(MAX_DECIMAL_COEFFICIENT) and d <= MAX_DECIMAL_COEFFICIENT)
+
+    digits = ip + fp
+    if len(fp) <= MAX_DECIMAL_SCALE:
+        if fits(digits):
+            return None
+        return (f"its digits {digits.lstrip('0')} are above the largest coefficient, {MAX_DECIMAL_COEFFICIENT} (2^96 - 1)", None)
+    cut = len(ip) + MAX_DECIMAL_SCALE
+    kept, rest = list(digits[:cut]), digits[cut:]
+    up = rest[0] in "6789" or (rest[0] == "5" and (any(c != "0" for c in rest[1:]) or int(kept[-1]) % 2 == 1))
+    if up:
+        i = len(kept)
+        while True:
+            if i == 0:
+                kept.insert(0, "1")
+                break
+            i -= 1
+            if kept[i] == "9":
+                kept[i] = "0"
+            else:
+                kept[i] = str(int(kept[i]) + 1)
+                break
+    kept_s = "".join(kept)
+    why = f"it has {len(fp)} fractional digits, and a Decimal has at most {MAX_DECIMAL_SCALE}"
+    if not fits(kept_s):
+        return (why, None)
+    whole, fraction = kept_s[:-MAX_DECIMAL_SCALE], kept_s[-MAX_DECIMAL_SCALE:]
+    return (why, f"{whole.lstrip('0') or '0'}.{fraction}d")
 
 
 def literal_type(tok) -> Type:
@@ -207,6 +273,17 @@ def dynamic_positions(have: Type, want: Type, nested: bool = False) -> list:
     return []
 
 
+def nested_in_aggregate(have: Type, want: Type) -> bool:
+    """Are this conversion's `dynamic` positions inside the value (DQ5): elements of a tuple or record, or the inside of a
+    value that is itself optional? A plain value injected into `dynamic I?` is converted as a whole."""
+    h, w = strip(have), strip(want)
+    if isinstance(h, OptionalT) and isinstance(w, OptionalT):
+        return True
+    while isinstance(w, OptionalT):
+        w = strip(w.inner)
+    return isinstance(w, (TupleT, RecordT))
+
+
 def converted(have: Type, want: Type) -> Type:
     """`have` once each of its `dynamic_positions` has become the `dynamic` type `want` names there (9.5, X-880): the
     rest of the value is judged by `assignable` as written."""
@@ -214,7 +291,7 @@ def converted(have: Type, want: Type) -> Type:
     if is_never(h):
         return have
     if isinstance(w, DynamicT):
-        return have if isinstance(h, DynamicT) else w
+        return w                        # a `dynamic J` too: the upcast is a conversion, judged where it is made (9.5)
     if isinstance(w, OptionalT):
         if isinstance(h, OptionalT):
             return OptionalT(converted(h.inner, w.inner))
@@ -361,6 +438,45 @@ def refinement_differs(a: Type, b: Type) -> bool:
     return False
 
 
+def declared_outside(have: Type, want: Type) -> Optional[str]:
+    """Where a written type's refinement is not within another written type's, position by position: an integer's
+    interval and a text's, bytes' or collection's count, through optionals, tuples, records and the type arguments of
+    one generic type (`Box[Int<0..10>]` against `Box[Int<0..5>]`; D-2081, X-1320). A function type's result is a
+    written type, not a value the interval domain can prove later: a call through a function value has the interval of
+    its type's result (6.3), so a callable whose result is wider is not that type (8.4; D-1870, X-1273), at any depth.
+    The reason, or None when every position is within or undecided. fortis-types' `declared_outside`."""
+    have, want = strip(have), strip(want)
+    if isinstance(want, OptionalT):
+        return declared_outside(have.inner if isinstance(have, OptionalT) else have, want.inner)
+    hb, wb = int_bounds(have), int_bounds(want)
+    if hb is not None and wb is not None:
+        if isinstance(want, Refined) and want.kind not in ("range", "exact"):
+            return None
+        return None if wb[0] <= hb[0] and hb[1] <= wb[1] else f"{have.show()} is not within {want.show()}"
+    if isinstance(want, Refined) and want.kind in ("scalars", "length"):
+        # the count is one position and the base's type arguments are others: a count within never hides an element
+        # outside (`fn() List[Int<0..10>]` is not a `fn() List[Int<0..5>]<length: 0..10>`; X-1335)
+        hbase = strip(have.base) if isinstance(have, Refined) and have.kind == want.kind else have
+        wbase = strip(want.base)
+        if not (isinstance(hbase, Named) and isinstance(wbase, Named) and (hbase.name, hbase.package, hbase.origin) == (wbase.name, wbase.package, wbase.origin)):
+            return None
+        if hbase is have:
+            return f"{have.show()} is not within {want.show()}"
+        within = (want.lo is None or (have.lo is not None and have.lo >= want.lo)) and (want.hi is None or (have.hi is not None and have.hi <= want.hi))
+        return declared_outside(hbase, wbase) if within else f"{have.show()} is not within {want.show()}"
+    if isinstance(have, Refined) and have.kind in ("scalars", "length") and isinstance(want, Named):
+        return declared_outside(have.base, want)                   # a count the wanted type does not ask for (X-1335)
+    if isinstance(have, TupleT) and isinstance(want, TupleT) and len(have.items) == len(want.items):
+        return next((w for w in (declared_outside(a, b) for a, b in zip(have.items, want.items)) if w), None)
+    if isinstance(have, RecordT) and isinstance(want, RecordT):
+        wm = dict(want.fields)
+        return next((w for w in (declared_outside(t, wm[k]) for k, t in have.fields if k in wm) if w), None)
+    if isinstance(have, Named) and isinstance(want, Named) and (have.name, have.package, have.origin) == (want.name, want.package, want.origin) \
+            and len(have.args) == len(want.args):
+        return next((w for w in (declared_outside(a, b) for a, b in zip(have.args, want.args)) if w), None)
+    return None
+
+
 def invariant_assignable(dc, have: Type, want: Type) -> Tuple[Optional[bool], str]:
     """A writable place has the same type in both directions (6.3, 6.9; D-707)."""
     have, want = strip(have), strip(want)
@@ -412,6 +528,34 @@ def contains_structural(t: Type) -> bool:
     return isinstance(t, Named) and any(contains_structural(a) for a in t.args)
 
 
+def dynamic_assignable(have: Type, want: Type) -> Optional[Tuple[Optional[bool], str]]:
+    """The one rule for `dynamic I` outside a conversion (9.5; D-1004, D-1005, X-894): a `dynamic I` is assignable only to
+    the same `dynamic I`. A value becomes `dynamic` only where `expect_type` converts it, with every check, and leaves it
+    only through a checked `is Class` pattern (9.8, DQ1), so a `dynamic` value is never a class, refined, type-parameter,
+    tuple, record or function value, a tuple, record, function or optional value is never `dynamic`, and a `dynamic J`
+    is not a `dynamic I` inside a type argument or a callable's result. None when neither side is `dynamic`."""
+    hd, wd = isinstance(have, DynamicT), isinstance(want, DynamicT)
+    if not (hd or wd):
+        return None
+    if hd and wd:
+        if have.iface == want.iface:
+            return True, ""
+        return False, (f"{have.show()} is not {want.show()}: an interface value becomes another interface's only where it is "
+                       f"converted, never inside a type argument or a callable's result (9.5)")
+    if hd:
+        if isinstance(want, Named) and not want.package and want.name == "Self":
+            return None, ""
+        return False, f"{have.show()} is not {want.show()}: a `dynamic` value leaves `dynamic` only through a checked `is Class` pattern (9.5, 9.8)"
+    if isinstance(have, OptionalT):
+        return False, f"{have.show()} is optional; {want.show()} is not (6.8)"
+    if isinstance(have, (Named, Refined, TypeParam)):
+        # never "unknown" (9.5; D-970, X-882): a value becomes `dynamic` only where `expect_type` converts it, with
+        # every check, so a class value paired with a `dynamic I` anywhere else (inside a type argument or a
+        # callable's result, at any depth) is a mismatch
+        return False, f"{have.show()} is not {want.show()}: a value becomes `dynamic` only where it is made, never inside a type argument or a callable's result (9.5)"
+    return False, f"{have.show()} is not {want.show()}: a tuple, record or function value never becomes `dynamic` (9.5)"
+
+
 def assignable(dc, have: Type, want: Type) -> Tuple[Optional[bool], str]:
     """(True, "") when have is assignable to want; (False, why) when not; (None, "") when unknown."""
     if (isinstance(have, LoanT) and have.mode == "editable") or (isinstance(want, LoanT) and want.mode == "editable"):
@@ -438,6 +582,9 @@ def assignable(dc, have: Type, want: Type) -> Tuple[Optional[bool], str]:
     if isinstance(have, TypeParam) or isinstance(want, TypeParam):
         # Body parameters are rigid. Call inference substitutes its parameters before this judgement (X-750).
         return (True, "") if have == want else (False, f"{have.show()} is not {want.show()} (rigid type parameter, 6.10)")
+    dyn = dynamic_assignable(have, want)
+    if dyn is not None:
+        return dyn
     if is_strlit(have):
         if isinstance(want, Refined) and want.kind == "scalars" and want.base in (STRING, STRING_VIEW) and isinstance(have, Refined):
             lo, hi = want.lo if want.lo is not None else 0, want.hi if want.hi is not None else have.hi
@@ -473,6 +620,10 @@ def assignable(dc, have: Type, want: Type) -> Tuple[Optional[bool], str]:
     if isinstance(have, Refined): return assignable(dc, have.base, want)
     if isinstance(want, Refined): return None, ""
     if isinstance(have, Named) and isinstance(want, Named):
+        if have.name == want.name == "Html" and not have.package and not want.package and have.origin == want.origin == "fortis.web.ssr" and len(have.args) == len(want.args) == 1:
+            a, b = have.args[0], want.args[0]
+            if isinstance(a, Named) and isinstance(b, Named) and not a.package and not b.package and a.origin == b.origin == "fortis.web.ssr" and (a.name, b.name) in {("Phrasing", "Flow"), ("Phrasing", "Body"), ("Flow", "Body")}:
+                return True, ""
         if have.name == want.name and (have.package != want.package or have.origin != want.origin):
             return False, origin_clash(have, want)
         if have == want:
@@ -569,6 +720,12 @@ def assignable(dc, have: Type, want: Type) -> Tuple[Optional[bool], str]:
             # value, which nothing boxes on the way out
             return False, f"result {strip(have.ret).show()} is not {strip(want.ret).show()}: a callable's result does not become `dynamic`; return the `dynamic` type from the callable itself (9.5)"
         r = assignable(dc, have.ret, want.ret)
+        if r[0] is None:
+            # the result's refinement is the callable's written promise, which every call through the type trusts (6.3):
+            # a wider one is not the type, wherever the value flows (8.4; D-1870, X-1273)
+            outside = declared_outside(have.ret, want.ret)
+            if outside:
+                return False, f"result {outside}: a function type's result refinement is part of the type (8.4)"
         return r if r[0] is not False else (False, "result " + r[1])
     if isinstance(have, OptionalT) and not isinstance(want, OptionalT):
         return False, f"{have.show()} is optional; {want.show()} is not (6.8)"

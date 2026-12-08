@@ -1,0 +1,25 @@
+// reject: E-APP-002 (at the marked line)
+// covers: PLAT-02-07
+// v0.3 R19, AQ2 (X-929): `caller:` names the application's class or enum implementing `Identity`.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get }
+
+export class Account {
+  export id: Int
+}
+
+export class Book {
+  count: Int
+
+  @get("/count")
+  export PublicApi func total(self) Int => self.count
+}
+
+application Orders {
+  state: Book
+  caller: Account                 // reject: E-APP-002 — Account does not implement Identity
+  routes: [Book.total]
+}
+
+func main(network: Network) {
+}

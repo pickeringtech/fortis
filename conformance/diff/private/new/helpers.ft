@@ -1,0 +1,4 @@
+// After: the helper allocates; it is private, so the change is not a compatibility question.
+func helper(x: Int) Int => List.of(x).count()
+
+export func entry(x: Int) Int => helper(x)

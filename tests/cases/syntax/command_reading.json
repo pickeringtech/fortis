@@ -1,0 +1,272 @@
+[
+  {
+    "name": "modifier_order",
+    "input": {
+      "source": "noalloc pure func one() Int => 1\nfunc main() { discard one() }\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-014",
+        "line": 1,
+        "column": 9,
+        "correction": true
+      },
+      "fmt": null
+    }
+  },
+  {
+    "name": "operator_families",
+    "input": {
+      "source": "func f(a: Bool?, b: Bool) Bool {\n  return a ?? false || b\n}\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-004",
+        "line": 2,
+        "column": 21,
+        "correction": true
+      },
+      "fmt": {
+        "code": "E-SYN-004",
+        "line": 2,
+        "column": 21,
+        "correction": true
+      }
+    }
+  },
+  {
+    "name": "hole_modifiers",
+    "input": {
+      "source": "func main() {\n  log.info(\"v ${(noalloc pure fn(k: Int) Int => k)(2)}\")\n}\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-014",
+        "line": 2,
+        "column": 26,
+        "correction": true
+      },
+      "fmt": null
+    }
+  },
+  {
+    "name": "statements_alone",
+    "input": {
+      "source": "let x = 1\ndiscard x\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1,
+        "correction": false
+      },
+      "fmt": {
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1,
+        "correction": false
+      }
+    }
+  },
+  {
+    "name": "statement_with_lambda",
+    "input": {
+      "source": "let g = try pure fn() Int => 1\ndiscard g\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1,
+        "correction": false
+      },
+      "fmt": {
+        "code": "E-SYN-000",
+        "line": 1,
+        "column": 1,
+        "correction": false
+      }
+    }
+  },
+  {
+    "name": "statement_after_a_declaration",
+    "input": {
+      "source": "func f() Int => 1\nlet x = f()\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-000",
+        "line": 2,
+        "column": 1,
+        "correction": false
+      },
+      "fmt": {
+        "code": "E-SYN-000",
+        "line": 2,
+        "column": 1,
+        "correction": false
+      }
+    }
+  },
+  {
+    "name": "hole_modifiers_before_tree_modifiers",
+    "input": {
+      "source": "func main() {\n  log.info(\"${(noalloc pure fn(k: Int) Int => k)(3)}\")\n  let f = noalloc pure fn(k: Int) Int => k\n  discard f\n}\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-014",
+        "line": 2,
+        "column": 24,
+        "correction": true
+      },
+      "fmt": null
+    }
+  },
+  {
+    "name": "tree_modifiers_before_hole_modifiers",
+    "input": {
+      "source": "func main() {\n  let f = noalloc pure fn(k: Int) Int => k\n  log.info(\"${(noalloc pure fn(k: Int) Int => k)(3)}\")\n  discard f\n}\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-014",
+        "line": 2,
+        "column": 19,
+        "correction": true
+      },
+      "fmt": null
+    }
+  },
+  {
+    "name": "hole_modifiers_before_tree_operators",
+    "input": {
+      "source": "func f(a: Bool?, c: Bool) Bool {\n  log.info(\"${(noalloc pure fn(k: Int) Int => k)(1)}\")\n  return a ?? false || c\n}\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-014",
+        "line": 2,
+        "column": 24,
+        "correction": true
+      },
+      "fmt": {
+        "code": "E-SYN-004",
+        "line": 3,
+        "column": 21,
+        "correction": true
+      }
+    }
+  },
+  {
+    "name": "tree_operators_before_hole_modifiers",
+    "input": {
+      "source": "func f(a: Bool?, c: Bool) Bool {\n  let d = a ?? false || c\n  log.info(\"${(noalloc pure fn(k: Int) Int => k)(1)}\")\n  return d\n}\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-004",
+        "line": 2,
+        "column": 22,
+        "correction": true
+      },
+      "fmt": {
+        "code": "E-SYN-004",
+        "line": 2,
+        "column": 22,
+        "correction": true
+      }
+    }
+  },
+  {
+    "name": "semicolon_in_a_hole_block",
+    "input": {
+      "source": "func main() {\n  log.info(\"${if true { let x = 1; give x } else { give 2 }}\")\n}\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-001",
+        "line": 2,
+        "column": 34,
+        "correction": false
+      },
+      "fmt": {
+        "code": "E-SYN-001",
+        "line": 2,
+        "column": 34,
+        "correction": false
+      }
+    }
+  },
+  {
+    "name": "semicolon_ending_a_hole",
+    "input": {
+      "source": "func main() {\n  log.info(\"${1;}\")\n}\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-001",
+        "line": 2,
+        "column": 16,
+        "correction": true
+      },
+      "fmt": {
+        "code": "E-SYN-001",
+        "line": 2,
+        "column": 16,
+        "correction": true
+      }
+    }
+  },
+  {
+    "name": "semicolon_between_statements",
+    "input": {
+      "source": "func main() {\n  let a = 1; discard a\n}\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-001",
+        "line": 2,
+        "column": 12,
+        "correction": true
+      },
+      "fmt": {
+        "code": "E-SYN-001",
+        "line": 2,
+        "column": 12,
+        "correction": true
+      }
+    }
+  },
+  {
+    "name": "clean_module",
+    "input": {
+      "source": "func main() {\n}\n"
+    },
+    "expect": {
+      "check": null,
+      "fmt": null
+    }
+  },
+  {
+    "name": "unexpected_character",
+    "input": {
+      "source": "func main() {\n  let a = 1\u001f\n}\n"
+    },
+    "expect": {
+      "check": {
+        "code": "E-SYN-000",
+        "line": 2,
+        "column": 12,
+        "correction": false
+      },
+      "fmt": {
+        "code": "E-SYN-000",
+        "line": 2,
+        "column": 12,
+        "correction": false
+      }
+    }
+  }
+]

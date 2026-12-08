@@ -28,7 +28,7 @@ from ebnf import Alt, Lit, Opt, Ref, Rep, Seq, Special  # noqa: E402
 GRAMMAR = os.path.join(ROOT, "reference", "grammar", "fortis.ebnf")
 OUT = os.path.join(ROOT, "conformance", "generated", "fortis_parser.py")
 KIND_RULES = {"lowerIdent": "LOWER", "upperIdent": "UPPER", "INTEGER": "INT", "FLOAT": "FLOAT", "DECIMAL": "DEC", "DURATION": "DUR",
-              "STRING": "STR", "TEMPLATE": "STR", "RAWSTRING": "RAW", "BYTESTRING": "BYTES", "NL": "NL", "keywordName": "KW"}
+              "STRING": "STR", "TEMPLATE": "STR", "BLOCK": "BLOCK", "RAWSTRING": "RAW", "BYTESTRING": "BYTES", "NL": "NL", "keywordName": "KW"}
 END = "$END"
 Tup = Tuple[str, ...]
 
@@ -234,7 +234,7 @@ import parser as _ref  # noqa: E402  (the lexer-level head-body scan only)
 from lexer import Token  # noqa: E402
 
 K = {self.k}
-KIND_ONLY = ("STR", "RAW", "BYTES", "EOF", "REF_OPEN", "REF_CLOSE", "NL")
+KIND_ONLY = ("BLOCK", "STR", "RAW", "BYTES", "EOF", "REF_OPEN", "REF_CLOSE", "NL")
 
 
 class ParseError(Exception):
@@ -296,7 +296,7 @@ class Parser:
 
     def lit(self, text):
         t = self.tok()
-        if t.kind in ("STR", "RAW", "BYTES", "EOF", "REF_OPEN", "REF_CLOSE") or t.text != text:
+        if t.kind in ("BLOCK", "STR", "RAW", "BYTES", "EOF", "REF_OPEN", "REF_CLOSE") or t.text != text:
             self.fail({{repr(text)}})
         self.pos += 1
         if self.stack:
@@ -315,7 +315,8 @@ class Parser:
         return t
 
     def head_body(self):
-        rec = _ref.Recogniser(_ref.ebnf.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "reference", "grammar", "fortis.ebnf"))[0])
+        # a fresh recogniser over the grammar's rules, which parser.load_grammar reads once per process (D-2238)
+        rec = _ref.load_grammar(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "reference", "grammar", "fortis.ebnf"))
         rec.toks = self.toks
         ends = rec._head_body(self.pos)
         if not ends:
@@ -373,8 +374,10 @@ class FortisParser(Parser):
         return header + "\n".join(body_lines)
 
     def trie(self, s: Set[Tup]):
+        """The lookahead set as a trie. Sorted, so the emitted tables do not follow the set's hash order and the
+        same grammar always gives the same bytes (D-1015)."""
         root: dict = {}
-        for t in s:
+        for t in sorted(s):
             d = root
             for i, x in enumerate(t):
                 if i == len(t) - 1:
@@ -607,6 +610,16 @@ class FortisParser(Parser):
         else:
             raise AssertionError(node)
 
+def shown(path):
+    """A written file as the run names it: relative to the checkout and with `/` on every host (D-2200); one on
+    another drive than the checkout (Windows) by its absolute path."""
+    try:
+        path = os.path.relpath(path, ROOT)
+    except ValueError:
+        pass
+    return path.replace(os.sep, "/")
+
+
 def main(argv):
     kmax = int(argv[argv.index("--kmax") + 1]) if "--kmax" in argv else 3
     out = argv[argv.index("--out") + 1] if "--out" in argv else OUT
@@ -631,16 +644,18 @@ def main(argv):
     report["lookahead"] = k
     report["confirmed"] = report["runs"][k - 1]["undocumented"] == 0
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    open(out, "w", encoding="utf-8").write(src)
+    open(out, "w", encoding="utf-8", newline="").write(src)
     if "--rust" in argv:
         rust_out = argv[argv.index("--rust") + 1]
         g.k = k
-        open(rust_out, "w", encoding="utf-8").write(g.emit_rust(start))
-        print(f"emitted {os.path.relpath(rust_out, ROOT)} (Rust) with k={k}")
-    json.dump(report, open(os.path.join(os.path.dirname(out), "lookahead.json"), "w", encoding="utf-8"), indent=1)
-    print(f"emitted {os.path.relpath(out, ROOT)} with k={k} ({report['runs'][k - 1]['conflicts']} conflicts, {report['runs'][k - 1]['undocumented']} undocumented)")
+        open(rust_out, "w", encoding="utf-8", newline="").write(g.emit_rust(start))
+        print(f"emitted {shown(rust_out)} (Rust) with k={k}")
+    json.dump(report, open(os.path.join(os.path.dirname(out), "lookahead.json"), "w", encoding="utf-8", newline=""), indent=1)
+    print(f"emitted {shown(out)} with k={k} ({report['runs'][k - 1]['conflicts']} conflicts, {report['runs'][k - 1]['undocumented']} undocumented)")
     return 0
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,285 @@
+[
+  {
+    "name": "cookie_both",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity { export name: String }\nfunc make(db: Database, key: Secret[String], path: LocalPath) Authenticator[User] => Sessions.cookie(db, key: key, sessionLifetime: 60s, loginPage: path)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "cookie_missing_identity",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec { export name: String }\nfunc make(db: Database, key: Secret[String], path: LocalPath) Authenticator[User] => Sessions.cookie(db, key: key, sessionLifetime: 60s, loginPage: path)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "cookie_missing_codec",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User implements Identity { export name: String }\nfunc make(db: Database, key: Secret[String], path: LocalPath) Authenticator[User] => Sessions.cookie(db, key: key, sessionLifetime: 60s, loginPage: path)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "cookie_neither",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User { export name: String }\nfunc make(db: Database, key: Secret[String], path: LocalPath) Authenticator[User] => Sessions.cookie(db, key: key, sessionLifetime: 60s, loginPage: path)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090",
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "compose_session_first",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nfunc compose(db: Database, key: Secret[String], path: LocalPath, user: owned User) {\n let session: Authenticator[User] = Sessions.cookie(db, key: key, sessionLifetime: 60s, loginPage: path)\n let api = ApiKeys.header(\"x-key\", key: key, caller: move user)\n discard Authenticators.of(first: move session, then: move api)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "compose_session_then",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nfunc compose(db: Database, key: Secret[String], path: LocalPath, user: owned User) {\n let session: Authenticator[User] = Sessions.cookie(db, key: key, sessionLifetime: 60s, loginPage: path)\n let api = ApiKeys.header(\"x-key\", key: key, caller: move user)\n discard Authenticators.of(first: move api, then: move session)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "compose_api_aliases",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nfunc compose(key: Secret[String]) {\n let first = ApiKeys.header(\"x-first\", key: key, caller: User())\n let then = ApiKeys.header(\"x-then\", key: key, caller: User())\n let saved = move first\n discard Authenticators.of(move saved, move then)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "compose_api_factories",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nfunc api(key: Secret[String]) Authenticator[User] => ApiKeys.header(\"x-key\", key: key, caller: User())\nfunc compose(key: Secret[String]) { discard Authenticators.of(api(key), api(key)) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "compose_unknown_parameters",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nfunc compose(first: owned Authenticator[User], then: owned Authenticator[User]) { discard Authenticators.of(move first, move then) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "compose_session_factory",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nfunc factory(db: Database, key: Secret[String], path: LocalPath) Authenticator[User] => Sessions.cookie(db, key: key, sessionLifetime: 60s, loginPage: path)\nfunc compose(db: Database, key: Secret[String], path: LocalPath) {\n discard Authenticators.of(factory(db, key, path), ApiKeys.header(\"x-key\", key: key, caller: User()))\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "caller_matches",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass Other implements Identity {}\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\ntry func login(session: Session) { session.start(User()) or fail }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "caller_wrong",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass Other implements Identity {}\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\ntry func login(session: Session) { session.start(Other()) or fail }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "caller_scalar",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass Other implements Identity {}\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\ntry func login(session: Session) { session.start(1) or fail }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "caller_missing",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nclass State {}\napplication Shop { state: State\n routes: [health] }\ntry func login(session: Session) { session.start(User()) or fail }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "cookie_shadow_identity",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\ninterface Identity {}\nclass User derive Codec implements Identity { export name: String }\nfunc make(db: Database, key: Secret[String], path: LocalPath) Authenticator[User] => Sessions.cookie(db, key: key, sessionLifetime: 60s, loginPage: path)\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "helper_wrong_caller",
+    "input": {
+      "source": "import fortis.http.server { Session }\nimport sample.types { User }\nexport try func login(session: Session) { session.start(1) or fail }\n",
+      "module": "sample.helper",
+      "modules": {
+        "sample.types": "import fortis.security { Identity }\nexport class User derive Codec implements Identity {}\n",
+        "main": "import fortis.http.server { health }\nimport sample.types { User }\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "helper_right_caller",
+    "input": {
+      "source": "import fortis.http.server { Session }\nimport sample.types { User }\nexport try func login(session: Session) { session.start(User()) or fail }\n",
+      "module": "sample.helper",
+      "modules": {
+        "sample.types": "import fortis.security { Identity }\nexport class User derive Codec implements Identity {}\n",
+        "main": "import fortis.http.server { health }\nimport sample.types { User }\nclass State {}\napplication Shop {\n state: State\n caller: User\n routes: [health]\n}\n"
+      }
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "dependency_helper_wrong_caller",
+    "input": {
+      "source": "import fortis.http.server { Session }\nexport try func login(session: Session) { session.start(1) or fail }\n",
+      "module": "sample.helper",
+      "modules": {
+        "sample.other": "class Other {}\n"
+      },
+      "entryModules": {
+        "main": "import fortis.http.server { health }\nimport fortis.security { Identity }\nclass User implements Identity {}\nclass State {}\napplication Shop { state: State\n caller: User\n routes: [health] }\n"
+      }
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "compose_parameter_shadowed_in_block",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nfunc compose(a: owned Authenticator[User], key: Secret[String]) {\n if true { let a = ApiKeys.header(\"x-key\", key: key, caller: User()) }\n discard Authenticators.of(move a, ApiKeys.header(\"x-next\", key: key, caller: User()))\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-003",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "compose_sibling_block_binding",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nfunc compose(a: owned Authenticator[User], key: Secret[String]) {\n if true { let a = ApiKeys.header(\"x-key\", key: key, caller: User()) }\n if true { discard Authenticators.of(move a, ApiKeys.header(\"x-next\", key: key, caller: User())) }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-003",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "cookie_function_value",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nfunc store() {\n let factory: fn(Database, Secret[String], Duration, LocalPath) Authenticator[Int] = Sessions.cookie\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "composer_function_value",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nfunc store() {\n let compose: fn(owned Authenticator[User], owned Authenticator[User]) Authenticator[User] = Authenticators.of\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "compose_lambda_parameter_shadow",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity {}\nfunc compose(key: Secret[String]) {\n let a = ApiKeys.header(\"x-key\", key: key, caller: User())\n let callback = fn(a: owned Authenticator[User], k: Secret[String]) { discard Authenticators.of(move a, ApiKeys.header(\"x-next\", key: k, caller: User())) }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "compose_jwt_or_fail",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys, Jwt, Claims, Algorithm }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity { export try func fromClaims(claims: Claims) User => User() }\ntry func compose(key: Secret[String]) Authenticator[User] {\n let jwt = Jwt.verifier(key: key, algorithm: HS256, identify: User.fromClaims) or fail\n let api = ApiKeys.header(\"x-key\", key: key, caller: User())\n return Authenticators.of(move jwt, move api)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "compose_jwt_or_recover_session",
+    "input": {
+      "source": "import fortis.host { Secret }\nimport fortis.data { Database }\nimport fortis.http.server { Session, LocalPath, health }\nimport fortis.security { Identity, Authenticator, Authenticators, ApiKeys, Jwt, Claims, Algorithm }\nimport fortis.security.sessions { Sessions }\nclass User derive Codec implements Identity { export try func fromClaims(claims: Claims) User => User() }\nrecovers func compose(key: Secret[String], db: Database, path: LocalPath) Authenticator[User] {\n let jwt = Jwt.verifier(key: key, algorithm: HS256, identify: User.fromClaims) or recover Sessions.cookie(db, key: key, sessionLifetime: 60s, loginPage: path)\n let api = ApiKeys.header(\"x-key\", key: key, caller: User())\n return Authenticators.of(move jwt, move api)\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  }
+]

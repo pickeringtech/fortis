@@ -1,0 +1,36 @@
+// execute: quiet none|linked postgres://db.example/orders|zeros 7|fail:config.invalid
+// requires: runtime
+// covers: PLAT-10-06
+// D-1128: an optional credential-named field initialised `null` holds no text and loads (X-953); an integer's
+// leading zeros do not count, and one of 4400 digits is outside its bounds (`config.invalid`) rather than
+// stopping the interpreter. A layer's text replaces an initialiser's, which is then not judged (D-1142). Two fields
+// one spelling names are refused at `Config.load` (D-1137); the loaders' own rule for them is in the case table.
+import fortis.config { Config }
+import fortis.host { Console, Environment, FileSystem }
+
+export class Quiet {
+  export token: String? = null
+}
+
+export class Linked {
+  export url: String = "postgres://canary:canary@localhost/db"
+}
+
+export class Counted {
+  export n: Int
+}
+
+try func main(console: Console, environment: Environment, files: FileSystem) {
+  let none: List[String] = List.of()
+  let quiet: Quiet = Config.load(environment, files, none) or fail
+  console.print("quiet ${quiet.token ?? "none"}")
+  let relinked: List[String] = List.of("--url=postgres://db.example/orders")
+  let linked: Linked = Config.load(environment, files, relinked) or fail
+  console.print("linked ${linked.url}")
+  let zeros: List[String] = List.of("--n=${"0".repeat(4400)}7")
+  let counted: Counted = Config.load(environment, files, zeros) or fail
+  console.print("zeros ${counted.n}")
+  let long: List[String] = List.of("--n=${"9".repeat(4400)}")
+  let huge: Counted = Config.load(environment, files, long) or fail
+  console.print("huge ${huge.n}")
+}

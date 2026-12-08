@@ -1,0 +1,4 @@
+schema: fortis.project/v1
+name: v09.syntax.package_hole_outcome
+version: 1.0.0
+entry: main

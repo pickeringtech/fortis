@@ -1,0 +1,181 @@
+[
+  {
+    "name": "above_maximum",
+    "input": {
+      "source": "func f(xs: FixedList[Int, 99999999999999999999999]) Int => xs.count()"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ],
+      "message": "the capacity of FixedList[Int, 99999999999999999999999] is an integer literal from 0 to 65535"
+    }
+  },
+  {
+    "name": "map_above_maximum",
+    "input": {
+      "source": "func f(xs: FixedMap[Int, Int, 65536]) Int => xs.count()"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "array_above_maximum",
+    "input": {
+      "source": "func f(xs: Array[Int, 0x10000]) Int => xs.count()"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "at_maximum",
+    "input": {
+      "source": "func f(xs: FixedMap[Int, Int, 65535], ys: Array[Int, 0xFFFF]) Int => xs.count()"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "type_capacity",
+    "input": {
+      "source": "func f(xs: FixedList[Int, String]) Int => xs.count()"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ],
+      "message": "String is a type, not an integer"
+    }
+  },
+  {
+    "name": "class_type_parameter",
+    "input": {
+      "source": "class Box[N] { items: FixedList[Int, N] }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ],
+      "message": "N is a type parameter"
+    }
+  },
+  {
+    "name": "function_type_parameter",
+    "input": {
+      "source": "func f[N](xs: Array[Int, N]) Int => xs.count()"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "inferred_type_parameter",
+    "input": {
+      "source": "class Box[N] { items: FixedList[Int, N] }\nfunc make[N]() Box[N] => Box(items: FixedList.default())"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "spellings_one_type",
+    "input": {
+      "source": "func f(xs: FixedList[Int, 0x2]) FixedList[Int, 2] => copy xs\nfunc g(xs: FixedMap[Int, Int, 0b11]) FixedMap[Int, Int, 3] => copy xs"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "capacity_shows_as_integer",
+    "input": {
+      "source": "func f(xs: FixedList[Int, 0x2]) FixedList[Int, 3] => copy xs"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "message": "result has type FixedList[Int, 2], expected FixedList[Int, 3]"
+    }
+  },
+  {
+    "name": "noalloc_copy_optional",
+    "input": {
+      "source": "noalloc func f(xs: FixedList[Int, 4]?) FixedList[Int, 4]? => copy xs"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "noalloc_copy_tuple",
+    "input": {
+      "source": "noalloc func f(xs: (FixedList[Int, 4], Int)) (FixedList[Int, 4], Int) => copy xs"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "noalloc_copy_class",
+    "input": {
+      "source": "class Buf { xs: FixedList[Int, 4] }\nnoalloc func f(b: Buf) Buf => copy b"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "noalloc_copy_newtype",
+    "input": {
+      "source": "type Slots = FixedList[Int, 4]\nnoalloc func f(s: Slots) Slots => copy s"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "noalloc_copy_heap_part",
+    "input": {
+      "source": "class Buf { xs: FixedList[Int, 4]\n name: String }\nnoalloc func f(b: Buf) Buf => copy b"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "noalloc_copy_heap_element",
+    "input": {
+      "source": "noalloc func f(xs: FixedList[String, 4]?) FixedList[String, 4]? => copy xs"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "noalloc_copy_generic_element",
+    "input": {
+      "source": "noalloc func f[T](xs: FixedList[T, 2]) FixedList[T, 2] where T implements Copyable => copy xs"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  }
+]

@@ -1,0 +1,23 @@
+// accept
+// covers: LANG-12-05, PLAT-02-07
+// v0.3 R4, DQ7 (X-933; docs/delivery/v0.3-dq7-shared-state.md): an `AtomicInt` field of the state, changed by atomic operations only.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+export class Hits {
+  count: AtomicInt
+
+  export func create() Hits => Hits(count: AtomicInt.create(0))
+
+  @post("/hits")
+  export PublicApi func hit(self) Int => self.count.fetchAdd(1)
+}
+
+application Counter {
+  state: Hits
+  routes: [Hits.hit]
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Hits.create()) or fail
+}

@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-07
+import architecture.g2_edged.edge { price }
+export func total() Int => price()

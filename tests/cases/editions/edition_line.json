@@ -1,0 +1,58 @@
+[
+ {
+  "name": "inserted_after_version",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nexports: [prices]\n",
+   "edition": 1
+  },
+  "expect": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 1\nexports: [prices]\n"
+ },
+ {
+  "name": "existing_value_replaced",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 1\nexports: [prices]\n",
+   "edition": 2
+  },
+  "expect": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 2\nexports: [prices]\n"
+ },
+ {
+  "name": "same_edition_unchanged",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 1\nexports: [prices]\n",
+   "edition": 1
+  },
+  "expect": "schema: fortis.project/v1\nname: acme.shop\nversion: 1.0.0\nedition: 1\nexports: [prices]\n"
+ },
+ {
+  "name": "line_endings_kept",
+  "input": {
+   "manifest": "schema: fortis.project/v1\r\nname: acme.shop\r\nversion: 1.0.0\r\nexports: [prices]\r\n",
+   "edition": 1
+  },
+  "expect": "schema: fortis.project/v1\r\nname: acme.shop\r\nversion: 1.0.0\r\nedition: 1\r\nexports: [prices]\r\n"
+ },
+ {
+  "name": "comments_and_maps_kept",
+  "input": {
+   "manifest": "# the shop\nname: acme.shop\nversion: 1.0.0 # released\ndependencies:\n  edition: \"1.0.0\"\n",
+   "edition": 1
+  },
+  "expect": "# the shop\nname: acme.shop\nversion: 1.0.0 # released\nedition: 1\ndependencies:\n  edition: \"1.0.0\"\n"
+ },
+ {
+  "name": "version_without_newline",
+  "input": {
+   "manifest": "name: acme.shop\nversion: 1.0.0",
+   "edition": 1
+  },
+  "expect": "name: acme.shop\nversion: 1.0.0\nedition: 1"
+ },
+ {
+  "name": "trailing_comment_kept",
+  "input": {
+   "manifest": "schema: fortis.project/v1\nname: acme.billing\nversion: 1.4.0\nedition: 1            # may be left out\nexports: [invoices, money]\n",
+   "edition": 2
+  },
+  "expect": "schema: fortis.project/v1\nname: acme.billing\nversion: 1.4.0\nedition: 2            # may be left out\nexports: [invoices, money]\n"
+ }
+]

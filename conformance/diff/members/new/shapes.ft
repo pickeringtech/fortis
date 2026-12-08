@@ -1,0 +1,15 @@
+// After: the interface member may fail, the method prints, and a new exported field.
+import fortis.host { Console }
+
+export interface Shape {
+  try func area(self) Int
+}
+
+export class Square implements Shape {
+  export side: Int
+  export label: String
+  export try func area(self) Int => self.side
+  export func show(self, console: Console) Void {
+    console.print(self.label)
+  }
+}

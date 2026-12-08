@@ -1,0 +1,94 @@
+// accept
+// covers: PLAT-02-07, PLAT-04-01, PLAT-08-03
+// v0.3 R19, R20 (X-929): an application whose endpoints need a caller. The head names its type, `caller: Caller`;
+// `main` builds the authenticator from secrets (a JWT verifier and an API key, combined) and passes it to `run`. The
+// interpreter's tests (tests/python/http_kit/test_authentication.py) serve it over loopback through `start` with
+// `testAuthenticator`, and send tokens and keys from tests/cases/auth/tokens.json: the host asks the authenticator for
+// the caller of each request to an endpoint with `auth:`, and the dispatcher answers 401 or 403 or calls the handler.
+import fortis.host { Clock, Environment, Network, Secret }
+import fortis.http.server { PublicApi, get, operations }
+import fortis.security { Algorithm, ApiKeys, Authenticator, Authenticators, Authorisation, Claims, Identity, Jwt }
+
+export error BadSubject {
+  code: "orders.bad_subject"
+}
+
+export error MissingKey {
+  code: "config.missing"
+}
+
+export enum Scope derive Equatable {
+  Read
+  Write
+}
+
+export class Caller implements Identity {
+  export account: Int
+  export writes: Bool
+
+  export try func fromClaims(claims: Claims) Caller {
+    let subject = claims.subject() or fail BadSubject()
+    let admin = claims.flag("admin") ?? false
+    return Caller(account: subject.scalarCount(), writes: admin)
+  }
+}
+
+export enum Access implements Authorisation[Caller] {
+  Read
+  Write
+  export pure func grantedTo(self, who: Caller) Bool => match self {
+    Read => true
+    Write => who.writes
+  }
+}
+
+export class Book {
+  count: Int
+
+  @get("/orders", auth: Access.Read)
+  export PublicApi func orders(self, who: Caller) Int => who.account
+
+  @get("/admin", auth: Access.Write)
+  export PublicApi func admin(self, who: Caller) Int => self.count
+
+  @get("/about")
+  export PublicApi func about(self) String => "orders 1.0"
+}
+
+application Orders {
+  state: Book
+  caller: Caller
+  routes: [Book.orders, Book.admin, Book.about, operations]
+}
+
+// the authenticator `main` builds: tokens from the identity provider, and one service's API key
+try func testAuthenticator(jwtKey: Secret[String], apiKey: Secret[String]) Authenticator[Caller] {
+  let jwt = Jwt.verifier(key: jwtKey, algorithm: HS256, issuer: "https://id.example", audience: "orders", identify: Caller.fromClaims) or fail
+  let keys = ApiKeys.header("X-Api-Key", key: apiKey, caller: Caller(account: 9, writes: false))
+  return Authenticators.of(move jwt, move keys)
+}
+
+func testBook() Book => Book(count: 3)
+
+// the clock the tokens of tests/cases/auth/tokens.json are checked against: frozen at the table's `now`, so a backend
+// that serves this program in tests/cases/http/serve.json reads the time from the clock `run` was given
+try func testClock(clock: Clock) Clock {
+  let now = Timestamp.add(Timestamp.epoch(), Duration.seconds(1_800_000_000)) or fail
+  return clock.frozen(now)
+}
+
+try func secret(environment: Environment, name: StringView) Secret[String] {
+  match environment.get(name) {
+    present(key) => {
+      return move key
+    }
+    null => {
+    }
+  }
+  fail MissingKey()
+}
+
+try func main(network: Network, clock: Clock, environment: Environment) {
+  let authenticate = testAuthenticator(secret(environment, "JWT_KEY") or fail, secret(environment, "API_KEY") or fail) or fail
+  Orders.run(network, clock, authenticate: move authenticate, state: testBook()) or fail
+}

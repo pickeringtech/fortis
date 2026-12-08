@@ -1,0 +1,50 @@
+// execute: 40|first|none|afirst;zlast;
+// requires: runtime
+// covers: LANG-06-06
+// 6.7 (X-1174): a generic body reads an OrderedMap through its Comparable bound, and a consuming `for` takes the
+// entries in key order.
+import fortis.host { Console }
+
+func firstKey[K](m: OrderedMap[K, Int]) Int where K implements Comparable {
+  let mut total = 0
+  for entry in m {
+    total = Int.wrappingAdd(total, entry.1)
+  }
+  return total
+}
+
+func lookup[K](m: OrderedMap[K, String], k: K) String where K implements Comparable {
+  match m.get(k) {
+    present(s) => {
+      return copy s
+    }
+    null => {
+      return "none"
+    }
+  }
+}
+
+func drain(m: owned OrderedMap[String, String]) String {
+  let mut out = "" as String
+  for entry in move m {
+    match entry {
+      (k, v) => {
+        out = "${out}${k}${v};"
+      }
+    }
+  }
+  return out
+}
+
+func main(console: Console) {
+  let mut m: OrderedMap[Int, Int] = OrderedMap.default()
+  m.set(3, 30)
+  m.set(1, 10)
+  console.print("${firstKey(m)}")
+  let mut s: OrderedMap[String, String] = OrderedMap.default()
+  s.set("z", "last")
+  s.set("a", "first")
+  console.print(lookup(s, "a" as String))
+  console.print(lookup(s, "q" as String))
+  console.print(drain(move s))
+}

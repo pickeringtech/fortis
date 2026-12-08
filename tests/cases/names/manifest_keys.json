@@ -1,0 +1,826 @@
+[
+  {
+    "name": "specs_and_features_stored_raw",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspecs: [specs, more/specs]\nfeatures:\n  checkout: { spec: specs/checkout.md, modules: [checkout, domain.orders] }\n  returns: {spec: specs/returns.md, modules: [returns]}\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": [
+        "specs",
+        "more/specs"
+      ],
+      "features": {
+        "checkout": "{ spec: specs/checkout.md, modules: [checkout, domain.orders] }",
+        "returns": "{spec: specs/returns.md, modules: [returns]}"
+      }
+    }
+  },
+  {
+    "name": "quoted_feature_line_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\n  checkout: \"{ spec: specs/checkout.md }\"\n"
+    },
+    "expect": {
+      "error": "malformed feature `checkout`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "specs_as_one_value",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspecs: \"specs\"\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": "specs",
+      "features": null
+    }
+  },
+  {
+    "name": "manifest_without_the_keys",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "singular_spec_still_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspec: specs\n"
+    },
+    "expect": {
+      "error": "`spec` is not a key of fortis.project/v1",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_specs_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nspecs: [specs]\nspecs: [/srv/specs]\n"
+    },
+    "expect": {
+      "error": "duplicate key `specs`; a manifest names each key once",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_specs_refused_either_order",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nspecs: [/srv/specs]\nspecs: [specs]\n"
+    },
+    "expect": {
+      "error": "duplicate key `specs`; a manifest names each key once",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_features_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nfeatures:\n  ok: { spec: specs/a.md, modules: [main] }\nfeatures:\n  Bad: { spec: specs/a.md, modules: [main] }\n"
+    },
+    "expect": {
+      "error": "duplicate key `features`; a manifest names each key once",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_entry_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nentry: nothere\n"
+    },
+    "expect": {
+      "error": "duplicate key `entry`; a manifest names each key once",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_name_refused_with_same_value",
+    "input": {
+      "manifest": "name: shop\nname: shop\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": "duplicate key `name`; a manifest names each key once",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_key_with_spacing_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n# a comment between\nentry :  main\n"
+    },
+    "expect": {
+      "error": "duplicate key `entry`; a manifest names each key once",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_dependencies_section_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\ndependencies:\n  fortis: \"1.0\"\ndependencies:\n  fortis: \"1.0\"\n"
+    },
+    "expect": {
+      "error": "duplicate key `dependencies`; a manifest names each key once",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_empty_section_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nfeatures:\nfeatures:\n"
+    },
+    "expect": {
+      "error": "duplicate key `features`; a manifest names each key once",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_unknown_key_refused_as_repeat",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspec: a\nspec: b\n"
+    },
+    "expect": {
+      "error": "duplicate key `spec`; a manifest names each key once",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_lint_section_keeps_its_message",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nlint:\n  level: baseline\nlint:\n  level: strict\n"
+    },
+    "expect": {
+      "error": "duplicate lint section",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "nested_key_named_like_top_level_kept",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nspecs: [specs]\nfeatures:\n  specs: { spec: specs/a.md, modules: [main] }\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": [
+        "specs"
+      ],
+      "features": {
+        "specs": "{ spec: specs/a.md, modules: [main] }"
+      }
+    }
+  },
+  {
+    "name": "repeated_dependency_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies:\n  fortis: \"9.9\"\n  fortis: \"1.0\"\n"
+    },
+    "expect": {
+      "error": "duplicate dependencies key `fortis`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_dependency_refused_either_order",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies:\n  fortis.runtime: \"1.0\"\n  fortis.runtime: \"0.0.0\"\n"
+    },
+    "expect": {
+      "error": "duplicate dependencies key `fortis.runtime`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_dependency_with_same_version_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n  fortis: \"1.0\"\n"
+    },
+    "expect": {
+      "error": "duplicate dependencies key `fortis`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_dependency_quoted_once_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies:\n  \"fortis\": \"1.0\"\n  fortis: \"1.0\"\n"
+    },
+    "expect": {
+      "error": "duplicate dependencies key `fortis`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_dependency_after_others_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies:\n  fortis: \"1.0\"\n  lib: \"1.0.0\"\n  fortis: \"1.0\"\n"
+    },
+    "expect": {
+      "error": "duplicate dependencies key `fortis`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_kits_key_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nkits:\n  http: yes\n  http: no\n"
+    },
+    "expect": {
+      "error": "duplicate kits key `http`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_targets_key_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ntargets:\n  linux: a\n  linux: b\n"
+    },
+    "expect": {
+      "error": "duplicate targets key `linux`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_exports_key_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nexports:\n  util: yes\n  util: no\n"
+    },
+    "expect": {
+      "error": "duplicate exports key `util`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_lint_key_quoted_once_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nlint:\n  level: strict\n  \"level\": baseline\n"
+    },
+    "expect": {
+      "error": "duplicate lint key `\"level\"`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_feature_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nfeatures:\n  checkout: { spec: specs/a.md, modules: [a] }\n  checkout: { spec: specs/b.md, modules: [b] }\n"
+    },
+    "expect": {
+      "error": "duplicate features key `checkout`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_key_names_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n\n# a comment\ndependencies:\n  fortis: \"1.0\"\n  fortis: \"1.0\"\n"
+    },
+    "expect": {
+      "error": "project.yaml:8: duplicate dependencies key",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "repeated_top_level_key_names_its_line",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\n\nentry: main\nentry: other\n"
+    },
+    "expect": {
+      "error": "project.yaml:5: duplicate key `entry`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "dependencies_as_list_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies: [lib]\n"
+    },
+    "expect": {
+      "error": "`dependencies` must be a section, one `NAME: VERSION` line per dependency",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "dependencies_as_value_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies: lib\n"
+    },
+    "expect": {
+      "error": "`dependencies` must be a section",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "dependencies_as_flow_map_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies: {}\n"
+    },
+    "expect": {
+      "error": "`dependencies` must be a section",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "dependency_without_version_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies:\n  fortis\n"
+    },
+    "expect": {
+      "error": "dependency `fortis` must be written `NAME: VERSION`, with one version",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "dependency_version_as_list_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies:\n  fortis: [1.0]\n"
+    },
+    "expect": {
+      "error": "dependency `fortis` must be written `NAME: VERSION`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "dependency_as_nested_section_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies:\n  lib:\n    version: 1.0.0\n"
+    },
+    "expect": {
+      "error": "project.yaml:5: dependency `lib` must be written `NAME: VERSION`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "dependency_without_name_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies:\n  : \"1.0\"\n"
+    },
+    "expect": {
+      "error": "dependency `` must be written `NAME: VERSION`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "empty_dependencies_section_kept",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ndependencies:\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "entry_as_list_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: [main]\n"
+    },
+    "expect": {
+      "error": "project.yaml:3: `entry` must be one value, written `entry: VALUE`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "entry_as_section_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry:\n  main: yes\n"
+    },
+    "expect": {
+      "error": "`entry` must be one value",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "entry_without_value_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry:\n"
+    },
+    "expect": {
+      "error": "`entry` must be one value",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "name_as_list_refused",
+    "input": {
+      "manifest": "name: [a, b]\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": "project.yaml:1: `name` must be one value, written `name: VALUE`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "name_as_flow_map_refused",
+    "input": {
+      "manifest": "name: {a: b}\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": "`name` must be one value",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "version_as_list_refused",
+    "input": {
+      "manifest": "name: shop\nversion: [1]\n"
+    },
+    "expect": {
+      "error": "`version` must be one value",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "schema_as_list_refused",
+    "input": {
+      "manifest": "schema: [fortis.project/v1]\nname: shop\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": "`schema` must be one value",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "root_as_section_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nroot:\n  main: yes\n"
+    },
+    "expect": {
+      "error": "`root` must be one value",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "quoted_values_kept",
+    "input": {
+      "manifest": "schema: \"fortis.project/v1\"\nname: \"shop\"\nversion: \"1.0.0\"\nentry: 'main'\nroot: \"main\"\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "exports_as_value_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nexports: main\n"
+    },
+    "expect": {
+      "error": "`exports` must be a list, written `exports: [NAME, ...]`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "exports_as_section_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nexports:\n  main: yes\n"
+    },
+    "expect": {
+      "error": "`exports` must be a list",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "exports_as_block_sequence_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nexports:\n  - main\n"
+    },
+    "expect": {
+      "error": "`exports` must be a list",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "exports_list_left_open_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nexports: [main\n"
+    },
+    "expect": {
+      "error": "`exports` must be a list",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "empty_exports_list_kept",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nexports: []\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "kits_as_value_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nkits: http\n"
+    },
+    "expect": {
+      "error": "`kits` must be a list, written `kits: [NAME, ...]`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "kits_and_targets_lists_kept",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\nkits: [http]\ntargets: [linux, macos]\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "targets_without_value_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\ntargets:\n"
+    },
+    "expect": {
+      "error": "`targets` must be a list",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "first_misshapen_key_in_manifest_order",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nexports: main\nentry: [main]\n"
+    },
+    "expect": {
+      "error": "project.yaml:3: `exports` must be a list",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "name_with_zero_width_space_refused",
+    "input": {
+      "manifest": "name: shop\u200b\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": "project.yaml:1: package name 'shop\\u{200b}' is not lower-case segments joined by `.`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "name_with_language_tag_refused",
+    "input": {
+      "manifest": "schema: fortis.project/v1\nname: shop\udb40\udc01\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": "project.yaml:2: package name 'shop\\u{e0001}' is not lower-case segments joined by `.`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "name_with_byte_order_mark_refused",
+    "input": {
+      "manifest": "version: 1.0.0\nname: \ufeffshop\n"
+    },
+    "expect": {
+      "error": "project.yaml:2: package name '\\u{feff}shop' is not lower-case segments joined by `.`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "name_with_hyphen_refused",
+    "input": {
+      "manifest": "name: my-shop\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": "package name 'my-shop' is not lower-case segments joined by `.`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "name_with_upper_case_refused",
+    "input": {
+      "manifest": "name: Shop\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": "package name 'Shop' is not lower-case segments joined by `.`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "name_with_empty_segment_refused",
+    "input": {
+      "manifest": "name: acme..shop\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": "package name 'acme..shop' is not lower-case segments joined by `.`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "name_starting_with_digit_refused",
+    "input": {
+      "manifest": "name: 9shop\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": "package name '9shop' is not lower-case segments joined by `.`",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "dotted_name_with_digits_and_underscores_kept",
+    "input": {
+      "manifest": "name: acme_2.billing.v1\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "quoted_name_kept",
+    "input": {
+      "manifest": "name: \"acme.billing\"\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "text_after_a_closing_quote_refused",
+    "input": {
+      "manifest": "name: shop\nversion: \"1.0.0\"#v\n"
+    },
+    "expect": {
+      "error": "the value of `version` has text after its closing quote; a quoted value ends at its closing quote, and only blanks and a comment follow it",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "word_after_a_closing_quote_refused",
+    "input": {
+      "manifest": "name: shop\nversion: \"1.0.0\"x\n"
+    },
+    "expect": {
+      "error": "2: the value of `version` has text after its closing quote; a quoted value ends at its closing quote, and only blanks and a comment follow it",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "text_after_a_closing_single_quote_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: 'main'x\n"
+    },
+    "expect": {
+      "error": "3: the value of `entry` has text after its closing quote; a quoted value ends at its closing quote, and only blanks and a comment follow it",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "quote_closed_twice_refused",
+    "input": {
+      "manifest": "name: \"shop\"shop\"\nversion: 1.0.0\n"
+    },
+    "expect": {
+      "error": "1: the value of `name` has text after its closing quote; a quoted value ends at its closing quote, and only blanks and a comment follow it",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "unclosed_quote_refused",
+    "input": {
+      "manifest": "name: shop\nversion: \"1.0.0\n"
+    },
+    "expect": {
+      "error": "2: the value of `version` has no closing quote",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "dependency_text_after_a_closing_quote_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\ndependencies:\n  fortis: \"1.0\"#x\n"
+    },
+    "expect": {
+      "error": "4: the value of `fortis` has text after its closing quote; a quoted value ends at its closing quote, and only blanks and a comment follow it",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "list_item_text_after_a_closing_quote_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nexports: [\"a\"x, b]\n"
+    },
+    "expect": {
+      "error": "3: the value of `exports` has text after its closing quote; a quoted value ends at its closing quote, and only blanks and a comment follow it",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "edition_text_after_a_closing_quote_refused",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nedition: \"1\"#x\n"
+    },
+    "expect": {
+      "error": "3: the value of `edition` has text after its closing quote; a quoted value ends at its closing quote, and only blanks and a comment follow it",
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "closing_quote_then_comment_kept",
+    "input": {
+      "manifest": "name: shop\nversion: \"1.0.0\" # v\ndependencies:\n  fortis: \"1.0\"\t# f\nexports: [\"a\" , 'b' ]\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "closing_quote_then_blanks_kept",
+    "input": {
+      "manifest": "name: shop\nversion: \"1.0.0\"   \nentry: 'main'\u00a0\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": null,
+      "features": null
+    }
+  },
+  {
+    "name": "hash_and_other_quote_inside_quotes_kept",
+    "input": {
+      "manifest": "name: shop\nversion: \"1.0.0#v it's\"\n"
+    },
+    "expect": {
+      "error": null,
+      "specs": null,
+      "features": null
+    }
+  }
+]

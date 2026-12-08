@@ -45,6 +45,17 @@ pub struct CleanupFact {
     pub runs: Vec<usize>,
 }
 
+/// Checked core text with the exact source block that produced it. Generated local names in facts are
+/// resolved against this text, not mistaken for bindings written in the enclosing source function.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Elaboration {
+    pub file: String,
+    pub line: usize,
+    pub column: usize,
+    pub block: String,
+    pub core: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct FnIr {
     pub function: String,
@@ -58,6 +69,7 @@ pub struct FnIr {
     pub observation: Vec<ObsFact>,
     pub cleanup: Vec<CleanupFact>,
     pub effects: Option<Summary>,
+    pub elaborations: Vec<Elaboration>,
 }
 
 thread_local! {
@@ -94,6 +106,13 @@ pub fn source(file: &str, function: &str) {
     with(|ir| {
         ir.source_file = Some(file.to_string());
         ir.source_function = Some(function.to_string());
+    });
+}
+
+pub fn elaboration(file: &str, line: usize, column: usize, block: &str, core: String) {
+    with(|ir| {
+        let value = Elaboration { file: file.into(), line, column, block: block.into(), core };
+        if !ir.elaborations.contains(&value) { ir.elaborations.push(value); }
     });
 }
 

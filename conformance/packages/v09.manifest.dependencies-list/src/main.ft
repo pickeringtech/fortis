@@ -1,0 +1,4 @@
+// accept
+// a manifest whose dependencies are a list, not a section, is refused at its line on both checkers (LR 4.1; X-1229, D-1766)
+func main() {
+}

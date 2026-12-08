@@ -1,0 +1,28 @@
+import fortis.data { Database }
+import fortis.http.server { PublicApi, get }
+import data.public.models.rows { Row }
+
+class State {
+  database: Database
+  @get("/rows")
+  export PublicApi try func count(self) Int {
+    let db = self.database.connect() or fail
+    return Row.where().count(db) or fail
+  }
+  export PublicApi try func reads(self) {
+    let db = self.database.connect() or fail
+    let all = Row.where().all(db) or fail
+    let first = Row.where().first(db) or fail
+    let found = Row.find(db, key: 1) or fail
+  }
+  export PublicApi try func writes(self) {
+    let mut db = self.database.connect() or fail
+    Row.createTable(editable db) or fail
+    let row = Row.create(editable db, id: 1) or fail
+    row.save(editable db) or fail
+    move row.delete(editable db) or fail
+  }
+
+}
+
+func main() {}

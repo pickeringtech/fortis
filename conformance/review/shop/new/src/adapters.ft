@@ -1,0 +1,11 @@
+import fortis.host { Console }
+import shop.domain { Order, OrderStore }
+
+// Orders kept in memory, each read logged to the console.
+export class MemoryOrders implements OrderStore {
+  export console: Console
+  export func latest(self) Order {
+    self.console.print("reading the latest order")
+    return Order(lines: List.of(120, 80))
+  }
+}

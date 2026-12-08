@@ -1,0 +1,16 @@
+aspect mark() {
+  before {}
+}
+
+// implements BOX-01
+export class Box {
+  export n: Int
+
+  // implements BOX-02
+  @mark
+  export func count(self) Int => self.n
+
+  @mark
+  // implements BOX-03
+  export func again(self) Int => self.n
+}

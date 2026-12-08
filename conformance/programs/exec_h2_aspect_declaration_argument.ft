@@ -1,0 +1,45 @@
+// execute: Green|Large 3|tagged 7|body
+// requires: runtime
+// covers: LANG-11-09, LANG-06-01
+// D-1678 (X-1313): an aspect's argument is a value of its parameter's type, so the names that are values still pass:
+// a bare variant where the parameter is that enum (9.7), a payload variant's constructor where it is a function type,
+// and a function's name. Only a type name is refused (conformance/programs/h2_aspect_declaration_argument_bad.ft).
+import fortis.host { Console }
+
+enum Colour {
+  Red
+  Green
+}
+
+enum Size {
+  Small
+  Large(weight: Int)
+}
+
+pure func tag(n: Int<0..100>) Int => n + 4
+
+aspect shown(colour: Colour, make: fn(Int) Size, count: fn(Int<0..100>) Int) {
+  needs console: Console
+  before {
+    let c = match colour {
+      Red => "Red"
+      Green => "Green"
+    }
+    console.print(c)
+    let s = match make(3) {
+      Small => "Small"
+      Large(weight) => "Large ${weight}"
+    }
+    console.print(s)
+    console.print("tagged ${count(3)}")
+  }
+}
+
+@shown(colour: Green, make: Large, count: tag)
+func work(console: Console) {
+  console.print("body")
+}
+
+func main(console: Console) {
+  work(console)
+}

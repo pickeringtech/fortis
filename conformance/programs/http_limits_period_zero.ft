@@ -1,0 +1,4 @@
+// reject: E-HTTP-005
+import fortis.http.server { PublicApi, get }
+@get("/n", limits: { rate: { requests: 3, per: 0s } })
+export PublicApi func n() Int => 1

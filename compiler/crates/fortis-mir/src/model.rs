@@ -36,6 +36,81 @@ pub struct Program {
     /// `implement` blocks not yet folded into their target's type: a block in one module for a class of another
     /// waits here until the program is assembled (`fold_impls`)
     pub impls: Vec<ImplDef>,
+    /// the observation schemas the program's `application` head lists in `metrics:`, which `record` counts (X-930)
+    pub metrics: Vec<String>,
+    /// the route table of the program's `application` head, which the VM and native code serve (v0.3 R5; X-923)
+    pub http: Option<HttpApp>,
+    /// a module's own endpoints, each built where it is declared, for a head in another module of the package to
+    /// route to: assembling the program puts each in the route table in place of the head's reference (D-1056)
+    pub http_endpoints: Vec<HttpRoute>,
+}
+
+/// What the host serves for an `application` head (Platform 2.3, 4.1; v0.3 R2, R5, R10; X-923): its routes, read from
+/// the head's `routes:` by declaration and from each endpoint's application of the HTTP kit's aspects, and its
+/// readiness checks. The interpreter reads the same from the tree (interpreter/http_host.py); the dispatcher
+/// (fortis-runtime's `dispatch`) takes the routes as they are.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HttpApp {
+    pub name: String,
+    pub routes: Vec<HttpRoute>,
+    /// the head's `readiness:` checks: each the qualified function, and whether it is a method of the state's type
+    pub readiness: Vec<(String, bool)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HttpRoute {
+    pub timeout_ns: Option<u64>,
+    pub rate: Option<(u32, u64)>,
+    pub page: bool,
+    pub body_bytes: Option<usize>,
+    pub method: String,
+    pub template: String,
+    /// `handler`, or the kit's `health`, `ready` or `metrics`; `elsewhere` while the handler is another module's,
+    /// until the program is assembled (D-1056)
+    pub kind: String,
+    /// a handler's qualified function, and whether it is a method of the state's type (`self` is the state)
+    pub function: String,
+    pub on_state: bool,
+    pub segments: Vec<HttpSegment>,
+    pub params: Vec<HttpParam>,
+    /// `status:`, `responses:` (an envelope's variants) and `failures:` (by the failure's code)
+    pub status: u16,
+    pub responses: Vec<(String, u16)>,
+    pub fallback: Option<String>,
+    pub failures: Vec<(String, u16)>,
+    /// the `auth:` rule, a constant expression
+    pub auth: Option<Expr>,
+}
+
+/// A segment of a route template: literal text, or a parameter with its path-type domain (Platform 4.1).
+#[derive(Clone, Debug, PartialEq)]
+pub enum HttpSegment {
+    Literal(String),
+    Param(String, HttpDomain),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum HttpDomain {
+    Int(Option<i128>, Option<i128>),
+    Bool,
+    Enum(Vec<String>),
+    Str(Option<i128>, Option<i128>),
+}
+
+/// A handler parameter (Platform 4.1's one-place rule), other than `self`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HttpParam {
+    pub name: String,
+    /// `context`, `who`, `path`, `query` or `body`
+    pub place: String,
+    /// the JSON form of a path segment's or query value's text: `int`, `bool`, `text` or `json`
+    pub scalar: String,
+    pub optional: bool,
+    /// the handler's one body-bound parameter of a class type takes the whole body (X-904)
+    pub whole: bool,
+    pub lenient: bool,
+    /// the type a value is decoded to; a context parameter's is `RequestContext` or `Logger`
+    pub ty: Type,
 }
 
 /// An `implement I for T { … }` block (9.5): in Language 1.0 its target is a class or enum the program declares
@@ -89,6 +164,13 @@ impl Program {
     }
     pub fn type_def(&self, name: &str) -> Option<&TypeDef> {
         self.types.iter().find(|t| t.name == name)
+    }
+
+    /// Whether `function` (a qualified name) is the `run` or `start` the Runtime host kit generates for the program's
+    /// `application` head: a wrapper the program did not write, transparent to a failure's origin (D-1310, D-57.3).
+    pub fn is_lifecycle_wrapper(&self, function: &str) -> bool {
+        self.http.as_ref().and_then(|app| self.type_def(&app.name))
+            .is_some_and(|ty| ty.methods.iter().any(|(method, f)| matches!(method.as_str(), "start" | "run") && f == function))
     }
 }
 
@@ -241,7 +323,8 @@ pub struct Function {
     pub body: Option<Block>,
     /// the closed effect summary the checker computed (11.1)
     pub effects: Effects,
-    /// the observation schema of an `@observe` function: its frame is emitted at every exit (13)
+    /// The observation schema. The synthetic #body borrows its outer activation's frame;
+    /// every other observed function owns and emits its frame (11.8, 13).
     pub observe: Option<String>,
     /// a lambda's kind and environment: its captures are locals initialised from the closure value
     pub closure: Option<ClosureDef>,
@@ -251,6 +334,11 @@ pub struct Function {
 }
 
 impl Function {
+    /// The weave's source body fills its caller's frame; it is not another activation (X-1074).
+    pub fn borrows_observation(&self) -> bool {
+        self.observe.is_some() && self.label.ends_with("#body")
+    }
+
     pub fn lexical_module(&self) -> &str {
         self.body_module.as_deref().unwrap_or(&self.module)
     }
@@ -400,6 +488,9 @@ pub enum CodecOp {
     ToBytes,
     FromText,
     FromBytes,
+    /// the JSON wire format of `fortis.codec.json` (Platform 4.5; X-903): `v.toJson()`, `T.fromJson(s)`
+    ToJson,
+    FromJson,
 }
 
 impl CodecOp {
@@ -409,6 +500,8 @@ impl CodecOp {
             CodecOp::ToBytes => "toBytes",
             CodecOp::FromText => "fromText",
             CodecOp::FromBytes => "fromBytes",
+            CodecOp::ToJson => "toJson",
+            CodecOp::FromJson => "fromJson",
         }
     }
     pub fn of(name: &str) -> Option<CodecOp> {
@@ -417,6 +510,8 @@ impl CodecOp {
             "toBytes" => CodecOp::ToBytes,
             "fromText" => CodecOp::FromText,
             "fromBytes" => CodecOp::FromBytes,
+            "toJson" => CodecOp::ToJson,
+            "fromJson" => CodecOp::FromJson,
             _ => return None,
         })
     }

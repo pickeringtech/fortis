@@ -97,7 +97,7 @@ fn node(rule: &str, children: Vec<fortis_syntax::tree::Child>) -> fortis_syntax:
             .position(|r| *r == rule)
             .unwrap() as u16,
         children,
-        inferred_head: Default::default(),
+        html_expansion: Default::default(), inferred_head: Default::default(),
     }
 }
 fn check_return(j: &Json, want: &Json) {

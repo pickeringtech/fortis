@@ -1,8 +1,8 @@
-// D-183: natively a function that returns a future does not build (E0277: `Future<i64>`
-// is not a future); the interpreter and the VM run this program and print `quick|recovered -1`, naming the task
-// `late` in its `not_started` lifecycle record and frame. Once it builds, a launch of a future that is neither a direct
-// call nor a local one made is named `work` natively (here the direct call `pending(...)` would name it `pending`),
-// so the task's name and its observation schema must travel with the future.
+// D-183, fixed: natively a function that returns a future builds, and the future carries the name of the function
+// that made it, for its task's lifecycle record and frame (conformance/programs/task_returned_future.ft and
+// task_returned_parallel_future.ft run on all three backends). This file is D-183's original reproduction, kept for
+// its history: both checkers now refuse it (`E-OWN-053`: `pending`'s result keeps a loan of `console` and must name
+// it with `from console`), so it runs nowhere (D-1837).
 import fortis.host { Host, Console }
 
 export error Bad {

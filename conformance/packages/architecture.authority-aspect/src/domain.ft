@@ -1,0 +1,7 @@
+// accept
+// covers: LANG-04-07
+import fortis.host { Console }
+export aspect logged() {
+  needs console: Console
+  before { console.print("called") }
+}

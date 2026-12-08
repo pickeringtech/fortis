@@ -1,0 +1,5 @@
+name: architecture.transitive_kit.first
+version: 1.0.0
+exports: [api]
+dependencies:
+  architecture.transitive_kit.second: "1.0.0"

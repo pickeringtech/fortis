@@ -1,0 +1,19 @@
+// reject: E-OBS-001 (at the marked line)
+// covers: LANG-13-02
+// A field without `required:` is `required: all` (13, X-892): a frame must capture it before every exit.
+export error Bad {
+  code: "demo.bad"
+}
+
+observation Trace {
+  tier: Int
+}
+
+@observe(Trace)
+try func process(n: Int) Int {
+  if n < 0 {
+    fail Bad()                             // reject: E-OBS-001 — tier is required on every exit
+  }
+  capture tier = n
+  return n
+}

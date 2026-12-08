@@ -1,0 +1,8 @@
+// execute: 5
+// requires: runtime
+// covers: LANG-08-02
+import fortis.host { Console }
+func apply[T](value: T, callback: fn(List[T]<length: 0..9>) Int) Int => 5
+func main(console: Console) {
+  console.print("${apply(6, fn(item) => 1)}")
+}

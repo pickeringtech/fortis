@@ -1,0 +1,17 @@
+{
+ "schema": "fortis.effects/v1",
+ "package": "fortis.config",
+ "about": "The effects of the fortis.config package's bodiless (trusted) operations that their signatures cannot show (Language Reference 11.1, 11.3; D-112), in the format of fortis.json beside it: `Config.load` (Platform 10.1; X-905).",
+ "operations": [
+  {
+   "module": "fortis.config",
+   "owner": "Config",
+   "name": "load",
+   "effects": [
+    "block",
+    "alloc"
+   ],
+   "why": "reads the configuration files (blocking I/O) and keeps their text (Platform 10.1; X-905)"
+  }
+ ]
+}

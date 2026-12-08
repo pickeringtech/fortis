@@ -1,0 +1,7 @@
+import fortis.host { Console }
+import shop.application { checkout }
+import shop.adapters { MemoryOrders }
+
+func main(console: Console) {
+  console.print("${checkout(MemoryOrders())}")
+}

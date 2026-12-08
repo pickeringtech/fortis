@@ -1,0 +1,19 @@
+[
+  {"name": "lr43_core_prelude", "input": ["prelude"], "expect": true},
+  {"name": "lr43_core_host", "input": ["host"], "expect": true},
+  {"name": "lr43_core_security", "input": ["security"], "expect": true},
+  {"name": "lr43_core_numeric_math", "input": ["numeric", "math"], "expect": true},
+  {"name": "lr43_core_numeric_math_too_deep", "input": ["numeric", "math", "trig"], "expect": false},
+  {"name": "lr43_kit_http_server", "input": ["http", "server"], "expect": true},
+  {"name": "lr43_kit_http_client", "input": ["http", "client"], "expect": true},
+  {"name": "lr43_kit_runtime", "input": ["runtime"], "expect": true},
+  {"name": "lr43_kit_codec_json", "input": ["codec", "json"], "expect": true},
+  {"name": "lr43_kit_di_provenance", "input": ["di", "provenance"], "expect": true},
+  {"name": "lr43_kit_prefix_only", "input": ["http"], "expect": false},
+  {"name": "lr43_kit_misspelt", "input": ["http", "servers"], "expect": false},
+  {"name": "lr43_kit_too_deep", "input": ["http", "server", "routes"], "expect": false},
+  {"name": "lr43_core_too_deep", "input": ["host", "files"], "expect": false},
+  {"name": "lr43_unknown", "input": ["mail"], "expect": false},
+  {"name": "lr43_empty", "input": [], "expect": false},
+  {"name": "lr43_case_matters", "input": ["Runtime"], "expect": false}
+]

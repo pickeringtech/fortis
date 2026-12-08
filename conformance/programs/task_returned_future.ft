@@ -1,0 +1,40 @@
+// execute: quick|recovered -1
+// reports: task-lifecycle:function=late,state=not_started|observation-frame:function=late,outcome=not_started,schema=Work
+// requires: runtime
+// covers: LANG-12-03
+import fortis.host { Console }
+
+export error Bad {
+  code: "demo.bad"
+}
+
+observation Work {
+  step: Int required: none
+}
+
+async try func quick(console: Console) Int {
+  console.print("quick")
+  fail Bad()
+}
+
+@observe(Work)
+async func late() Int {
+  capture step = 2
+  return 1
+}
+
+func pending() Future[Int] => late()
+
+async try func run(console: Console) Int {
+  scope tasks {
+    let first = tasks.launch(quick(console))
+    let second = tasks.launch(pending())
+    let x = await first or fail
+    return Int.wrappingAdd(x, await second)
+  }
+}
+
+async recovers func main(console: Console) {
+  let r = await run(console) or recover -1
+  console.print("recovered ${r}")
+}

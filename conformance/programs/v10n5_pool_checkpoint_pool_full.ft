@@ -1,0 +1,93 @@
+// execute: recovered -1
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04, LANG-12-05
+// D-1831: seventy pooled loops, more than the native pool's 64 threads, so the last ones run on the scheduler's
+// thread (X-1252); the sleeping parent wakes, fails and cancels every loop at its checkpoint. The parity step compares
+// the trace with the interpreter's.
+import fortis.host { Console, Clock }
+error Broken {
+  code: "stream.stop"
+}
+func forever() Int {
+  loop { checkpoint() }
+}
+async try func run(clock: Clock) Int {
+  scope tasks {
+    let w0 = tasks.launchBlocking(fn once() Int => forever())
+    let w1 = tasks.launchBlocking(fn once() Int => forever())
+    let w2 = tasks.launchBlocking(fn once() Int => forever())
+    let w3 = tasks.launchBlocking(fn once() Int => forever())
+    let w4 = tasks.launchBlocking(fn once() Int => forever())
+    let w5 = tasks.launchBlocking(fn once() Int => forever())
+    let w6 = tasks.launchBlocking(fn once() Int => forever())
+    let w7 = tasks.launchBlocking(fn once() Int => forever())
+    let w8 = tasks.launchBlocking(fn once() Int => forever())
+    let w9 = tasks.launchBlocking(fn once() Int => forever())
+    let w10 = tasks.launchBlocking(fn once() Int => forever())
+    let w11 = tasks.launchBlocking(fn once() Int => forever())
+    let w12 = tasks.launchBlocking(fn once() Int => forever())
+    let w13 = tasks.launchBlocking(fn once() Int => forever())
+    let w14 = tasks.launchBlocking(fn once() Int => forever())
+    let w15 = tasks.launchBlocking(fn once() Int => forever())
+    let w16 = tasks.launchBlocking(fn once() Int => forever())
+    let w17 = tasks.launchBlocking(fn once() Int => forever())
+    let w18 = tasks.launchBlocking(fn once() Int => forever())
+    let w19 = tasks.launchBlocking(fn once() Int => forever())
+    let w20 = tasks.launchBlocking(fn once() Int => forever())
+    let w21 = tasks.launchBlocking(fn once() Int => forever())
+    let w22 = tasks.launchBlocking(fn once() Int => forever())
+    let w23 = tasks.launchBlocking(fn once() Int => forever())
+    let w24 = tasks.launchBlocking(fn once() Int => forever())
+    let w25 = tasks.launchBlocking(fn once() Int => forever())
+    let w26 = tasks.launchBlocking(fn once() Int => forever())
+    let w27 = tasks.launchBlocking(fn once() Int => forever())
+    let w28 = tasks.launchBlocking(fn once() Int => forever())
+    let w29 = tasks.launchBlocking(fn once() Int => forever())
+    let w30 = tasks.launchBlocking(fn once() Int => forever())
+    let w31 = tasks.launchBlocking(fn once() Int => forever())
+    let w32 = tasks.launchBlocking(fn once() Int => forever())
+    let w33 = tasks.launchBlocking(fn once() Int => forever())
+    let w34 = tasks.launchBlocking(fn once() Int => forever())
+    let w35 = tasks.launchBlocking(fn once() Int => forever())
+    let w36 = tasks.launchBlocking(fn once() Int => forever())
+    let w37 = tasks.launchBlocking(fn once() Int => forever())
+    let w38 = tasks.launchBlocking(fn once() Int => forever())
+    let w39 = tasks.launchBlocking(fn once() Int => forever())
+    let w40 = tasks.launchBlocking(fn once() Int => forever())
+    let w41 = tasks.launchBlocking(fn once() Int => forever())
+    let w42 = tasks.launchBlocking(fn once() Int => forever())
+    let w43 = tasks.launchBlocking(fn once() Int => forever())
+    let w44 = tasks.launchBlocking(fn once() Int => forever())
+    let w45 = tasks.launchBlocking(fn once() Int => forever())
+    let w46 = tasks.launchBlocking(fn once() Int => forever())
+    let w47 = tasks.launchBlocking(fn once() Int => forever())
+    let w48 = tasks.launchBlocking(fn once() Int => forever())
+    let w49 = tasks.launchBlocking(fn once() Int => forever())
+    let w50 = tasks.launchBlocking(fn once() Int => forever())
+    let w51 = tasks.launchBlocking(fn once() Int => forever())
+    let w52 = tasks.launchBlocking(fn once() Int => forever())
+    let w53 = tasks.launchBlocking(fn once() Int => forever())
+    let w54 = tasks.launchBlocking(fn once() Int => forever())
+    let w55 = tasks.launchBlocking(fn once() Int => forever())
+    let w56 = tasks.launchBlocking(fn once() Int => forever())
+    let w57 = tasks.launchBlocking(fn once() Int => forever())
+    let w58 = tasks.launchBlocking(fn once() Int => forever())
+    let w59 = tasks.launchBlocking(fn once() Int => forever())
+    let w60 = tasks.launchBlocking(fn once() Int => forever())
+    let w61 = tasks.launchBlocking(fn once() Int => forever())
+    let w62 = tasks.launchBlocking(fn once() Int => forever())
+    let w63 = tasks.launchBlocking(fn once() Int => forever())
+    let w64 = tasks.launchBlocking(fn once() Int => forever())
+    let w65 = tasks.launchBlocking(fn once() Int => forever())
+    let w66 = tasks.launchBlocking(fn once() Int => forever())
+    let w67 = tasks.launchBlocking(fn once() Int => forever())
+    let w68 = tasks.launchBlocking(fn once() Int => forever())
+    let w69 = tasks.launchBlocking(fn once() Int => forever())
+    await clock.sleep(2ms)
+    fail Broken()
+  }
+}
+async recovers func main(console: Console, clock: Clock) {
+  let n = await run(clock) or recover -1
+  console.print("recovered ${n}")
+}

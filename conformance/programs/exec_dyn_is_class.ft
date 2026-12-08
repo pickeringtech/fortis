@@ -1,0 +1,82 @@
+// execute: plain 2|getter 7|2 107 -1|4 -1|named 5|other
+// requires: runtime
+// covers: LANG-09-06
+// DQ1 (X-889, X-894): a checked `is Class` pattern is the way out of `dynamic I`. Over a lent value `as p` reads the
+// class; over a moved one it takes it, whole or field by field. A `_` arm takes every other class.
+import fortis.host { Console }
+
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+func describe(g: dynamic Getter) String {
+  return match g {
+    is Plain as p => "plain ${p.k}"
+    _ => "getter ${g.get()}"
+  }
+}
+
+recovers func value(g: owned dynamic Getter) Int {
+  return match move g {
+    is Plain(k: k) => k
+    is Other(z: z) => z + 100 or recover 0
+    _ => -1
+  }
+}
+
+func asPlain(g: owned dynamic Getter) Plain? {
+  return match move g {
+    is Plain as p => move p
+    _ => null
+  }
+}
+
+func tag(g: dynamic NamedGetter) String {
+  return match g {
+    is Named as n => "named ${n.k}"
+    _ => "other"
+  }
+}
+
+recovers func main(console: Console) {
+  console.print(describe(Plain(k: 2)))
+  console.print(describe(Other(z: 7)))
+  console.print("${value(Plain(k: 2))} ${value(Other(z: 7))} ${value(Named(k: 3))}")
+  let a = asPlain(Plain(k: 4))
+  let b = asPlain(Other(z: 7))
+  console.print("${a?.k ?? -1} ${b?.k ?? -1}")
+  console.print(tag(Named(k: 5)))
+  console.print("other")
+}

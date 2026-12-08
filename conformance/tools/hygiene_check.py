@@ -17,6 +17,11 @@ docs/delivery/tools/public_tree.py; a public checkout has no internal files). It
 5. **A tracked file that .gitignore ignores** (in a git checkout): a repository started afresh from the tree with
    `git add .` would leave it out.
 
+The vendored crates (VENDORED: compiler/vendor, the HTTP stack of v0.3 R14) are crates.io's files as published, and
+conformance/tools/vendor_tree.py checks each against its published SHA-256. Rules 1, 2 and 4 do not apply to them:
+their object files (ring's pregenerated Windows objects), their source directories named `target`, their test data
+and their Markdown are the crates' own, and changing any of them would break the checksums. Rules 3 and 5 still do.
+
 `--json` writes the findings to build/hygiene.json. `--root DIR` checks the tree at DIR instead of this checkout,
 for example a release's exported public tree.
 """
@@ -43,6 +48,7 @@ BUILD_SUFFIXES = (".rlib", ".rmeta", ".pyc", ".pyo", ".o", ".obj", ".so", ".dyli
 
 # Files kept although they are over the limit, each with its reason.
 LARGE_OK = {
+    "compiler/vendor/libsqlite3-sys-0.39.1/sqlite3/sqlite3.c": "the bundled SQLite amalgamation (X-968); vendor_tree checks the unmodified published source (X-975)",
     "conformance/generated/fortis_parser.py": "the Python parser generated from the grammar by gen_parser.py; committed "
                                               "so that the reference tools run without a build step, and the "
                                               "genparser step checks it against the recogniser",
@@ -59,8 +65,20 @@ IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 REFDEF = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+.*)?$")
 
 
+# The vendored crates, kept byte for byte as crates.io publishes them (conformance/tools/vendor_tree.py): never build
+# output, and outside the absolute-path and link rules, which their own files would otherwise trip.
+VENDORED = "compiler/vendor/"
+
+
+def vendored(path: str) -> bool:
+    """Whether repository-relative `path` is a file of a vendored crate."""
+    return path.startswith(VENDORED)
+
+
 def build_product(path: str) -> bool:
     """Whether repository-relative `path` is build output."""
+    if vendored(path):
+        return False
     parts = path.split("/")
     return path.startswith(ROOT_BUILD) or any(p in BUILD_DIRS for p in parts[:-1]) or path.endswith(BUILD_SUFFIXES)
 
@@ -79,7 +97,7 @@ def internal_set():
 def git_files():
     """The tracked files, or None when ROOT is not the top of a git checkout."""
     try:
-        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=ROOT, capture_output=True, text=True, timeout=60, encoding="utf-8")
         if top.returncode != 0 or os.path.realpath(top.stdout.strip()) != os.path.realpath(ROOT):
             return None
         out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, timeout=120, check=True).stdout
@@ -98,9 +116,10 @@ def git_ignored():
 
 
 def walked_files():
+    """Every file under ROOT outside build output, relative to it with `/` as git names them, on every host (D-2200)."""
     out = []
     for base, dirs, files in os.walk(ROOT):
-        rel_base = os.path.relpath(base, ROOT)
+        rel_base = os.path.relpath(base, ROOT).replace(os.sep, "/")
         rel_base = "" if rel_base == "." else rel_base + "/"
         dirs[:] = sorted(d for d in dirs if d != ".git" and not build_product(rel_base + d + "/x"))
         out += [rel_base + f for f in sorted(files)]
@@ -170,7 +189,9 @@ def main(argv):
     def find(kind, path, line, detail):
         findings.append({"kind": kind, "path": path, "line": line, "detail": detail})
 
-    local_roots = {r for r in (ROOT, os.path.realpath(ROOT), os.path.expanduser("~")) if r and r not in ("/", "~")}
+    # each also as the tools write an absolute path, with `/` on every host (D-2200)
+    local_roots = {s for r in (ROOT, os.path.realpath(ROOT), os.path.expanduser("~")) if r and r not in ("/", "~")
+                   for s in (r, r.replace(os.sep, "/"))}
     for p in public:
         full = os.path.join(ROOT, p)
         if os.path.islink(full) or not os.path.exists(full):
@@ -180,6 +201,8 @@ def main(argv):
             find("build product", p, 0, "build output is not committed: remove it and let .gitignore keep it out")
         if size > LIMIT and p not in LARGE_OK:
             find("large file", p, 0, f"{size / 1e6:.1f} MB, over the 2 MB limit (LARGE_OK names the files kept, with the reason)")
+        if vendored(p):
+            continue
         data = open(full, "rb").read()
         if b"\0" in data[:8192]:
             continue
@@ -210,10 +233,13 @@ def main(argv):
         print(f"allowed over 2 MB: {', '.join(sorted(LARGE_OK))}")
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
-        json.dump({"files": len(public), "source": source, "findings": findings}, open(os.path.join(ROOT, "build", "hygiene.json"), "w"), indent=1)
+        json.dump({"files": len(public), "source": source, "findings": findings}, open(os.path.join(ROOT, "build", "hygiene.json"), "w", encoding="utf-8", newline=""), indent=1)
     print("hygiene check: " + ("OK" if not findings else "FAILED"))
     return 1 if findings else 0
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

@@ -1,5 +1,5 @@
 // accept
-import acme.cells { Cell }
+class Cell { export value: Int }
 func project(c: editable Cell) editable Cell from c {
   return editable c
 }

@@ -18,7 +18,7 @@ const HOST_IO: &[&str] = &["Console.print", "Network.resolve", "Clock.sleep", "E
 const NONDET: &[&str] = &["Random.below", "Clock.now", "Clock.elapsedSince"];
 const GROWTH: &[&str] = &[
     "List.of", "List.push", "List.default", "Map.default", "Map.set", "Set.default", "Set.add", "String.from", "Builder.create", "Builder.append", "Builder.appendLine", "Builder.appendScalar",
-    "Builder.finish", "Text.words", "List.iterate", "Array.filled",
+    "Builder.finish", "Text.words", "Text.upper", "Text.lower", "Text.nfc", "Text.nfd", "List.iterate", "Array.filled",
 ];
 
 /// The inline task storage, in bytes, that the v1 runtime host declares for a scope (Appendix C.3): none, so a
@@ -93,16 +93,54 @@ impl<'p> Ctx<'p> {
         }
     }
 
-    /// A value that owns heap storage: anything not trivial except the inline containers.
+    /// A value that owns heap storage: anything not trivial except the inline containers, and a structure (an optional,
+    /// a tuple, a record, a class, an enum or a newtype of the program) only through a part that owns some, as the
+    /// checkers' `copy_allocates` judges a `copy` (6.11, C.3; D-1666); a recursive type owns heap storage.
     pub fn heap(&self, t: &Type) -> bool {
+        self.heap_seen(t, &HashMap::new(), &mut Vec::new())
+    }
+
+    fn heap_seen(&self, t: &Type, args: &HashMap<String, Type>, seen: &mut Vec<String>) -> bool {
         if matches!(t, Type::Loan { .. }) {
             return false; // a loan owns nothing
         }
-        let n = type_name(t).unwrap_or("");
-        if matches!(n, "Array" | "FixedList" | "FixedMap") {
+        match strip(t) {
+            Type::TypeParam(p) => return args.get(p).map_or(false, |a| self.heap_seen(a, &HashMap::new(), seen)),
+            Type::Unknown(_) | Type::Fn { .. } | Type::Loan { .. } => return false,
+            Type::Optional(i) => return self.heap_seen(i, args, seen),
+            Type::Tuple(ts) => return ts.iter().any(|x| self.heap_seen(x, args, seen)),
+            Type::Record(fs) => return fs.iter().any(|(_, x)| self.heap_seen(x, args, seen)),
+            _ => {}
+        }
+        let n = type_name(t).unwrap_or("").to_string();
+        if matches!(n.as_str(), "Array" | "FixedList" | "FixedMap") || self.trivial(t) {
             return false;
         }
-        !self.trivial(t) && !matches!(strip(t), Type::TypeParam(_) | Type::Unknown(_) | Type::Fn { .. } | Type::Loan { .. })
+        let Some(d) = self.types.get(n.as_str()).copied() else { return true };
+        if fortis_types::decls::is_standard(&d.module) {
+            return true; // a library type that is not trivial (`String`, `List`) owns heap storage
+        }
+        if seen.contains(&n) {
+            return true;
+        }
+        let targs = match strip(t) {
+            Type::Named(nt) => nt.args.clone(),
+            Type::Refined { base, .. } => base.args.clone(),
+            _ => Vec::new(),
+        };
+        let inner: HashMap<String, Type> = d.type_params.iter().cloned().zip(targs.into_iter().map(|a| match &a {
+            Type::TypeParam(p) => args.get(p).cloned().unwrap_or(a),
+            _ => a,
+        })).collect();
+        seen.push(n);
+        let r = match &d.kind {
+            TypeKind::Class { fields } => fields.iter().any(|f| self.heap_seen(&f.ty, &inner, seen)),
+            TypeKind::Enum { variants } => variants.iter().any(|v| v.fields.iter().any(|(_, ft)| self.heap_seen(ft, &inner, seen))),
+            TypeKind::Newtype { repr } => self.heap_seen(repr, &inner, seen),
+            _ => true,
+        };
+        seen.pop();
+        r
     }
 
     fn copyable(&self, t: &Type) -> bool {
@@ -322,26 +360,42 @@ fn contains_break(b: &Block) -> bool {
 // ---- the checks -------------------------------------------------------------------------------------------------
 
 pub fn run(ctx: &mut Ctx) {
+    run_selected(ctx, &|_| true)
+}
+
+/// `run` over the entities `keep` selects by the name their violations carry: a function's `module::name`, a type's
+/// `type module::name`, an `implement` block's `type Target` (D-2262). Every violation names the function or type
+/// whose own check found it (that check reads other functions and types without validating them), so the result is
+/// `run`'s, filtered by `keep`.
+pub fn run_selected(ctx: &mut Ctx, keep: &dyn Fn(&str) -> bool) {
     let prog = ctx.prog;
     // an `implement` block whose target the assembled program lacks: its methods could never be reached (9.5, X-180)
     for imp in &prog.impls {
         let anchor = Function { name: format!("type {}", imp.target), label: String::new(), module: String::new(), body_module: None, source: vec![], line: 0, params: vec![], ret: fortis_types::types::void(), modifiers: vec![], locals: vec![], body: None, effects: Effects::default(), observe: None, closure: None, bounds: vec![] };
-        ctx.v("implement-target", &anchor, 0, format!("`implement {} for {}`: the program has no type `{}` to fold the block into", imp.iface, imp.target, imp.target));
+        if keep(&anchor.name) {
+            ctx.v("implement-target", &anchor, 0, format!("`implement {} for {}`: the program has no type `{}` to fold the block into", imp.iface, imp.target, imp.target));
+        }
     }
-    types(ctx);
+    types(ctx, keep);
     for f in &prog.functions {
-        function(ctx, f);
+        if keep(&f.name) {
+            function(ctx, f);
+        }
     }
+    ctx.out.retain(|v| keep(&v.function));
     ctx.out.sort();
     ctx.out.dedup();
 }
 
 /// Type-level rows: the trivial table, one lifetime parameter, mixin conflicts and requirements, interface
 /// substitutability.
-fn types(ctx: &mut Ctx) {
+fn types(ctx: &mut Ctx, keep: &dyn Fn(&str) -> bool) {
     let prog = ctx.prog;
     for t in &prog.types {
         let anchor = Function { name: format!("type {}::{}", t.module, t.name), label: String::new(), module: t.module.clone(), body_module: None, source: vec![], line: 0, params: vec![], ret: fortis_types::types::void(), modifiers: vec![], locals: vec![], body: None, effects: Effects::default(), observe: None, closure: None, bounds: vec![] };
+        if !keep(&anchor.name) {
+            continue;
+        }
         if t.trivial {
             if let TypeKind::Class { fields } = &t.kind {
                 for fd in fields {
@@ -754,8 +808,13 @@ fn expr(ctx: &mut Ctx, w: &mut Walk, e: &Expr) {
             match ctx.types.get(ty.as_str()).copied() {
                 None => ctx.v("wf.calls", f, e.line, format!("construction of `{ty}`, which the program does not define")),
                 Some(d) => {
-                    // C1.class: a class built outside its module has every field visible there
-                    if d.module != f.lexical_module() {
+                    // The checked LocalPath literal conversion constructs its private value. Reprove the
+                    // exact constant here; arbitrary private construction is still refused (Platform 4.1).
+                    let local_literal = d.module == "fortis.http.server" && d.name == "LocalPath"
+                        && matches!(fields.as_slice(), [(name, value)] if name == "value"
+                            && matches!(&value.kind, ExprKind::Const(Const::Str(s)) if fortis_types::http::local_path_text(s)));
+                    // C1.class: every other class built outside its module has every field visible there.
+                    if d.module != f.lexical_module() && !local_literal {
                         if let TypeKind::Class { fields: fds } = &d.kind {
                             for fd in fds {
                                 if !fd.exported {
@@ -1119,113 +1178,329 @@ fn lambda_kind(ctx: &mut Ctx, f: &Function, body: &Block) {
 
 /// C1.observation: on every exit, the frame fields the schema requires on it are captured on every path.
 fn observation(ctx: &mut Ctx, f: &Function, body: &Block) {
+    // The weave's #body fills the outer activation's frame. Keep its capture proof on that
+    // source body, and independently verify the delegation instead of demanding a second
+    // set of captures in the wrapper (X-1074). A borrowed frame cannot cross activations.
+    let mut borrowed = Vec::new();
+    walk_block(body, &mut |node| {
+        if let Node::Expr(Expr { kind: ExprKind::Call { callee: Callee::Func(name), .. }, line, .. }) = node {
+            if let Some(callee) = ctx.funcs.get(name.as_str()).filter(|g| g.borrows_observation()) {
+                borrowed.push((*line, *callee));
+            }
+        }
+    });
+    let body_label = format!("{}#body", f.label);
+    for (line, callee) in &borrowed {
+        if callee.module != f.module || callee.label != body_label || callee.observe != f.observe {
+            ctx.v("C1.observation", f, *line, "a source body must borrow its own activation's observation frame");
+        }
+    }
     let schema = match &f.observe {
         Some(s) => s,
         None => return,
     };
+    if let Some(source) = ctx.prog.functions.iter().find(|g| g.module == f.module && g.label == body_label) {
+        if source.observe.as_ref() != Some(schema) || borrowed.len() != 1 || borrowed[0].1.name != source.name {
+            ctx.v("C1.observation", f, f.line, "an observed weave must delegate capture exactly once to its source body with the same schema");
+        }
+        // Every function is validated independently, including this source body's required
+        // captures on each exit. Before hooks may end the activation without entering it.
+        return;
+    }
     let fields = match ctx.types.get(schema.as_str()).map(|d| &d.kind) {
         Some(TypeKind::Observation { fields, .. }) => fields.clone(),
         _ => return,
     };
     let need = |kind: &str| -> Vec<String> { fields.iter().filter(|(_, _, r)| r == "all" || r == kind).map(|(n, _, _)| n.clone()).collect() };
     let (succ, fail) = (need("success"), need("failure"));
-    let mut problems: Vec<(u32, String)> = Vec::new();
-    fn walk_obs(b: &Block, mut have: BTreeSet<String>, succ: &[String], fail: &[String], problems: &mut Vec<(u32, String)>) -> (BTreeSet<String>, bool) {
+    let mut obs = Obs { succ: &succ, fail: &fail, problems: Vec::new(), defers: Vec::new(), gives: Vec::new() };
+    let (have, term) = obs.block(body, BTreeSet::new());
+    if !term {
+        obs.exit(&have, true, body.line);
+    }
+    let problems = obs.problems;
+    for (line, m) in problems {
+        ctx.v("C1.observation", f, line, m);
+    }
+}
+
+/// The frame walk of C1.observation, as the checkers judge it (13): a capture inside an expression's block counts on
+/// the paths through it (D-1447, D-1823), a `give` or `recover` leaves its block expression with the frame it has
+/// there, and a deferred block's captures count at the exits that run it (12.1; D-1449).
+struct Obs<'s> {
+    succ: &'s [String],
+    fail: &'s [String],
+    problems: Vec<(u32, String)>,
+    /// the fields each deferred block registered in the blocks being walked captures on every path, innermost last
+    defers: Vec<BTreeSet<String>>,
+    /// per enclosing block expression or catch handler: the defer depth at its start and the frames at its exits
+    gives: Vec<(usize, Vec<BTreeSet<String>>)>,
+}
+
+impl Obs<'_> {
+    fn with_defers(&self, have: &BTreeSet<String>, from: usize) -> BTreeSet<String> {
+        let mut out = have.clone();
+        for d in &self.defers[from.min(self.defers.len())..] {
+            out.extend(d.iter().cloned());
+        }
+        out
+    }
+
+    /// An exit of the activation (`success` or `failure`), after every registered deferred block runs.
+    fn exit(&mut self, have: &BTreeSet<String>, success: bool, line: u32) {
+        let have = self.with_defers(have, 0);
+        let (need, what) = if success { (self.succ, "success") } else { (self.fail, "failure") };
+        for n in need {
+            if !have.contains(n) {
+                self.problems.push((line, format!("`{n}` is not captured on every path to this {what} exit")));
+            }
+        }
+    }
+
+    fn meet(states: Vec<BTreeSet<String>>) -> Option<BTreeSet<String>> {
+        let mut it = states.into_iter();
+        let first = it.next()?;
+        Some(it.fold(first, |a, b| a.intersection(&b).cloned().collect()))
+    }
+
+    /// A block: (the frame where it falls through, after its deferred blocks run; whether every path leaves it).
+    fn block(&mut self, b: &Block, mut have: BTreeSet<String>) -> (BTreeSet<String>, bool) {
+        let mark = self.defers.len();
         for s in &b.stmts {
-            let (h, term) = stmt_obs(s, have, succ, fail, problems);
+            if let StmtKind::Defer(i) = &s.kind {
+                // a deferred block's exits are not the activation's: only what it captures on every path counts
+                let caps = match b.defers.get(*i) {
+                    Some(d) => self.block(d, BTreeSet::new()).0,
+                    None => BTreeSet::new(),
+                };
+                self.defers.push(caps);
+                continue;
+            }
+            let (h, term) = self.stmt(s, have);
             have = h;
             if term {
+                self.defers.truncate(mark);
                 return (have, true);
             }
         }
-        (have, false)
+        let out = self.with_defers(&have, mark);
+        self.defers.truncate(mark);
+        (out, false)
     }
-    fn exit_check(have: &BTreeSet<String>, need: &[String], line: u32, what: &str, problems: &mut Vec<(u32, String)>) {
-        for n in need {
-            if !have.contains(n) {
-                problems.push((line, format!("`{n}` is not captured on every path to this {what} exit")));
+
+    /// A block whose value leaves at `give` or `recover`: the frames at its exits, and at its end if it falls through.
+    fn block_expr(&mut self, b: &Block, have: BTreeSet<String>) -> Vec<BTreeSet<String>> {
+        self.gives.push((self.defers.len(), vec![]));
+        let (h, term) = self.block(b, have);
+        let mut out = self.gives.pop().map(|g| g.1).unwrap_or_default();
+        if !term {
+            out.push(h);
+        }
+        out
+    }
+
+    /// An expression's frame where it completes, or None when no path completes.
+    fn expr(&mut self, e: &Expr, have: BTreeSet<String>) -> Option<BTreeSet<String>> {
+        match &e.kind {
+            ExprKind::OrFail(a) => {
+                let h = self.expr(a, have)?;
+                self.exit(&h, false, e.line);
+                Some(h)
+            }
+            ExprKind::Fail(a) => {
+                let h = self.expr(a, have)?;
+                self.exit(&h, false, e.line);
+                None
+            }
+            ExprKind::If { cond, then, els } => {
+                let h = self.expr(cond, have)?;
+                let mut ends = self.block_expr(then, h.clone());
+                ends.extend(self.block_expr(els, h));
+                Self::meet(ends)
+            }
+            ExprKind::Match { scrutinee, arms } => {
+                let h = self.expr(scrutinee, have)?;
+                let mut ends = vec![];
+                for a in arms {
+                    if let Some(g) = &a.guard {
+                        self.expr(g, h.clone());
+                    }
+                    match &a.body {
+                        ArmBody::Expr(x) => ends.extend(self.expr(x, h.clone())),
+                        ArmBody::Block(b) => ends.extend(self.block_expr(b, h.clone())),
+                    }
+                }
+                Self::meet(ends)
+            }
+            ExprKind::Block(b) => Self::meet(self.block_expr(b, have)),
+            ExprKind::Catch { value, handler, .. } => {
+                let h = self.expr(value, have)?;
+                let mut ends = vec![h.clone()]; // the value succeeded: the handler does not run
+                ends.extend(self.block_expr(handler, h));
+                Self::meet(ends)
+            }
+            // the right operand runs on some paths only: its exits count, its captures do not
+            ExprKind::And(a, b) | ExprKind::Or(a, b) | ExprKind::Coalesce(a, b) | ExprKind::OrRecover(a, b) => {
+                let h = self.expr(a, have)?;
+                self.expr(b, h.clone());
+                Some(h)
+            }
+            ExprKind::Const(_) | ExprKind::Place(..) | ExprKind::Global(_) | ExprKind::FuncRef(_) => Some(have),
+            // a lambda's body is its own activation (13): only its captured places are evaluated here
+            _ => {
+                let mut subs: Vec<&Expr> = vec![];
+                match &e.kind {
+                    ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => subs.extend([&**a, &**b]),
+                    ExprKind::Unary(_, a)
+                    | ExprKind::Codec { arg: a, .. }
+                    | ExprKind::Field(a, _)
+                    | ExprKind::TupleField(a, _)
+                    | ExprKind::OptField(a, _)
+                    | ExprKind::Present(a)
+                    | ExprKind::Success(a)
+                    | ExprKind::Await(a)
+                    | ExprKind::Validate { value: a, .. }
+                    | ExprKind::Wrap { value: a, .. }
+                    | ExprKind::ToDynamic { value: a, .. }
+                    | ExprKind::Temp { value: a, .. } => subs.push(a),
+                    ExprKind::Call { callee, args } => {
+                        if let Callee::Value(v) = callee {
+                            subs.push(v);
+                        }
+                        subs.extend(args.iter().map(|a| &a.value));
+                    }
+                    ExprKind::Construct { fields, .. } | ExprKind::Variant { fields, .. } | ExprKind::MakeFailure { fields, .. } | ExprKind::Record(fields) => subs.extend(fields.iter().map(|(_, x)| x)),
+                    ExprKind::Tuple(es) | ExprKind::Closure { captures: es, .. } => subs.extend(es.iter()),
+                    ExprKind::Interpolate(parts) => subs.extend(parts.iter().filter_map(|p| if let Part::Show(x) = p { Some(x) } else { None })),
+                    _ => {}
+                }
+                let mut h = have;
+                for x in subs {
+                    h = self.expr(x, h)?;
+                }
+                Some(h)
             }
         }
     }
-    fn fails_inside(e: &Expr) -> bool {
-        let mut hit = false;
-        walk_expr(e, &mut |n| {
-            if let Node::Expr(x) = n {
-                if matches!(x.kind, ExprKind::OrFail(_) | ExprKind::Fail(_)) {
-                    hit = true;
+
+    /// A statement: (the frame after it, whether every path leaves the enclosing block here).
+    fn stmt(&mut self, s: &Stmt, have: BTreeSet<String>) -> (BTreeSet<String>, bool) {
+        let after = |me: &mut Self, e: &Expr, have: BTreeSet<String>| -> (BTreeSet<String>, bool) {
+            match me.expr(e, have.clone()) {
+                Some(h) => (h, false),
+                None => (have, true),
+            }
+        };
+        match &s.kind {
+            StmtKind::Let { init: e, .. } | StmtKind::LetPattern { init: e, .. } | StmtKind::Assign { value: e, .. } | StmtKind::Compound { value: e, .. } | StmtKind::Expr(e) | StmtKind::Discard(e) => after(self, e, have),
+            StmtKind::Report { value, .. } => after(self, value, have),
+            StmtKind::Capture { field, value } => {
+                let (mut h, term) = after(self, value, have);
+                h.insert(field.clone());
+                (h, term)
+            }
+            StmtKind::Record { fields, .. } => {
+                let mut h = have;
+                for (_, x) in fields {
+                    let (n, term) = after(self, x, h);
+                    if term {
+                        return (n, true);
+                    }
+                    h = n;
+                }
+                (h, false)
+            }
+            StmtKind::Expect { cond, .. } => after(self, cond, have),
+            StmtKind::Return(e) => {
+                let h = match e {
+                    Some(e) => match self.expr(e, have.clone()) {
+                        Some(h) => h,
+                        None => return (have, true),
+                    },
+                    None => have,
+                };
+                self.exit(&h, true, s.line);
+                (h, true)
+            }
+            StmtKind::Fail(e) => {
+                if let Some(h) = self.expr(e, have.clone()) {
+                    self.exit(&h, false, s.line);
+                }
+                (have, true)
+            }
+            StmtKind::Give(e) | StmtKind::Recover(e) => {
+                if let Some(h) = self.expr(e, have.clone()) {
+                    let from = self.gives.last().map_or(0, |g| g.0);
+                    let frame = self.with_defers(&h, from);
+                    if let Some(g) = self.gives.last_mut() {
+                        g.1.push(frame);
+                    }
+                }
+                (have, true)
+            }
+            StmtKind::If { cond, then, els } => {
+                let (h, term) = after(self, cond, have);
+                if term {
+                    return (h, true);
+                }
+                let (a, ta) = self.block(then, h.clone());
+                let (b, tb) = match els {
+                    Some(e) => self.block(e, h.clone()),
+                    None => (h, false),
+                };
+                match (ta, tb) {
+                    (true, true) => (a, true),
+                    (true, false) => (b, false),
+                    (false, true) => (a, false),
+                    (false, false) => (a.intersection(&b).cloned().collect(), false),
                 }
             }
-        });
-        hit
-    }
-    fn stmt_obs(s: &Stmt, mut have: BTreeSet<String>, succ: &[String], fail: &[String], problems: &mut Vec<(u32, String)>) -> (BTreeSet<String>, bool) {
-        let exprs: Vec<&Expr> = match &s.kind {
-            StmtKind::Let { init, .. } | StmtKind::LetPattern { init, .. } => vec![init],
-            StmtKind::Assign { value, .. } | StmtKind::Compound { value, .. } | StmtKind::Expr(value) | StmtKind::Discard(value) => vec![value],
-            _ => vec![],
-        };
-        if exprs.iter().any(|e| fails_inside(e)) {
-            exit_check(&have, fail, s.line, "failure", problems);
-        }
-        match &s.kind {
-            StmtKind::Capture { field, .. } => {
-                have.insert(field.clone());
+            StmtKind::Block(b) | StmtKind::Scope { body: b, .. } => self.block(b, have),
+            StmtKind::Loop { body, .. } => {
+                self.block(body, have.clone());
                 (have, false)
             }
-            StmtKind::Return(_) => {
-                exit_check(&have, succ, s.line, "success", problems);
-                (have, true)
-            }
-            StmtKind::Fail(_) => {
-                exit_check(&have, fail, s.line, "failure", problems);
-                (have, true)
-            }
-            StmtKind::If { then, els, .. } => {
-                let (a, ta) = walk_obs(then, have.clone(), succ, fail, problems);
-                let (b, tb) = match els {
-                    Some(e) => walk_obs(e, have.clone(), succ, fail, problems),
-                    None => (have.clone(), false),
+            StmtKind::For { source, body, .. } => {
+                let (h, term) = match source {
+                    ForSource::Range { lo, hi, .. } => {
+                        let (h, term) = after(self, lo, have);
+                        if term { (h, true) } else { after(self, hi, h) }
+                    }
+                    ForSource::Items(e) => after(self, e, have),
                 };
-                let joined: BTreeSet<String> = match (ta, tb) {
-                    (true, true) => return (a, true),
-                    (true, false) => b,
-                    (false, true) => a,
-                    (false, false) => a.intersection(&b).cloned().collect(),
-                };
-                (joined, false)
+                if term {
+                    return (h, true);
+                }
+                self.block(body, h.clone());
+                (h, false)
             }
-            StmtKind::Block(b) => walk_obs(b, have, succ, fail, problems),
-            StmtKind::Loop { body, .. } | StmtKind::For { body, .. } => {
-                walk_obs(body, have.clone(), succ, fail, problems);
-                (have, false)
-            }
-            StmtKind::Match { arms, .. } => {
+            StmtKind::Match { scrutinee, arms } => {
+                let (h, term) = after(self, scrutinee, have);
+                if term {
+                    return (h, true);
+                }
                 let mut acc: Option<BTreeSet<String>> = None;
                 let mut all_term = !arms.is_empty();
                 for a in arms {
-                    let (h, t) = match &a.body {
-                        ArmBody::Block(b) => walk_obs(b, have.clone(), succ, fail, problems),
-                        ArmBody::Expr(_) => (have.clone(), false),
+                    if let Some(g) = &a.guard {
+                        self.expr(g, h.clone());
+                    }
+                    let (end, t) = match &a.body {
+                        ArmBody::Block(b) => self.block(b, h.clone()),
+                        ArmBody::Expr(x) => after(self, x, h.clone()),
                     };
                     if !t {
                         all_term = false;
                         acc = Some(match acc {
-                            None => h,
-                            Some(x) => x.intersection(&h).cloned().collect(),
+                            None => end,
+                            Some(x) => x.intersection(&end).cloned().collect(),
                         });
                     }
                 }
-                (acc.unwrap_or(have), all_term)
+                (acc.unwrap_or(h), all_term)
             }
-            _ => (have, false),
+            StmtKind::Defer(_) | StmtKind::Break(_) | StmtKind::Continue(_) | StmtKind::Drop(_) => (have, false),
         }
-    }
-    let (have, term) = walk_obs(body, BTreeSet::new(), &succ, &fail, &mut problems);
-    if !term {
-        exit_check(&have, &succ, body.line, "success", &mut problems);
-    }
-    for (line, m) in problems {
-        ctx.v("C1.observation", f, line, m);
     }
 }
 
@@ -1296,8 +1571,13 @@ fn use_after_move(ctx: &mut Ctx, f: &Function, body: &Block) {
                 ex(value, moved, f, problems);
                 // Each failed evaluation initialises this handler's failure binding,
                 // including on a later loop iteration (D-54.10).
-                moved.remove(bind);
-                bl(handler, moved, f, problems);
+                // The handler runs only when the value fails: a handler that leaves (returns, fails again)
+                // moves nothing on the path that goes on, and one that recovers joins it (D-1325).
+                let mut h = moved.clone();
+                h.remove(bind);
+                if !bl(handler, &mut h, f, problems) {
+                    *moved = moved.union(&h).cloned().collect();
+                }
             }
             ExprKind::Block(b) => {
                 bl(b, moved, f, problems);

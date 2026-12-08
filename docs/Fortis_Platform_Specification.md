@@ -147,25 +147,81 @@ try func loadConfig(fs: FileSystem, path: Path) Config {
 
 ```fortis
 // illustrative
-application Billing {
-  entry: billing.main
-  capabilities: [FileSystem, Network, Clock]
-  shutdownDeadline: 30s
+application Orders {
+  state: OrderBook
+  routes: [OrderBook.getOrder, OrderBook.placeOrder, operations]
+  readiness: [OrderBook.loaded]
+  shutdownDeadline: 20s
+}
+
+try func main(network: Network, clock: Clock) {
+  Orders.run(network, clock, port: 8080, state: OrderBook.create()) or fail
 }
 ```
 
-`application` elaborates to a generated `main` wrapper that: parses typed configuration; obtains capabilities; builds the provider graph (if `fortis.di` is imported); opens resources; registers routes and workers; signals readiness. Startup failure disposes what was constructed, in reverse order, and reports once at the entry boundary. The process exits with code 1 and one report, as the Language Reference specifies for a failing `main`.
+`main` stays the entry (X-889): it takes the capabilities as its parameters (Language Reference 4.6), builds the state, and starts the host with a call the head elaborates to. The head's body is the core grammar's entries (Language Reference 16, X-891), one per line, `key: value`; the kit accepts these (X-895):
 
-Shutdown, on signal or on request: stop intake; cancel and join tasks under the deadline; finalise resources; flush permitted telemetry; exit. Liveness and readiness are distinct endpoints; readiness names the critical dependencies it checks.
+- `state:` (required) names the state's type, a class or enum without type arguments, possibly through a module alias. Its methods are the routes that use the state, so `self` is the shared state. Every request is a task on a host thread, so the type is `Shareable` (Language Reference 12.7; `E-ASY-003` at `state:`).
+- `caller:` names the application's caller type, a class or enum implementing `Identity`, possibly through a module alias (R19, AQ1, AQ2; X-929). `run(authenticate:)` takes an authenticator of it (`Authenticator[Caller]`, 8.2), and every endpoint the head's routes reach that takes a caller (`who`, the parameter whose type implements `Identity`, written with `auth:`) takes this type: another type, or a caller with no `caller:` entry, is `E-APP-002` at the route's entry. Without it, `run` takes an authenticator of `Anonymous`, and no endpoint takes a caller.
+- `routes:` (required, not empty) lists in brackets the routes and route groups: a method of the state's type written `State.method` and taking `self`, a read loan, since every request shares the state (never `editable self` or `owned self`; R4, DQ7), a function that takes no parameter of the state's type, each of them an endpoint carrying one of the kit's aspects (`@get`, `@post`, `@put`, `@patch`, `@delete`, or one that specialises them; 4.1, D-1136), or a constant naming a group of routes (`Routes`, 4.1), each possibly through a module alias (`s.Shelf.item`, `s.extras`; D-1111), and a route named twice, plainly, through an alias or in a group, is one route. A list may span lines. The routes it lists are the application's, so two of them, from different entries, that match one request are `E-HTTP-001` (4.1) at the later entry; a group entry's routes include those of every group it names, at any depth, each read in the module that declares it, so a group of another module is checked like the head's own routes, for conflicts and for its endpoints' caller (D-1133); two routes of one group entry are that group's conflict, reported where it is declared (X-897).
+- `readiness:` lists the checks `/ready` runs, each a method of the state's type written `State.method` (possibly through a module alias), taking only `self` and returning `Bool`; it may be `try`, and a failure counts as not ready.
+- `shutdownDeadline:` is a positive duration literal; without it, 30 s.
+- `metrics:` lists in brackets the observation schemas `/metrics` counts, each a schema's name, possibly through a module alias (`metrics: [OrderPlaced]`; 6.6, X-930). Every `record` of a listed schema counts one event; a schema the head does not list is never counted (Language Reference 13). Every field of a listed schema is a label, so its type must have a finite domain known at `check`: `Bool`, an enum without type parameters whose variants carry no payload, or an integer type refined to at most 64 values, never optional. An entry that names no schema, or a schema with any other field, is `E-APP-004` at the entry, naming the first such field; an empty list counts nothing. A schema's counter is its name in snake case followed by `_total`, and each field's label its name in snake case (6.6), so two schemas whose counters are spelt alike (`FooBar` and `Foo_Bar`), two fields of one schema whose labels are, and a schema whose counter begins with `http_` or equals `telemetry_spans_dropped_total`, the host's own families, are `E-APP-004` at the later entry or the schema's (D-1137).
+
+A module declares at most one `application`. The head elaborates to a class of its name, exported when the head is, declared after the module (`fortisc elaborate` shows it) with four aliased imports of the kits' modules (`fortis.host`, `fortis.runtime`, `fortis.security`, and `fortis.http.client` so that a test reads what a running server's client answers, X-932):
+
+```fortis
+// illustrative: what `application Orders { state: OrderBook  caller: Caller ... }` elaborates to
+export class Orders {
+  export try func run(network: Network, clock: Clock? = null, port: Int<1..65535> = 8080, tls: owned Tls? = null, authenticate: owned Authenticator[Caller]? = null, state: owned OrderBook, limits: HttpLimits? = null, trustedProxies: List[String] = List.of(), address: String = "127.0.0.1")
+  export try func start(network: Network, clock: Clock? = null, port: Int<0..65535> = 0, tls: owned Tls? = null, authenticate: owned Authenticator[Caller]? = null, state: owned OrderBook, limits: HttpLimits? = null, trustedProxies: List[String] = List.of(), address: String = "127.0.0.1") RunningServer
+}
+```
+
+`run` serves until shutdown completes; `start` serves on `port` (0 for one the system chooses) and returns the running server, which stops when it is destroyed (a test's form, Language Reference 14). With `tls:` the listener serves HTTPS only (TLS 1.2 and 1.3; v0.3 Q10, X-942): `Tls.load(files, certificate: path, key: path)` of `fortis.runtime` reads the certificate chain (PEM, the server's certificate first) and its private key (PEM: PKCS #8, PKCS #1 or SEC1) through the `FileSystem` it is given, failing with that file system's own failure for a file it cannot read and `http.bad_identity` when the files hold no certificate, no key, or a key that is not the certificate's; the key stays in the host and is never a value the program holds. A connection whose handshake does not complete within the time a request's head has is closed without an answer or a record, and a running server that serves TLS gives a client that asks with `https`, which verifies the server's certificate like any other (4.6). The running server owns the state and the authenticator it serves with and destroys them after it stops. Its `client()` is a `Client` of `fortis.http.client` that sends HTTP/1.1 requests to it over loopback (v0.3 R13, X-932): `send(method, path, headers, body)`, and `get`, `delete`, `post`, `put` and `patch` with a JSON body, each returning a `Response` with its `status`, its `headers` and its `body` (`text()`, and `header(name)` without regard to ASCII case); a request's headers are `Header.of(name, value)`. A request whose method is not a token, whose path does not start with `/`, or whose header is malformed fails `http.bad_request` before it is sent, and a server that cannot be reached fails `network.unreachable`. A client keeps the authority of the `Network` it came from, as an open `File` keeps its `FileSystem`'s (Language Reference 11.6), so its requests are `io` through `Network` and block the calling thread. A test's `Network` is limited to loopback (Language Reference 14), so an application it starts listens on `127.0.0.1` only. A server that `start` started answers while its program waits on a client request or stops it; a program that sleeps or computes does not serve meanwhile, on every backend (X-954). The interpreter evaluates its requests under its baton, the VM on an evaluator thread that takes turns with the program (X-923, X-954), and native code, whose values cannot cross threads, on the program's thread itself (X-941), its workers relaying each request's questions as `serve`'s do. So a request the program sends its own running server is answered while it waits. A handler is different: every backend evaluates one request at a time, so a request a handler sends to the server that is running it is answered only after the handler returns. It waits out the client's 30 s and fails `http.timeout`, and the handler's own request answers 500 unless the handler handles that failure, the same on every backend (the v0.3.0 release review). A `Network` builds clients of its own, with the same `Client` API, its limits and HTTPS (4.6).
+
+**Production limits and proxies (v0.5; X-1040 to X-1043).** `run` and `start`, and the kit's
+`serve` and `start`, take `limits: HttpLimits? = null` and `trustedProxies: List[String] = List.of()`
+before `address`. Each `Database` field directly held by the state adds a generated `reachable()`
+readiness check, in field order, before the explicit `readiness:` checks. The field is identified by resolved
+declaration identity, through ordinary module imports and explicit module aliases (X-1069).
+Optional and newtype wrappers are not direct `Database` fields. A database held elsewhere
+still needs an explicit check. The generated checks are visible in `fortisc elaborate`.
+`trustedProxies` lists IPv4 or IPv6 CIDR blocks with a numeric prefix length; an invalid block fails startup
+with `runtime.bad_proxy`. Non-positive durations supplied as runtime server settings fail startup with
+`runtime.bad_limits` (X-1051).
+From a peer within a listed block, the rightmost `X-Forwarded-For` address outside the blocks is the
+client address, and `X-Forwarded-Proto` supplies the scheme (`http` or `https`). From other peers both
+headers are ignored. IPv4-mapped IPv6 addresses are their IPv4 address for trust matching, client
+addresses, rate keys and access records (X-1062). The peer's IPv6 zone is discarded. Repeated
+`X-Forwarded-For` fields are joined in order and walked from the right, skipping trusted hops. The
+first untrusted hop is the client; hops further left are not read. A hop accepts an IP literal,
+IPv4 with a port, or bracketed IPv6 with a port. If the first untrusted hop cannot be parsed, the
+peer is retained and one `warn` record reports the fallback without the header value (X-1063).
+A chain entirely inside the trusted blocks retains the peer address. A repeated or invalid forwarded scheme retains the connection
+scheme (X-1051). These values feed origin checks, cookies, redirects, rate limits and access records.
+Session cookies remain `Secure` on every scheme (8.2); local redirects retain the browser’s origin.
+
+**The host (X-886, X-899, X-950, X-960).** `run` and `start` listen on `address` and their port (`address` is their last parameter, as it is the kit's, so a port given by position stays the port), and `address` is loopback (`127.0.0.1`) unless the call names another IPv4 or IPv6 literal (`"0.0.0.0"` or `"::"` for every interface, as a container passes), so a service fails closed; a server started with a test's `Network` listens on loopback whatever it names (Language Reference 14). An address that is no IP literal, or an address or port the host cannot bind, is a startup failure, `runtime.port_unavailable`. The host accepts connections and runs each request as a task on a bounded pool of host threads: as many workers as the machine's available parallelism, never fewer than four, and a queue of sixteen requests per worker. A synchronous handler runs to completion. An `async` or `async try` handler runs its future as the request's task on the cooperative executor (Language Reference 12.3 to 12.5; X-1117). Each request has its own scope tree; its children are joined before the handler ends. A task the handler detaches runs on the request's executor under the host `Supervisor`, as the detached tasks of `main` do: the request's work ends once each one has completed or, past the request's deadline, been cancelled at its next cancellation point, and the supervisor writes its `task-completion` record (LR 12.6). The shutdown deadline bounds that work as it bounds any request in flight (X-1154, for review; D-1834). At the route's or server's deadline the host answers 503 `http.timeout` once and signals cancellation to the async task. At its next cancellation point the task unwinds: scopes cancel and join their children, deferred blocks run and live `Abandonable` values, including `Tx`, are abandoned. A blocking child observes cancellation at `checkpoint()`. A late result is discarded (X-1120). A request past the pool and its queue is answered at once with a 503 problem, `http.overloaded`. The host holds at most twice that many connections open at once, and never fewer than 256: one more is closed as soon as it is accepted, with no answer and no record, before the host spends a thread, a task or a buffer on it (X-961). **The boundary (4.2; PLAT-08-04; X-945).** Both hosts read a request by one rule, before any route or handler sees it (`boundary` in `fortis-runtime` and the interpreter; `tests/cases/http/heads.json`): a request line of at most 8 KiB, else a 414 problem, `http.uri_too_long`; at most 100 header fields, each line of at most 8 KiB and the whole head of at most 64 KiB, else a 431 problem, `http.headers_too_large`; and otherwise a 400 problem, `http.bad_request`, unless every line ends in CRLF, the method is a token, the target is in origin form (or absolute form, whose path and query are the target) of the characters a URI's path and query hold unencoded, the version is `HTTP/1.1` or `HTTP/1.0`, and each field is a token, a colon and a value of visible ASCII, spaces and tabs. Empty lines before a request line are ignored. A body is framed by its one `Content-Length` and is at most 1 MiB, else a 413 problem, `http.too_large`; a second `Content-Length`, or one that is not digits, is a 400 problem, and a request with `Transfer-Encoding` a 411 problem, `http.length_required`, so no request is framed two ways. A connection waits 60 s for a request's first byte and then closes without an answer; the head must arrive within 30 s of its first byte and the body within 30 s of the head, else a 408 problem, `http.timeout`; a body cut short, or not UTF-8, is a 400 problem, `http.bad_body`; and a response that makes no progress for 30 s closes the connection. A request is admitted to the pool when its head is accepted, and is in flight from then: a stop waits for it while its body is still arriving, within `shutdownDeadline`. Each of these refusals closes the connection, and each request the host answers itself has its access record and is counted. These framing bounds still apply alongside the route and server limits (4.1). On an HTTPS listener (`tls:`) the same rule judges what comes through the secured stream once the handshake completes, and a refusal is written through it. The corpus `tests/cases/http/boundary.json` sends malformed requests to a reference service on every backend over loopback, over HTTP and HTTPS (the release check's item 7). SIGTERM or SIGINT on Unix, or a console Ctrl-C or Ctrl-Break event on Windows, stops a host that `run` started (X-1242, X-1232), and destroying the running server stops one that `start` started. Windows has no SIGTERM that another process can send (Python's and the Task Manager's are `TerminateProcess`, a kill no program can answer), so there a harness or service manager starts the program in a process group of its own, where Ctrl-C is off, and sends that group Ctrl-Break, which the interpreter receives as SIGBREAK: the release check's graceful stop means the same on every host (`conformance/tools/hostcmd.py`). On a stop, `ready` answers 503 from then on, the listener closes so intake stops, and a request arriving on a connection still open gets a 503 problem, `http.stopping`. The requests in flight run to completion within `shutdownDeadline`, and then `run` returns and the process exits 0. A request still running at the deadline cannot be cancelled (Language Reference 12.4): the host writes one error record naming it, by request ID and route, and `run` fails with `runtime.shutdown_deadline`, so the process exits 1. A running server the program destroys stops by the same rule, but a destroyed server has no outcome to fail with, its state cannot be destroyed under the handler, and the program cannot go on beside it: so at the deadline the host writes the same record and then one failure line, `runtime.shutdown_deadline` with the number of requests still running, and the process exits 1 at once, on every backend, without waiting for the handler (X-960). A stop whose requests all finish within the deadline returns, and the program goes on. The host is `fortis-runtime`'s `server`, on Tokio and hyper, for the VM and native code, and the interpreter's `server` on Python's standard library; both follow one lifecycle, which `tests/cases/http/lifecycle.json` checks in both languages. The interpreter evaluates one request at a time, as its executor passes one baton between threads. The VM and native code serve the same route table, which the typed IR carries from the head (X-923): each worker's handlers relay the request's questions to the program's thread, which decodes, calls and encodes one request at a time, so the three backends give the same responses and records. Natively the lowering generates the program's handlers from that table, as plain Rust over the program's own types and functions. A handler that stops on a defect or a dynamic check ends its request's task (Language Reference 10.8): on the interpreter and the VM the host answers that request with a 500 problem, `runtime.defect`, writes the reason to standard error and goes on serving; natively the defect aborts the process, as 10.8's native column says (D-1039). The host's own settings are the calls' arguments, so the head names no configuration and reserves no keys; `authenticate:` takes what `fortis.security` builds (8.2). For each request that matches an endpoint with `auth:`, and only then, the host gives the authenticator the request's credentials, its headers named in lower case and a header sent twice with its values joined (`tests/cases/http/credentials.json`), and checks tokens against the clock `run` was given; the caller it returns is the dispatcher's input, and a refusal is the dispatcher's 401, whose reason the host logs with the request's ID as a failure code and nothing more (X-929). The generated class is checked like any other: a `state:` argument of another type is the core's `E-TYP-040` where `main` passes it. Startup failure disposes what was constructed, in reverse order, and reports once at the entry boundary. The process exits with code 1 and one report, as the Language Reference specifies for a failing `main`.
+
+| Code | Rule | Meaning |
+|---|---|---|
+| E-APP-001 | PLAT-02-07 | the head's body is not in the schema above: an unknown, repeated or missing entry, a value of the wrong form, an empty `routes:` list, an entry listed twice, a deadline that is not a positive duration, or a second `application` in the module (a body that is not entries, a prefix or a parameter list is the grammar's `E-SYN-000`, X-891); a module with one is reported by these records alone |
+| E-APP-002 | PLAT-02-07 | an entry names the wrong kind of declaration: a `state:` that is not a class or enum, a `caller:` that does not implement `Identity`, a route that is a method of another type, an associated function, a method taking `editable self` or `owned self`, a function taking the state's type, a function or method that carries no aspect of the HTTP kit (D-1136), a declaration that is not a function, method or group, or a route whose caller is not the head's `caller:` type; and an endpoint of the state's type that takes `editable self` or `owned self`, reported where it is declared, so that no route group serves it (R4, DQ7; X-933) |
+| E-APP-003 | PLAT-02-07 | a readiness check that is not a method of the state's type taking only `self` and returning `Bool` |
+| E-APP-004 | PLAT-02-07 | a `metrics:` entry that names something other than an observation schema, or a schema with a label whose domain is not finite and known at `check` (X-930), a schema whose counter is spelt as another listed schema's or begins with `http_`, or one with two fields spelt as one label (D-1137) |
+
+Shutdown, on signal or on request: stop intake; wait for requests in flight within the deadline; finalise resources; flush permitted telemetry within the remaining deadline; exit. Handlers are not cancelled (4.1). Liveness and readiness are distinct endpoints; readiness checks direct database fields and the critical dependencies the head names.
 
 | ID | Requirement | Acceptance evidence | Old ID |
 |---|---|---|---|
-| PLAT-02-01 | The executor MUST implement the Language Reference execution model exactly: cooperative single-thread `launch` with `await`-only cancellation; `Shareable`-gated parallel and blocking pools with cancellation at `await` and `checkpoint()`. | Executor conformance suite shared with the VM. | implements LANG-12-03, LANG-12-05 in the adapter |
+| PLAT-02-01 | The executor MUST implement the Language Reference execution model exactly: cooperative single-thread `launch` with `await`-only cancellation; `Shareable`-gated parallel and blocking pools with cancellation at `await` and `checkpoint()`. Native code runs `launchBlocking` work on the blocking pool's OS threads, keeping the logical order of its output, records and traces; the VM runs it on its scheduler's thread (LR 12.5; D-1526). | Executor conformance suite shared with the VM; the quotes showcase's overlap check natively. | implements LANG-12-03, LANG-12-05 in the adapter |
 | PLAT-02-02 | Capabilities MUST be unforgeable nominal values obtainable only as the entry `main`'s parameters, or from one direct call of `Host.capabilities()` in an entry `main` that takes none. | Construction/serialization/capture negative tests. | new |
 | PLAT-02-03 | Every I/O function in `fortis` MUST take its authority (a capability or a per-activation authority) explicitly. | API inventory lint. | new |
 | PLAT-02-04 | Startup and shutdown MUST follow the typed order with accountable cleanup and one report on failure. | Partial startup/drain/deadline tests. | APP-001 |
 | PLAT-02-05 | Every executor adapter MUST document cancellation safety and partial effects. | Adapter metadata and fault tests. | ASY-005 |
 | PLAT-02-06 | Detached work MUST hold a `Supervisor` capability and a valid owned context. | Request escape/shutdown tests. | ASY-004 |
+| PLAT-02-07 | Both checkers MUST validate and elaborate the `application` head alike: its schema (`E-APP-001`), the kinds its entries name (`E-APP-002`, `E-APP-003`, `E-APP-004`), a `Shareable` state, and the class with `run` and `start` it elaborates to. | Shared case tables (tests/cases/heads/application.json, metrics.json); `app_head_*` fixtures; checker agreement. | new |
 
 ---
 
@@ -274,6 +330,29 @@ The HTTP kit gives an application a typed HTTP server and client, generated Open
 
 ### 4.1 Endpoints are functions with aspects
 
+v0.4 adds pages and URL-encoded forms (X-993). In v0.7 an exported route function or a route method of the
+application's state may be `async` or `async try`, with every route aspect and its ordinary properties (X-1117).
+The host awaits its future as the request's task (2.3). Its response, access record, metrics, trace, observation
+frame and captures follow the same rules as a synchronous handler. HTTP client and data operations remain
+synchronous `io`; a handler fans out those calls with `scope` and `launchBlocking`.
+File uploads (`multipart/form-data`) and static-file serving move to v1.8 (X-1035).
+
+For a client stored in state, `let prices = copy self.prices` followed by a `copy prices` capture makes an owned
+client for `launchBlocking`; the lambda holds no loan of `self` (Language Reference 8.3, 12.7; X-1125, for review).
+Client and database calls retain `block` as well as `io`, so Language Reference 11.1 requires them to run inside
+`launchBlocking`. A blocking callback may return an owned `Tx` to the awaiting handler, which can hold it
+across a timer await: cancellation abandons it and rolls back, including its retained connection. A transaction
+can instead stay in the synchronous child, where cancellation reaches it at `checkpoint()`. This transfers an
+owned result; it does not make `Db` or `Tx` Shareable or permit capturing one in a pool callback. Explicit database
+calls in the async body remain `E-EFF-020` (X-1126, for review). A served handler's `Clock.sleep` uses elapsed monotonic time;
+the controlled clock of an ordinary conformance run is unchanged.
+
+`observe: Schema` attaches the same activation frame as `@observe(Schema)`; omitting it or giving `null` attaches
+none. An unhandled failure with a `fallback:` variant is reported once and becomes that variant's public problem
+response, using its `responses:` status. An explicit `failures:` mapping takes precedence.
+
+The illustrative awaited data calls below belong to a later release, not v0.7 (X-1117).
+
 An endpoint is an ordinary exported function carrying one of the kit's aspects: `@get`, `@post`, `@put`, `@patch`, `@delete` (specialisations of `@http` for methods without a shortcut). The aspect carries the route, the authorisation requirement, the status map for the response enum, the failure destination, limits and an optional observation schema; there is no `endpoint` head, no DTO requirement and no attribute on enum variants.
 
 ```fortis
@@ -282,7 +361,7 @@ import fortis.data { Db }
 import fortis.http.server { PublicApi, PublicProblem, get, post }
 import fortis.security { Authorisation, Identity, Role }
 
-export enum CustomerAccess implements Authorisation {
+export enum CustomerAccess implements Authorisation[Identity] {
   Read
   Create
   export pure func grantedTo(self, who: Identity) Bool => match self {
@@ -338,31 +417,170 @@ export PublicApi async try func createCustomer(
 }
 ```
 
-**Request binding.** A handler parameter is bound from exactly one place, decided in this order: (1) **server context**, if its type implements the marker interface `ServerContext` (Language Reference 9.5: a marker is implemented only by explicit declaration, so `String` never qualifies). The implementations are the capability types and the per-request authorities `RequestContext`, `Identity`, `Db` and `Tx`, which the server adapter mints for each request from the process capabilities; a kit adds one with `implement ServerContext for MyContext {}` in the module that declares the type; a route template or request field naming such a parameter is an error at the aspect (`E-HTTP-004`); (2) the **path**, if the template names it (`{id}`); (3) otherwise the **query string** on `GET`/`DELETE` and the **request body** on `POST`/`PUT`/`PATCH`. A body or query field with no matching parameter is rejected (422), a required parameter the request does not supply is rejected, an optional parameter (`T?`) may be absent, a parameter may be `owned` (the decoder produces the value), and refinements and nominal constructors run before the body executes. A handler that wants a whole structured body takes one parameter of a `Decodable` type instead; a `model` type is never accepted as a request parameter (`E-HTTP-002`), so a request shape is always written out. What this guarantees is exactly that no request is ever assigned into an existing object or a row: the values a request may supply are the handler's parameters and nothing else. It does not decide which of those values the caller is *entitled* to send; whether `accountId` may come from the request or must come from `who.accountId` is the handler's authorisation decision, and writing it as a named argument makes that decision visible, not automatically correct.
+**The v0.3 forms (X-889; X-900 to X-902).** An endpoint is a function, or a method of the application's state type, which writes `PublicApi`. A handler returns its body type, which is `Encodable`, with the success status `status:` (200 to 299, 200 by default); `failures:` maps declared errors to statuses from 400 to 599, and any other failure is a 500 problem; an envelope enum with `responses:` stays for an endpoint with several success shapes, and takes no `status:`; each of its entries is a status from 100 to 599, written as an integer literal in any spelling (LR 3.5, 11.8; X-1182, D-1646). `auth:` names a value of a type implementing `Authorisation[C]` (`fortis.security`), and the endpoint then takes `who: C`, `C` implementing `Identity`; `who` is written only with `auth:`. A handler that needs its request's context takes `request: RequestContext` and logs through `request.log`, a `Logger`. The kit's `http` has no hooks: its arguments are metadata the server reads, and the kit's validator judges each application in both checkers. `Routes.of(...)` is a constant naming endpoints and other groups by declaration; the kit exports `health`, `ready` and `metrics` (`GET /health`, `/ready`, `/metrics`) and the group `operations` naming them. A malformed `status:`, `responses:` status, `failures:`, `auth:` or `who` is `E-TYP-150`, as any argument that does not match its aspect.
+
+```fortis
+// illustrative
+import fortis.http.server { PublicApi, RequestContext, Routes, get, operations, post }
+import fortis.security { Authorisation, Identity }
+
+export class OrderBook {
+  limit: Int
+  @get("/orders/{id}", auth: OrderAccess.Read, failures: { NoSuchOrder: 404 })
+  export PublicApi try func getOrder(self, who: Caller, id: Int<1..>) Int {
+    if id > self.limit {
+      fail NoSuchOrder(id: id)
+    }
+    return id
+  }
+  @post("/orders", status: 201, auth: OrderAccess.Write)
+  export PublicApi func placeOrder(self, who: Caller, request: RequestContext, quantity: Int<1..>) Int {
+    request.log.info("order placed")
+    return quantity
+  }
+}
+
+const orderRoutes: Routes = Routes.of(OrderBook.getOrder, OrderBook.placeOrder, operations)
+```
+
+**Limits (v0.5; X-1036, X-1037, X-1041, X-1042).** `HttpLimits` holds
+`bodyBytes: Int<0..1073741824> = 8388608`, `timeout: Duration? = null` and `rate: Rate? = null`.
+`Rate` holds `requests: Int<1..1000000>` and `per: Duration`. A route may write
+`limits: { bodyBytes: 65536, timeout: 5s, rate: { requests: 10, per: 1min } }`.
+Every entry is constant; a non-positive `timeout` or `per` is `E-HTTP-005` (PLAT-04-01),
+corrected by supplying a positive duration. The route and server-wide limits both apply: the smaller
+body size and timeout win, and a rate must satisfy both token buckets. With no timeout there is no
+deadline. The deadline starts when the route matches, including authentication and body reading.
+A queued request already past its deadline skips authentication and spends no rate token (D-1360).
+At it the client receives 503 `http.timeout`, without waiting for the handler. The handler continues
+on its worker, but its result is discarded. A data operation begun after the deadline, or still in
+progress at it, fails `data.busy`; an uncommitted transaction rolls back. An outgoing call has at most
+the time remaining and fails `http.timeout` when it expires. The access record has status 503 and
+`timeout: true`; if the handler started and finishes late, a `warn` record gives its lateness.
+A request whose deadline passes before its handler starts does not call the handler or poll its future and
+writes no lateness warning, including one waiting for the program thread after binding (X-1070; X-1142,
+for review; D-1560). An async handler observes the deadline at its next cancellation point, including the end
+of an `await` whose blocking child finishes after the deadline; its following statement does not run (LR 12.4;
+D-1561). The server span
+ends when the host chooses the response, with its status and failure; the continuing handler keeps
+the same trace context for late logs and child operations (X-1052).
+
+A token bucket is per route and key, initially holding `requests` tokens and refilling continuously
+at `requests` per `per`. The key is the authenticated identity on `auth:` routes, otherwise the client
+address, with an IPv6 address counted by its /64. The complete caller value supplies the identity key;
+for data values this is its canonical text, independently of any display method (X-1051). The check follows authentication and authorisation,
+before CSRF and body reading. Preflight and dispatch each take a serving slot; waiting for a body
+holds neither a worker nor the interpreter evaluator (D-1350). An empty bucket answers 429 `http.rate_limited`, with `Retry-After` in
+whole seconds rounded up. Each route keeps at most 10,000 keys, evicting the least recently used;
+a refused request refreshes recency but spends no token from either bucket (X-1051).
+Counting is per process. The kit's `/health`, `/ready` and `/metrics` take no server-wide limits.
+
+**Pages and forms (v0.4; X-993, X-994, X-997).** A handler may also return `Page`, `Html[Body]` or
+`Html[Flow]` from `fortis.web.ssr`. These are HTML responses; they need no JSON codec. The ordinary `status:`
+and `failures:` checks still apply. Other fragment categories are not endpoint bodies.
+A local path starts with `/` but not `//`, contains no scalar at or below U+0020, none from U+007F
+to U+009F, and no backslash; every `%` is followed by two hexadecimal digits. Both `LocalPath.parse`
+and the checkers' literal proof use this rule. A string literal where HTTP's `LocalPath` is expected
+materialises as that kit value when proved; an unproved literal or expression is refused with
+`E-TYP-040`, directing the author to `LocalPath.parse(text) or fail` (X-997, X-1008).
+
+`HEAD` is written with `@http(method: HttpMethod.HEAD, path: ...)`. A `Form[T]` parameter binds the whole form body only on `POST`, `PUT` or `PATCH`, with no other body-bound
+parameter (`E-HTTP-002`). `T` is a class whose fields are integers or strings with their refinements, `Bool`,
+payload-free enums, `Secret[String]`, or one optional layer around one of those. Each unsupported field is
+refused with `E-HTTP-002`, naming that field. A form is not a path or query parameter. `Shown[T].text`, `error`
+and `input` require a string literal naming a field of `T`; any other argument is `E-FORM-001`, corrected by
+writing the field's literal name. These rules use the kit declarations' identities, including qualified imports.
+
+**Dispatch (X-920 to X-922).** The server answers each request in one order. The path is normalised by the rule below (a path that is not one is a 400 problem, `http.bad_path`); the routes the head lists are matched (no template matches: 404, `http.not_found`; one matches for another method: 405, `http.method_not_allowed`, with `Allow`); an endpoint with `auth:` is authenticated and authorised before anything else of the request is read (no credential the authenticator accepts, or no authenticator given to `run`: 401, `http.unauthorized`, with `WWW-Authenticate: Bearer`; a caller the rule does not grant: 403, `http.forbidden`); the path, the query string and the body are bound (a value that does not decode: 422, with the failure's code and the parameter); the handler runs, and its failure takes the status `failures:` gives it, or 500. A query string is percent-decoded (`%XX` only), each key names a query-bound parameter, once; an integer, a `Bool`, an enum or a `String` takes its text as written, any other type reads the value as JSON. `lenient: { note: true }` lists the request-bound parameters whose types ignore keys they do not declare, at any depth. The kit's `health` answers 200 with `"ok"`; `ready` answers 200 with `"ready"` while the host serves and every check the head's `readiness:` names returns `true`, and 503 (`http.not_ready`) otherwise; `metrics` answers the registry's exposition (`text/plain; version=0.0.4`). The response echoes the request ID, and a request no route matches is counted under the route `unmatched`. The dispatcher is a function from a request to a response, in `fortis-runtime` for the VM and native code and in the interpreter; the server loop reads requests off sockets and calls it.
+
+**Request binding.** A handler parameter is bound from exactly one place, decided in this order: (1) **server context**, if its type implements the marker interface `ServerContext` (Language Reference 9.5: a marker is implemented only by explicit declaration, so `String` never qualifies). The implementations are the capability types and the per-request authorities `RequestContext` and `Identity`, which the server adapter mints for each request from the process capabilities; the data kit's `Db` and `Tx` are obtained by calls on the state's `Database` instead (5.2; X-964); a kit adds one with `implement ServerContext for MyContext {}` in the module that declares the type; a route template or request field naming such a parameter is an error at the aspect (`E-HTTP-004`); (2) the **path**, if the template names it (`{id}`); (3) otherwise the **query string** on `GET`/`DELETE` and the **request body** on `POST`/`PUT`/`PATCH`. A body or query field with no matching parameter is rejected (422), a required parameter the request does not supply is rejected, an optional parameter (`T?`) may be absent, a parameter may be `owned` (the decoder produces the value), and refinements and nominal constructors run before the body executes. A handler that wants a whole structured body takes one parameter of a `Decodable` type instead; a `model` type is never accepted as a request parameter (`E-HTTP-002`), so a request shape is always written out. What this guarantees is exactly that no request is ever assigned into an existing object or a row: the values a request may supply are the handler's parameters and nothing else. It does not decide which of those values the caller is *entitled* to send; whether `accountId` may come from the request or must come from `who.accountId` is the handler's authorisation decision, and writing it as a named argument makes that decision visible, not automatically correct.
 
 The kit declares the aspects (the Language Reference, section Effects and contracts, defines the mechanism):
 
 | Aspect | Properties | Behaviour |
 |---|---|---|
-| `http[R](method, path, responses, auth?, fallback?, observe?, limits, retry?, cache?, location?, lenient?)`; `needs who: Identity` | `responses: VariantMap[R, HttpStatus]` or entries `{ status, media }`; `auth` is any `Authorisation`; `fallback` is the variant constructor that receives an unhandled failure; `limits`, `retry` and `cache` are nested records with defaults; `lenient` lists parameters that ignore unknown fields | `before`: bind and validate the request into the handler's parameters, enforce limits, check `auth` against `who` (every handler therefore takes `who: Identity`; an anonymous request binds the anonymous identity). `on failure`: with a `fallback`, report once, build a `PublicProblem` from the receipt and return the variant; without one, re-fail |
+| `http[R](method, path, responses, auth?, fallback?, observe?, limits, retry?, cache?, location?, lenient?)`; `needs who: Identity` | `responses: VariantMap[R, HttpStatus]` or entries `{ status, media }`, one entry for every variant of `R`, the `fallback` variant included (LR 6.9; X-1173); `auth` is any `Authorisation`; `fallback` is the variant constructor that receives an unhandled failure; `limits`, `retry` and `cache` are nested records with defaults; `lenient` lists parameters that ignore unknown fields | `before`: bind and validate the request into the handler's parameters, enforce limits, check `auth` against `who` (every handler therefore takes `who: Identity`; an anonymous request binds the anonymous identity). `on failure`: with a `fallback`, report once, build a `PublicProblem` from the receipt and return the variant; without one, re-fail |
 | `get`, `post`, `put`, `patch`, `delete` | `path` positional, then every `http` property except `method` | `= http(method: …, …rest)`; the canonical spelling, which the formatter produces from `@http(method: GET, …)` |
 
 The aspects `needs PublicApi`, so every handler carries the `PublicApi` contract in its modifier position (section 12).
 
-**Route table and conflicts.** Routes are registered as a compile-time constant so that conflicts are compile errors:
+**Route table and conflicts.** Routes are registered as a compile-time constant so that conflicts are compile errors. A route group is a constant initialised with `Routes.of(...)`; naming one initialised otherwise (`const extras: Routes = raw`) as a group, in `Routes.of` or in the head's `routes:`, is `E-TYP-040`, since no checker would see its routes and no backend would serve them (D-1156): write `Routes.of(raw)`. The kit's `operations` group is `GET /health`, `GET /ready` and `GET /metrics`, so a program's own route at one of those paths beside it is `E-HTTP-001` like any other conflict (D-1158).
 
 ```fortis
 // illustrative — src/routes.ft
 export const routes = Routes.of(customers.getCustomer, customers.createCustomer, invoices.getInvoice)
 ```
 
-Two routes conflict when they have the same method and some request path matches both templates. Literal segments must be equal; a `{param}` segment matches any single segment **that parses as the parameter's type**. So that this is decidable, a path parameter's type must come from the closed **path-type domain**: integer types and refinements (decided by interval intersection), `Bool`, enums without payloads (decided by literal sets), `String` with or without a scalar-count refinement (overlaps any literal within the count), and nominal newtypes over those, compared by representation (so `CustomerId` and `OrderId`, both `Int<1..>`, overlap). Any other parameter type in a path is rejected (`E-HTTP-003`). Hence `/customers/{id}` with `id: CustomerId` and `/customers/new` do not conflict, `{a: Int<1..9>}` and `{b: Int<10..20>}` do not, and `{id: String}` with `/customers/new` does (`E-HTTP-001`, naming both functions). There is no precedence rule between literal and parameter segments. Paths are normalised once, by the same rule in the checker and the server: split on `/` first, then percent-decode each segment, then reject a segment that is empty, `.`, `..`, or contains a decoded `/`, then NFC; so `/files/a%2Fb` is a 400, never a one-segment or two-segment match. A template parameter with no handler parameter of that name is an error at the aspect, as is a path-bound parameter the template does not mention. `Server.create(network, listen:, routes:, …)` takes the constant; dynamic registration (`Router.add(...)` at run time) is outside PLAT-04-09 and carries the documented reduced guarantee that conflicts are a startup failure.
+Two routes conflict when they have the same method and some request path matches both templates. Literal segments must be equal; a `{param}` segment matches any single segment **that parses as the parameter's type**. So that this is decidable, a path parameter's type must come from the closed **path-type domain**: integer types and refinements (decided by interval intersection), `Bool`, enums without payloads (decided by literal sets), `String` with or without a scalar-count refinement (overlaps any literal within the count), and nominal newtypes over those, compared by representation (so `CustomerId` and `OrderId`, both `Int<1..>`, overlap). Any other parameter type in a path is rejected (`E-HTTP-003`), as is a template that is not one: an empty, `.` or `..` segment, a literal segment holding `/ ? # % { }`, or a malformed or repeated `{name}` (X-900). Hence `/customers/{id}` with `id: CustomerId` and `/customers/new` do not conflict, `{a: Int<1..9>}` and `{b: Int<10..20>}` do not, and `{id: String}` with `/customers/new` does (`E-HTTP-001`, naming both functions). There is no precedence rule between literal and parameter segments. Paths are normalised once, by the same rule in the checker and the server: split on `/` first, then percent-decode each segment, then reject a segment that is empty, `.`, `..`, or contains a decoded `/`, then NFC, from Unicode 15.1's tables (LR 6.6); so `/files/a%2Fb` is a 400, never a one-segment or two-segment match, and a `String` path parameter receives its segment in NFC. A template's literal segments are compared in NFC as well, by the server when it matches a request and by the checker when it judges conflicts (and counts a literal's scalars against a `String` refinement), so a literal written decomposed matches exactly the requests the composed one does (X-1169). A template parameter with no handler parameter of that name is an error at the aspect (`E-HTTP-003`). A group's conflicts are judged at its `Routes.of`, over its endpoints and the groups of its own module, and at the head's `routes:`, where every group meets (X-901). `Server.create(network, listen:, routes:, …)` takes the constant; dynamic registration (`Router.add(...)` at run time) is outside PLAT-04-09 and carries the documented reduced guarantee that conflicts are a startup failure.
+
+**Page and session declarations (v0.4; X-1000).** `fortis.http.server` declares `LocalPath.parse(text)`
+as a fallible local-path parser and the request's `Session` with fallible `start(caller)` and `end()` methods.
+`RequestContext.session` is a `Session`; `RequestContext.csrf` is a `CsrfToken`. These declarations introduce no
+web-package dependency (PLAT-07-01). The token's trusted `markup()` supplies the hidden input that an `html` block writes (8.2; X-1012).
+`LocalPath.parse` uses the local-path rule above; other input fails `path.invalid` (X-997, X-1008).
 
 ### 4.2 Boundary behaviour
 
+**Limit refusals (v0.5; X-1041, X-1042).** A route deadline answers 503 `http.timeout` and an
+exhausted rate bucket answers 429 `http.rate_limited` with `Retry-After`. Each is a problem response,
+or the ordinary HTML error page for a page route, with the same security and cache headers.
+
+**Response bodies (D-1295).** The host writes no body and no `Content-Length` for a 1xx, 204 or 304 response,
+even when the handler returns a value. A HEAD response writes no body; for other statuses its `Content-Length`
+is the encoded representation's byte length, as for GET.
+
+**Pages and forms (v0.4 R4, R5; X-1005).** A handler returning `Page`, `Html[Body]` or `Html[Flow]`
+answers `text/html; charset=utf-8`. A fragment is a page with a null title. `Page.html` writes
+`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>`,
+the escaped title, `</title></head><body>`, the fragment's markup and `</body></html>`. A null title uses
+the application's head name. `status:` sets the success status; `Page.redirect` instead answers 303 with
+`Location` and an empty body. Non-ASCII characters in `Location` are percent-encoded as UTF-8 bytes;
+ASCII characters and existing percent escapes are preserved (X-1007). A declared page failure writes its status and code, never its payload;
+an undeclared failure writes 500 and `http.internal_error`. JSON endpoints retain their problem responses.
+Every HTML response has X-998's CSP, `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
+Every HTML response of an application with a session authenticator, including error and session refusal pages, and every response that sets a cookie, including a redirect after starting or ending a session, also carries `Cache-Control: no-store` (X-1020, X-1023).
+
+**Request binding (X-1017, X-1018).** A GET or HEAD page endpoint (returning the kit's `Page`,
+`Html[Body]` or `Html[Flow]`) ignores query keys that name none of its query-bound parameters.
+A HEAD page endpoint binds its request parameters as GET does. Declared parameters still bind and undergo
+the ordinary presence, repetition, decoding and refinement checks.
+JSON endpoints retain the 422 refusal for unknown query keys (4.1).
+An `application/x-www-form-urlencoded` body sent with `POST`, `PUT` or `PATCH` to an endpoint with no
+body-bound parameter is accepted when it holds no field (a form with only a button) or only one `_csrf`
+field. The session adapter checks that field before binding (8.2). Any other key, repeated `_csrf` field or
+malformed form body retains the 422 refusal. Other methods ignore the body, as before.
+
+A body-bound `Form[T]` takes `application/x-www-form-urlencoded` (optionally `charset=utf-8`,
+case-insensitive). Another media type is 415, `http.unsupported_media_type`; malformed percent escapes or
+non-UTF-8 decoded bytes are 400, `http.bad_body`. The endpoint's `limits: HttpLimits(bodyBytes: N)` bounds every request body it receives, JSON as well as forms, before any decoding, under the host's body limit; an oversized body is 413, `http.too_large`. Methods that ignore their body are unaffected (X-1022).
+`HttpLimits.bodyBytes` defaults to 8 MiB and accepts 0 to 1 GiB (X-1006).
+`+` means space. Unknown keys, including `_csrf`, do not enter `T`; CSRF validation belongs to the session
+adapter. Each declared field is decoded once. A repeated declared key makes that field invalid and retains
+its first value for redisplay. Integers use canonical decimal text; a checkbox is true when present and false
+when absent; enums use their variant names. An absent or empty optional field is null. An absent required
+field other than a checkbox is invalid. Refinements are checked before `Valid` is constructed. A secret field may be `Secret[String<scalars: a..b>]`, including one optional layer; its inner string refinement is checked at binding, and an out-of-range value re-shows the field's bounds message with empty text (X-1044).
+`Invalid` retains one message per failing field and the submitted text, except that secret text is never
+retained in `Shown`. Messages describe the type and bounds and never interpolate submitted text.
+The shared table `tests/cases/forms/decode.json` fixes their wording and rendered bytes.
+
+`Shown.blank` has empty text and no errors. `text` returns empty text for a secret or an absent field;
+`error` returns its message or null. `input` writes a label linked by `for` to the field's `id`, with
+`name` equal to the field name, and a text, number, checkbox or password input, or a select containing
+every enum variant. A non-optional field other than a checkbox is `required`. Values are re-shown except for passwords; a
+checkbox uses `checked`. An error adds `aria-invalid="true"`, `aria-describedby="FIELD-error"` and
+a following span with that id. Text escapes `&`, `<`, `>`, NUL and carriage return as `&amp;`, `&lt;`,
+`&gt;`, U+FFFD and `&#13;`; double-quoted attributes also escape `"` and `'` as `&quot;` and `&#39;`.
+
+`LocalPath.parse` accepts the local paths defined in 4.1.
+`SafeUrl.parse` accepts relative references and the case-insensitive schemes `http`, `https` and `mailto`.
+A network-path reference (`//host/…`) is relative but may name another site; a link that must stay on the site takes a `LocalPath`.
+It rejects every other scheme and a colon in a relative reference's first path segment, and applies
+4.1's character and percent-escape rule. Neither parser trims or decodes the input.
+Refusal is `path.invalid` (X-1005).
+
 - External input is decoded, validated and converted to refined nominal types before the handler runs.
 - Wire encodings for 64-bit integers, `Decimal`, timestamps, enums, nullability and bytes are explicit per schema; a client that cannot represent a value receives an error, never a truncated value.
-- Body, header, decompression, depth and time quotas and streaming backpressure have safe defaults.
+- Body, header, decompression, depth and time quotas and streaming backpressure have safe defaults (v0.3's are the host's, 2.3, X-945).
 - Identity and authorisation are separate; object and tenant checks run at the action boundary.
 - Domain outcomes map to declared variants; operational failures go to one reporter/response adapter. Public problems follow RFC 9457 with safe codes and correlation IDs.
 - Pagination uses one encoding: an opaque cursor (`Cursor` nominal type, base64url of a signed, versioned token).
@@ -413,7 +631,7 @@ Swift, Kotlin and TypeScript SDKs preserve nominal wrappers, optionality, respon
 
 ### 4.5 Serialisation
 
-Request and response bodies use the structural codec of the Language Reference (section Types, built-in interfaces). A response enum is an **envelope**, not a body: it is never encoded, and it does not implement `Encodable`. What must be encodable, recursively, is every payload field of every variant that produces a body, and every parameter bound from a request must be `Decodable`; a type failing that is rejected at the aspect, not at run time. `Secret[T]` implements neither, so it can appear in no body. The wire rules are fixed by the kit, not chosen per type, so two services never disagree:
+JSON request and response bodies use the structural codec of the Language Reference (section Types, built-in interfaces). A response enum is an **envelope**, not a body: it is never encoded, and it does not implement `Encodable`. What must be encodable, recursively, is every payload field of every variant that produces a body, or a handler's body type when it has no `responses:`, and every parameter bound from a request must be `Decodable`; a type failing that is rejected at the aspect, not at run time (`E-HTTP-002`, X-900). `Secret[T]` implements neither, so it can appear in no JSON body. In v0.4, `Page`, `Html[Body]` and `Html[Flow]` responses instead render HTML (4.2). A `Form[T]` parameter decodes a URL-encoded form into `Valid` or `Invalid`, without requiring a JSON codec for `T`; its supported fields include `Secret[String]`, whose submitted text is never retained for redisplay (4.1, 4.2; X-994). The wire rules are fixed by the kit, not chosen per type, so two services never disagree:
 
 | Fortis | JSON |
 |---|---|
@@ -427,11 +645,47 @@ Request and response bodies use the structural codec of the Language Reference (
 
 A response body is derived from the `responses:` map: a variant with one payload field encodes that value as the body; with several, an object keyed by field name; with none, an empty body. `PublicProblem` encodes as RFC 9457 with `application/problem+json`. Media type is JSON unless the map says otherwise (`Found: { status: 200, media: "text/csv" }`); every media encoder consumes the `Encodable` tree, so the payload type must still implement `Encodable`, and the encoder only decides the bytes. Headers are never part of the response enum: standard ones come from aspect properties (`cache: { maxAge: 60s }`, `location: "/customers/{id}"`), and a payload field of type `ResponseHeaders` is removed before the body is derived (so one remaining field is still encoded as a bare value); `ResponseHeaders` holds only `HeaderValue` fields (a bounded ASCII `String` refinement), so the same eligibility walk covers headers and a `Secret[T]` cannot be placed in one. Unknown fields on input are rejected by default; the `http` property `lenient: [name]` lists the parameters that accept and ignore them. Hand-written `encode`/`decode` implementations must also implement `Schema` (`func schema() CodecSchema`), which is what OpenAPI generation reads. Request enums decode through their generated transport type (4.3), so a value from a newer client is a 422 problem, not a crash. Projections from a row to a response use `derive From[Model]` and `to()`; the model itself may be returned directly when the row is the wire shape.
 
+**The v0.3 codec (X-903, X-904).** The wire text is the canonical text of the Language Reference (6.10) with the table's departures and nothing else, so `Map` stays an array of `[key, value]` pairs, `Duration` integer nanoseconds and a `Float` a number. An integer is a JSON number while it lies within the IEEE-safe range (±(2^53 − 1)) and otherwise a string of its canonical text; a decoder accepts only that form, and a string only for a type whose range reaches beyond the safe range, so the schema of an integer type states which forms it can take. `Bytes` are base64url without padding. A variant with a payload is an object whose `kind` names the variant beside its payload fields; a variant without one is its name. Decoding fails as `fromText` does: `codec.unknown_field` for a key the type does not declare, `codec.invalid` for malformed input (a number RFC 8259 does not write among it, such as `01`, `00`, `+1` or `.5`, on every backend; D-1805), a wrong kind, a missing field, an integer in the wrong form or an unknown variant, and a refinement's own failure. Every decoder reads arrays and objects nested at most 128 deep, the bound a token's claims have (X-951): a deeper text, in a body, a response or `fromJson`, is `codec.invalid` on every backend, so its depth never decides how deep a decoder recurses (D-1162). `fortis.codec.json` gives the format to a class through its mixins: `JsonSerialised` provides `toJson()` and `JsonDeserialised` provides `Type.fromJson(input)`. A request body binds the handler's body-bound parameters: each is the body's member of its name, a member no parameter names is `codec.unknown_field`, an absent optional parameter is `null`, and a handler whose one body-bound parameter is a class takes the whole body as that value. A body that does not decode is a 422 problem carrying the failure's code, the request ID and the parameter it concerns, never a value from the request.
+
 | ID | Requirement | Acceptance evidence | Old ID |
 |---|---|---|---|
 | PLAT-04-08 | Request binding MUST follow the one-place rule of 4.1: a request can supply only the handler's path-, query- and body-bound parameters, never a server-context parameter and never a field of an existing object or row. A body- or query-bound parameter whose name equals the key, a timestamp or a `belongsTo` foreign key of a model the handler writes MUST raise `W-HTTP-002`, since that is where entitlement decisions are usually missed. | Binding corpus; mass-assignment negative tests; lint fixtures. | new |
 | PLAT-04-09 | Route conflicts MUST be detected at `check` over the constant route table using parameter types. | Conflict corpus. | new |
-| PLAT-04-10 | Wire encodings MUST follow the table in 4.5; every body payload type, header field and media-encoder input MUST be `Encodable` and every request-bound parameter `Decodable`, checked recursively at the aspect; the response enum itself is an envelope and is never encoded. | Codec golden tests; eligibility negatives. | new |
+| PLAT-04-10 | Wire encodings MUST follow the table in 4.5; every JSON body payload type, header field and media-encoder input MUST be `Encodable` and every JSON request-bound parameter `Decodable`, checked recursively at the aspect; HTML responses and Form parameters MUST follow 4.1 and 4.2; the response enum itself is an envelope and is never encoded. | Codec golden tests; eligibility negatives. | new |
+
+### 4.6 The client
+
+`fortis.http.client` sends HTTP/1.1 requests, over TLS for `https`, and waits for each response (v0.3 R6, X-940). `Client.create(network)` gives a client whose requests go through that `Network`; a running server's `client()` gives one whose paths go to that server over loopback (2.3, X-932). A client is not an authority: like an open `File` it keeps the authority of the `Network` it came from (Language Reference 11.6, X-812), so its requests are `io` through `Network`, and each is a `try` call that blocks the calling thread (`block`), as a request's handler may (X-886).
+
+```fortis
+// illustrative
+import fortis.host { Network }
+import fortis.http.client { Client, Response }
+
+try func latest(network: Network) Order {
+  let client = Client.create(network).withTimeout(Duration.seconds(5))
+  let r: Response = client.get("https://orders.example/orders/latest") or fail
+  return Order.fromJson(r.body) or fail                 // a JSON body goes through the codec (4.5, R7)
+}
+```
+
+`send(method, target, headers, body)` sends any request; `get` and `delete` send none, and `post`, `put` and `patch` send a JSON body (`Content-Type: application/json`), such as a value's `toJson()`, whose response a program decodes with `Type.fromJson(...)` (4.5). A `Response` has its `status`, its `headers` in the order they came (each a `Header` with its `name` and `value`), and its `body` as text, with `header(name)` reading the first header of a name in any case. Hardening is on by default and fails closed (8.3): a call's whole exchange, redirects included, takes at most 30 seconds, a response body at most 8 MiB, and at most 5 redirects are followed; `withTimeout`, `withMaxBody` and `withMaxRedirects` give a client with other limits, and with `withMaxRedirects(0)` a redirect is the response. A certificate is verified for the host against the system's authorities, and `trusting(pem)` gives a client that also trusts the authorities in PEM text. Every failure is one of these codes, carrying the host or the limit and never a header or a body:
+
+| Code | When |
+|---|---|
+| `http.bad_request` | before anything is sent: a method that is not a token, a target that is not an absolute `http` or `https` URL of visible ASCII without user information (or, on a running server's client, a path starting with `/`), a header whose name is not a token or whose value is not visible ASCII, spaces and tabs, or one the client writes itself (`Host`, `Content-Length`, `Transfer-Encoding`, `Connection`) |
+| `network.unreachable` | no connection to the host; a test's `Network` reaches loopback only (`localhost`, 127.0.0.0/8, `::1`), so any other host, a redirect's included, without a lookup |
+| `http.timeout` | the whole exchange takes longer than the client's timeout, or the request's deadline passes |
+| `http.untrusted_certificate` | the server's certificate does not verify for the host |
+| `http.tls` | no secure connection can be agreed |
+| `http.bad_response` | a response that is not HTTP/1.1 within the limits: a malformed status line, more than 100 header lines or 64 KiB of them, a malformed or conflicting length or chunk, a connection that ends early, or a redirect's `Location` that is not an `http` or `https` reference |
+| `http.too_large` | a body longer than the client's limit |
+| `http.too_many_redirects` | a redirect past the client's limit |
+| `http.insecure_redirect` | an `https` request redirected to `http` |
+| `http.bad_body` | a body that is not UTF-8 |
+| `http.bad_certificate` | `trusting`'s text holds no certificate, or one that does not parse |
+
+A request is written the same way on every backend: the request line, `Host` (with the port unless it is the scheme's own), the caller's headers in order, `Content-Length` when there is a body or the method is not GET, HEAD or DELETE, and `Connection: close`; one connection serves one request. A redirect (301, 302, 303, 307 or 308 with a `Location`) is resolved against the URL it answers: 303, and 301 or 302 after a POST, continue as GET without a body or `Content-Type`, and a redirect to another origin drops `Authorization`, `Cookie` and `Proxy-Authorization`. Interim 1xx responses are skipped; a HEAD, 204 or 304 response has no body; any other is read by `Content-Length`, chunked, or to the end of the connection. A response's header values are read as ISO-8859-1, byte for character. The client is `interpreter/http_client.py` on Python's sockets and `ssl`, and fortis-runtime's `client.rs` on the standard library's sockets and rustls for the VM and native code; `tests/cases/http/client.json` checks both against one scripted server, and `tests/cases/http/client_programs.json` checks that a program prints the same lines on all three backends.
 
 ## 5. Data kit
 
@@ -439,69 +693,186 @@ The data kit gives an application typed access to PostgreSQL and SQLite, migrati
 
 ### 5.1 Models and queries
 
-A `model` head declares a table-backed class. It elaborates to an ordinary exported class with the declared fields exported, explicit generated implementations of `Equatable` and `Codec` that cover the columns only (not ordinary `derive`, which would require every field; the generated decoder initialises relations as unloaded and the dirty-set as empty), a typed query builder `CustomerQuery`, finders, relations, scopes and the migration input; `fortis explain Customer` prints the generated class. The body admits the closed vocabulary below plus field lines and ordinary methods (`func`); a model cannot have private fields (the database can see every column), a `cleanup`, or be `trivial`. The generated layout is: the columns as exported fields; one exported `Relation[T]` field per relation (`customer.invoices`), where `Relation[T]` implements neither codec nor `Equatable`, which is why the model's implementations are generated column-only rather than derived; the associated constants `columns` and `relations` holding the typed descriptors for `filter`, `orderBy` and `including`; and a private dirty-set. Returning a model directly from an endpoint therefore exposes exactly its columns, and adding a column is a wire change wherever that happens, which the semantic diff reports.
+A `model` head declares a table-backed class (X-967). In v0.3.1 it elaborates to an ordinary exported class with the columns as exported fields, generated column-only `Equatable` and `Codec` implementations, a typed query builder and the members below. Returning a model from an endpoint exposes exactly its columns, so adding a column is a wire change wherever that happens. The head takes `table:`, exactly one `key` field, column fields with optional constant defaults, and ordinary methods. It has no private field, `cleanup` or `trivial` form. The core grammar defines the body (Language Reference 16; X-970); the kit validates it and elaborates it before ordinary checking. The validator uses `E-DATA-001` for an invalid table declaration, `E-DATA-002` for an invalid key, `E-DATA-003` for an unsupported column type, `E-DATA-004` for an invalid constant default, `E-DATA-005` for a storage-name or generated-member collision (canonical codec operations use `E-MIX-001`, Language Reference 6.10), and `E-DATA-006` for invalid `where` arguments, carrying `model`, `entry` and `candidates` fields (X-973). This retires the interim refusal of X-970. Private fields, `cleanup`, `trivial`, a key default and a raw-string table entry remain excluded by the grammar and are syntax refusals before validation (X-973).
 
 ```fortis
 // illustrative
 export model Customer {
   table: "customers"
-  timestamps                                  // createdAt / updatedAt, maintained by save
-  softDelete                                  // deletedAt; queries exclude deleted rows by default
-
-  key id: CustomerId                          // primary key; integer newtypes are generated by the database
+  key id: CustomerId
   name: String<scalars: 1..120>
   tier: CustomerTier = CustomerTier.Standard
-  accountId: AccountId
-
-  belongsTo account: Account via accountId
-  hasMany invoices: Invoice via customerId
-
-  scope business = where(tier: CustomerTier.Business)
 }
 ```
 
-The head's vocabulary is closed: `table`, `key`, `timestamps`, `softDelete`, `belongsTo`, `hasMany`, `via`, `scope`. `key` marks the primary key (exactly one); a key whose type is an integer newtype is generated by the database and is not an argument of `create`, any other key is. `timestamps` adds `createdAt: Timestamp` and `updatedAt: Timestamp`, set by `create` and `save` from the connection's clock and not arguments of either; `softDelete` adds `deletedAt: Timestamp?`, set by `delete` and likewise never an argument. The generated class also carries two associated constants, `columns` (one typed descriptor per column: `Customer.columns.createdAt.after(x)`) and `relations` (one descriptor per relation: `Customer.relations.invoices`), so descriptors never collide with field names. Column names map from camelCase to snake_case. The generated API: query-building members are `pure`; every member that executes is generic over its connection, `func find[C](conn: C, …) where C implements Connection` for reads and `func create[C](conn: editable C, …) where C implements Connection` for `create`, `save` and `delete`, where `Db` and `Tx` both implement `Connection` and the parameter is taken by loan, so the linear `Tx` may instantiate `C` (Language Reference 6.12) and stays with the caller for `commit`; the type argument is inferred, so a read inside a transaction is `Customer.find(tx, id)` and a write is `Customer.create(editable tx, …)`, with `tx` still available for `commit` afterwards. The table writes `db` for brevity; `tx` is accepted in every position:
+`table:` names the table with an ordinary, unescaped double-quoted string literal, without interpolation or a raw-string form (X-973). `key` marks the single primary key; an integer newtype key is generated by the database and is not an argument of `create`, while any other key is. A key has no default (X-970). It cannot be assigned, compound-assigned, lent through `editable` or moved out after construction (`E-DATA-007`, class `Data`, with `model`, `entry` and `candidates`; X-992, integrator decision for the owner's review). Constructing a value with any valid key remains legal. Field mutation is checked through every optional, loan and newtype representation layer with known type arguments substituted; an abstract or unresolved field receiver cannot prove writability and is also `E-DATA-007` (Language Reference 6.10, 16; D-1214). A table name is an ASCII letter or underscore followed by ASCII letters, digits or underscores, excluding the case-insensitive prefix `sqlite_`. Column names insert an underscore before every ASCII uppercase letter after the first character and lowercase ASCII letters; they must be unique ignoring ASCII case after this conversion (X-973). A key is non-optional. Every SQL identifier is double-quoted. Query-building members are `pure`. Every executing member is synchronous `try` with the `block` effect, generic over `C implements Connection`: reads take `conn: C`, writes take `conn: editable C`. Both `Db` and `Tx` explicitly implement the nominal `Connection` marker, and the loan keeps a linear `Tx` with its caller for `commit` (Language Reference 6.12). `Connection` requires `Authority`, but satisfying `Authority` does not imply membership: `Database`, `Console`, `Int` and a generic parameter bounded only by `Authority` are rejected at a connection argument (`E-TYP-090`; X-986). This rule identifies the standard declaration, not an unrelated interface with the same spelling. The table writes `db` for brevity; `tx` is accepted in every connection position (X-967).
 
 | Member | Meaning |
 |---|---|
 | `Customer.find(db, id)` → `Customer?` | by primary key |
-| `Customer.where(field: value, …)` → `CustomerQuery` | equality predicates by named field; `Customer.columns.createdAt.after(x)` and the other typed descriptors for ranges, membership and null tests via `.filter(…)`; never operators, never strings |
-| `.orderBy`, `.limit`, `.offset`, `.including(Customer.relations.invoices)` | chainable; `including` eager-loads a relation with one extra query |
-| `.all(db)`, `.first(db)`, `.count(db)`, `.paginate(db, cursor:)` | execution; each is `async try` and returns owned values |
-| `Customer.create(editable db, name: …, …)` → `Customer` | insert; takes every column except a generated key and the server-maintained columns (`createdAt`, `updatedAt`, `deletedAt`) as named arguments, and nothing else |
-| `customer.save(editable db)` | writes the changed columns (dirty tracking is generated); nothing is written without this call |
-| `move customer.delete(editable db)` | soft-deletes when `softDelete` is declared |
-| `Customer.business()` | a declared scope, chainable |
-| `Customer.withDeleted()`, `Customer.unscoped()` | explicit opt-outs, chainable |
-| `customer.invoices` | a `Relation[Invoice]`: `loaded()` gives `List[Invoice]?` (`null` unless the query used `including`); `await customer.invoices.load(db)` returns `List[Invoice]` without caching it, so it takes a read loan |
+| `Customer.where(field: value, …)` → `CustomerQuery` | equality predicates on non-optional columns, by named field |
+| `.limit(n)` | takes `Int<0..>`; zero produces no rows and a count of zero |
+| `.all(db)`, `.first(db)`, `.count(db)` | execution; owned rows in key order, the first optional row, or the count |
+| `Customer.create(editable db, name: …, …)` → `Customer` | insert; takes every column except a generated key; a column default is the argument's default |
+| `customer.save(editable db)` | writes every non-key column at the fixed key; succeeds only when exactly one row changes, otherwise fails with `Conflict(message: "no row with this key")` (X-992) |
+| `move customer.delete(editable db)` | deletes the row at the fixed key; requires exactly one affected row, otherwise fails with `Conflict(message: "no row with this key")`; consumes the value on success and failure (X-992) |
+| `Customer.createTable(editable db)` | creates a missing table for development and test; never alters one; an existing table with different columns fails, naming the column (X-966) |
 
-Property access never runs SQL, there is no global connection and no lazy loading: an N+1 is a `load` written inside a loop, which the kit reports statically (`W-DATA-001`) and the test budget enforces. Rows are validated on the way in with the same refinement and nominal checks as HTTP input, so schema drift surfaces at the query. There is no `$fillable`/`$guarded`: `create` and `save` take declared fields only, and untrusted input reaches them as named arguments the handler writes (4.1). Raw SQL exists only as `Sql.raw(cap: RawSql, text, params)`, an `io` + `fail` operation with no static checking, excluded by the `PublicApi` and `BusinessOperation` contracts.
+A value that was never stored, or whose row another connection deleted, fails `save` and `delete` with the same conflict. A model with only a key uses a no-op update of that key to check that exactly one row exists (X-992).
+
+A `where` call names each non-optional column at most once; positional arguments, unknown names, repeated names
+and optional columns are `E-DATA-006`. The checkers generate a query class and fixed statements for each column
+combination used in the module, ordered by the columns' declaration order, regardless of call argument order
+(X-974). Its values and the limit are bound parameters. An unbounded builder uses an internal negative limit;
+source `limit` accepts only non-negative values. `first` returns at most one row within that limit; `count`
+counts the rows within it. All row-producing statements order by the primary key.
+
+The generated model has `Codec` and `Equatable` over its columns alone. A payload-free enum column is encoded
+and decoded as the canonical variant string even when its declaration derives no codec (X-983). The special
+permission is confined to the generated operations; the enum's own methods and interfaces are unchanged.
+Equality compares the canonical scalar text of each column, with `null` for an absent optional, in declaration
+order (X-984). This defines equality for models containing `Float` without adding `Equatable` to `Float`.
+Generated internal names avoid source declarations and columns; generated privileges cannot be gained by naming
+a declaration after a helper or by placing a private-intrinsic call in an ordinary model method (X-985).
+
+Property access never runs SQL, there is no global connection and no lazy loading. The runtime first validates the statement's hinted primitive representations, including required nulls and storage-class mismatches, and names a bad column (X-976). Returned rows then decode through the model's generated `Codec`, with per-column refinement, enum and nominal checks; an invalid column fails the reading call with `BadRow`, naming it. The kit declares `Busy` (`data.busy`), `Conflict` (`data.conflict`, a unique, primary-key or foreign-key violation, or a save/delete whose key has no row), `BadRow` (`data.bad_row`, with `column: String` and `message: String` payload fields) and `Unavailable` (`data.unavailable`); `Busy`, `Conflict` and `Unavailable` have a `message: String` payload (X-969, X-971, X-977 revised). A handler maps these errors in `failures:`. Every executing call takes a connection authority, so its caller names authority in its signature (Language Reference 11.6); a `PublicApi` endpoint may run it.
+
+The checkers elaborate the head into ordinary declarations over the kit's trusted intrinsics (X-969). `Sqlite.open(files: FileSystem, path: StringView)` returns `Database`; `Database.connect(self)` returns `Db`; `Database.reachable(self)` returns `Bool` (false on failure); `Db.transaction(self)` begins a `Tx`; `Tx.commit(owned self)` and `Tx.rollback(owned self)` return `Void`. Open, connect, begin and commit are fallible; rollback and `abandon` preserve a primary failure and report a cleanup failure (5.4). All wait on the database and have `io`, `block` and `alloc`: connection and statement preparation/execution, including readiness probes, commit, rollback and abandonment, can allocate, as can failure and cleanup reporting (D-1212). The private `execute` and `query` operations below have the same effects. The private free functions `execute[C](conn: editable C, statement: StringView, params: ListView[String]) Int` and `query[C](conn: C, statement: StringView, params: ListView[String]) List[String]`, both `try` with `C implements Connection`, are the statement boundary (X-971). `execute` returns the affected-row count; an insert that needs a generated key uses `query` with `RETURNING`. Each query result is the canonical JSON text of one row object, with model field names as keys. Parameters are canonical JSON value texts bound in order, never inserted into SQL text. Every generated statement starts with a `/*fortis.data {"params":[...],"columns":[...]}*/` header of positional hints (`Int`, `Float`, `Bool`, `String`, each optionally followed by `?`; sized integers erase to `Int` and enums to `String`), as X-976 requires. Select projections alias storage column names to model field names. The statements are fixed at check time; the shared table `tests/cases/data/statements.json` fixes their byte spelling (X-974). Their backend names are `fortis.data.execute` and `fortis.data.query` on all three backends (X-978). These intrinsics are private to the kit, for model elaboration, so there is no raw SQL application path in v0.3.1.
+
+Relations and `W-DATA-001`, typed descriptors with `filter`, `orderBy`, `offset` and `paginate`, optional-column predicates, timestamps, soft deletion, scopes and dirty tracking move to v1.3; `sql` blocks and raw SQL move to v1.1 (X-993, revising X-967). `save` therefore writes every non-key column: concurrent saves of different columns can lose an update unless grouped in a transaction. Per-query metrics move to v0.5 and the generated-class view in `fortis explain` to v0.9.
 
 ### 5.2 Type differences
 
-| Fortis type | PostgreSQL | SQLite | Notes |
-|---|---|---|---|
-| `Int`, `IntN` | `bigint`/`integer`/`smallint` | `INTEGER` | SQLite stores up to 64-bit; `UInt64` above `Int64.max` is rejected for SQLite. |
-| `Float` | `double precision` | `REAL` | NaN rejected on write for both. |
-| `Decimal` | `numeric(38, s)` | `TEXT` (canonical string) | SQLite has no decimal; comparisons in SQL are rejected, only equality. |
-| `Bool` | `boolean` | `INTEGER` 0/1 | |
-| `String` | `text` | `TEXT` | UTF-8 enforced on read. |
-| `Bytes` | `bytea` | `BLOB` | |
-| `Timestamp` | `timestamptz` | `TEXT` RFC 3339 UTC | Ordering by text is correct only in canonical form; the codec guarantees it. |
-| `Duration` | `interval` (restricted) | `INTEGER` nanoseconds | |
-| nominal `type` | underlying representation | underlying representation | Nominal identity restored by the codec. |
-| closed `enum` (no payload) | `text` with check constraint | `TEXT` with check | Unknown stored values surface as `Unknown` via the transport enum. |
-| `T?` | nullable column | nullable column | |
+v0.3.1 supports SQLite `STRICT` tables and the following columns (X-967). PostgreSQL, and `Decimal`, `Timestamp`, `Duration` and `Bytes` columns, move to v1.3 (X-993).
 
-Isolation: PostgreSQL defaults to `read committed`, SQLite to `serializable` (its only level). Locking differences (`SELECT ... FOR UPDATE` absent on SQLite) are documented per API; an API unavailable on one backend is a compile error for that target, not a runtime no-op.
+| Fortis type | SQLite | Notes |
+|---|---|---|
+| `Int` and sized integers | `INTEGER` | `UInt64` above `Int64.max` is rejected. |
+| `Float` | `REAL` | NaN is rejected on write. |
+| `Bool` | `INTEGER` | Only 0 and 1. |
+| `String` | `TEXT` | UTF-8 enforced on read. |
+| `fortis.security.PasswordHash` | `TEXT` | The PHC string, available only to generated model storage operations (v0.4 R8, X-993). |
+| refinement or nominal `type` of a supported type | underlying representation | The model's codec checks the refinement and restores nominal identity on read. |
+| closed `enum` without payload | `TEXT` with check constraint | Canonical variant names; an unknown stored value fails row decoding. The model codec needs no codec derivation on the enum itself (X-983). |
+| `T?` for a supported type | nullable column | `null` maps to SQL NULL. |
+
+`PasswordHash` is recognised by its declaration in `fortis.security`, including through an imported alias, never by spelling alone. Neither it nor a containing value has a public `Codec`; a model containing it cannot be a JSON response body. It is not `Displayable`, so printing, interpolation and a structural display derivation are refused. The generated storage codec writes and reads its PHC string without exposing that codec to authored code, including the model's own methods (LR 6.10). All public generated model operations in 5.1 remain available from any module, with the same connection and ownership requirements as for other models (D-1235).
+
+A scalar refinement resolves its base by imported identity, including a qualified or aliased prelude import.
+Its bounds are checked against that scalar's domain; an imported nominal type keeps its distinct identity
+and is not a prelude scalar alias (D-1207).
+
+A data-kit operation after the request's deadline fails `data.busy`; an operation in progress is interrupted and any uncommitted transaction rolls back (X-1041).
+
+SQLite uses WAL mode and a busy timeout of five seconds; a database still busy at the deadline fails the call with `Busy` (X-969). Each `Db` holds its own connection for its activation. `Database` is a `Shareable` authority minted from `FileSystem`; `Db` and `Tx` are non-copyable authorities and are not `Shareable` (X-964, X-970). While a `Tx` is live, a query through its originating `Db` fails with `Busy`, rather than joining the transaction. The interpreter and Rust runtime bind and decode the same values, including hostile strings, as data.
+
+`Sqlite.open` resolves its path through the supplied `FileSystem`, with the same confinement as file operations. The path names a file and the database must support WAL. An absolute path, a parent escape or a symlink escape fails with the resolver's `fs.outside_root`, carrying the original `path: String`; an empty path, NUL or `:memory:` fails with `path.invalid`, carrying the original `text: String`, as the filesystem path parser does (X-977 revised). A `Tx` keeps its connection alive even after the originating `Db` owner leaves scope.
+
+Every file connection refuses a non-regular file (X-990). Every backend reaches the database file as `FileSystem`'s
+opens reach one (10.1), through no link, and holds it while SQLite opens it; only `Sqlite.open` makes it, there,
+exclusively, so SQLite itself always opens an existing file and a link raced into the path cannot make the database
+file outside the root (D-2106, X-1325). Before any statement the path must still reach the held file through no
+link; the Rust runtime also asks SQLite (`SQLITE_FCNTL_HAS_MOVED`) whether its file is the one the path names, with
+the walk checked on both sides, and opens with `SQLITE_OPEN_NOFOLLOW`. SQLite opens its side files (`-journal`,
+`-wal`, `-shm`) by path, and a link put in for SQLite's own open alone and removed before those checks is not seen
+(D-2107). The interpreter uses Python's standard `sqlite3` module with a quoted `mode=rw`
+URI and checks `PRAGMA database_list` once when opening the connection, before database setup: the main file must be
+the expected canonical path, still reaching the held file (X-991 revised, D-1217, D-2106). A mismatch closes the
+connection.
+An established connection stays bound to the file it opened: renaming that file or replacing its pathname
+does not retarget or invalidate the connection. Every subsequent `connect` validates the path anew.
+Initial creation uses exclusive, no-follow file creation relative to no-follow directory handles, so even
+a symlink raced into the first open cannot create a file outside the supplied authority. On Windows, which has no such
+handles, the interpreter creates the file exclusively and as itself at the end of the held walk that `FileSystem`
+uses there (10.1; D-1791, X-1233). SQLite itself
+always opens an existing file in the interpreter.
+`Sqlite.open` alone may create the file; later `connect` calls open an existing file, and `reachable` is false
+if it has disappeared or been replaced by a symlink. These refusals use `Unavailable` with message
+`unable to open database file`: the retained Database authority's declared operations do not introduce a
+new filesystem error. The initial path resolver still reports `fs.outside_root` for an escape it detects.
+
+Declaring an implementation of `Connection` does not supply a SQLite handle. An executing call on a connection without a backend adapter fails with `Unavailable`, with message `connection has no database adapter`, on every backend (X-979).
+
+A database that cannot be opened, read or written fails with `Unavailable` (`data.unavailable`, payload `message: String`). This includes SQLite CANTOPEN, NOTADB, IOERR, FULL, READONLY, PERM, CORRUPT and NOMEM, refusal of WAL, and any other engine failure except busy, a key conflict or a value that does not fit its column. `Conflict` covers unique, primary-key and foreign-key violations. `BadRow` is for rows and columns only: a stored value that does not decode, a rejected column value (including NaN, an out-of-range integer, NOT NULL or CHECK), or a `createTable` column mismatch. Its `column` is supplied explicitly when known and is empty otherwise; no message text is parsed to invent one (X-977 revised).
+
+Error payloads are identical on all three backends (X-988). Engine errors use fixed messages selected by
+SQLite's extended result code for constraints and primary result code otherwise, never a wrapper's display
+text or a resolved path. Unknown engine and host errors use `database unavailable`; allocation failure uses
+`out of memory`. Invalid bound representations use `invalid TYPE value` (or `invalid scalar value` without a
+hint), except Int64 overflow and NaN, which name those cases. Invalid stored representations use
+`invalid SQLite storage value for TYPE`, with an empty TYPE when there is no hint. The complete messages are
+pinned in `tests/cases/data/values.json`; schema mismatches retain their fixed messages and known column.
+
+Every connection disables trusted schema and enables SQLite's defensive mode before reading the database
+(X-989). `trusted_schema=OFF` refuses schema expressions that call functions or virtual tables SQLite has not
+marked innocuous. `SQLITE_DBCONFIG_DEFENSIVE` disables SQL features that can deliberately corrupt a database,
+including writable schema, journal mode OFF and direct writes to shadow tables. `cell_size_check=ON`
+checks b-tree cell sizes when pages are read. The length and trigger-depth limits are explicitly SQLite's
+standard 1,000,000,000 bytes and 1,000 levels on every connection. No smaller length limit is imposed:
+model String columns have no language-level length bound, so a lower cap would reject otherwise valid values.
+No smaller trigger limit is imposed on externally authored databases. These are engine limits, not a service's
+resource budget; application refinements can bound stored strings. These settings also apply to
+the temporary connection used to compare schemas; `createTable` still never alters an existing table.
+
+Rows return as canonical text for the model's codec to validate. The runtime's fixed SQL carries primitive type hints for
+parameters and result columns, so a Float's canonical `"NaN"` is refused while a String with that text remains
+ordinary data; nominal and refinement checks remain in the generated codec (X-976). SQLite REAL storage
+normalises negative zero to positive zero; it preserves the numerical value, not the zero's sign bit (X-976). An interpreter host needs
+SQLite 3.37 or later through Python 3.12 or later's standard `sqlite3` module (X-991 revised). Python's
+`setconfig` enables defensive mode and `setlimit` sets the limits; earlier Python versions are below the
+repository's supported floor. An older SQLite fails with `Unavailable`. An unavailable database or invalid stored value fails the operation rather than crashing it.
 
 ### 5.3 Migrations
 
-Published migrations are ordered, checksummed and immutable. The diff tool classifies data loss, lock and backfill implications and old/new binary compatibility. Applying requires a `Process` capability and a migration lock. Expand/migrate/contract is the supported rolling pattern. Backfills are resumable, idempotent, bounded and observed. Rollback never promises to restore deleted data. Production startup checks compatibility and never applies destructive migrations silently.
+Since v0.3.1, the explicit development and test call `Model.createTable(editable conn)` creates or checks a model table (X-966).
+Its fixed `CREATE TABLE IF NOT EXISTS ... STRICT` statement includes the column types, nullability, primary key,
+enum and Boolean checks, and constant defaults. It creates a missing table and never alters an existing one
+(X-969). The runtime compares the existing table's ordered columns, nullability, key, defaults and constraints
+with this schema, naming a differing column in `BadRow`. It does not apply migrations.
+
+v0.4 supplies `Database.migrate(self, files: FileSystem, directory: StringView) Int`, a blocking,
+fallible operation (X-1000). It applies pending numbered SQL files and returns their count; its failures are
+`Busy`, `Unavailable` and `MigrationMismatch` (`data.migration_mismatch`, with no payload). It requires the
+file-system authority explicitly. Migration classification and backfills move to v1.3 (X-993, X-999).
+
+Files are UTF-8 SQL named `NNNN_name.sql`, numbered contiguously from `0001`, where the name contains ASCII
+letters, digits or underscores (X-1011). Other extensions are ignored; a malformed `.sql` name, duplicate
+number, gap, or a changed or missing applied file fails `MigrationMismatch` before a pending file runs.
+Checksums cover the file's exact bytes. Each pending file and its ledger row commit together in a separate
+`BEGIN IMMEDIATE` transaction; failure rolls back that file alone. After taking each write lock the runtime
+compares the whole applied prefix again, so concurrent migrators cannot apply a file twice. The fixed STRICT
+`fortis_migrations` table records number, name, SHA-256 and Unix time in seconds and is compared like a model's
+table. Migration SQL cannot control transactions, attach databases, issue pragmas or change this ledger.
+After each file's statements and before its ledger row, a trigger or view whose SQL contains `fortis_migrations` or `fortis_sessions`, compared case-insensitively whether quoted or not, causes `Unavailable` and rolls the file back without recording it (X-1021).
+The connection retains 5.2's defensive mode, untrusted schema and limits. Files must be regular files inside
+the authorised directory; a symbolic link is refused. The directory is reached through no link and held, listed
+through its handle, and each file opened relative to it, as `FileSystem`'s reads open one, so a link another process
+swaps into its path after the check cannot make migrate read files outside the root (D-1785). An unreadable directory or file, invalid UTF-8 or failed
+SQL is `Unavailable`, except database lock contention, which is `Busy`. A trailing SQL fragment is ignored
+only when SQLite accepts it as whitespace or a comment; SQLite whitespace is space, tab, LF, CR and form feed.
+Other trailing text is executed and a failure rolls back the file, including its earlier statements (D-1294).
+
+Published migrations are ordered, checksummed and immutable. Applying them is an explicit call requiring the
+`FileSystem` capability and the database's write lock (X-999). v0.4 does not classify data loss, lock or backfill
+implications, check old/new binary compatibility, or automatically check migrations at startup. Those checks,
+expand/migrate/contract tooling and resumable, idempotent, bounded and observed backfills move to v1.3 (X-993).
+Rollback never promises to restore deleted data.
 
 ### 5.4 Transactions
 
-A transaction is a linear handle: the generated `Tx` holds a private field of the core witness type `Must` (Language Reference 6.12), so it is linear by the ordinary rule, and it implements `Abandonable` (Language Reference 12.4), so it may be live across the `await` of the queries it carries and across an `or fail`: on cancellation or failure the unwind calls `abandon`, which marks the transaction abandoned and the pool rolls it back when the connection is returned, so `await Customer.find(tx, id) or fail` inside a transaction is the ordinary spelling and a failure always rolls back. `db.transaction()` returns it and it MUST be consumed by `move tx.commit()` (fallible) or `move tx.rollback()`, which discharge the witness. Falling off a block with a live `Tx` is `E-OBL-001`, so a forgotten commit is a compile error rather than an implicit rollback. Nested transactions use savepoints explicitly. Rollback failure preserves the primary failure and is reported with `report` from the cleanup path; the supervisor labels it as raised during cleanup. Isolation level is a parameter. External effects (payments, mail) inside a database-only transaction are excluded by the `DatabaseOnly` contract (`excludes capability Network`, `excludes capability Process`); outbox and saga helpers are the supported pattern.
+A transaction is a linear handle: `Tx` holds a private core `Must` witness (Language Reference 6.12) and implements `Abandonable` (12.4). `db.transaction()` starts `BEGIN IMMEDIATE` and returns the handle (X-969). `move tx.commit()` is fallible and consumes it; `move tx.rollback()` also consumes it. Falling off a block with a live `Tx` is `E-OBL-001`, so a forgotten commit is a compile error. On failure the unwind calls `abandon`, which rolls back. Rollback failure preserves the primary failure and is reported from the cleanup path. Queries are synchronous `try` calls with `block`, so `Customer.find(tx, id) or fail` is the spelling in this slice (X-967). A generated member's `C implements Connection` bound proves the authority it needs; it reads by loan or writes through `editable`, so passing a `Tx` to it does not consume the transaction, and the caller must still commit or roll it back (X-982). Savepoints, an isolation parameter and the `DatabaseOnly` contract move to v1.3 (X-993); outbox and saga helpers also move to v1.3 (X-967).
+
+While the `Tx` is live, every operation through its parent `Db` fails with `Busy`, another `transaction()`
+included (X-969). A failed commit consumes the handle and rolls back, and a connection whose rollback fails is not
+reused. `rollback` is infallible at the language boundary: a rollback failure produces a structured cleanup report, as `abandon` does; it never becomes an internal error or replaces a failure already unwinding (X-977). `Database.reachable()` opens a connection and runs a trivial query, returning false on failure (X-976).
+
+SQLite may roll back a transaction itself, for example after a trigger's `RAISE(ROLLBACK)` or an engine
+failure. Before every operation through a `Tx`, and after every failed statement, the runtime checks the
+connection's real transaction state (X-987). An ended transaction is marked aborted and never executes another
+statement. The failing operation keeps its original failure; subsequent statements and commit fail with
+`Unavailable(message: "transaction aborted by SQLite")`. Commit still consumes the handle. Rollback or abandon
+consumes an aborted handle without issuing SQL or reporting another failure. Its parent `Db` remains reserved
+until the handle is consumed, then may start a new transaction.
 
 ### 5.5 Jobs, schedules, cache, mail
 
@@ -537,7 +908,7 @@ Two checks are distinct. **Type checking** of source against its declared contra
 - `drop` omits the field;
 - a field the policy does not name is dropped.
 
-A transformed field's truncation to its bound is never told. The adapter writes the **canonical permitted record** to the producer's channel. It carries the producer's **incarnation** (128 random bits for each process start) and its sequence, and the schema version the record was captured under. Without a policy, the task reporter withholds every captured value (Language Reference 15). The toolchain's development plan `permit-all` permits every field unchanged on the record stream.
+A transformed field's truncation to its bound is never told. The adapter writes the **canonical permitted record** to the producer's channel. It carries the producer's **incarnation** (128 random bits for each process start, unique to it and not a secret; the VM and native code hash a counter and the clock under a key the standard library draws from the operating system's random source, so every tier-1 host has them, X-1230) and its sequence, and the schema version the record was captured under. A frame's record also carries `start` (Unix nanoseconds from the system clock when its activation begins) and `duration` (elapsed nanoseconds from a monotonic clock through its cleanup), both non-negative integers (v0.5 R3, X-252). The clock covers the whole elaborated activation, including its before hooks, after hooks and failure handlers (Language Reference 11.8; X-1074). A `not_started` frame has zero for both. An event has neither field. Backend comparisons check their presence and type, since their values depend on the execution. Without a policy, the task reporter withholds every captured value (Language Reference 15). The toolchain's development plan `permit-all` permits every field unchanged on the record stream.
 
 What each transform reveals is part of the contract:
 - `drop`: nothing;
@@ -682,6 +1053,26 @@ Required sinks: S3-compatible object storage and filesystem. Parquet is the anal
 
 The distribution pins the OpenTelemetry API, OTLP protocol and semantic-convention versions in the compatibility set. HTTP duration is in seconds with route templates. Instrument kinds, aggregation and temporality are separate settings. Views select attributes and aggregations with defined overflow. Logging is structured and typed; free text is a debug facility. Trace context crosses supported boundaries without credentials; sensitive baggage is off by default. Sampling a trace does not drop required audit or metric accounting.
 
+**What v0.3 exports** (R10, R11, R12; X-908, X-909; integrator's reading for the owner's review). `/metrics` serves the process's metric registry in the Prometheus text format, version 0.0.4. Its families come in a fixed order, and each family's series are sorted by their label values:
+- `http_requests_total{method, route, status}`, a counter;
+- `http_request_duration_seconds{method, route}`, a histogram with buckets of 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5 and 10 seconds, its sum written as exact decimal seconds;
+- `http_requests_in_flight{route}`, a gauge;
+- `http_request_failures_total{route, code}`, a counter by failure code;
+- after those, `<name>_total` for each schema the `application` head lists in `metrics:` (2.3, X-930; Language Reference 13), in name order.
+
+A `route` label is always the route template, never the raw path, and a `method` label is the request's method only when it is `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`, and `other` for any other, so no request can add a series the registry keeps without bound (D-1110, X-946); the access record names the method as it came. Label values escape a backslash, a double quote and a line feed. A record written through a request's `Logger` is the `log` record with two more keys, `request` and `route`; its terminal text ends `[request <id> <route>]`. The host writes one `access` record per request, carrying `request`, `method`, `route`, `status`, `duration` (decimal seconds) and `failure` (the failure code, when the request failed); on a terminal it reads `access: POST /orders 422 in 0.003s failed orders.too_many [request <id>]`. The development adapters write the registry's exposition to the file `FORTIS_METRICS_FILE` names when the program ends. In a test run each test activation starts with an empty registry (Language Reference 14's fresh state; D-1060, X-947), so a server a test starts counts that test's requests and records alone, whichever tests ran before it. The tables `tests/cases/telemetry/metrics.json` and `records.json` are the reference for every backend.
+
+**What v0.5 exports** (R1 to R4; X-1038, X-1039). Tracing is off unless the host has an OTLP endpoint. When enabled, it exports spans for four operations: a `SERVER` span named `{method} {route}` for each request, an `INTERNAL` span named by the module-qualified declaration (`module.function` or
+`module.Class.method`) for each observed activation (X-1071), a `CLIENT` span named `{operation} {table}` for each data operation, and a `CLIENT` span named `{method}` for each outgoing HTTP exchange. The observation frame record's `function` field is unchanged. The INTERNAL span covers that same outer activation, including all hooks and handlers, and its status follows the outer completion (X-1074): an escaping failure has status `ERROR` with `error.type` equal to `failure`, while a mapped failure leaves status unset (X-1075). Unknown HTTP methods are `_OTHER`. Server attributes are `http.request.method`, `http.route`, `http.response.status_code`, `url.scheme` and `network.protocol.version`; a 5xx has status `ERROR` and `error.type` equal to the failure code. An internal span has `fortis.schema` (`Name.vN`) and `observation.<field>` for exactly the canonical permitted record's fields (6.1), after its privacy transforms. A data operation without a table (connection, readiness, migration and transaction operations, named CONNECT, REACHABLE, MIGRATE, BEGIN, COMMIT and ROLLBACK) is named by its operation alone and has no `db.collection.name` attribute (X-1045; D-1361). Each HTTP redirect exchange is a separate client span and histogram sample. Data attributes are `db.system.name` (`sqlite`), `db.operation.name` and, with a table, `db.collection.name`. HTTP client attributes are `http.request.method`, `server.address`, `server.port`, `url.scheme` and, when a response exists, `http.response.status_code`. Spans never contain SQL text or parameters, URL paths or queries, headers, cookies, client addresses or secrets. Without a policy they have no captured fields; `permit-all` applies only to the record stream. A client failure's `payload.target` names only its origin (`scheme://host:port`), never a path, query or userinfo; when no valid origin can be read it is empty (X-1064).
+
+Trace IDs (16 bytes) and span IDs (8 bytes) use the operating system's random source. A version-00 W3C Trace Context level 1 `traceparent` with lower-case hexadecimal, exact lengths and non-zero IDs makes the server span its child; malformed values start a new trace. `tracestate` is carried only with an accepted parent. Repeated fields are joined in order; list members follow W3C Trace Context 3.3.1.1, skipping members empty after trimming spaces and tabs before retaining at most the first 32 non-empty members. A value longer than 512 characters, duplicate keys or any malformed member drops the whole `tracestate`, while the parent remains accepted (X-1065). Each outgoing exchange sends its own span's `traceparent` and `tracestate`, and no baggage. The access record and every request `Logger` record carry `trace`, the trace ID. With tracing disabled there is no span, trace key or injected trace header.
+
+The host reads `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` as given, or appends `/v1/traces` to the path of `OTEL_EXPORTER_OTLP_ENDPOINT`, preserving its query and fragment. It accepts only an unset protocol or `http/json` in `OTEL_EXPORTER_OTLP_PROTOCOL` and its `TRACES_` override; another value fails start with `runtime.bad_telemetry`. `OTEL_EXPORTER_OTLP_HEADERS` and its `TRACES_` override are secrets, never diagnostic text. `OTEL_EXPORTER_OTLP_TIMEOUT` is milliseconds, default 10000, written as an ASCII decimal number with an optional sign and exponent, without whitespace or separators. Its value must be at least one nanosecond and less than 2^63 nanoseconds; fractional nanoseconds are discarded. `OTEL_SERVICE_NAME` defaults to the application head's name. `OTEL_TRACES_SAMPLER` accepts `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off` and `parentbased_traceidratio`, defaulting to `parentbased_always_on`; `OTEL_TRACES_SAMPLER_ARG` is a ratio in 0..1, default 1, using the same ASCII decimal syntax. `OTEL_SDK_DISABLED=true` disables tracing. Other `OTEL_` variables are ignored. Invalid recognised configuration, including a present non-UTF-8 value, fails start without quoting its values. The resource has `service.name`, the producer incarnation as `service.instance.id`, `telemetry.sdk.name` (`fortis`) and `telemetry.sdk.version`.
+
+The exporter posts OTLP/HTTP JSON with `Content-Type: application/json`, lowerCamelCase field names, hexadecimal IDs, Unix-nanosecond strings and integer enums. HTTPS verifies certificates as the HTTP client does. A background thread drains a 2048-span queue in batches of at most 512, every five seconds or when a batch fills. A full queue drops the new span. Each batch has one attempt within the configured timeout; failed batches are dropped and counted too. A 2xx JSON response's `partialSuccess.rejectedSpans` adds its non-negative integer count, bounded by the batch size even when the integer exceeds the host's numeric range, to the dropped counter, with no retry and no collector message written. Invalid JSON, including a number with a leading zero, counts as zero. Shutdown flushes within the remaining `shutdownDeadline`; it never extends the deadline. Export failure cannot change a request's status or wait for network I/O on its path.
+
+After the schema counters, `/metrics` adds `db_client_operation_duration_seconds{system, operation, collection}`, then `http_client_request_duration_seconds{method, server_address, status}`, each only once it has a series, then `telemetry_spans_dropped_total` when tracing is enabled. Both histograms use cumulative buckets 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5 and 10 seconds, followed by `+Inf`, sum and count. Series sort by label values. A data operation without a table retains an empty `collection` histogram label. Client status is the response status or `error`; its method follows the existing bounded metric method rule. `server_address` keeps its first 64 distinct values, then uses `other`. An unused family's absence preserves v0.4's exposition byte for byte. Custom observation histograms move to v1.3; `metrics:` remains counters. OTLP metrics and logs, protobuf and gRPC, `OTEL_RESOURCE_ATTRIBUTES`, span events and links, and exporter retries are after v1.0.
+
 ### 6.7 FinOps
 
 A first-party analytics adapter joins a FOCUS-compatible cost dataset with telemetry and explicit shared-resource allocation models. Outputs state methodology, billing period, cost type, coverage, confidence and unallocated remainder. Sampled traces are not per-request cost. Reprojection records its model version. High-cardinality attribution is archived, not exported as metric labels.
@@ -711,19 +1102,40 @@ It also has its own release train. The web platform changes every few weeks and 
 
 ### 7.1 Packages
 
+v0.4 ships server-rendered pages and forms through `fortis.web.ssr` and `fortis.web.forms` (X-993).
+The component, SPA and PWA packages below, the standalone `view` head, actions, typed routes and links,
+typed styles, message catalogues and the generated HTML/ARIA model (7.8) move to v1.8.
+
 | Package | Provides | Requires |
 |---|---|---|
-| `fortis.web.ssr` | templates with contextual escaping, the standalone `view` head, `SafeHtml` | http |
+| `fortis.web.ssr` | checked fragments `Html[C]`, `HtmlCategory`, `Flow`, `Phrasing`, `Items`, `Rows`, `Body`, `SafeUrl` and `Page`; the standalone `view` head is reserved | http |
 | `fortis.web.components` | the `component` head (with `state`, `resource`, `action` body words); server protocol | ssr, di |
-| `fortis.web.forms` | accessible form widgets, validation binding | components |
+| `fortis.web.forms` | `Form[T]`, `Shown[T]`, accessible inputs and validation binding | ssr |
 | `fortis.web.spa` | client navigation, history, prefetch, asset revisions; the client half compiles to WASM under the `browser` feature set | components |
 | `fortis.web.pwa` | manifest, service worker, cache policy, local outbox | spa |
+
+v0.4's opaque `Html[C]` has a private `content: String` field, so its generated constructor is unavailable outside its
+module (Language Reference 9.2; X-1000). The binding checks that `C` is a supported `HtmlCategory`; the declaration
+introduces no class-level interface-bound syntax. `SafeUrl.parse` is fallible; `Page.html`
+takes `Html[Body]` and an optional title of 1 to 200 scalars, defaulting to null; `Page.redirect` takes HTTP's
+`LocalPath`. `Form[T]` has the variants `Valid(value: T)` and `Invalid(shown: Shown[T])`, following the Language
+Reference's uppercase variant rule. `Shown[T].blank`, `text`, `error` and `input` supply the form API. Both web
+modules require the `web` feature set. HTML blocks are supplied by the binding; the form-bound handler checks are stated in 4.1.
 
 ### 7.2 Execution boundaries
 
 `server component`, `client component` and `hybrid component` state where a component runs. Server components reach browser APIs only through typed bridges. Client components cannot resolve secret or database providers; the DI elaboration rejects it. Server-only packages never enter a browser bundle. Browser code is untrusted by the server.
 
 ### 7.3 Component model
+
+**v0.4 fragments (X-996; Language Reference 16.1).** A fenced `html` block is an expression whose value is
+`Html[C]`. `Phrasing` contains phrasing content; `Flow` contains flow without forms; `Body` may contain forms;
+`Items` contains `li` roots and `Rows` contains `tr` roots. `Phrasing` converts to `Flow`, and `Flow` to `Body`.
+A form cannot contain another form or a `Body` hole. Scalar holes use canonical text and contextual escaping;
+fragment holes must fit their parent, and URL attribute holes require `SafeUrl`. No arbitrary string becomes
+trusted markup. The fixed element inventory, refused contexts and exact escaping table are LR 16.1's.
+
+**Components (v1.8, X-993).** The remainder of this section describes deferred forms, not v0.4 syntax.
 
 A component declares typed inputs, an explicit `state` struct, actions, resources and a view. Rendering is a pure function of the state struct: version 1 rerenders the whole component from its state after each action; there is no derived dependency tracking. Actions have typed inputs and returns, normal effects and failures, a validated request context and their own authorisation check.
 
@@ -834,9 +1246,9 @@ The security kit supplies authentication adapters, session and CSRF handling, HT
 
 ### 8.1 `Secret[T]`
 
-`Secret[T]` is a nominal wrapper with no codec, no `capture` eligibility, no `Equatable`, and a `Displayable` that renders only a fingerprint (`Secret(sha256:ab12…)`), so interpolating a secret is legal and shows nothing. Exactly two operations return the underlying value:
+`Secret[T]` is a nominal wrapper with no codec, no `capture` eligibility, no `Equatable`, and a `Displayable` that renders only a fingerprint, `Secret(` and eight hexadecimal digits of a hash keyed once per process (`Secret(80bed5c1)`; LR 15, 10.1), so interpolating a secret is legal and shows nothing of the value. Exactly two operations return the underlying value:
 
-- `reveal(secret, cap: SecretAccess) T` — returns the value; requires the `SecretAccess` capability; carries the `io` effect because it writes an audit record.
+- `reveal(secret, cap: SecretAccess) T` — returns the value; requires the `SecretAccess` capability; carries the `io` effect because, before returning, it writes `{"kind": "audit", "event": "secret.reveal", "secret": "Secret(xxxxxxxx)", "at": "<file>:<line>"}` to the diagnostic plane (stderr), with the secret's fingerprint and the call site's file and line, never the value (X-1044). The file is that of the lexical module and declaration; methods retain their class identity and closures inherit the file of the declaration containing them (X-1068).
 - `declassify(secret, sanitiser: Sanitiser[T, U]) U` — applies a registered sanitiser (tokenisation, keyed hashing, truncation) and returns its result; carries the `io` effect because it writes an audit record naming the sanitiser. `Sanitiser[T, U]` is itself a non-copyable `Authority` minted by `Sanitiser.register` from `SecretAccess`, which is what satisfies the authority rule for `declassify` and for any function that wraps it.
 
 `Sanitiser[T, U]` is a nominal type whose only constructor is `Sanitiser.register(cap: SecretAccess, name: StringView, sanitiser: pure fn(T) U)`. Registration requires the same capability as `reveal`, so a sanitiser cannot be created by code that could not have revealed the secret; the registered name appears in every audit record.
@@ -847,13 +1259,69 @@ Configuration stores secret references; debugging prints fingerprints.
 
 ### 8.2 Authentication and sessions
 
-Adapters: cookie sessions, OAuth/OIDC, password credentials, WebAuthn/passkeys, via maintained libraries with pinned, reviewed parameters and a migration policy. Authentication is separate from object and tenant authorisation. Coarse authorisation at each HTTP or action boundary is the `auth:` property of the `http` and `action` aspects, checked in their `before` hooks against the request identity; object and tenant checks are explicit calls in the body. The kit checks that the property or the call is present, not that the rule is right.
+v0.4 adds cookie sessions and password credentials to the API authenticators of v0.3. OAuth/OIDC and WebAuthn/passkeys move to v1.2; v0.5 supplies login throttling through a rate limit on the sign-in route (4.1; X-1037). Adapters use maintained libraries with pinned, reviewed parameters and a migration policy. Authentication is separate from object and tenant authorisation. Coarse authorisation at the HTTP boundary is the `auth:` property of the HTTP aspects, checked by the server adapter against the request identity before the handler; object and tenant checks are explicit calls in the body. The HTTP aspects carry metadata, not hooks (4.1); action boundaries remain later work (7.1). The kit checks that the property or the call is present, not that the rule is right.
 
 Cookie sessions rotate, expire and revoke; state-changing cookie-authenticated actions require CSRF tokens. CORS is explicit.
 
+In v0.4 a session authenticator is the application's only authenticator (X-999); combining one through
+`Authenticators.of` is refused by both checkers and guarded at run time. `Sessions.createTable` compares a fixed STRICT table named
+`fortis_sessions`, never altering it. Rows hold the SHA-256 of an OS-generated 256-bit identifier, the caller's
+canonical JSON, a 256-bit CSRF secret and expiry in Unix seconds. `start` atomically deletes the current row
+and creates a new one; `end` deletes the row. Expired rows are refused and deleted.
+Each `start` also deletes all rows whose expiry has passed, using the application clock in the same write transaction. The session cookie is
+`__Host-fortis-session; HttpOnly; Secure; SameSite=Lax; Path=/`; ending expires it with `Max-Age=0`.
+Session operations outside an active request with a session authenticator fail a runtime check (X-1012).
+The signing key must contain at least 32 UTF-8 bytes and the lifetime must be positive. Expiry uses the
+application clock, rounded down to seconds; subsecond lifetimes round up to one second.
+
+Every HTML response from such an application sets `__Host-fortis-csrf`, also `HttpOnly`, `Secure`,
+`SameSite=Lax` and `Path=/`. Its value is a random 256-bit nonce and HMAC-SHA-256 under the session key,
+bound to the session identifier and row's CSRF secret when signed in (X-998, X-1012). A valid token is reused
+until the session changes. Every POST, PUT, PATCH and DELETE is refused before its handler with a 403 HTML
+page unless the cookie is valid and the `X-CSRF-Token` header or single `_csrf` form field matches it in
+constant time. Duplicate cookies, token headers or token fields are refused. `Sec-Fetch-Site`, when present,
+must equal `same-origin`; otherwise a present `Origin` must match the single Host header and the
+effective HTTP or HTTPS scheme, with default ports normalised. The scheme comes from the connection, or from `X-Forwarded-Proto` only when the peer is in `trustedProxies` (2.3; X-1043, D-1260). `request.csrf.markup()` writes the hidden `_csrf` input,
+escaping ampersand first, then less-than, greater-than, NUL as U+FFFD, carriage return as `&#13;`, double
+quote as `&quot;` and single quote as `&#39;`. The token is a snapshot of the request: `markup` is pure and
+reads only its stored value (LR 11.2, 11.3; X-1013). After starting or ending a session, redirect before
+showing another form so the next request supplies its fresh token; an old snapshot is refused after rotation.
+
+A form may post only its `_csrf` field to an endpoint with no body-bound parameter, such as a sign-out
+handler (X-1018; 4.2). The session adapter still verifies the token before binding or running the handler;
+this binding permission does not bypass CSRF validation. Additional body keys remain a 422 refusal.
+
+For a page needing authentication, a GET or HEAD without a caller redirects with 303 to `loginPage`, with
+the local request path and query percent-encoded in `next`; other methods answer a 401 page. A refused
+authorisation rule answers a 403 page. JSON endpoints retain their v0.3 problem responses. CSRF refusal
+is always a page, including on JSON endpoints. A session storage failure writes its error record and
+answers 500 `http.internal_error` before authentication, rate enforcement and CSRF (D-1353).
+
+v0.4 places `Sessions` in `fortis.security.sessions`, which depends on the data kit and requires its
+`host` feature set (X-1000). `cookie[C](database, key, sessionLifetime, loginPage)` returns `Authenticator[C]`;
+`createTable(editable conn)` creates its storage. Importing `fortis.security` alone adds no data dependency.
+`PasswordHash.matches`, `Passwords.hash` and `Passwords.dummyMatch` belong to `fortis.security`; the hash is
+opaque, with no public constructor. Hashing allocates and uses randomness; matching and dummy matching allocate
+scrypt's workspace. Passwords use scrypt with N = 2^17, r = 8 and p = 1, a 16-byte salt from the operating
+system's cryptographic random generator and a 32-byte result (X-999, X-1010). The stored PHC string is
+`$scrypt$ln=17,r=8,p=1$salt$hash`, with canonical unpadded standard Base64 fields. Matching accepts only that
+parameter set and those lengths, compares in constant time, and returns false for malformed hashes.
+The hash's encoded representation is the PHC string, not an object exposing private fields.
+`dummyMatch` performs the same derivation against a fixed dummy salt and always returns false.
+
+Both checkers require `Sessions.cookie`'s caller type to implement `Identity` and `Codec` (`E-TYP-090`).
+In an application, every `Session.start` argument has its head's `caller:` type (`E-TYP-040`); modules shared
+by heads use their common caller type. `Authenticators.of` requires proof that both adapters are API credentials:
+kit API constructors, `or fail` propagation, immutable local aliases and local factory returns preserve that proof. A session adapter
+or an adapter whose origin is unknown, including a parameter or field, is `E-TYP-040`: pass a session directly
+to `run(authenticate:)` (X-999, X-1003). `Sessions.cookie` and `Authenticators.of` are called directly, not
+stored as function values (`E-TYP-040`); a typed lambda keeps their checks at its direct call. Headless signatures remain generic until checked in an application's context.
+
+API credentials (v0.3; X-926 to X-929) are verified by `fortis.security`'s `Authenticator[C]`, built by calls in `main` from `Secret` keys in the configuration and passed to `run(authenticate:)` (2.3): `Jwt.verifier` for signed tokens (HS256, HS384, HS512, RS256, PS256, ES256, EdDSA), `ApiKeys.header` and `Bearer.token` for opaque keys, each naming a fixed caller and compared in constant time, and `Authenticators.of(first, then)` for both. A key its header carries exactly decides first; then a bearer token goes to the token verifier, which decides; a key header that carries no configured key is `auth.unknown_key`, and no credential at all `auth.missing`. An authenticator holds at most one token verifier, since the first recognises every bearer token: `of` keeps the first one's. A token's header must name the verifier's algorithm, never `none`; its `exp` is required and, with `nbf`, is checked against the clock with 60 seconds' leeway; `iss` and `aud` must equal the verifier's when it names them. The application's own `identify` function turns the verified `Claims` into its caller type. A failure names one fixed `auth.*` code and never a key, token or claim.
+
 ### 8.3 Hardening
 
-HTTP clients verify TLS, limit redirects, bodies and time, and enforce egress policy. Templates escape by context. XML external entities are disabled; decompression is bounded. All parsers have quotas. Inspection and agent endpoints bind locally by default and need explicit configuration in production.
+HTTP clients verify TLS, limit redirects, bodies and time, and enforce egress policy: `fortis.http.client` does the first four by default (4.6), and in v0.3 its one egress policy is a test's `Network`, which reaches loopback only (X-940). Templates escape by context. XML external entities are disabled; decompression is bounded. All parsers have quotas. Inspection and agent endpoints bind locally by default and need explicit configuration in production.
 
 | ID | Requirement | Acceptance evidence | Old ID |
 |---|---|---|---|
@@ -877,14 +1345,14 @@ A package is the distributable unit named in `project.yaml` (`name: acme.billing
 schema: fortis.project/v1
 name: acme.billing
 version: 1.4.0
-language: "1.0"
-compatibility_set: "2026.4"
 exports: [billing, billing.invoices, billing.money]
 entry: billing.main          # applications only
 dependencies:
-  fortis.http: "^1"
-  acme.ledger: "=2.1.3"
+  fortis: "1.0"
+  acme.ledger: "2.1.3"
 ```
+
+The manifest keys are those of LR 4.1. Dependencies use exact versions from sibling directories; standard kits remain modules of `fortis` (X-1077, X-1080). The registry's `language:` and `compatibility_set:` keys, version ranges and registry identity arrive in v1.4. They are not keys or requirements of the current manifest.
 
 In v0.2 a package may record its lint settings in `project.yaml`:
 
@@ -977,20 +1445,67 @@ let config: AppConfig = Config.load(environment, fileSystem, args) or fail
 
 **Layers**, lowest to highest precedence: field defaults; `config/base.yaml` then `config/<stage>.yaml`, where `<stage>` is the environment variable `FORTIS_STAGE` (default `development`), read before anything else; a `.env` file in the project root; the process environment; the command-line arguments passed to `load`. Values merge leaf by leaf (a later layer replaces a field, never a whole section); a null in a file means "unset, use the lower layer"; a key appearing twice in one source is an error.
 
-**Keys** map mechanically: `database.poolSize` is `database.pool_size` in a file, `APP__DATABASE__POOL_SIZE` in the environment and `.env`, `--database.pool-size` on the command line. The loader reads only environment variables under the `APP__` prefix (the application may choose another prefix at `load`), so inherited variables such as `PATH` are ignored; a prefixed variable, a file key or a command-line flag that names no field is a load failure naming the key. A required field with no value is a load failure; a value outside its refinement is a load failure with the compiler's refinement diagnostic. The loader keeps per-field provenance (`config.origin(field)`).
+**Keys** map mechanically: `database.poolSize` is `database.pool_size` in a file, `APP__DATABASE__POOL_SIZE` in the environment and `.env`, `--database.pool-size` on the command line. A key names one field, so two fields of one class whose keys are spelt alike (`poolSize` and `pool_size`) make it no configuration class: `Config.load` of it is `E-TYP-040` (D-1137). The loader reads only environment variables under the `APP__` prefix (the application may choose another prefix at `load`), so inherited variables such as `PATH` are ignored; a prefixed variable, a file key or a command-line flag that names no field is a load failure naming the key. A required field with no value is a load failure; a value outside its refinement is a load failure with the compiler's refinement diagnostic. The loader keeps per-field provenance (`config.origin(field)`).
 
 **Security rules the loader enforces:**
 
 - A `Secret[T]` field may be sourced from `.env`, the environment or a secret-provider reference (`ref:vault:prod/db`); a config file may hold only a reference for it, never a literal.
-- A non-secret string or `Url` value that carries credentials (userinfo in a URL, or a field or variable whose name, split on case changes and underscores and compared case-insensitively, contains the word `password`, `secret`, `token`, `key`, `credential` or `dsn`, so `apiKey` and `API_KEY` both match) is a load failure unless the field is `Secret[T]`. The name check is a backstop, not a classification: credential-bearing configuration must be declared `Secret`.
+- A non-secret string or `Url` value that carries credentials (userinfo in a URL, `scheme://…@`, anywhere in the value, where a URL ends at white space; or a field or variable whose name, split on case changes and underscores and compared case-insensitively, contains the word `password`, `secret`, `token`, `key`, `credential` or `dsn`, so `apiKey` and `API_KEY` both match) is a load failure unless the field is `Secret[T]`. The name check is a backstop, not a classification: credential-bearing configuration must be declared `Secret`.
 - A `Secret[T]` field is never read from the command line; a flag naming one is a load failure, because argv is visible to every process on the host.
 - `Environment.get(name)` on the capability returns `Secret[String]?`, never a plain `String`, so a variable read outside the loader is a secret until revealed; `Config.load` unwraps a variable only into a non-secret field whose name passes the check above.
-- `.env` is read only when the stage is `development` or `test`; in any other stage its presence is a startup error. A world-readable `.env` is refused on POSIX hosts.
-- `Secret[T]` is not `Encodable` and not capturable, and its `Displayable` rendering is a fixed fingerprint (`Secret(sha256:ab12…)`) that reveals nothing; the fingerprint, `reveal(secret, caps.secrets)` and `declassify` (8.1) are the only three ways anything derived from a secret reaches a non-secret value.
+- `.env` is read only when the stage is `development` or `test`; in any other stage its presence is a startup error. A world-readable `.env` is refused on POSIX hosts: one that every user can read, the file having the world-read bit and every directory from the file system's root down to it the world-search bit (X-943). So a `.env` inside a root that only its owner can enter, as a test's file system is (Language Reference 14), is read, and a test can load the secrets its configuration needs from a `.env` it writes (D-1058). The development
+root a backend makes when `FORTIS_DEV_ROOT` is unset or empty is likewise a fresh directory that only its owner can
+enter (mode 0700 on POSIX), on every backend, so a `.env` a program writes there is read too (D-1297). Its parent is
+`TMPDIR` when set and non-empty, otherwise the platform's temporary directory (`/tmp` on POSIX). Its name is
+`fortis-dev-` followed by an unpredictable suffix, created exclusively, retrying occupied names; no existing entry
+is adopted. If that parent cannot hold the directory, no other parent is tried and the file system has no root:
+every operation fails `fs.outside_root` (D-1300). A non-empty `FORTIS_DEV_ROOT` must name an existing directory,
+absolute or relative, or a link to one. A missing path, a file or a dangling link gives no root and creates nothing;
+an explicitly supplied directory is never removed by the runtime (D-1301). A root the run made is removed with
+everything in it when the run ends, however it ends, on every backend (D-1298), with one exception: the VM and native
+code cannot remove it when SIGINT or SIGTERM ends them (D-2110). The interpreter removes it on those signals too, and
+then dies of the signal, without a traceback, as the other backends do; no Fortis code runs (D-2109, D-2174).
+Every root is fixed when its file system is made: the canonical directory, after its links, that `FORTIS_DEV_ROOT`,
+the fresh directory, a test's folder
+or `subtree`'s path names then. A root that no longer resolves to itself, because a link was put in its own path, has
+no directory: every operation fails `fs.outside_root` (X-1238). Every `FileSystem` operation, and every read through a
+`FileSystem` (`Config.load`'s layers, `Tls.load`), first resolves its path below the root as before, then opens it
+without following any symbolic link: from `/`, one name at a time, each a directory and none a link, through handles
+held open, with no-follow on the last name. A link another process swaps into the path between the check and the open
+is therefore refused with `fs.outside_root`, never followed, and nothing is read, written, truncated or made outside
+the root (D-1305, X-1238). No open waits on what it finds, and each takes only the kind it expects: a read takes a
+regular file (otherwise `fs.not_a_file`), and a write opens without blocking and takes a regular file, truncating it
+only after that check, so a named pipe, a device, a socket or a directory is the write's `fs.not_found` and keeps what
+it holds (D-2103, X-1324). A path is names below the root on the host's own path forms: one with a root, a drive or a
+share of its own (`/a`; on Windows also `\a`, `Z:a`, `Z:\a`, `\\server\share`) is `fs.outside_root` before it is
+joined to the root (D-2104). The standard libraries open relative to a handle only through `/proc/self/fd` on Linux
+(Rust), `O_NOFOLLOW_ANY` on macOS (Rust) and `dir_fd` on POSIX (Python). Windows has none of these, so there the walk
+goes from the root of the path's volume by name, and holds every directory on the way open until the operation ends:
+each is opened as itself, never what a reparse point names, and shared without deletion, so while it is held no
+other process can rename it, remove it or put a link in its place. A reparse point that names another entry (a name
+surrogate: a symbolic link, a junction, a mount point) is refused with `fs.outside_root`; any other (a cloud file's
+placeholder, a deduplicated or compressed file) is the file or directory it is, and a last name of that kind is opened
+again through its filter while the first handle keeps its path (D-2108). The last name is opened as itself, shared
+for reading and writing but not for deletion. A volume is a drive or a share in any spelling (`\\.\C:` is
+`\\?\C:`); any other device path leaves the root (D-2105). After the last open
+every held directory is checked again, through its handle and at its path, and a file being written is truncated only
+after that check passes, so a junction made during the open is refused too (D-1783, X-1233). A junction made on the
+last, empty directory and removed again between the open and that check is not seen (D-1793). On a host with none of
+these opens, every `FileSystem` operation is a loud refusal, the dynamic-check exit naming D-1783, rather than an open
+that could follow a link (X-1239).
+- `Secret[T]` is not `Encodable` and not capturable, and its `Displayable` rendering is a fingerprint that reveals nothing: `${secret}` shows `Secret(` and eight hexadecimal digits of a hash keyed once per process, never the value, so within one run a secret always shows the same digits, in every task and log record, and another run shows others (`Secret(80bed5c1)`); the fingerprint, `reveal(secret, caps.secrets)` and `declassify` (8.1) are the only three ways anything derived from a secret reaches a non-secret value.
 - Reading the environment needs the `Environment` capability, which only `main` creates, so no library reads variables behind the application's back.
 - Defaults fail closed: `debug: false`, loopback listen address, TLS verification on, empty CORS origins.
 
-Aspect arguments are compile-time constants, so a route's `limits:` is a fixed ceiling on the endpoint; values that vary per stage (ports, timeouts, origins, rate limits) are configuration applied server-wide at `Server.create`, never above the endpoint's ceiling.
+**What v0.3 loads** (R8, X-905; integrator's reading for the owner's review). `Config.load[T]` is in `fortis.config` (Language Reference 15). Its type argument is the annotation of the binding the call initialises, so `main` writes `let config: AppConfig = Config.load(environment, files, args) or fail`. `T` is a class whose fields are each `Bool`, an integer type (a range refinement allowed), `String` (a `scalars:` refinement allowed), `Secret[String]`, an optional of these, or a nested configuration class; `Url`, `Duration`, enumerations and lists wait for a later release. The files are read below the `FileSystem` passed in, which is the project root: `config/base.yaml`, `config/<stage>.yaml` and `.env`, each skipped when absent. A stage name is `[a-z][a-z0-9_-]*`. A configuration file is a YAML subset: nested `key: value` mappings indented with spaces, plain, single- and double-quoted scalars (`\\`, `\"`, `\n` and `\t` escapes), `null` and `~`, and `#` comments; sequences, flow collections, anchors, tags and block scalars are refused. An integer or a boolean must be unquoted. `.env` holds `NAME=value` lines and `#` comments; one pair of matching quotes around a value is removed, and names without the `APP__` prefix are ignored. An argument is `--key=value`, or `--key` followed by its value. A secret in a configuration file is refused even as a reference, since v0.3 has no secret provider. A nested section is built from its own fields' initialisers when any layer sets one of its keys; otherwise it takes the initialiser of the field that holds it, if that field has one. The loader reads the layers in order and stops at the first failure. That failure is one of `config.unknown_key`, `config.missing`, `config.invalid` (a wrong form, a value outside the refinement, a section given a value or a value given a section, a bad stage name), `config.secret_source`, `config.credential`, `config.duplicate`, `config.syntax` or `config.env_file`. Its payload is the key (as written for a key that names no field, otherwise the field's path), the layer that supplied it (`config/base.yaml`, `.env`, `environment`, `arguments`), which is the per-field provenance a report shows, and a fixed reason such as `is outside 1..65535`. It never holds any part of a value. The library's test table, `tests/cases/config/loader.json`, is the reference for every backend.
+
+The v0.5 host reads its recognised `OTEL_` variables independently of `Config.load` (6.6).
+`Config.load` still cannot load `Duration` or lists: construct `HttpLimits` and `Rate` with positive
+durations in startup code, and construct `trustedProxies` from configured strings. Passing these types
+to `run` does not extend the configuration loader's accepted field types. Container builds move to v1.5;
+the native binary still needs a base image compatible with the build machine's C library, or a static build.
+
+Aspect arguments are compile-time constants, so a route's `limits:` is a fixed ceiling on the endpoint; values that vary per stage (ports, timeouts, origins, rate limits) are configuration applied server-wide through `run(limits:)` or `start(limits:)`, never above the endpoint's ceiling (4.1; X-1041, X-1042).
 
 ### 10.2 Public schemas
 

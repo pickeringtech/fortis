@@ -7,8 +7,12 @@ export class Entry {
   export name: String
 }
 
+error Malformed {
+  code: "entry.malformed"
+}
+
 try func parse(s: StringView) Entry {
-  fail Failure(code: "entry.malformed")
+  fail Malformed()
 }
 
 try recovers func pick(flag: Bool) Entry {

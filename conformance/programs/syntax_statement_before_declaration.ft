@@ -1,0 +1,6 @@
+// reject: E-SYN-000 (at the marked line)
+// covers: LANG-03-02
+let limit = 3                            // reject: E-SYN-000 (D-57.8: a module statement is reported here, not at `func`)
+
+func main() {
+}

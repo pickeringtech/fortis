@@ -1,0 +1,1 @@
+{"verdict": "reject", "codes": ["E-TYP-040"], "covers": ["LANG-04-02"], "at": ["bad.kc.const.cycle/src/left.ft:4", "bad.kc.const.cycle/src/left.ft:7", "bad.kc.const.cycle/src/right.ft:2", "bad.kc.const.cycle/src/right.ft:5"]}

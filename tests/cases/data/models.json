@@ -1,0 +1,173 @@
+[
+  {
+    "name": "columns_defaults_methods",
+    "input": {
+      "source": "export model Item {\n  table: \"items\"\n  key id: ItemId\n  name: String<scalars: 1..80>\n  stock: Int<0..> = 0\n  note: String? = null\n  export pure func inStock(self) Bool => self.stock > 0\n}\n"
+    },
+    "expect": {
+      "parse": true,
+      "entries": [
+        "modelTable",
+        "modelKey",
+        "fieldDecl",
+        "fieldDecl",
+        "fieldDecl",
+        "modelMethod"
+      ]
+    }
+  },
+  {
+    "name": "key_is_contextual",
+    "input": {
+      "source": "model Key {\n  table: \"keys\"\n  key key: String\n  table: Int\n  key: String = \"value\"\n  func key(self) String => \"key\"\n}\n"
+    },
+    "expect": {
+      "parse": true,
+      "entries": [
+        "modelTable",
+        "modelKey",
+        "fieldDecl",
+        "fieldDecl",
+        "modelMethod"
+      ]
+    }
+  },
+  {
+    "name": "empty_is_validator_work",
+    "input": {
+      "source": "model Empty {}\n"
+    },
+    "expect": {
+      "parse": true,
+      "entries": []
+    }
+  },
+  {
+    "name": "counts_are_validator_work",
+    "input": {
+      "source": "model Duplicate {\n  table: \"a\"\n  table: \"b\"\n  key first: Int\n  key second: Int\n}\n"
+    },
+    "expect": {
+      "parse": true,
+      "entries": [
+        "modelTable",
+        "modelTable",
+        "modelKey",
+        "modelKey"
+      ]
+    }
+  },
+  {
+    "name": "method_block_aspects_examples",
+    "input": {
+      "source": "model Methods {\n  table: \"methods\"\n  key id: Int\n  @memo\n  export pure func value(self) Int {\n    return self.id\n  } examples {\n    test \"sample\" { expect true }\n  }\n}\n"
+    },
+    "expect": {
+      "parse": true,
+      "entries": [
+        "modelTable",
+        "modelKey",
+        "modelMethod"
+      ]
+    }
+  },
+  {
+    "name": "no_prefix",
+    "input": {
+      "source": "server model Bad { key id: Int }\n"
+    },
+    "expect": {
+      "parse": false
+    }
+  },
+  {
+    "name": "no_parameters",
+    "input": {
+      "source": "model Bad(x: Int) { key id: Int }\n"
+    },
+    "expect": {
+      "parse": false
+    }
+  },
+  {
+    "name": "uppercase_name",
+    "input": {
+      "source": "model bad { key id: Int }\n"
+    },
+    "expect": {
+      "parse": false
+    }
+  },
+  {
+    "name": "no_key_default",
+    "input": {
+      "source": "model Bad { key id: Int = 1 }\n"
+    },
+    "expect": {
+      "parse": false
+    }
+  },
+  {
+    "name": "no_cleanup",
+    "input": {
+      "source": "model Bad { cleanup(editable self) {} }\n"
+    },
+    "expect": {
+      "parse": false
+    }
+  },
+  {
+    "name": "no_trivial",
+    "input": {
+      "source": "trivial model Bad { key id: Int }\n"
+    },
+    "expect": {
+      "parse": false
+    }
+  },
+  {
+    "name": "no_export_column",
+    "input": {
+      "source": "model Bad { export name: String }\n"
+    },
+    "expect": {
+      "parse": false
+    }
+  },
+  {
+    "name": "no_relations",
+    "input": {
+      "source": "model Bad { belongsTo owner: Owner via ownerId }\n"
+    },
+    "expect": {
+      "parse": false
+    }
+  },
+  {
+    "name": "no_timestamps",
+    "input": {
+      "source": "model Bad { timestamps }\n"
+    },
+    "expect": {
+      "parse": false
+    }
+  },
+  {
+    "name": "table_is_literal",
+    "input": {
+      "source": "model Bad { table: choose() }\n"
+    },
+    "expect": {
+      "parse": false
+    }
+  },
+  {
+    "name": "table_raw",
+    "input": {
+      "source": "import fortis.data { Db }\nexport model Item {\n  table: \"\"\"items\"\"\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "parse": false
+    }
+  }
+]

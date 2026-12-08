@@ -1,0 +1,82 @@
+[
+  {
+    "name": "valid",
+    "input": {
+      "body": "_csrf=TOKEN",
+      "header": false
+    },
+    "expect": true
+  },
+  {
+    "name": "encoded_name",
+    "input": {
+      "body": "%5Fcsrf=TOKEN",
+      "header": false
+    },
+    "expect": true
+  },
+  {
+    "name": "duplicate",
+    "input": {
+      "body": "_csrf=TOKEN&_csrf=TOKEN",
+      "header": false
+    },
+    "expect": false
+  },
+  {
+    "name": "bad_percent",
+    "input": {
+      "body": "_csrf=TOKEN&x=%GG",
+      "header": false
+    },
+    "expect": false
+  },
+  {
+    "name": "bad_utf8",
+    "input": {
+      "body": "_csrf=TOKEN&x=%FF",
+      "header": false
+    },
+    "expect": false
+  },
+  {
+    "name": "blank",
+    "input": {
+      "body": "_csrf=",
+      "header": false
+    },
+    "expect": false
+  },
+  {
+    "name": "missing",
+    "input": {
+      "body": "other=TOKEN",
+      "header": false
+    },
+    "expect": false
+  },
+  {
+    "name": "header",
+    "input": {
+      "body": "other=value",
+      "header": true
+    },
+    "expect": true
+  },
+  {
+    "name": "header_bad_extra",
+    "input": {
+      "body": "x=%FF",
+      "header": true
+    },
+    "expect": true
+  },
+  {
+    "name": "header_duplicate_fields",
+    "input": {
+      "body": "_csrf=TOKEN&_csrf=TOKEN",
+      "header": true
+    },
+    "expect": false
+  }
+]

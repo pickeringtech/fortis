@@ -3,11 +3,26 @@
 
 Every child has a deadline and its own process group. A campaign's deadline also
 bounds reduction. Findings contain complete commands and outputs, not just codes.
+
+A campaign judges derivations 0, 1, 2, ... of its seed, each a program and its
+variants, until `--cases N` derivations are done or its deadline (`--seconds`)
+ends it, whichever comes first. With `--jobs J` (or the gate's FORTIS_JOBS) J
+worker processes judge derivations at once, each in a directory of its own,
+and this process takes their results in derivation order: cases.jsonl, the
+counts, the findings' numbers and their reductions are those of the same
+derivations judged one after another, which `--jobs 1` still does here. The
+gate's campaigns are a fixed number of derivations (the work one core did in
+the step's budget, measured on 3 December 2026; D-2253), with the budget kept as
+their deadline: a deadline that ends the campaign first ends it as before
+(`budget_exhausted`), and the report says how many of the derivations ran.
 """
 from dataclasses import asdict, dataclass, replace
 import argparse
+import collections
+import concurrent.futures
 import hashlib
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import shlex
@@ -19,9 +34,11 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import soundness_gen as gen
+import hostcmd
+import parallel
 
 ROOT = Path(__file__).resolve().parents[2]
-FORTISC = ROOT / 'compiler/target/release/fortisc'
+FORTISC = Path(hostcmd.executable(ROOT / 'compiler/target/release/fortisc'))  # fortisc.exe on Windows (D-2218)
 BACKENDS = ('interpreter', 'vm', 'native')
 
 
@@ -46,6 +63,27 @@ class Observation:
         return self.status, self.stdout, failures
 
 
+def stop_tree(proc):
+    """Stop a child started by `command` and every process below it: on POSIX its process group, which the child leads
+    (`start_new_session`); on Windows, which has no process groups to signal, its tree by parent process (`taskkill
+    /T`), as conformance/tools/gate.py's `run_tree` stops a step (D-2215). Never a process selected by its name."""
+    if os.name == 'nt':
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(proc.pid)], capture_output=True, timeout=60)
+        try:
+            proc.kill()
+        except OSError:
+            pass  # taskkill ended it already
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass  # The child exited between its deadline and group termination.
+
+
+# a child of its own: a new session (so a process group it leads) on POSIX, a new process group on Windows
+OWN_GROUP = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == 'nt' else {'start_new_session': True})
+
+
 def command(argv, seconds, env=None):
     """Bound the entire child process tree; retain bytes via surrogateescape.
 
@@ -58,8 +96,7 @@ def command(argv, seconds, env=None):
         return Observation(None, problem='timeout', argv=argv)
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         try:
-            proc = subprocess.Popen(argv, cwd=ROOT, stdout=stdout, stderr=stderr,
-                                    start_new_session=True, env=env)
+            proc = subprocess.Popen(argv, cwd=ROOT, stdout=stdout, stderr=stderr, env=env, **OWN_GROUP)
         except OSError as exc:
             return Observation(None, stderr=str(exc), problem='launch-error', argv=argv)
         problem = None
@@ -67,11 +104,7 @@ def command(argv, seconds, env=None):
             proc.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
             problem = 'timeout'
-            # This is the group we created, never a process selected by its name.
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass  # The child exited between its deadline and group termination.
+            stop_tree(proc)
             proc.wait(timeout=5)
         streams = []
         for f in (stdout, stderr):
@@ -130,27 +163,37 @@ class BudgetExpired(Exception):
 
 
 class Runner:
-    def __init__(self, directory, deadline, binary=FORTISC, child_seconds=20, build_seconds=60):
+    def __init__(self, directory, deadline, binary=FORTISC, child_seconds=20, build_seconds=60, cold_build_seconds=300):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
         self.path = self.directory / f'soundness_{os.getpid()}.ft'
-        self.executable = self.directory / 'program'
+        self.executable = Path(hostcmd.executable(self.directory / 'program'))   # program.exe on Windows (D-2218)
         self.deadline = deadline
         self.binary = Path(binary).resolve()
         self.child_seconds, self.build_seconds = child_seconds, build_seconds
+        # The campaign's first native build compiles the runtime crate into a cold cache, which can take far longer than
+        # building a program against a warm one: it gets its own deadline, so a slow cache is never a finding (D-1068).
+        self.cold_build_seconds = cold_build_seconds
+        self.warm = False
+
+    def build_limit(self):
+        """The deadline of the next native build: the cold-cache one until a build has finished."""
+        return self.build_seconds if self.warm else max(self.build_seconds, self.cold_build_seconds)
 
     def run(self, argv, build=False):
         left = self.deadline - time.monotonic()
         if left <= 0:
             raise BudgetExpired
-        limit = self.build_seconds if build else self.child_seconds
+        limit = self.build_limit() if build else self.child_seconds
         obs = command(argv, min(left, limit), {**os.environ, 'FORTIS_TELEMETRY': 'permit-all'})
         if obs.problem == 'timeout' and left < limit:
             raise BudgetExpired
+        if build and obs.problem != 'timeout':
+            self.warm = True
         return obs
 
     def check_source(self, source, checker):
-        self.path.write_text(source, encoding='utf-8')
+        self.path.write_text(source, encoding='utf-8', newline='')
         argv = ([sys.executable, '-I', str(ROOT / 'bin/fortis')] if checker == 'python'
                 else [str(self.binary)]) + ['check', '--format', 'json', str(self.path)]
         obs = self.run(argv)
@@ -262,14 +305,15 @@ def decode_program(data):
 
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8')
+    path.write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8', newline='')
 
 
 def portable_path(path):
+    """A path as a saved finding names it: below the checkout relative to it, and with `/` on every host (D-2200)."""
     try:
-        return str(Path(path).relative_to(ROOT))
+        return Path(path).relative_to(ROOT).as_posix()
     except ValueError:
-        return str(path)
+        return Path(path).as_posix()
 
 
 def defect_open(defect):
@@ -277,7 +321,7 @@ def defect_open(defect):
     if not register.is_file():
         return True  # Public trees use the pinned checker-source hashes below.
     return any(r['id'] == defect and r.get('status') == 'open'
-               for r in json.loads(register.read_text())['defects'])
+               for r in json.loads(register.read_text(encoding='utf-8'))['defects'])
 
 
 def known_finding(program, sig, known):
@@ -295,6 +339,110 @@ def known_finding(program, sig, known):
     return None
 
 
+def judged(runner, program, source):
+    """A program judged by both checkers and every backend: its row for cases.jsonl and its signature."""
+    checks, executions, build = runner.judge(program, source)
+    sig = signature(program, checks, executions)
+    row = {'program': encode_program(program), 'derivation': program.derivation(), 'source': source,
+           'checks': {k: asdict(v) for k, v in checks.items()},
+           'backends': {k: asdict(v) for k, v in executions.items()},
+           'build': asdict(build) if build else None, 'signature': sig}
+    return row, sig
+
+
+def derivation_programs(seed, index):
+    """Derivation `index` of a seed: its program, then each of its variants."""
+    p = gen.generate(seed, index)
+    return (p, *p.variants())
+
+
+def in_process(runner, seed, start, limit, deadline, replay=None, replay_source=None):
+    """The campaign's events, judged here one program at a time, as the campaign always ran: ('program', p, row, sig)
+    for each judged program, ('end', index) for each completed derivation, and ('expired', p) when the deadline ends
+    the campaign while it judges p. It stops at the deadline, after `limit` derivations, or after one with `replay`."""
+    index = start
+    while time.monotonic() < deadline:
+        programs = (decode_program(replay['reduced']),) if replay else derivation_programs(seed, index)
+        for p in programs:
+            try:
+                row, sig = judged(runner, p, replay_source if replay else p.source())
+            except BudgetExpired:
+                yield ('expired', p)
+                return
+            yield ('program', p, row, sig)
+        yield ('end', index)
+        index += 1
+        if replay or (limit is not None and index - start >= limit):
+            return
+
+
+# A worker's own state (worker_start): its Runner, in a directory of its own, and the campaign's seed.
+WORKER = {}
+
+
+def worker_start(directory, deadline, binary, seed):
+    """A worker process's start: its own Runner (so its own program file and executable), and on Linux an end with
+    the campaign's process, so a step stopped at its deadline leaves no worker running."""
+    WORKER['runner'] = Runner(Path(directory) / f'worker-{os.getpid()}', deadline, binary)
+    WORKER['seed'] = seed
+    if sys.platform.startswith('linux'):
+        try:
+            import ctypes
+            ctypes.CDLL(None, use_errno=True).prctl(1, int(signal.SIGKILL), 0, 0, 0)  # PR_SET_PDEATHSIG
+        except (OSError, AttributeError):
+            pass
+
+
+def derive(index):
+    """Derivation `index` judged in a worker: (index, [(row, sig) of each program judged, in order], how it ended:
+    'complete', 'expired' (the deadline ended it during the next program) or 'not-started' (the deadline had
+    passed))."""
+    runner = WORKER['runner']
+    if time.monotonic() >= runner.deadline:
+        return index, [], 'not-started'
+    done = []
+    for p in derivation_programs(WORKER['seed'], index):
+        try:
+            done.append(judged(runner, p, p.source()))
+        except BudgetExpired:
+            return index, done, 'expired'
+    return index, done, 'complete'
+
+
+def in_workers(directory, deadline, binary, seed, start, limit, jobs):
+    """The events of `in_process`, in the same order, with derivations judged by `jobs` worker processes at once
+    (forked on Linux, spawned elsewhere: parallel.start_method). A derivation is dealt out only before the
+    deadline, at most two per worker ahead of the one this process waits for; the results are taken in derivation
+    order, and the campaign ends at the first derivation the deadline ended or never started."""
+    context = multiprocessing.get_context(parallel.start_method())
+    pool = concurrent.futures.ProcessPoolExecutor(jobs, mp_context=context, initializer=worker_start,
+                                                  initargs=(str(directory), deadline, str(binary), seed))
+    pending = collections.deque()
+    following = start
+    try:
+        while True:
+            while (len(pending) < 2 * jobs and (limit is None or following < start + limit)
+                   and time.monotonic() < deadline):
+                pending.append(pool.submit(derive, following))
+                following += 1
+            if not pending:
+                return
+            index, done, status = pending.popleft().result()
+            programs = derivation_programs(seed, index)
+            for p, (row, sig) in zip(programs, done):
+                yield ('program', p, row, sig)
+            if status == 'not-started':
+                return
+            if status == 'expired':
+                yield ('expired', programs[len(done)])
+                return
+            yield ('end', index)
+    finally:
+        for f in pending:
+            f.cancel()
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--seed', type=int, default=749)
@@ -305,16 +453,19 @@ def main(argv=None):
     ap.add_argument('--binary', type=Path, default=FORTISC)
     ap.add_argument('--replay', type=Path, help='saved finding.json, including the reduced derivation')
     ap.add_argument('--strict', action='store_true', help='known findings also fail the campaign')
+    ap.add_argument('--jobs', help='derivations judged at once, by worker processes (default: the gate\'s FORTIS_JOBS, '
+                                   'else every core); 1 judges them here, one after another')
     args = ap.parse_args(argv)
     if args.seconds <= 0 or not 0 <= args.seed < 2**64 or (args.cases is not None and args.cases <= 0) or (args.case is not None and args.case < 0):
         ap.error('positive budget/cases and unsigned 64-bit seed required')
+    jobs = parallel.jobs(['--jobs', args.jobs] if args.jobs else [])
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     deadline = started + args.seconds
     revision = command(['git', 'rev-parse', 'HEAD'], 5).stdout.strip()
     known_path = ROOT / 'conformance/soundness-known.json'
-    known = json.loads(known_path.read_text()) if known_path.exists() else []
+    known = json.loads(known_path.read_text(encoding='utf-8')) if known_path.exists() else []
     counts, findings, unique = {}, [], {}
     report = {'version': 1, 'revision': revision, 'seed': args.seed, 'budget_seconds': args.seconds,
               'binary_sha256': hashlib.sha256(args.binary.read_bytes()).hexdigest() if args.binary.is_file() else None,
@@ -325,86 +476,97 @@ def main(argv=None):
         report['seconds'] = round(time.monotonic() - started, 3)
         report['status'] = 'FAIL' if any(not f['known'] or args.strict for f in findings) else 'PASS'
         write_json(args.out / 'report.json', report)
-    with tempfile.TemporaryDirectory(prefix='fortis-soundness-') as tmp, (args.out / 'cases.jsonl').open('w') as log:
+    with tempfile.TemporaryDirectory(prefix='fortis-soundness-') as tmp, (args.out / 'cases.jsonl').open('w', encoding='utf-8', newline='') as log:
+        # this process's Runner judges the campaign with one job, and reduces its findings with any number
         runner = Runner(Path(tmp), deadline, args.binary)
-        replay = json.loads(args.replay.read_text()) if args.replay else None
+        replay = json.loads(args.replay.read_text(encoding='utf-8')) if args.replay else None
+        replay_source = None
         if replay:
             report['seed'] = replay['reduced']['seed']
-        index = args.case if args.case is not None else 0
+            replay_source = replay.get('reduced_source') or args.replay.with_name('reduced.ft').read_text(encoding='utf-8')
+        start = args.case if args.case is not None else 0
+        limit = 1 if args.case is not None else args.cases
+        if replay or args.case is not None or jobs <= 1:
+            events = in_process(runner, args.seed, start, limit, deadline, replay, replay_source)
+        else:
+            events = in_workers(Path(tmp) / 'workers', deadline, args.binary, args.seed, start, limit, jobs)
         try:
-            while time.monotonic() < deadline:
-                p = decode_program(replay['reduced']) if replay else gen.generate(args.seed, index)
-                programs = (p,) if replay else (p, *p.variants())
-                for p in programs:
+            for event in events:
+                if event[0] == 'expired':
+                    p = event[1]
                     report['incomplete'] = {'index': p.index, 'violation': p.violation.name if p.violation else None}
-                    source = (replay.get('reduced_source') or args.replay.with_name('reduced.ft').read_text()) if replay else p.source()
-                    checks, executions, build = runner.judge(p, source)
-                    sig = signature(p, checks, executions)
-                    row = {'program': encode_program(p), 'derivation': p.derivation(), 'source': source,
-                           'checks': {k: asdict(v) for k, v in checks.items()},
-                           'backends': {k: asdict(v) for k, v in executions.items()},
-                           'build': asdict(build) if build else None, 'signature': sig}
-                    log.write(json.dumps(row) + '\n')
-                    log.flush()
-                    report['programs'] += 1
-                    report['accepted'] += bool(executions)
-                    counts[p.family] = counts.get(p.family, 0) + 1
-                    if sig['findings']:
-                        key = json.dumps([p.family, p.violation.name if p.violation else None, sig], sort_keys=True)
-                        if key in unique:
-                            unique[key]['occurrences'] += 1
-                        else:
-                            folder = args.out / f'finding-{len(findings):03d}'
-                            folder.mkdir(parents=True, exist_ok=True)
-                            # Save the original before trying reduction, even if
-                            # the campaign deadline interrupts the very next child.
-                            data = {**row, 'revision': revision, 'reduced': encode_program(p), 'reduced_source': source,
-                                    'reduction': {'attempts': 0, 'exhausted': True}}
-                            replay_cmd = shlex.join(['python3', '-I', 'conformance/tools/soundness_check.py',
-                                                    '--replay', portable_path(folder / 'finding.json'), '--seconds', '120',
-                                                    '--strict', '--out', portable_path(folder / 'replay')])
-                            data['reproduce'] = replay_cmd
-                            write_json(folder / 'finding.json', data)
-                            (folder / 'original.ft').write_text(source)
-                            (folder / 'reduced.ft').write_text(source)
-                            item = {'path': portable_path(folder / 'finding.json'), 'family': p.family,
-                                    'violation': p.violation.name if p.violation else None,
-                                    'findings': sig['findings'], 'known': known_finding(p, sig, known), 'occurrences': 1}
-                            findings.append(item)
-                            unique[key] = item
-                            save()
-                            print(f"finding: {p.family} {item['violation']} {sig['findings']} known={item['known']}", flush=True)
-                            if not replay:
-                                reduction_deadline = min(deadline, time.monotonic() + 20)
-                                old_deadline = runner.deadline
-                                runner.deadline = reduction_deadline
-                                def preserves(q):
-                                    c, e, _ = runner.judge(q)
-                                    return signature(q, c, e) == sig
-                                try:
-                                    reduction = reduce_program(p, preserves, reduction_deadline)
-                                finally:
-                                    runner.deadline = old_deadline
-                                data['reduced'] = encode_program(reduction.program)
-                                data['reduced_source'] = reduction.program.source()
-                                data['reduction'] = {'attempts': reduction.attempts, 'exhausted': reduction.exhausted}
-                                write_json(folder / 'finding.json', data)
-                                (folder / 'reduced.ft').write_text(reduction.program.source())
-                    report['incomplete'] = None
-                    save()
-                report['completed_derivations'] += 1
-                print(f"case {index}: {report['programs']} programs, {len(findings)} distinct findings, "
-                      f"{time.monotonic() - started:.1f}s", flush=True)
-                index += 1
-                if replay or args.case is not None or (args.cases and report['completed_derivations'] >= args.cases):
+                    report['budget_exhausted'] = True
                     break
-        except BudgetExpired:
-            report['budget_exhausted'] = True
+                if event[0] == 'end':
+                    report['completed_derivations'] += 1
+                    print(f"case {event[1]}: {report['programs']} programs, {len(findings)} distinct findings, "
+                          f"{time.monotonic() - started:.1f}s", flush=True)
+                    continue
+                _, p, row, sig = event
+                source = row['source']
+                log.write(json.dumps(row) + '\n')
+                log.flush()
+                report['programs'] += 1
+                report['accepted'] += bool(row['backends'])
+                counts[p.family] = counts.get(p.family, 0) + 1
+                if sig['findings']:
+                    key = json.dumps([p.family, p.violation.name if p.violation else None, sig], sort_keys=True)
+                    if key in unique:
+                        unique[key]['occurrences'] += 1
+                    else:
+                        folder = args.out / f'finding-{len(findings):03d}'
+                        folder.mkdir(parents=True, exist_ok=True)
+                        # Save the original before trying reduction, even if
+                        # the campaign deadline interrupts the very next child.
+                        data = {**row, 'revision': revision, 'reduced': encode_program(p), 'reduced_source': source,
+                                'reduction': {'attempts': 0, 'exhausted': True}}
+                        replay_cmd = shlex.join(['python3', '-I', 'conformance/tools/soundness_check.py',
+                                                '--replay', portable_path(folder / 'finding.json'), '--seconds', '120',
+                                                '--strict', '--out', portable_path(folder / 'replay')])
+                        data['reproduce'] = replay_cmd
+                        write_json(folder / 'finding.json', data)
+                        (folder / 'original.ft').write_text(source, encoding='utf-8', newline='')
+                        (folder / 'reduced.ft').write_text(source, encoding='utf-8', newline='')
+                        item = {'path': portable_path(folder / 'finding.json'), 'family': p.family,
+                                'violation': p.violation.name if p.violation else None,
+                                'findings': sig['findings'], 'known': known_finding(p, sig, known), 'occurrences': 1}
+                        findings.append(item)
+                        unique[key] = item
+                        save()
+                        print(f"finding: {p.family} {item['violation']} {sig['findings']} known={item['known']}", flush=True)
+                        if not replay:
+                            reduction_deadline = min(deadline, time.monotonic() + 20)
+                            old_deadline = runner.deadline
+                            runner.deadline = reduction_deadline
+                            def preserves(q):
+                                c, e, _ = runner.judge(q)
+                                return signature(q, c, e) == sig
+                            try:
+                                reduction = reduce_program(p, preserves, reduction_deadline)
+                            finally:
+                                runner.deadline = old_deadline
+                            data['reduced'] = encode_program(reduction.program)
+                            data['reduced_source'] = reduction.program.source()
+                            data['reduction'] = {'attempts': reduction.attempts, 'exhausted': reduction.exhausted}
+                            write_json(folder / 'finding.json', data)
+                            (folder / 'reduced.ft').write_text(reduction.program.source(), encoding='utf-8', newline='')
+                report['incomplete'] = None
+                save()
+        finally:
+            if hasattr(events, 'close'):
+                events.close()       # the workers end, before the temporary directory goes
     save()
+    wanted = 1 if args.case is not None or args.replay else args.cases
+    if wanted and report['completed_derivations'] < wanted:
+        print(f"soundness: the deadline of {args.seconds:g} s ended the campaign after {report['completed_derivations']} "
+              f"of its {wanted} derivations", flush=True)
     if not report['programs']:
         report['status'] = 'FAIL'
         write_json(args.out / 'report.json', report)
-    if not args.replay and args.case is None and args.cases is None and report['completed_derivations'] < len(gen.FAMILIES):
+    # a campaign of every family's derivations (the gate's: a time budget, or --cases at least the families) fails if
+    # its deadline ended it before each family had one
+    if (not args.replay and args.case is None and (args.cases is None or args.cases >= len(gen.FAMILIES))
+            and report['completed_derivations'] < len(gen.FAMILIES)):
         report['status'] = 'FAIL'
         report['error'] = 'The budget ended before every construction family was tested.'
         write_json(args.out / 'report.json', report)
@@ -413,4 +575,6 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main())

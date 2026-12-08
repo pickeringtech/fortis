@@ -1,0 +1,61 @@
+// execute: 1 2 3 2 3 2
+// requires: runtime
+// covers: LANG-12-03
+// execute-trace: suspend main|time 1ms|suspend main|time 3ms|suspend main|time 6ms|suspend main|time 8ms|suspend main|time 11ms|launch b#1|suspend main|start b#1|suspend b#1|time 13ms|complete b#1|resume main|join b#1|loans-end
+// D-1852: a future chosen by a match expression whose arms make different futures. Native code refuses it with
+// E-INT-001 naming byMatch: the arms' state machines have no one Rust type. Workaround: return the future from each
+// arm (D-1617's form, conformance/programs/task_returned_branch_variants.ft).
+import fortis.host { Console, Clock }
+async func a(clock: owned Clock) Int {
+  await clock.sleep(1ms)
+  return 1
+}
+async func b(clock: owned Clock) Int {
+  await clock.sleep(2ms)
+  return 2
+}
+async func c(clock: owned Clock) Int {
+  await clock.sleep(3ms)
+  return 3
+}
+func pick(clock: Clock, n: Int) Future[Int] {
+  if n == 1 {
+    return a(clock.frozen(clock.now()))
+  }
+  if n == 2 {
+    return b(clock.frozen(clock.now()))
+  }
+  return c(clock.frozen(clock.now()))
+}
+enum Which {
+  First
+  Second
+}
+func byMatch(clock: Clock, w: Which) Future[Int] {
+  return match w {
+    First => a(clock.frozen(clock.now()))
+    Second => b(clock.frozen(clock.now()))
+  }
+}
+class Picker {
+  export flag: Bool
+  func choose(self, clock: Clock) Future[Int] {
+    if self.flag {
+      return b(clock.frozen(clock.now()))
+    }
+    return c(clock.frozen(clock.now()))
+  }
+}
+async func main(console: Console, clock: Clock) {
+  let x = await pick(clock, 1)
+  let y = await pick(clock, 2)
+  let z = await pick(clock, 3)
+  let m = await byMatch(clock, Second)
+  let p = Picker(flag: false)
+  let q = await p.choose(clock)
+  scope tasks {
+    let t = tasks.launch(pick(clock, 2))
+    let r = await t
+    console.print("${x} ${y} ${z} ${m} ${q} ${r}")
+  }
+}

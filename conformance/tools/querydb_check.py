@@ -29,17 +29,20 @@ def main(argv):
     runs = [("edits", []), ("corruption", ["examples/apps/orders/src/orders.ft"]), ("cancel", [os.path.relpath(workload, ROOT)]), ("equality", corpus)]
     results, ok = {}, True
     for name, args in runs:
-        r = subprocess.run([BIN, name] + args, capture_output=True, text=True, cwd=ROOT, timeout=7200)
+        r = subprocess.run([BIN, name] + args, capture_output=True, text=True, cwd=ROOT, timeout=7200, encoding="utf-8")
         last = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr.strip()[-300:]
         results[name] = {"exit": r.returncode, "summary": last, "output": r.stdout}
         ok &= r.returncode == 0
         print(f"{'PASS' if r.returncode == 0 else 'FAIL'} {last}")
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
-        json.dump(results, open(os.path.join(ROOT, "build", "querydb.json"), "w"), indent=1)
+        json.dump(results, open(os.path.join(ROOT, "build", "querydb.json"), "w", encoding="utf-8", newline=""), indent=1)
     print("query database check: " + ("OK" if ok else "FAILED"))
     return 0 if ok else 1
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

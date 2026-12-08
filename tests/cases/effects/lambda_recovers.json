@@ -8,7 +8,8 @@
    "codes": [
     "E-EFF-001"
    ],
-   "message": "lambda discharges a failure without reporting it"
+   "message": "lambda discharges a failure without reporting it",
+   "corrected": false
   }
  },
  {
@@ -20,7 +21,8 @@
    "codes": [
     "E-EFF-001"
    ],
-   "message": "lambda discharges a failure without reporting it"
+   "message": "lambda discharges a failure without reporting it",
+   "corrected": false
   }
  },
  {
@@ -138,6 +140,19 @@
   },
   "expect": {
    "codes": []
+  }
+ },
+ {
+  "name": "blocking_work_unwritten",
+  "input": {
+   "source": "import fortis.host { Console }\nexport error A {\n  code: \"rv.a\"\n}\ntry func risky() Int { fail A() }\nasync func main(console: Console) {\n  scope tasks {\n    let w = tasks.launchBlocking(fn once() Int => risky() or recover -1)\n    let a = await w\n    console.print(\"${a}\")\n  }\n}\n"
+  },
+  "expect": {
+   "codes": [
+    "E-EFF-001"
+   ],
+   "message": "lambda discharges a failure without reporting it",
+   "corrected": false
   }
  }
 ]

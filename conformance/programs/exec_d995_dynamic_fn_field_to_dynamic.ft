@@ -1,0 +1,34 @@
+// execute: v 5|cb 7|list 12
+// requires: runtime
+// covers: LANG-09-07
+// D-995: a class holding a `dynamic fn` field, converted to `dynamic I` where it is made, as a result and as a list
+// element. Natively the class has the `Show` every interface's trait requires; its function shows as `<fn>`.
+import fortis.host { Console }
+
+interface Getter {
+  pure func get(self) Int
+}
+
+class Handler {
+  cb: dynamic fn() Int
+}
+
+implement Getter for Handler {
+  export pure func get(self) Int => 5
+}
+
+func mk() dynamic Getter => Handler(cb: fn() Int => 7)
+
+func main(out: Console) {
+  let d = mk()
+  out.print("v ${d.get()}")
+  let h = Handler(cb: fn() Int => 7)
+  let cb = alias h.cb
+  out.print("cb ${cb()}")
+  let all: List[dynamic Getter] = List.of(mk(), Handler(cb: fn() Int => 1))
+  let mut sum = 2
+  for g in all {
+    sum = Int.wrappingAdd(sum, g.get())
+  }
+  out.print("list ${sum}")
+}

@@ -7,6 +7,7 @@ description = "`fortis view` (DEL-41): the reader of Fortis source for people an
 
 [dependencies]
 fortis-syntax = { path = "../fortis-syntax" }
+fortis-diag = { path = "../fortis-diag" }
 fortis-fmt = { path = "../fortis-fmt" }
 fortis-types = { path = "../fortis-types" }
 fortis-names = { path = "../fortis-names" }

@@ -1,0 +1,468 @@
+[
+  {
+    "name": "field_int",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: Int }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_refined_int",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: Int<1..9> }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_string",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String<scalars: 1..20> }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_bool",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: Bool }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_optional",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String? }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_secret",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: Secret[String] }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_optional_secret",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: Secret[String]? }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_float",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: Float }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ],
+      "message": "value"
+    }
+  },
+  {
+    "name": "field_list",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: List[String] }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ],
+      "message": "value"
+    }
+  },
+  {
+    "name": "field_nested_optional",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: (String?)? }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ],
+      "message": "value"
+    }
+  },
+  {
+    "name": "field_bad_secret",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: Secret[Int] }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ],
+      "message": "value"
+    }
+  },
+  {
+    "name": "field_record",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: { x: Int } }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ],
+      "message": "value"
+    }
+  },
+  {
+    "name": "method_get",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\n@get(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "method_post",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "method_put",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\n@put(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "method_patch",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\n@patch(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "method_delete",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\n@delete(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "second_body",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry], another: Int) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "form_path",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\n@post(\"/{form}\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "not_class",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Int]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "field_enum",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport enum Choice { One\nTwo }\nexport class Entry { value: Choice }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_payload",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport enum Choice { One(value: Int) }\nexport class Entry { value: Choice }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "shown_text_known",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\nfunc show(shown: Shown[Entry], key: StringView) { discard shown.text(\"value\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shown_text_missing",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\nfunc show(shown: Shown[Entry], key: StringView) { discard shown.text(\"absent\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-FORM-001"
+      ]
+    }
+  },
+  {
+    "name": "shown_text_variable",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\nfunc show(shown: Shown[Entry], key: StringView) { discard shown.text(key) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-FORM-001"
+      ]
+    }
+  },
+  {
+    "name": "shown_error_known",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\nfunc show(shown: Shown[Entry], key: StringView) { discard shown.error(\"value\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shown_error_missing",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\nfunc show(shown: Shown[Entry], key: StringView) { discard shown.error(\"absent\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-FORM-001"
+      ]
+    }
+  },
+  {
+    "name": "shown_error_variable",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\nfunc show(shown: Shown[Entry], key: StringView) { discard shown.error(key) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-FORM-001"
+      ]
+    }
+  },
+  {
+    "name": "shown_input_known",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\nfunc show(shown: Shown[Entry], key: StringView) { discard shown.input(\"value\", label: \"Value\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shown_input_missing",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\nfunc show(shown: Shown[Entry], key: StringView) { discard shown.input(\"absent\", label: \"Value\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-FORM-001"
+      ]
+    }
+  },
+  {
+    "name": "shown_input_variable",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: String }\nfunc show(shown: Shown[Entry], key: StringView) { discard shown.input(key, label: \"Value\") }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-FORM-001"
+      ]
+    }
+  },
+  {
+    "name": "method_head",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nexport class Entry { value: String }\n@http(method: HttpMethod.HEAD, path: \"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "form_second_form",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nexport class Entry { value: String }\n@post(\"/\")\nexport PublicApi func submit(a: Form[Entry], b: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "form_path_beside_body",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nexport class Entry { value: String }\n@post(\"/{id}\")\nexport PublicApi func submit(id: Int, form: Form[Entry]) Int => id\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "form_generic_class",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nexport class Entry[T] { value: T }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry[Int]]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "form_generic_bad",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nexport class Entry[T] { value: T }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry[Float]]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ],
+      "message": "value"
+    }
+  },
+  {
+    "name": "form_alias",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, post }\nimport fortis.web.forms as forms\nexport class Entry { value: String }\n@post(\"/\")\nexport PublicApi func submit(form: forms.Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "form_shadow",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, post }\nexport class Form[T] {}\n@post(\"/\")\nexport PublicApi func submit(form: Form[Int]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "shown_named",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nclass Entry { value: String }\nfunc show(s: Shown[Entry]) { discard s.input(field: \"value\", label: \"Value\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shown_escaped",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nclass Entry { value: String }\nfunc show(s: Shown[Entry]) { discard s.text(\"v\\alue\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shown_raw",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nclass Entry { value: String }\nfunc show(s: Shown[Entry]) { discard s.text(\"\"\"value\"\"\") }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shown_shadow",
+    "input": {
+      "source": "class Shown[T] { pure func text(self, field: StringView) String => \"ok\" }\nfunc show(s: Shown[Int], key: StringView) { discard s.text(key) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_refined_secret",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: Secret[String<scalars: 2..4>] }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_optional_refined_secret",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: Secret[String<scalars: 2..4>]? }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "field_secret_optional_inner",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: Secret[String?] }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  },
+  {
+    "name": "field_secret_refined_integer",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, post, put, patch, delete, http, HttpMethod }\nimport fortis.web.forms { Form, Shown }\nimport fortis.host { Secret }\nexport class Entry { value: Secret[Int<1..4>] }\n@post(\"/\")\nexport PublicApi func submit(form: Form[Entry]) Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-002"
+      ]
+    }
+  }
+]

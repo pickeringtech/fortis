@@ -87,6 +87,7 @@ pub fn trait_args_lt(prog: &Program, i: &str, args: &[Type], lt: Option<&str>) -
 /// A trait bound with its arguments, higher-ranked over the lifetime of a lent `dynamic M` argument
 /// (`for<'x> Taker<(dyn Measured + 'x)>`), so a `&dyn M` of any lifetime can be passed through the bound (D-88 (c)).
 pub fn trait_bound(prog: &Program, i: &str, args: &[Type]) -> String {
+    if i == "Connection" && !is_user_iface(prog, i) { return "rt::data::Connection".into(); }
     if args.is_empty() {
         return ident(i);
     }
@@ -126,6 +127,7 @@ pub fn is_core_iface(prog: &Program, i: &str, name: &str) -> bool {
 
 /// A trait reference with its type arguments (`Part<i64>`).
 pub fn trait_ref(prog: &Program, i: &str, args: &[Type]) -> String {
+    if i == "Connection" && !is_user_iface(prog, i) { return "rt::data::Connection".into(); }
     if args.is_empty() {
         ident(i)
     } else {
@@ -152,6 +154,9 @@ pub fn param_bounds(prog: &Program, bounds: &[(String, String, Vec<Type>)], t: &
         }
         for x in iface_closure(prog, i) {
             let core = |n: &str| is_core_iface(prog, &x, n);
+            if core("Connection") {
+                push("rt::data::Connection", &mut out);
+            }
             if core("Copyable") {
                 push("::std::clone::Clone", &mut out);
             }
@@ -262,20 +267,104 @@ pub fn user_type(n: &str, prog: &Program) -> bool {
 
 /// Concrete callable fields become hidden environment parameters of the native class.
 /// The source class remains nominal; no allocation or type erasure is introduced.
-pub fn callable_fields(t: &TypeDef) -> Vec<(String, Type)> {
-    match &t.kind {
-        TypeKind::Class { fields } => fields.iter().filter(|f| matches!(strip(&f.ty), Type::Fn { dynamic: false, .. }))
-            .map(|f| (f.name.clone(), f.ty.clone())).collect(),
+///
+/// The slots of each field of a class, in field order: a concrete (not `dynamic`) callable field has one, its own
+/// type; a field whose type is a class with slots has that class's, with the field's type arguments put in, so a
+/// class that holds a class holding a closure is generic over the closure too and its field names the parameter,
+/// where `impl Fn` would be refused in a field (rustc E0562; D-988); any other field has none.
+pub fn field_slots(t: &TypeDef, prog: &Program) -> Vec<(String, Vec<Type>)> {
+    field_slots_in(t, prog, &mut Vec::new())
+}
+
+fn field_slots_in(t: &TypeDef, prog: &Program, seen: &mut Vec<String>) -> Vec<(String, Vec<Type>)> {
+    let TypeKind::Class { fields } = &t.kind else { return vec![] };
+    if seen.contains(&t.name) {
+        return vec![];
+    }
+    seen.push(t.name.clone());
+    let out = fields.iter().map(|f| (f.name.clone(), type_slots(&f.ty, prog, seen))).collect();
+    seen.pop();
+    out
+}
+
+fn type_slots(ty: &Type, prog: &Program, seen: &mut Vec<String>) -> Vec<Type> {
+    match ty {
+        _ if matches!(strip(ty), Type::Fn { dynamic: false, .. }) || name_of(ty) == Some("Future") => vec![ty.clone()],
+        Type::Named(n) if !fortis_types::decls::is_standard(&n.package) && user_type(&n.name, prog) => {
+            let Some(d) = prog.type_def(&n.name) else { return vec![] };
+            let subst = d.type_params.iter().cloned().zip(n.args.iter().cloned()).collect();
+            field_slots_in(d, prog, seen).into_iter().flat_map(|(_, s)| s).map(|s| crate::subst_tparams(&s, &subst)).collect()
+        }
         _ => vec![],
     }
 }
 
+/// Whether a field of this type takes hidden callable slots of its holder: it is a concrete callable, or a class
+/// that holds one (see `field_slots`).
+pub fn holds_callable(ty: &Type, prog: &Program) -> bool {
+    !type_slots(ty, prog, &mut Vec::new()).is_empty()
+}
+
+/// Every hidden callable slot of a class, in field order.
+pub fn callable_slots(t: &TypeDef, prog: &Program) -> Vec<Type> {
+    field_slots(t, prog).into_iter().flat_map(|(_, s)| s).collect()
+}
+
 pub fn callable_generics(t: &TypeDef, prog: &Program) -> Vec<(String, String)> {
-    callable_fields(t).iter().enumerate().map(|(i, (_, ty))| {
+    callable_slots(t, prog).iter().zip(callable_slot_forms(t, prog, &Default::default())).enumerate().map(|(i, (ty, form))| {
         let n = format!("__Callable{i}");
-        let bound = param_ty(ty, Mode::Owned, prog).trim_start_matches("impl ").to_string();
+        let bound = if name_of(ty) == Some("Future") {
+            format!("rt::task::FutureTree<Value = {}>", rust_ty(&args_of(ty)[0], prog))
+        } else { form.trim_start_matches("impl ").to_string() };
         (n.clone(), format!("{n}: {bound}"))
     }).collect()
+}
+
+/// The Rust form of each hidden callable slot of a class, its type parameters given by `outer` (none: the class's
+/// own): the form the field's declaring class gives its function type, with the type arguments put in as Rust, so a
+/// class holding `Box[Int]` names Box's own `Fn(&i64) -> i64` and not `Fn(i64) -> i64`, the form of `fn(Int) Int`
+/// (X-1254; D-1100). A future slot's form is its substituted type's.
+pub fn callable_slot_forms(t: &TypeDef, prog: &Program, outer: &crate::callable::Subst) -> Vec<String> {
+    let TypeKind::Class { fields } = &t.kind else { return vec![] };
+    let mut seen = vec![t.name.clone()];
+    fields.iter().flat_map(|f| slot_decls(&f.ty, prog, &mut seen, outer)).map(|(decl, s)| {
+        if name_of(&decl) == Some("Future") {
+            let subst: std::collections::BTreeMap<String, Type> = s.clone().into_iter().collect();
+            format!("impl rt::task::FutureTree<Value = {}>", rust_ty(&args_of(&crate::subst_tparams(&decl, &subst))[0], prog))
+        } else {
+            crate::callable::subst_form(&param_ty(&decl, Mode::Owned, prog), &decl, &s, prog)
+        }
+    }).collect()
+}
+
+/// The slots of a field of type `ty`, each as its declaring class writes its type, with that class's type parameters
+/// in the holder's terms (`s`), in the order `type_slots` gives them.
+fn slot_decls(ty: &Type, prog: &Program, seen: &mut Vec<String>, s: &crate::callable::Subst) -> Vec<(Type, crate::callable::Subst)> {
+    match ty {
+        _ if matches!(strip(ty), Type::Fn { dynamic: false, .. }) || name_of(ty) == Some("Future") => vec![(ty.clone(), s.clone())],
+        Type::Named(n) if !fortis_types::decls::is_standard(&n.package) && user_type(&n.name, prog) => {
+            let Some(d) = prog.type_def(&n.name) else { return vec![] };
+            let TypeKind::Class { fields } = &d.kind else { return vec![] };
+            if seen.contains(&d.name) {
+                return vec![];
+            }
+            let holder: std::collections::BTreeMap<String, Type> = s.clone().into_iter().collect();
+            let inner: crate::callable::Subst = d.type_params.iter().cloned().zip(n.args.iter().map(|a| crate::subst_tparams(a, &holder))).collect();
+            seen.push(d.name.clone());
+            let out = fields.iter().flat_map(|f| slot_decls(&f.ty, prog, seen, &inner)).collect();
+            seen.pop();
+            out
+        }
+        _ => vec![],
+    }
+}
+
+/// The Rust type of a field whose class has hidden callable slots: the class with its type arguments and then the
+/// holder's own parameters `hidden` for those slots (D-988).
+pub fn slotted_ty(t: &Type, hidden: &[String], prog: &Program) -> String {
+    if name_of(t) == Some("Future") { return format!("rt::task::FutureValue<{}>", hidden[0]); }
+    let args: Vec<String> = args_of(t).iter().map(|x| rust_ty(x, prog)).chain(hidden.iter().cloned()).collect();
+    format!("{}<{}>", ident(name_of(t).unwrap_or("")), args.join(", "))
 }
 
 /// The Rust type of a Fortis value type (owned form).
@@ -398,12 +487,21 @@ fn rust_ty_in(t: &Type, prog: &Program, result: bool) -> String {
             }
         }
     }
+    // `fortis.http.client`'s values are the runtime's (fortis-native `http`; v0.3 R6, X-940), whatever the program
+    // names its own types
+    let library = matches!(strip(t), Type::Named(nt) if nt.package.is_empty() || fortis_types::decls::is_standard(&nt.package));
+    if library && (standard || !user_type(n, prog)) && matches!(n, "Database" | "Db" | "Tx" | "Connection") {
+        return format!("rt::data::{n}");
+    }
+    if library && matches!(n, "Session" | "CsrfToken" | "Client" | "Response" | "Header" | "Tls" | "PublicProblem") {
+        return format!("rt::http::{n}");
+    }
     if user_type(n, prog) && !standard {
         let lts = prog.type_def(n).map_or(0, |d| d.lifetimes.len());
         let mut concrete = a.iter().map(|x| rust_ty_in(x, prog, result)).collect::<Vec<_>>();
         if let Some(d) = prog.type_def(n) {
-            let subst = d.type_params.iter().cloned().zip(a.iter().cloned()).collect();
-            concrete.extend(callable_fields(d).iter().map(|(_, ft)| param_ty(&crate::subst_tparams(ft, &subst), Mode::Owned, prog)));
+            let subst: crate::callable::Subst = d.type_params.iter().cloned().zip(a.iter().cloned()).collect();
+            concrete.extend(callable_slot_forms(d, prog, &subst));
         }
         return if concrete.is_empty() && lts > 0 {
             format!("{}<'_>", ident(n))
@@ -433,8 +531,14 @@ fn rust_ty_in(t: &Type, prog: &Program, result: bool) -> String {
         "Scalar" => "char".into(),
         "Bytes" | "BytesView" => "Vec<u8>".into(),
         "Void" | "Never" => "()".into(),
-        "List" | "ListView" | "Array" | "FixedList" => format!("Vec<{}>", arg(0)),
-        "Map" | "OrderedMap" | "FixedMap" => format!("rt::OrderedMap<{}, {}>", arg(0), arg(1)),
+        "List" | "Array" => format!("Vec<{}>", arg(0)),
+        // Fixed collections (X-1176): capacity is a const, never a Vec or hash index.
+        "ListView" => format!("dyn rt::fixed::Sequence<{}>", arg(0)),
+        "FixedList" => format!("rt::fixed::FixedList<{}, {}>", arg(0), a.get(1).map(|x| match x { Type::TypeParam(p) => ident(p), _ => x.show().trim_start_matches('#').to_string() }).unwrap_or("0".into())),
+        "FixedMap" => format!("rt::fixed::FixedMap<{}, {}, {}>", arg(0), arg(1), a.get(2).map(|x| match x { Type::TypeParam(p) => ident(p), _ => x.show().trim_start_matches('#').to_string() }).unwrap_or("0".into())),
+        "Map" => format!("rt::OrderedMap<{}, {}>", arg(0), arg(1)),
+        // kept in ascending key order by `compare` (6.7; X-1174)
+        "OrderedMap" => format!("rt::SortedMap<{}, {}>", arg(0), arg(1)),
         "Set" => format!("rt::OrderedSet<{}>", arg(0)),
         "Outcome" => format!("rt::Outcome<{}>", arg(0)),
         "Failure" => "rt::Failure".into(),
@@ -448,6 +552,8 @@ fn rust_ty_in(t: &Type, prog: &Program, result: bool) -> String {
         "Builder" => "rt::text::Builder".into(),
         "ListCursor" => format!("rt::collections::Cursor<'_, {}>", arg(0)),
         "Capabilities" => "rt::host::Capabilities".into(),
+        // the HTTP kit's per-activation authorities, which the host mints for a request (LR 11.6; X-923)
+        "Logger" | "RequestContext" | "RunningServer" => format!("rt::http::{n}"),
         "Console" | "Clock" | "Random" | "Network" | "Process" | "Environment" | "Supervisor" | "SecretAccess" | "RawSql" | "FileSystem" | "Path" | "File" => format!("rt::host::{n}"),
         "Secret" => format!("rt::host::Secret<{}>", arg(0)),
         // a task names its scope; a task stored in a declaration outlives every local scope (a parameter's is
@@ -455,9 +561,15 @@ fn rust_ty_in(t: &Type, prog: &Program, result: bool) -> String {
         "Task" => format!("rt::task::Task<'static, 'static, {}>", arg(0)),
         // Static futures keep the concrete inline state. Rust infers locals and
         // generic holders; parameter and result positions use an opaque bound.
-        "Future" => format!("impl ::std::future::Future<Output = rt::task::Async<{}>>", arg(0)),
+        "Future" => format!("rt::task::FutureValue<impl rt::task::FutureTree<Value = {}>>", arg(0)),
         "Must" => "()".into(),
-        "VariantMap" => format!("Vec<({}, {})>", arg(0), arg(1)),
+        // a `VariantMap[E, V]` keyed by the variants' names, so a variant with a payload is a key too (6.9; X-1173)
+        // A function value is boxed, `Box<dyn Fn…>`, so entries of different closure and function types share one
+        // type (D-1882).
+        "VariantMap" => match a.get(1) {
+            Some(v) if matches!(strip(v), Type::Fn { dynamic: false, .. }) => format!("Vec<(&'static str, {})>", boxed_callable_ty(v, prog)),
+            _ => format!("Vec<(&'static str, {})>", arg(1)),
+        },
         _ => {
             match prog.type_def(n).map(|d| &d.kind) {
                 Some(TypeKind::Newtype { repr }) => return rust_ty_in(repr, prog, result),
@@ -552,6 +664,10 @@ fn trivial_seen(t: &Type, prog: &Program, seen: &mut Vec<String>) -> bool {
             if seen.iter().any(|s| s == n) {
                 return false;
             }
+            // the HTTP kit's request authorities hold the request's ID and route natively (fortis-native `http`)
+            if matches!(n, "Database" | "Db" | "Tx" | "Logger" | "RequestContext" | "RunningServer" | "Client" | "Response" | "Header" | "Tls") && !user_type(n, prog) {
+                return false;
+            }
             match prog.type_def(n) {
                 Some(d) => {
                     seen.push(n.to_string());
@@ -589,7 +705,7 @@ pub fn fn_read_borrowed(t: &Type) -> bool {
     matches!(strip(t), Type::Fn { kind, .. } if kind == "fn")
 }
 
-fn mentions_tparam(t: &Type) -> bool {
+pub fn mentions_tparam(t: &Type) -> bool {
     match t {
         Type::TypeParam(_) => true,
         Type::Named(n) => n.args.iter().any(mentions_tparam),
@@ -694,6 +810,22 @@ pub fn param_ty(t: &Type, mode: Mode, prog: &Program) -> String {
     }
 }
 
+/// A concrete synchronous function type lent as a parameter of another function type: `&dyn Fn…` when read,
+/// `&mut dyn FnMut…` for a `fn mut` or an editable loan. `None` for an owned one, an async one, a `fn once` and a
+/// `dynamic fn` (which keeps its box).
+pub fn lent_callable(t: &Type, mode: Mode, prog: &Program) -> Option<String> {
+    let Type::Fn { params, param_modes, ret, kind, modifiers, dynamic: false, .. } = strip(t) else { return None };
+    if mode == Mode::Owned || kind == "fn once" || modifiers.iter().any(|m| m == "async") {
+        return None;
+    }
+    let ps: Vec<String> = params.iter().enumerate().map(|(i, p)| param_ty_in_fn(p, fn_param_mode(param_modes, i), prog)).collect();
+    let result = callable_result(ret, modifiers, prog);
+    let r = if result == "()" { String::new() } else { format!(" -> {result}") };
+    let tr = if kind == "fn mut" { "FnMut" } else { "Fn" };
+    let pre = if kind == "fn mut" || mode == Mode::Editable { "&mut " } else { "&" };
+    Some(format!("{pre}dyn {tr}({}){r}", ps.join(", ")))
+}
+
 /// The present type of a read parameter of a non-trivial optional type, which lowers to `Option<&T>` (`Option<&str>`
 /// for text) rather than `&Option<T>`: a non-optional place passed to it is lent, not moved into a new `Option` (D-2).
 pub fn opt_read_inner(t: &Type, prog: &Program) -> Option<Type> {
@@ -737,6 +869,11 @@ pub fn fn_param_mode(modes: &[String], i: usize) -> Mode {
 
 /// The parameter type of a function type: read `User` is `&User`, owned `User` is `User`.
 pub fn param_ty_in_fn(t: &Type, mode: Mode, prog: &Program) -> String {
+    // a function lent to a function is a trait object behind the loan (`&dyn Fn(i64) -> i64`): Rust names no
+    // `impl Fn` inside another callable's signature (E0666), and the loan allocates nothing (X-1254)
+    if let Some(lent) = lent_callable(t, mode, prog) {
+        return lent;
+    }
     match mode {
         Mode::Owned => return rust_ty(t, prog),
         Mode::Editable => return format!("&mut {}", rust_ty(t, prog)),
@@ -749,6 +886,10 @@ pub fn param_ty_in_fn(t: &Type, mode: Mode, prog: &Program) -> String {
         rust_ty(t, prog)
     } else if is_string(t, prog) {
         "&str".into()
+    } else if let Type::Dynamic(n) = strip(t) {
+        // a lent `dynamic I` is the lent trait object, as a function's own parameter is (`param_ty`): a value
+        // converted to it for the call is lent without a box (D-148, D-1488)
+        format!("&dyn {}", dyn_name(n, prog))
     } else {
         format!("&{}", rust_ty(t, prog))
     }
@@ -758,6 +899,11 @@ pub fn param_ty_in_fn(t: &Type, mode: Mode, prog: &Program) -> String {
 mod record_shape_tests {
     use super::*;
     use fortis_types::types::{int, boolean, optional, refined, nt};
+
+    #[test]
+    fn public_problem_uses_the_http_runtime_representation() {
+        assert_eq!(rust_ty(&fortis_types::types::named("PublicProblem"), &Program::default()), "rt::http::PublicProblem");
+    }
 
     #[test]
     fn mutable_callback_parameter_borrows_exclusively() {

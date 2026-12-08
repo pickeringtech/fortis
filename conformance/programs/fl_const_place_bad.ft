@@ -1,0 +1,56 @@
+// reject: E-OWN-001 (at the marked lines)
+// covers: LANG-07-01
+// `Type.name` naming an associated constant is an immutable place, as a module constant's name is (7.2, 9.3; X-1333):
+// a write through it (an `editable` receiver or argument) and a transfer without a marker (a binding, an `owned`
+// argument, a field initialiser, a return) are refused, as `ys.push(3)` and `let mut a = h` are. A marker takes a
+// place rooted in a binding or `self`, so no correction is offered: an owned copy is made through a module constant
+// (`const h = Box.h`, then `copy h`). Before, both checkers accepted every line; the interpreter and the VM changed
+// the one shared value, and native code, which builds each read afresh, printed something else.
+import fortis.host { Console }
+
+class Hidden {
+  export n: Int
+  export items: List[Int]
+}
+
+class Counter {
+  export n: Int
+  export func bump(editable self) { self.n = Int.wrappingAdd(self.n, 1) }
+}
+
+class Box {
+  k: Int
+  const h: Hidden = Hidden(n: 5, items: List.of(1))
+  const xs: List[Int] = List.of(1, 2)
+}
+
+enum Shape {
+  Dot
+  const c: Counter = Counter(n: 0)
+}
+
+class Holder {
+  export inner: Hidden
+}
+
+const ys: List[Int] = List.of(1, 2)
+
+func take(x: owned Hidden) Int => x.n
+func change(x: editable Hidden) { x.n = 9 }
+func show(x: Hidden) Int => x.n
+
+func make() Hidden {
+  return Box.h                                                 // reject: E-OWN-001
+}
+
+func main(console: Console) {
+  Box.xs.push(3)                                               // reject: E-OWN-001
+  Shape.c.bump()                                               // reject: E-OWN-001
+  ys.push(3)                                                   // reject: E-OWN-001
+  let mut a = Box.h                                            // reject: E-OWN-001
+  let parts = Box.h.items                                      // reject: E-OWN-001
+  let n = take(Box.h)                                          // reject: E-OWN-001
+  change(Box.h)                                                // reject: E-OWN-001
+  let o = Holder(inner: Box.h)                                 // reject: E-OWN-001
+  console.print("${show(Box.h)} ${Box.h.n} ${Box.xs.count()} ${n} ${a.n} ${parts.count()} ${o.inner.n} ${make().n}")
+}

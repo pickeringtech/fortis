@@ -524,7 +524,7 @@
         "Int"
       ]
     },
-    "expect": "Vec<i64>"
+    "expect": "dyn rt::fixed::Sequence<i64>"
   },
   {
     "name": "c1_type_listview_string",
@@ -535,7 +535,7 @@
         "String"
       ]
     },
-    "expect": "Vec<String>"
+    "expect": "dyn rt::fixed::Sequence<String>"
   },
   {
     "name": "c1_type_listview_bool",
@@ -546,7 +546,7 @@
         "Bool"
       ]
     },
-    "expect": "Vec<bool>"
+    "expect": "dyn rt::fixed::Sequence<bool>"
   },
   {
     "name": "c1_type_set_int",
@@ -825,7 +825,7 @@
         "String"
       ]
     },
-    "expect": "Vec<(i64, String)>"
+    "expect": "Vec<(&'static str, String)>"
   },
   {
     "name": "c1_type_variantmap_string",
@@ -837,7 +837,7 @@
         "Int"
       ]
     },
-    "expect": "Vec<(String, i64)>"
+    "expect": "Vec<(&'static str, i64)>"
   },
   {
     "name": "c1_type_variantmap_bool",
@@ -849,6 +849,43 @@
         "Int"
       ]
     },
-    "expect": "Vec<(bool, i64)>"
+    "expect": "Vec<(&'static str, i64)>"
+  },
+  {
+    "name": "c1_type_orderedmap_string",
+    "input": {
+      "kind": "named",
+      "name": "OrderedMap",
+      "args": [
+        "String",
+        "Int"
+      ]
+    },
+    "expect": "rt::SortedMap<String, i64>"
+  },
+  {
+    "name": "c1_type_fixedlist_int",
+    "input": {
+      "kind": "named",
+      "name": "FixedList",
+      "args": [
+        "Int",
+        "#2"
+      ]
+    },
+    "expect": "rt::fixed::FixedList<i64, 2>"
+  },
+  {
+    "name": "c1_type_fixedmap_string",
+    "input": {
+      "kind": "named",
+      "name": "FixedMap",
+      "args": [
+        "String",
+        "Int",
+        "#3"
+      ]
+    },
+    "expect": "rt::fixed::FixedMap<String, i64, 3>"
   }
 ]

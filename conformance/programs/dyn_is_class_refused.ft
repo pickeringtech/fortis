@@ -1,0 +1,61 @@
+// reject: E-TYP-040 (at the marked lines)
+// covers: LANG-09-06
+// DQ1 (X-894): `is` over a `dynamic I` names a non-generic class that implements I; anything else could never match,
+// or the value does not carry what the pattern would need.
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+class Lone {
+  k: Int
+}
+
+class Box[T] {
+  v: T
+}
+
+enum Mode implements Getter {
+  On
+  export pure func get(self) Int => 1
+}
+
+func f(g: dynamic Getter) Int {
+  return match g {
+    is Lone as l => l.k                                                               // reject: E-TYP-040 — Lone is not a Getter
+    is Mode as m => 1                                                                 // reject: E-TYP-040 — an enum, not a class
+    is Box as b => 2                                                                  // reject: E-TYP-040 — generic
+    _ => 0
+  }
+}

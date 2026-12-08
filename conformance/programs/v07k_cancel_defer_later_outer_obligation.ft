@@ -1,0 +1,7 @@
+// reject: E-OBL-001, E-OBL-005
+async func later() Int => 1
+async func probe() Int {
+  defer { checkpoint() }
+  let x = later()
+  return 1
+}

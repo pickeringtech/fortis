@@ -1,0 +1,18 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func size(self) Int => self.s.scalarCount()
+}
+class Runner {
+  word: Word
+  func lent(self) alias Word from self => alias self.word
+  async func probe(self) Int {
+    scope tasks {
+      return await tasks.launchParallel(self.lent().size())
+    }
+  }
+}
+
+func main() {}

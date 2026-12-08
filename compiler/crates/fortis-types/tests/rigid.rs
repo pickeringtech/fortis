@@ -83,8 +83,9 @@ fn generated(rng: &mut fortis_testkit::Rng, depth: u8) -> Json {
 
 #[test]
 fn seeded_python_rust_agreement() {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
+    use fortis_testkit::process::{output_fed_within, python};
+    use std::process::Command;
+    use std::time::Duration;
     let seed = std::env::var("FORTIS_TEST_SEED").map(|s| s.parse::<u64>().unwrap()).unwrap_or(750);
     let mut rng = fortis_testkit::Rng::new(seed);
     let pairs: Vec<_> = (0..512).map(|_| {
@@ -94,10 +95,8 @@ fn seeded_python_rust_agreement() {
     }).collect();
     let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../tests/python/typing_rules/assignability_probe.py");
-    let mut child = Command::new("timeout").args(["20s", "python3", "-I"])
-        .arg(script).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    child.stdin.take().unwrap().write_all(Json::Arr(pairs.clone()).to_line().as_bytes()).unwrap();
-    let output = child.wait_with_output().unwrap();
+    let output = output_fed_within(Command::new(python()).arg("-I").arg(script),
+        Json::Arr(pairs.clone()).to_line().as_bytes(), Duration::from_secs(20));
     assert!(output.status.success(), "seed={seed}: {}", String::from_utf8_lossy(&output.stderr));
     let verdicts = Json::parse(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
     assert_eq!(verdicts.as_arr().unwrap().len(), pairs.len());

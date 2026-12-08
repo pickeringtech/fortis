@@ -1,0 +1,15 @@
+{
+  "class": "Syntax",
+  "code": "E-SYN-010",
+  "column": 25,
+  "fields": {
+    "expected_tokens": [],
+    "found_token": ""
+  },
+  "file": "conformance/programs/html_b2_reject_fence.ft",
+  "line": 2,
+  "message": "inline block is not closed on its line",
+  "rule": "LANG-03-02",
+  "severity": "error",
+  "status": "violated"
+}

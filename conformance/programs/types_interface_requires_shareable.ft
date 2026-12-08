@@ -1,0 +1,23 @@
+// execute: 95
+// requires: runtime
+// covers: LANG-09-03, LANG-12-05
+// DQ6 (X-889): `interface I requires Shareable` asks every implementation to be Shareable (12.7), checked
+// structurally where it is implemented; v0.3's design pass makes such a `dynamic I` Shareable.
+import fortis.host { Console }
+
+interface PriceRule requires Shareable {
+  pure func apply(self, pence: Int<0..1000>) Int
+}
+
+class Discount {
+  off: Int<0..1000>
+}
+
+implement PriceRule for Discount {
+  export pure func apply(self, pence: Int<0..1000>) Int => pence - self.off
+}
+
+func main(console: Console) {
+  let rule: dynamic PriceRule = Discount(off: 5)
+  console.print("${rule.apply(100)}")
+}

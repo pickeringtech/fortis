@@ -1,0 +1,66 @@
+// Kit module `fortis.http.client` (Platform 4.6, 8.3; v0.3 R6, R13). `Client.create(network)` gives a client whose
+// requests go through that `Network`, and a running server's `client()` (fortis.runtime) one that sends to that server
+// over loopback (R13, X-932). A client keeps the authority of the `Network` it came from, as an open `File` keeps its
+// `FileSystem`'s (Language Reference 11.6, X-812), so its requests are I/O through `Network` and block the calling
+// thread. Every backend sends the same bytes and reads a response by one rule: interpreter/http_client.py, and
+// fortis-runtime's client.rs under the VM and native code (X-940).
+import fortis.host { Network }
+
+/// A header of a request or a response: its name and its value.
+export class Header {
+  export name: String
+  export value: String
+
+  /// A header named `name` with `value`.
+  export trusted pure func of(name: StringView, value: StringView) Header
+}
+
+/// A response: its status, its headers in the order they came, and its body as text.
+export class Response {
+  export status: Int<100..599>
+  export headers: List[Header]
+  export body: String
+
+  /// The body (a copy).
+  export trusted pure func text(self) String
+  /// The value of the first header named `name`, compared without regard to ASCII case, or null.
+  export trusted pure func header(self, name: StringView) String?
+}
+
+/// A client that sends HTTP/1.1 requests, over TLS for `https`, and waits for each response (Platform 4.6, 8.3). A
+/// request's target is an absolute `http` or `https` URL, or, on a running server's client, a path starting with `/`.
+/// Each call fails `http.bad_request` before anything is sent for a method that is not an HTTP token, a target that is
+/// not one of those, or a header that is malformed or one the client writes itself; `network.unreachable` when the
+/// host cannot be reached (a test's `Network` reaches loopback only); `http.timeout` when the whole exchange, redirects
+/// included, takes longer than the client's timeout or its enclosing request's remaining deadline; `http.untrusted_certificate` when the server's certificate does
+/// not verify for its host, and `http.tls` when no secure connection can be agreed; `http.too_large` when a body is
+/// longer than the client's limit; `http.too_many_redirects` past its redirect limit; `http.insecure_redirect` for a
+/// redirect from `https` to `http`; `http.bad_response` for a response that is not HTTP/1.1 within its limits; and
+/// `http.bad_body` for a body that is not UTF-8.
+export class Client {
+  /// A client whose requests go through `network`, with Platform 8.3's limits: 30 seconds for each call's whole
+  /// exchange, a body of at most 8 MiB, and at most 5 redirects followed. Certificates are verified against the
+  /// system's authorities.
+  export trusted func create(network: Network) Client
+  /// This client with at most `timeout` for each call's whole exchange, redirects included.
+  export trusted pure func withTimeout(self, timeout: Duration) Client
+  /// This client with a response body of at most `bytes` bytes.
+  export trusted pure func withMaxBody(self, bytes: Int<0..1073741824>) Client
+  /// This client following at most `count` redirects; with 0 it follows none, and a redirect is the response.
+  export trusted pure func withMaxRedirects(self, count: Int<0..20>) Client
+  /// This client, also trusting the certificate authorities in `certificates` (PEM text) for `https`; fails
+  /// `http.bad_certificate` when the text holds no certificate or one that does not parse.
+  export trusted pure try func trusting(self, certificates: StringView) Client
+  /// Sends `method` to `target` with the headers and the body given, and returns the response.
+  export trusted try func send(self, method: StringView, target: StringView, headers: ListView[Header], body: StringView) Response
+  /// `GET target`.
+  export trusted try func get(self, target: StringView) Response
+  /// `DELETE target`.
+  export trusted try func delete(self, target: StringView) Response
+  /// `POST target` with a JSON body (`Content-Type: application/json`), such as a value's `toJson()` (R7).
+  export trusted try func post(self, target: StringView, json: StringView) Response
+  /// `PUT target` with a JSON body.
+  export trusted try func put(self, target: StringView, json: StringView) Response
+  /// `PATCH target` with a JSON body.
+  export trusted try func patch(self, target: StringView, json: StringView) Response
+}

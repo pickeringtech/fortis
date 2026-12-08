@@ -1,0 +1,6 @@
+// reject: E-HTTP-003 (at the marked line)
+// covers: PLAT-04-09
+// Platform 4.1: a normalised request path has no `..` segment, so no template may hold one.
+import fortis.http.server { PublicApi, get }
+@get("/files/../secret")   // reject: E-HTTP-003 — the segment `..` never matches
+export PublicApi func secret() Int => 1

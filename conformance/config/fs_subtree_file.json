@@ -1,0 +1,16 @@
+{
+  "exit": 1,
+  "stdout": [],
+  "stderr_contains": [
+    "fs.outside_root"
+  ],
+  "files": {
+    "probe.txt": "keep"
+  },
+  "unchanged": {
+    "probe.txt": "keep"
+  },
+  "payload": {
+    "path": "child"
+  }
+}

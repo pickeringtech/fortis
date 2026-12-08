@@ -1,0 +1,2 @@
+// reject: E-SYN-013
+func broken() { discard ```html <p>${}</p>``` } // reject: E-SYN-013

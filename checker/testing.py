@@ -44,7 +44,8 @@ def domain(dc, t, depth=0):
                 out['item'] = child(n.args[0])
             return out
         if n.name in ('Map', 'OrderedMap'):
-            return {'kind': 'map', 'key': child(n.args[0]), 'value': child(n.args[1])}
+            # an OrderedMap's runner builds it in key order (6.7; X-1174)
+            return {'kind': 'map', **({'representation': 'OrderedMap'} if n.name == 'OrderedMap' else {}), 'key': child(n.args[0]), 'value': child(n.args[1])}
         if n.name != 'Ordering':
             raise ValueError(f'no automatic generator for {t.show()}')
     d = dc.resolve_type(n)
@@ -75,7 +76,8 @@ def checked_domain(dc, t):
     return d
 
 
-TEST_CAPABILITIES = frozenset(("Clock", "Random", "Console", "FileSystem", "Environment"))
+# the capabilities a test runner supplies (LR 14, X-817); `Network`, limited to loopback, since v0.3 (R13, X-932)
+TEST_CAPABILITIES = frozenset(("Clock", "Random", "Console", "FileSystem", "Environment", "Network"))
 
 def test_capability(dc, t):
     """Resolve the core declaration, never a user declaration with the same spelling."""

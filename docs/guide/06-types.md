@@ -3,10 +3,6 @@
 <!-- covers: LR 6 -->
 *Human mode. Agent mode: [Types, by rule](../agent/06-types.md). Source of truth: LR 6.*
 
-> Preview: normalisation, Unicode case mapping and the collections `OrderedMap`, `FixedList`, `FixedMap` and
-> `VariantMap` beyond their syntax (LR 6.6, LR 6.7) arrive in v0.8. Refinements (LR 6.3), newtypes (LR 6.9),
-> generics (LR 6.10) and conversions (LR 6.13) are in v0.1; `derive Default` (LR 6.10) is in v0.0.2.
-
 Fortis is nominally typed: two types are the same only when they are the same declaration, whatever their
 representation (LR 6.1). There is no top type, no `Any`, no implicit conversion between distinct types and no
 way to change a type at run time. This chapter walks through the types the core gives you, how you narrow them
@@ -198,8 +194,7 @@ The integer operators `+ - * / % << >>` are proof-required: each is accepted onl
 cannot overflow, divide by zero or shift out of range (LR 6.4). When you cannot or do not want to give that
 proof, handle the failure instead: on `Int`, an operator the checker cannot prove, written as the left operand of
 `or fail`, `or recover` or `catch`, is the checked operation, as in `big + 1 or recover -1` below (LR 6.4). `Int`
-also has three families of named operations (LR 6.4); the sized integer types, `Int32`, `UInt8` and the rest, have
-none yet and get theirs in v0.4:
+also has three families of named operations (LR 6.4):
 
 | Family | Example | Result |
 |---|---|---|
@@ -234,6 +229,38 @@ Division truncates toward zero and the remainder takes the sign of the dividend;
 types and logical on unsigned ones; `a += b` means `a = a + b` and needs the same proof. None of this depends on
 the build mode (LR 6.4). `main` is declared `recovers` here because `or recover` discards failures without
 reporting them; [Effects and contracts](11-effects.md) explains why that has to be written down.
+
+The sized integer types, `Int32`, `UInt8` and the rest, have none of the three families yet: they come in v1.1
+(LR 6.4). Until then, give a sized operand a refined type so that its operator is proved, or do the arithmetic in
+`Int` and convert the result back. Widening into `Int` cannot fail; narrowing back is a fallible conversion, which
+fails with `conversion.out_of_range` when the value does not fit (LR 6.13):
+
+```fortis
+// accept
+import fortis.host { Console }
+
+try func scaled(reading: Int32, factor: Int32) Int32 {
+  let wide = reading as Int * factor as Int or fail
+  return wide as Int32 or fail
+}
+
+try recovers func main(console: Console) {
+  let small = scaled(1000, 3) or fail
+  console.print("scaled ${small}")
+  let big = scaled(2000000000, 3) catch e {
+    console.print("too big for Int32: ${e.code}")
+    report e
+    recover 0
+  }
+  console.print("fell back to ${big}")
+}
+```
+
+```output
+scaled 3000
+too big for Int32: conversion.out_of_range
+fell back to 0
+```
 
 ## Floating point and `Decimal`
 
@@ -273,31 +300,75 @@ func main() {
 }
 ```
 
-`Decimal` is exact: a sign, a 96-bit coefficient and a scale of 0 to 28 digits after the point (LR 6.5). It has no
-NaN and no infinity, and in Language 1.0 it has no operators: arithmetic goes through the checked functions
-`Decimal.add`, `sub`, `mul`, `div` and `rem`, which fail with `numeric.overflow` or `numeric.divide_by_zero`
-(LR 6.5). A `Decimal` displays with exactly its scale, so `1.50d` prints as `1.50`. `add` and `sub` give the
-larger operand scale, `mul` the sum of the scales and `div` the largest scale that fits; a result that would need
-more than 28 fractional digits or more than 96 coefficient bits is rounded half to even, and if its integer part
-still does not fit, the operation fails. Rounding to a scale of your choosing is explicit:
-`Decimal.round(value, scale, mode)` with a `RoundingMode` (LR 6.5).
+`Decimal` is the type for money and other amounts that must add up exactly: a sign, a 96-bit coefficient and a
+scale of 0 to 28 digits after the point, with no NaN and no infinity (LR 6.5). A `Decimal` displays with exactly
+its scale, so `1.50d` prints as `1.50`.
+
+Exact arithmetic can still fail: a result can be too large for 96 bits, and a division can be by zero. So
+`+ - * / %` on two `Decimal` values are always checked operators, written as the left operand of `or fail`,
+`or recover` or `catch`, as an `Int` operator the checker cannot prove is (LR 6.4, LR 6.5). The whole arithmetic
+before the handler is one checked region: `price * quantity as Decimal + 0.50d or fail` needs one handler, and the
+first operation that fails ends the region with `numeric.overflow` or `numeric.divide_by_zero`, so the addition
+never runs after a failed multiplication. Unary `-` cannot fail and needs no handler.
 
 ```fortis
 // accept
 import fortis.host { Console }
 
-try func main(console: Console) {
+try func lineTotal(price: Decimal, quantity: Int) Decimal {
+  return price * quantity as Decimal + 0.50d or fail
+}
+
+try recovers func main(console: Console) {
   let price = 1.50d
-  let total = Decimal.add(price, 2.25d) or fail
-  let product = Decimal.mul(1.5d, 1.25d) or fail
-  let rounded = Decimal.round(2.345d, 2, HalfEven)
-  console.print("${price} ${total} ${product} ${rounded}")
+  let total = lineTotal(price, 3) or fail
+  let product = 1.5d * 1.25d or fail
+  let rounded = Decimal.round(2.345d, 2, HalfEven) or fail
+  console.print("${price} ${total} ${product} ${rounded} ${-price}")
+  let share = total / 0d catch e {
+    console.print("dividing failed: ${e.code}")
+    report e
+    recover 0d
+  }
+  console.print("share ${share}")
 }
 ```
 
 ```output
-1.50 3.75 1.875 2.34
+1.50 5.00 1.875 2.34 -1.50
+dividing failed: numeric.divide_by_zero
+share 0
 ```
+
+`+`, `-` and `%` give the larger operand scale (`%` takes the dividend's sign), `*` the sum of the scales and `/`
+the largest scale that fits; a result
+that would need more than 28 fractional digits or more than 96 coefficient bits is rounded half to even, and if
+its integer part still does not fit, the operation fails. Rounding to a scale of your choosing is explicit:
+`Decimal.round(value, scale, mode)` with a `RoundingMode`, which fails with `numeric.overflow` when the rounded
+coefficient does not fit (LR 6.5).
+
+Both operands are `Decimal`, because Fortis never converts a value implicitly (LR 6.1). Write a literal with its
+`d` suffix (`2d`, `0.50d`), and convert any other integer with `as Decimal`, which is exact and cannot fail
+(LR 6.13), as `quantity as Decimal` does above. An operator outside a handler is refused too. Each refusal is
+`E-TYP-040`, and its record carries the correction: `2d` for the literal, and `(price + tax or fail)` for the
+missing handler (LR 6.4):
+
+```fortis
+// reject: E-TYP-040
+pure try func doubled(price: Decimal) Decimal {
+  return price * 2 or fail         // reject: E-TYP-040
+}
+
+pure try func withTax(price: Decimal, tax: Decimal) Decimal {
+  return price + tax               // reject: E-TYP-040
+}
+
+func main() {
+}
+```
+
+The named functions `Decimal.add`, `sub`, `mul`, `div` and `rem` mean the same as the operators and stay
+accepted; `fortis fmt` rewrites `Decimal.add(a, b) or fail` into `a + b or fail` (LR 6.4).
 
 ## Text and views
 
@@ -377,9 +448,9 @@ text without the separator is one piece (itself). A line ends at a line feed, an
 before it ends with it (`\r\n`); the text after the last terminator is a line only when it is not empty, so
 `"".lines()` is empty and `"a\n".lines()` is one line. `trim`, `trimStart` and `trimEnd` return views, so the
 result is a loan of its text and cannot outlive its owner (LR 7.6); `split` and `lines` return owned strings,
-because a `List` of views would store loans, which Language 1.0 does not have (LR 7.7). Case mapping is ASCII
-only in v0.1: normalisation and full Unicode case mapping arrive in a later release (LR 6.6, X-596). Parsing is
-not a text method: `text as Int or fail` is the conversion of LR 6.13.
+because a `List` of views would store loans, which Language 1.0 does not have (LR 7.7). These methods map case
+in ASCII only, as their names say; Unicode case mapping and normalisation are the functions of `fortis.text`
+below (LR 6.6, X-596). Parsing is not a text method: `text as Int or fail` is the conversion of LR 6.13.
 
 ```fortis
 // accept
@@ -412,12 +483,74 @@ one
 two
 ```
 
+### Unicode case mapping and normalisation
+
+Text that people type can be written in more than one way. `é` may be one scalar, or an `e` followed by a
+combining accent; both look the same, but they are different text, so they compare unequal and count differently.
+And Unicode upper case is not one scalar for one scalar: `ß` becomes `SS`. `fortis.text` has four functions for
+this, each taking a `StringView` and returning a new `String` (LR 6.6, X-1167):
+
+| Function | Result |
+|---|---|
+| `Text.nfc(text)` | the text in Normalization Form C: each character in its composed form where Unicode has one |
+| `Text.nfd(text)` | the text in Normalization Form D: each character fully decomposed, its marks in canonical order |
+| `Text.upper(text)`, `Text.lower(text)` | Unicode's full upper or lower case mapping of the text, which may change its length |
+
+Put text in NFC before you compare it, store it or use it as a key, so that two spellings of the same characters
+are one value. The HTTP kit already does this for every request path segment (Platform 4.1).
+
+```fortis
+// accept
+import fortis.host { Console }
+import fortis.text { Text }
+
+func main(console: Console) {
+  let stored: StringView = "café"
+  let typed = Text.nfd(stored)
+  console.print("${typed == stored} ${Text.nfc(typed) == stored}")
+  console.print("${stored.scalarCount()} scalars, decomposed ${typed.scalarCount()}")
+  console.print(Text.upper("straße"))
+  console.print(Text.lower("ΟΔΥΣΣΕΥΣ"))
+  console.print("${Text.lower("Ice") == Text.lower("ICE")}")
+}
+```
+
+```output
+false true
+4 scalars, decomposed 5
+STRASSE
+οδυσσευς
+true
+```
+
+`Text.lower` gives a capital sigma at the end of a word its final form, `ς`, and `σ` elsewhere. The mappings use
+no locale, so a program gives the same text on every machine: `Text.lower("I")` is `i`, never the Turkish
+dotless `ı`. Every table these functions read is Unicode 15.1's, built into the toolchain, so the interpreter, the
+VM and native code agree. Titlecase, case folding and the compatibility forms NFKC and NFKD are not provided
+(LR 6.6).
+
+Each function builds a new `String`, so it allocates, and a `noalloc` function cannot call it (`E-EFF-001`,
+LR 6.6):
+
+```fortis
+// reject: E-EFF-001
+import fortis.text { Text }
+
+noalloc func shout(name: StringView) String {
+  return Text.upper(name)          // reject: E-EFF-001
+}
+
+func main() {
+}
+```
+
 ## Collections
 
 `List[T]` is an owned, growable sequence; `Array[T, N]` has a fixed size; `ListView[T]` borrows a contiguous run
-of elements; `Map[K, V]` and `Set[T]` hash their keys, which must be `Hashable` and `Equatable`; `OrderedMap`
-needs `Comparable` keys; `FixedList` and `FixedMap` have a capacity fixed in the type and never allocate
-(LR 6.7). Two more collection types are written in Fortis in `fortis.collections` and are imported from it:
+of elements; `Map[K, V]` and `Set[T]` hash their keys, which must be `Hashable` and `Equatable`; `OrderedMap[K, V]`
+keeps its entries in key order and needs `Comparable` keys; `FixedList[T, N]` and `FixedMap[K, V, N]` hold at most
+`N` items in inline storage that their operations themselves never allocate (a copy of an element that allocates
+still does), and `FixedMap` needs `Equatable` keys (LR 6.7). Two more collection types are written in Fortis in `fortis.collections` and are imported from it:
 `Deque[T]`, a double-ended queue, and `SortedSet[T]`, a set kept in ascending order (LR 6.7).
 
 Reading an element by index with `list[i]` must be proved in bounds ([Proving arithmetic and
@@ -488,9 +621,6 @@ ada: 36
 true false true
 ```
 
-The fixed capacity of `FixedList` and `FixedMap` means inserting past it fails with `collection.full` rather
-than allocating (LR 6.7).
-
 Iterating a `Map` gives each entry as a `(key, value)` tuple, read through `entry.0` and `entry.1`; a `for`
 header binds one name, not a pattern (LR 5.3), so to take an entry apart, match it: `match entry { (name, age)
 => … }` (LR 9.8). `Map` and `Set` provide `for` and `each`, with no public `iterate()` method or cursor type
@@ -503,6 +633,95 @@ owned strings: `let fruit: List[String] = List.of("pear", "apple")` (LR 6.6). A 
 its base where a single value is used, but type arguments are invariant in their refinement, so a
 `List[Int<0..9>]` may not stand for a `ListView[Int]` (`E-TYP-040`, LR 6.3, X-514); convert with `map` when you
 need the wider element type.
+
+### Ordered maps
+
+A `Map` visits its entries in the order their keys were first set. When the order should come from the keys
+themselves, as in a report sorted by account or a timeline keyed by date, use an `OrderedMap[K, V]`. It has
+`Map`'s operations, and keeps its entries in ascending key order by `compare`, however they were set, so `for`,
+`each`, `keys`, `values` and display all visit that order (LR 6.7, X-1174). Its keys must be `Comparable`
+(`E-TYP-090` otherwise).
+
+```fortis
+// accept
+import fortis.host { Console }
+
+func main(console: Console) {
+  let mut stock: OrderedMap[String, Int] = OrderedMap.default()
+  stock.set("pear", 4)
+  stock.set("apple", 7)
+  stock.set("fig", 2)
+  stock.set("apple", 6)
+  console.print("${stock}")
+  console.print("${stock.count()} fruits, ${stock.get("fig") ?? 0} figs")
+  discard stock.remove("pear")
+  for entry in stock {
+    console.print("${entry.0}: ${entry.1}")
+  }
+}
+```
+
+```output
+{apple: 6, fig: 2, pear: 4}
+3 fruits, 2 figs
+apple: 6
+fig: 2
+```
+
+Replacing a value keeps its key in place. Looking a key up takes O(log n) steps; `set` and `remove` also move
+the entries after the one they change, so they take O(n). As on a `Map[String, V]`, `get`, `containsKey` and
+`remove` take a `StringView` key on an `OrderedMap[String, V]` (LR 6.7).
+
+### Fixed-capacity lists and maps
+
+`FixedList[T, N]` and `FixedMap[K, V, N]` hold at most `N` items, where `N` is an integer literal in the type.
+Their storage is inline and their operations themselves never allocate, so a `noalloc` function can build and
+change one of plain values (LR 6.7, LR 11.4). Copying an element that allocates still allocates: `keys` of a
+`FixedMap[String, V, N]` copies each `String`, as `values` does for `String` values and display does, so those
+calls are refused in `noalloc`. They suit
+bounded data that must not touch the heap: the last few readings of a sensor, or a small table of codes.
+
+`FixedList` has `List`'s everyday operations: `push`, `pop`, `get`, `at`, `set`, `count`, `isEmpty`, `first`,
+`asView`, `each` and `for`. `FixedMap` has `Map`'s, and finds a key by comparing it with each stored key in turn,
+so its keys need only be `Equatable`. Adding past the capacity is a failure, `collection.full`, which leaves the
+collection as it was, so `FixedList.push` and `FixedMap.set` are `try` methods whose outcome you handle on the
+line; replacing a key's value never fails, even in a full map (LR 6.7, X-1177).
+
+```fortis
+// accept
+import fortis.host { Console }
+
+noalloc try func remember(recent: editable FixedList[Int, 3], reading: Int) {
+  recent.push(reading) or fail
+}
+
+try recovers func main(console: Console) {
+  let mut recent: FixedList[Int, 3] = FixedList.default()
+  for reading in List.of(12, 15, 11) {
+    remember(editable recent, reading) or fail
+  }
+  remember(editable recent, 19) catch e {
+    console.print("a fourth reading: ${e.code}")
+    report e
+    recover Void
+  }
+  console.print("${recent}: ${recent.count()} kept, first ${recent.first() ?? 0}")
+  let mut codes: FixedMap[String, Int, 2] = FixedMap.default()
+  codes.set("ok", 200) or fail
+  codes.set("missing", 404) or fail
+  codes.set("ok", 204) or fail
+  console.print("${codes}, ok is ${codes.get("ok") ?? 0}")
+}
+```
+
+```output
+a fourth reading: collection.full
+[12, 15, 11]: 3 kept, first 12
+{ok: 204, missing: 404}, ok is 204
+```
+
+A fixed collection displays, compares, copies and encodes as its growable counterpart, and indexing it with
+`recent[i]` needs a proof against its current count, never its capacity (LR 6.7).
 
 ## Collections in both styles
 
@@ -901,8 +1120,10 @@ test "an absent element differs from no element" {
 ## Tuples, records, variant maps and newtypes
 
 A tuple `(A, B)` is read with `.0` and `.1`; an anonymous record `{ name: A, other: B }` has named fields; a
-`VariantMap[E, V]` maps every variant of an enum `E` to a value, written `{ Found: 200, NotFound: 404 }`, and the
-checker insists on exactly one entry per variant (LR 6.9).
+`VariantMap[E, V]` maps every variant of an enum `E` to a value, written `{ Found: 200, NotFound: 404 }` where a
+`VariantMap` is expected (LR 6.9). A variant map is how a table keyed by an enum stays complete: when a variant is
+added to the enum, every map over it must gain an entry, or the program no longer checks. `get` reads an entry by
+its variant, and it cannot come back empty, so it returns the value itself rather than an optional (X-1173).
 
 ```fortis
 // accept
@@ -918,11 +1139,31 @@ func main(console: Console) {
   let person = { name: "Ada", age: 36 }
   let statuses: VariantMap[Lookup, Int] = { Found: 200, NotFound: 404 }
   console.print("${pair.0} is ${pair.1}; ${person.name} is ${person.age}")
+  console.print("not found is ${statuses.get(NotFound)}")
 }
 ```
 
 ```output
 3 is three; Ada is 36
+not found is 404
+```
+
+The checker insists on exactly one entry per variant: a variant left out is `E-TYP-050`, as a constructor's
+field left out is, a variant written twice is `E-TYP-070`, and a key that names no variant is `E-NAM-001`
+(LR 6.9). The same rule applies to an HTTP route's `responses:` map, which must give every result a status.
+A variant map is neither copyable nor displayable; read its entries with `get` (LR 6.11).
+
+```fortis
+// reject: E-TYP-050, E-TYP-070
+enum Lookup {
+  Found
+  NotFound
+}
+
+func main() {
+  let partial: VariantMap[Lookup, Int] = { Found: 200 }                            // reject: E-TYP-050
+  let twice: VariantMap[Lookup, Int] = { Found: 200, NotFound: 404, Found: 201 }   // reject: E-TYP-070
+}
 ```
 
 Tuples, records and variant maps are local conveniences: they are structural and cannot appear in an exported

@@ -1,0 +1,6 @@
+// reject: E-TYP-040 (at the marked line)
+// covers: LANG-13-04
+// Q8 (X-889): a log record has one field of each name, so a statement that names a field twice is refused.
+func main() {
+  log.info("order placed", id: 1, id: 2)      // reject: E-TYP-040 — the field `id` is given twice
+}

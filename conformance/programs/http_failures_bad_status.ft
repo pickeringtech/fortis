@@ -1,0 +1,14 @@
+// reject: E-TYP-150 (at the marked line)
+// covers: PLAT-04-01
+// v0.3 R5: `failures:` gives a declared error a status from 400 to 599.
+import fortis.http.server { PublicApi, get }
+export error Missing {
+  code: "demo.missing"
+}
+@get("/things/{id}", failures: { Missing: 200 })   // reject: E-TYP-150 — 200 is not a failure's status
+export PublicApi try func thing(id: Int) Int {
+  if id > 3 {
+    fail Missing()
+  }
+  return id
+}

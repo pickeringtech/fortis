@@ -13,9 +13,11 @@ fn inferred_and_open_sets_are_visible() {
 }
 #[test]
 fn invalid_source_never_presents_a_closed_proof() {
-    let text = "try func bad() Int { fail 1 }";
+    let text = "try func bad() Int { fail 1 }\nfunc total() Int => 1";
     let src = parse(text).unwrap();
-    assert!(failure_sets(text, &src, "unit.ft", None)["function bad"].open);
+    let sets = failure_sets(text, &src, "unit.ft", None);
+    assert!(sets["function bad"].open);
+    assert!(!sets["function total"].open);
 }
 #[test]
 fn formatter_keeps_signature_clauses() {
@@ -33,4 +35,27 @@ fn core_library_sets_do_not_widen_unrelated_total_functions() {
     let sets = failure_sets(&text, &src, path.to_str().unwrap(), None);
     assert!(!sets["method Int.wrappingAdd"].open);
     assert!(sets["method Int.add"].open);
+}
+
+#[test]
+fn kit_nontry_declarations_have_empty_failure_sets() {
+    let root = fortis_names::library::repo_root();
+    for module in ["data", "http.server", "http.client", "runtime"] {
+        let path = root.join(format!("reference/library/kits/fortis.{module}.ft"));
+        let text = std::fs::read_to_string(&path).unwrap();
+        let src = parse(&text).unwrap();
+        let sets = failure_sets(&text, &src, path.to_str().unwrap(), None);
+        for d in fortis_view::declarations(&text, &src) {
+            if !["method", "function", "func"].contains(&d.kind.as_str()) { continue; }
+            let label = match &d.member_of {
+                Some(owner) => format!("method {owner}.{}", d.name),
+                None => format!("function {}", d.name),
+            };
+            if !d.modifiers.iter().any(|m| m == "try") {
+                let set = &sets[&label];
+                assert!(!set.open && set.identities.is_empty(), "{module}: {label}: {set:?}");
+            }
+        }
+        if module == "data" { assert!(sets["method Database.connect"].open); }
+    }
 }

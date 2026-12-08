@@ -1,0 +1,23 @@
+{
+  "exit": 0,
+  "codes": [],
+  "views": [
+    [
+      "--spec",
+      "BOX-02",
+      "DIR/"
+    ],
+    [
+      "--why",
+      "DIR/src/main.ft:9"
+    ],
+    [
+      "--why",
+      "DIR/src/main.ft:10"
+    ],
+    [
+      "--why",
+      "DIR/src/main.ft:14"
+    ]
+  ]
+}

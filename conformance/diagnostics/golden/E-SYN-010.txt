@@ -1,0 +1,3 @@
+conformance/programs/html_b2_reject_fence.ft:2:25: error E-SYN-010 [LANG-03-02] (Syntax, violated): inline block is not closed on its line
+    expected_tokens: []
+    found_token: ""

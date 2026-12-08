@@ -1,0 +1,93 @@
+[
+ {
+  "name": "leading_zeros",
+  "input": {
+   "text": "000170141183460469231731687303715884105728"
+  },
+  "expect": "170141183460469231731687303715884105728"
+ },
+ {
+  "name": "negative_leading_zeros",
+  "input": {
+   "text": "-000170141183460469231731687303715884105729"
+  },
+  "expect": "-170141183460469231731687303715884105729"
+ },
+ {
+  "name": "plus_sign",
+  "input": {
+   "text": "+170141183460469231731687303715884105728"
+  },
+  "expect": "170141183460469231731687303715884105728"
+ },
+ {
+  "name": "plus_leading_zeros",
+  "input": {
+   "text": "+0099"
+  },
+  "expect": "99"
+ },
+ {
+  "name": "canonical",
+  "input": {
+   "text": "12345678901234567890123456789012345678901234567890"
+  },
+  "expect": "12345678901234567890123456789012345678901234567890"
+ },
+ {
+  "name": "negative_canonical",
+  "input": {
+   "text": "-9"
+  },
+  "expect": "-9"
+ },
+ {
+  "name": "zero",
+  "input": {
+   "text": "0"
+  },
+  "expect": "0"
+ },
+ {
+  "name": "zeros",
+  "input": {
+   "text": "0000"
+  },
+  "expect": "0"
+ },
+ {
+  "name": "negative_zero",
+  "input": {
+   "text": "-0"
+  },
+  "expect": "0"
+ },
+ {
+  "name": "negative_zeros",
+  "input": {
+   "text": "-000"
+  },
+  "expect": "0"
+ },
+ {
+  "name": "plus_zero",
+  "input": {
+   "text": "+0"
+  },
+  "expect": "0"
+ },
+ {
+  "name": "one_after_zeros",
+  "input": {
+   "text": "0001"
+  },
+  "expect": "1"
+ },
+ {
+  "name": "ten",
+  "input": {
+   "text": "010"
+  },
+  "expect": "10"
+ }
+]

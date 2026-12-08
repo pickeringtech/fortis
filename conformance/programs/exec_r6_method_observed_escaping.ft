@@ -1,0 +1,28 @@
+// execute: fail:test.broken
+// requires: runtime
+// records: ordered
+// reports: log:message=drop,n=7|observation-frame:function=visit,outcome=failure,schema=Seen|runtime-failure:test.broken
+import fortis.host { Console }
+observation Seen {}
+class Token {
+  n: Int
+  cleanup(editable self) {
+    log.info("drop", n: self.n)
+  }
+}
+error Broken {
+  code: "test.broken"
+}
+aspect mark() {
+  after(result: Token) { fail Broken() }
+}
+class Maker {
+  @observe(Seen)
+  @mark
+  try func visit(self) Token { return Token(n: 7) }
+}
+try func main(console: Console) {
+  let maker = Maker()
+  let t = maker.visit() or fail
+  console.print("${t.n}")
+}

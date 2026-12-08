@@ -1,0 +1,1 @@
+method Counter.work: before ['logged', 'logged'] -> body -> after ['logged', 'logged']; on failure [] (innermost first)

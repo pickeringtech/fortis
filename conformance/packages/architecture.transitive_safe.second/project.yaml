@@ -1,0 +1,4 @@
+name: architecture.transitive_safe.second
+version: 1.0.0
+root: api
+exports: [api]

@@ -196,7 +196,7 @@
   {
     "name": "claimed_fallback",
     "input": {
-      "source": "import fortis.http.server { PublicApi, get, Identity, PublicProblem }\nexport enum Lookup { Found(value: Int)\n Missing\n Unavailable(problem: PublicProblem) }\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404, Unavailable: 503 }, fallback: Unavailable)\nexport PublicApi async try func getItem(who: Identity, id: Int) Lookup { return Missing }"
+      "source": "import fortis.http.server { PublicApi, get, PublicProblem }\nexport enum Lookup { Found(value: Int)\n Missing\n Unavailable(problem: PublicProblem) }\n@get(\"/items/{id}\", responses: { Found: 200, Missing: 404, Unavailable: 503 }, fallback: Unavailable)\nexport PublicApi async try func getItem(id: Int) Lookup { return Missing }"
     },
     "expect": {
       "codes": []

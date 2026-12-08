@@ -199,5 +199,114 @@
         "module": "acme.items"
       }
     ]
+  },
+  {
+    "name": "used_failure_map_key",
+    "input": {
+      "source": "import acme.items { Broken }\nimport fortis.http.server { get }\n@get(failures: { Broken: 503 })\nfunc f() {}",
+      "strict": true
+    },
+    "expect": []
+  },
+  {
+    "name": "used_member_failure_map_key",
+    "input": {
+      "source": "import acme.items { Broken }\nimport fortis.http.server { get }\nclass Box {\n@get(failures: { Broken: 503 })\nfunc f(self) {}\n}",
+      "strict": true
+    },
+    "expect": []
+  },
+  {
+    "name": "annotation_record_label_not_use",
+    "input": {
+      "source": "import acme.items { count }\naspect note() {}\n@note(value: { count: 1 })\nfunc f() {}",
+      "strict": true
+    },
+    "expect": [
+      {
+        "code": "E-NAM-007",
+        "severity": "error",
+        "name": "count",
+        "module": "acme.items"
+      }
+    ]
+  },
+  {
+    "name": "annotation_upper_label_not_use",
+    "input": {
+      "source": "import acme.items { Item }\naspect note() {}\n@note(value: { Item: 1 })\nfunc f() {}",
+      "strict": true
+    },
+    "expect": [
+      {
+        "code": "E-NAM-007",
+        "severity": "error",
+        "name": "Item",
+        "module": "acme.items"
+      }
+    ]
+  },
+  {
+    "name": "used_application_caller",
+    "input": {
+      "source": "import acme.items { Item }\napplication App { caller: Item\n routes: []\n}",
+      "strict": true
+    },
+    "expect": []
+  },
+  {
+    "name": "used_application_caller_alias",
+    "input": {
+      "source": "import acme.items as it\napplication App { caller: it.Item\n routes: []\n}",
+      "strict": true
+    },
+    "expect": []
+  },
+  {
+    "name": "used_application_entries",
+    "input": {
+      "source": "import acme.items { Item, public, Broken }\napplication App { state: Item\n routes: [public]\n readiness: [Item.make]\n metrics: [Broken]\n}",
+      "strict": true
+    },
+    "expect": []
+  },
+  {
+    "name": "used_named_annotation_argument",
+    "input": {
+      "source": "import acme.items { count }\naspect note() {}\n@note(value: count)\nfunc f() {}",
+      "strict": true
+    },
+    "expect": []
+  },
+  {
+    "name": "custom_failures_label_not_use",
+    "input": {
+      "source": "import acme.items { Broken }\naspect get() {}\n@get(failures: { Broken: 503 })\nfunc f() {}",
+      "strict": true
+    },
+    "expect": [
+      {
+        "code": "E-NAM-007",
+        "severity": "error",
+        "name": "Broken",
+        "module": "acme.items"
+      }
+    ]
+  },
+  {
+    "name": "used_aspect_specialisation_head",
+    "input": {
+      "source": "import acme.items { note }\naspect marker() = note()\n",
+      "strict": true
+    },
+    "expect": []
+  },
+  {
+    "name": "used_aspect_specialisation_argument",
+    "input": {
+      "source": "import acme.items { count }\naspect note(value: Int) {}\naspect marker() = note(count)\n",
+      "strict": true
+    },
+    "expect": []
   }
 ]

@@ -1,0 +1,37 @@
+// execute: end
+// reports: runtime-failure:code=probe.bad,reported_by=abandoned
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1555: a generic async function bound to a function value (`let f: async fn(...) ... = both`) is the function
+// with its own summary, not a `pure` wrapper; a lambda that awaits it is launched and abandoned, and the owned
+// argument it holds is reported, on every backend. (The task is the lambda's: a task launched straight from a call
+// of the value is named `both` by the interpreter and `lambda` by the VM and native code, D-1816.)
+import fortis.host { Console, Clock }
+
+error Bad {
+  code: "probe.bad"
+}
+
+try func failer() Int { fail Bad() }
+
+async func value[T](v: owned T) T where T: linear => move v
+
+async func slow(clock: Clock) Int {
+  await clock.sleep(20ms)
+  return 1
+}
+
+async func both[T](v: owned T, clock: Clock) (T, Int) where T: linear {
+  return await join(value(move v), slow(clock))
+}
+
+async func main(console: Console, clock: Clock) {
+  let f: async fn(owned Outcome[Int], Clock) (Outcome[Int], Int) = both
+  let run = async fn[move f](o: owned Outcome[Int], c: Clock) (Outcome[Int], Int) => await f(move o, c)
+  scope tasks {
+    let t = tasks.launch(run(failer(), clock))
+    await clock.sleep(5ms)
+    move t.abandon()
+  }
+  console.print("end")
+}

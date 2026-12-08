@@ -1,0 +1,19 @@
+// execute: 1
+// requires: runtime
+// covers: LANG-12-03
+import fortis.host { Console }
+noalloc async func work() Int => 1
+class Holder {
+  export job: Future[Int]
+}
+noalloc func hold() Holder => Holder(job: work())
+
+async recovers func viaField() Int {
+  let h = hold()
+  let Holder(job: j) = move h
+  return await j
+}
+async recovers func main(console: Console) {
+  let b = await viaField()
+  console.print("${b}")
+}

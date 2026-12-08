@@ -10,17 +10,17 @@
 import fortis.host { Console }
 
 export error Bad {
-    code: "demo.bad"
+  code: "demo.bad"
 }
 
 class Resource {
-    label: String
-    console: Shared[Console]
-    cleanup(editable self) { self.console.print("cleanup ${self.label}") }
+  label: String
+  console: Shared[Console]
+  cleanup(editable self) { self.console.print("cleanup ${self.label}") }
 }
 
 try func risky() Int {
-    fail Bad()
+  fail Bad()
 }
 
 func mk(c: Shared[Console], label: String) Resource => Resource(label: copy label, console: c.retain())
@@ -28,94 +28,94 @@ func mkList(c: Shared[Console], p: String) List[Resource] => List.of(mk(c, "${p}
 func consume(r: owned Resource) Int => 1
 
 func moveReturn(c: Shared[Console]) Int {
-    let local = mk(c, "local")
-    let xs = mkList(c, "m")
-    for r in move xs {
-        if r.label == "m2" {
-            return 2
-        }
+  let local = mk(c, "local")
+  let xs = mkList(c, "m")
+  for r in move xs {
+    if r.label == "m2" {
+      return 2
     }
-    return 0
+  }
+  return 0
 }
 
 try func freshFail(c: Shared[Console]) Int {
-    let local = mk(c, "local")
-    for r in mkList(c, "f") {
-        if r.label == "f2" {
-            discard risky() or fail
-        }
+  let local = mk(c, "local")
+  for r in mkList(c, "f") {
+    if r.label == "f2" {
+      discard risky() or fail
     }
-    return 0
+  }
+  return 0
 }
 
 func movedBinding(c: Shared[Console]) Int {
-    let local = mk(c, "local")
-    for r in mkList(c, "mv") {
-        if r.label == "mv1" {
-            discard consume(move r)
-            continue
-        }
-        if r.label == "mv2" {
-            return 2
-        }
+  let local = mk(c, "local")
+  for r in mkList(c, "mv") {
+    if r.label == "mv1" {
+      discard consume(move r)
+      continue
     }
-    return 0
+    if r.label == "mv2" {
+      return 2
+    }
+  }
+  return 0
 }
 
 func underscore(c: Shared[Console]) Int {
-    let local = mk(c, "local")
-    for _ in mkList(c, "u") {
-        c.print("u body")
-        return 1
-    }
-    return 0
+  let local = mk(c, "local")
+  for _ in mkList(c, "u") {
+    c.print("u body")
+    return 1
+  }
+  return 0
 }
 
 func outerBreak(c: Shared[Console]) Int {
-    let local = mk(c, "local")
-    for i in 0..<3 {
-        let inner = mk(c, "inner${i}")
-        for r in mkList(c, "ob${i}") {
-            if r.label == "ob02" {
-                break
-            }
-            if r.label == "ob12" {
-                return 7
-            }
-        }
+  let local = mk(c, "local")
+  for i in 0..<3 {
+    let inner = mk(c, "inner${i}")
+    for r in mkList(c, "ob${i}") {
+      if r.label == "ob02" {
+        break
+      }
+      if r.label == "ob12" {
+        return 7
+      }
     }
-    return 0
+  }
+  return 0
 }
 
 func generic[T](xs: owned List[T], c: Shared[Console]) Int {
-    let local = mk(c, "glocal")
-    for x in move xs {
-        return 1
-    }
-    return 0
+  let local = mk(c, "glocal")
+  for x in move xs {
+    return 1
+  }
+  return 0
 }
 
 try func failNested(c: Shared[Console]) Int {
-    let local = mk(c, "flocal")
-    for r in mkList(c, "fo") {
-        for q in mkList(c, "fi") {
-            if q.label == "fi2" {
-                discard risky() or fail
-            }
-        }
+  let local = mk(c, "flocal")
+  for r in mkList(c, "fo") {
+    for q in mkList(c, "fi") {
+      if q.label == "fi2" {
+        discard risky() or fail
+      }
     }
-    return 0
+  }
+  return 0
 }
 
 recovers func main(out: Console) {
-    let console = Shared.create(move out)
-    console.print("-- moveReturn ${moveReturn(console.retain())}")
-    let n = freshFail(console.retain()) or recover 0
-    console.print("-- freshFail ${n}")
-    console.print("-- moved ${movedBinding(console.retain())}")
-    console.print("-- underscore ${underscore(console.retain())}")
-    console.print("-- outerBreak ${outerBreak(console.retain())}")
-    console.print("-- generic ${generic(mkList(console, "g"), console.retain())}")
-    let k = failNested(console.retain()) or recover 9
-    console.print("-- failNested ${k}")
+  let console = Shared.create(move out)
+  console.print("-- moveReturn ${moveReturn(console.retain())}")
+  let n = freshFail(console.retain()) or recover 0
+  console.print("-- freshFail ${n}")
+  console.print("-- moved ${movedBinding(console.retain())}")
+  console.print("-- underscore ${underscore(console.retain())}")
+  console.print("-- outerBreak ${outerBreak(console.retain())}")
+  console.print("-- generic ${generic(mkList(console, "g"), console.retain())}")
+  let k = failNested(console.retain()) or recover 9
+  console.print("-- failNested ${k}")
 }

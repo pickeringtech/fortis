@@ -1,0 +1,9 @@
+// Notes, kept in order.
+export class Notes {
+  export items: List[String]
+}
+
+// Adds a note at the end.
+export func add(notes: editable Notes, text: owned String) {
+  notes.items.push(move text)
+}

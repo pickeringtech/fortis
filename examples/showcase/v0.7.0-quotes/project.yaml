@@ -1,0 +1,7 @@
+schema: fortis.project/v1
+name: showcase.quotes
+version: 0.7.0
+entry: main
+exports: [service]
+dependencies:
+  fortis: "1.0"

@@ -1,0 +1,6 @@
+// reject: E-TYP-040
+// covers: LANG-12-05
+func invalid() {
+  let flag = AtomicBool.create(false)
+  flag.store(true, order: Acquire)
+}

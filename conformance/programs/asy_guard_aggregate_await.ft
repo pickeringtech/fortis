@@ -1,0 +1,49 @@
+// reject: E-ASY-002 (at the marked lines)
+// covers: LANG-12-06
+// A value that holds a `MutexGuard` holds its lock (12.3; D-1157): a tuple or a record a guard was moved into, and a
+// binding a pattern takes a guard out into, may not be live across an `await` any more than the guard itself. Both
+// checkers let them through before; the interpreter then ran with the lock held across the suspension, and the VM and
+// native code refused the program.
+async func pause() {
+}
+
+async func tupled(m: Shared[Mutex[Int]]) Int {
+  let g = await m.lock() catch e {
+    report e
+    return 0
+  }
+  let pair = (move g, 1)
+  await pause()        // reject: E-ASY-002 — `pair` holds the guard
+  return pair.0.get()
+}
+
+async func recorded(m: Shared[Mutex[Int]]) Int {
+  let g = await m.lock() catch e {
+    report e
+    return 0
+  }
+  let rec = { held: move g, n: 1 }
+  await pause()        // reject: E-ASY-002 — `rec` holds the guard
+  return rec.held.get()
+}
+
+async func matched(m: Shared[Mutex[Int]]) Int {
+  let o = await m.lock()
+  match move o {
+    success(g) => {
+      await pause()        // reject: E-ASY-002 — the arm's `g` is a guard
+      return g.get()
+    }
+    failure(e) => {
+      report e
+      return 0
+    }
+  }
+}
+
+async func main() {
+  let m = Shared.create(Mutex.create(1))
+  discard await tupled(m)
+  discard await recorded(m)
+  discard await matched(m)
+}

@@ -1,0 +1,136 @@
+[
+  {
+    "name": "unicode_login",
+    "input": {
+      "kind": "redirect",
+      "login": "/café/login?x=1",
+      "target": "/orders?a=1"
+    },
+    "expect": "/caf%C3%A9/login?x=1&next=%2Forders%3Fa%3D1"
+  },
+  {
+    "name": "unicode_fragment",
+    "input": {
+      "kind": "redirect",
+      "login": "/東京/login#café",
+      "target": "/orders"
+    },
+    "expect": "/%E6%9D%B1%E4%BA%AC/login?next=%2Forders#caf%C3%A9"
+  },
+  {
+    "name": "page_401",
+    "input": {
+      "kind": "page",
+      "status": 401,
+      "code": "http.unauthorized"
+    },
+    "expect": {
+      "cache": "no-store",
+      "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>401</title></head><body><h1>401</h1><p>http.unauthorized</p></body></html>"
+    }
+  },
+  {
+    "name": "page_403",
+    "input": {
+      "kind": "page",
+      "status": 403,
+      "code": "http.forbidden"
+    },
+    "expect": {
+      "cache": "no-store",
+      "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>403</title></head><body><h1>403</h1><p>http.forbidden</p></body></html>"
+    }
+  },
+  {
+    "name": "page_500",
+    "input": {
+      "kind": "page",
+      "status": 500,
+      "code": "http.internal_error"
+    },
+    "expect": {
+      "cache": "no-store",
+      "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>500</title></head><body><h1>500</h1><p>http.internal_error</p></body></html>"
+    }
+  },
+  {
+    "name": "html_no_store",
+    "input": {
+      "kind": "finish",
+      "session": true,
+      "content": "text/html; charset=utf-8"
+    },
+    "expect": "no-store"
+  },
+  {
+    "name": "json_unchanged",
+    "input": {
+      "kind": "finish",
+      "session": true,
+      "content": "application/json"
+    },
+    "expect": null
+  },
+  {
+    "name": "no_session_unchanged",
+    "input": {
+      "kind": "finish",
+      "session": false,
+      "content": "text/html; charset=utf-8"
+    },
+    "expect": null
+  },
+  {
+    "name": "stale_cookie_replaced",
+    "input": {
+      "kind": "start",
+      "stale": true
+    },
+    "expect": 1
+  },
+  {
+    "name": "expired_unpresented",
+    "input": {
+      "kind": "expiry",
+      "now": 10,
+      "expiry": 10
+    },
+    "expect": 0
+  },
+  {
+    "name": "unexpired_kept",
+    "input": {
+      "kind": "expiry",
+      "now": 10,
+      "expiry": 11
+    },
+    "expect": 1
+  },
+  {
+    "name": "failed_load",
+    "input": {
+      "kind": "failed_load"
+    },
+    "expect": "http.internal_error"
+  },
+  {
+    "name": "redirect_start_no_store",
+    "input": {
+      "kind": "finish",
+      "session": true,
+      "content": null,
+      "action": "start"
+    },
+    "expect": "no-store"
+  },
+  {
+    "name": "redirect_end_no_store",
+    "input": {
+      "kind": "finish",
+      "session": true,
+      "content": null,
+      "action": "end"
+    },
+    "expect": "no-store"
+  }
+]

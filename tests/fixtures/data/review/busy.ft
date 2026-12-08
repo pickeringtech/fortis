@@ -1,0 +1,23 @@
+// accept
+// The data review harness holds a write transaction on the same database.
+import fortis.data { Busy, Db }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Console, FileSystem }
+
+try func acquire(db: Db) {
+  let tx = db.transaction() or fail
+  move tx.rollback()
+}
+
+try recovers func main(console: Console, files: FileSystem) {
+  let database = Sqlite.open(files, "busy.db") or fail
+  let db = database.connect() or fail
+  acquire(db) catch e {
+    recover match move e {
+      is Busy(message: detail) => {
+        give console.print(detail)
+      }
+      otherwise(other) => fail move other
+    }
+  }
+}

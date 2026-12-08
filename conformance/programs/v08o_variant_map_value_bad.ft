@@ -1,0 +1,11 @@
+// reject: E-TYP-040
+// covers: LANG-06-01
+// 6.9 (X-1173, D-1643): each value of a VariantMap[E, V] is a V.
+enum Lookup {
+  Found
+  NotFound
+}
+
+func main() {
+  let statuses: VariantMap[Lookup, Int] = { Found: "found", NotFound: 404 }
+}

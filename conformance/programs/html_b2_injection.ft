@@ -1,0 +1,11 @@
+// accept
+// Tests inspect returned markup through the host harness, keeping content private in Fortis.
+import fortis.web.ssr { Html, Flow }
+
+pure func render() Html[Flow] {
+  let hostile: String = "\"' <tag> & </script>\0\r😀"
+  let leading: String = "\n<hostile>&"
+  return ```html
+  <div title="${hostile}"><p>${hostile}</p><pre>${leading}</pre><textarea>${leading}</textarea></div>
+  ```
+}

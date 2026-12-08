@@ -1,0 +1,4 @@
+// accept
+// a manifest whose entry is a list, not one value, is refused at its line on both checkers (LR 4.1; X-1229, D-1766)
+func main() {
+}

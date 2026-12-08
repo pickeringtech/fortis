@@ -1,0 +1,48 @@
+// reject: E-TYP-040, E-REF-001, E-TYP-150 (at the marked lines)
+// covers: LANG-06-01, LANG-06-02
+// An associated constant of a class or an enum is typed as a module constant is (9.3; X-1317, D-2070): its type is
+// the one written, or else its initialiser's, and inside a constant expression of its module it stands for its value.
+// An untyped one was Unknown and accepted anywhere, so `let n: Int = Box.s` ran with a String in an Int. It is read
+// as `Type.name`, here and in the methods; a read through a value is the typer's E-NAM-001, which the names layer
+// cannot see, so its cases are rows of tests/cases/types/kc_constants.json (X-1318, D-2071).
+import fortis.host { Console }
+
+class Box {
+  n: Int
+  const s = "hello"
+  const big = 1000
+  const limit: Int<0..100> = 90
+  const over = Box.limit + 20
+
+  func lim(self) Int<0..100> => Box.limit
+}
+
+enum Shape {
+  Dot
+  const t = "world"
+  const limit: Int<0..100> = 90
+
+  func lim(self) Int<0..100> => Shape.limit
+}
+
+aspect small(n: Int<0..5>) {
+  needs console: Console
+  before {
+    console.print("n=${n}")
+  }
+}
+
+@small(n: Box.s)                                               // reject: E-TYP-150
+func work(console: Console) {
+  console.print("body")
+}
+
+func main(console: Console) {
+  let a: Int = Box.s                                           // reject: E-TYP-040
+  let b: Int = Shape.t                                         // reject: E-TYP-040
+  let c: Int<0..100> = Box.big                                 // reject: E-REF-001
+  let d: Int<0..100> = Box.over                                // reject: E-REF-001
+  let box = Box(n: 1)
+  let e: Int<0..100> = box.lim()
+  work(console)
+}

@@ -1,0 +1,44 @@
+// reject: E-TYP-150, E-REF-001 (at the marked lines)
+// covers: LANG-11-09
+// An aspect specialisation's parameter typed by its `R` is judged with the target's success type, at every level
+// (11.8; X-1334): the application's argument against the specialisation's own parameter, and a name passed on
+// against the base's parameter, as a concrete parameter is (X-1320). A specialisation's callback parameter is judged
+// against its argument at every level too, so a `fn() String` is never passed on as a `fn() Int`. Before, both
+// checkers accepted each application: `Int<0..5>` held 9, the interpreter crashed on a String, the VM refused it
+// dynamically and native code failed to compile.
+import fortis.host { Console }
+
+aspect lim(n: Int<0..5>) {
+  needs console: Console
+  before { console.print("n=${n}") }
+}
+
+aspect show[R](value: R) {
+  needs console: Console
+  before { console.print("v=${value}") }
+}
+
+aspect call(f: fn() Int) {
+  needs console: Console
+  before { console.print("${Int.wrappingAdd(f(), 1)}") }
+}
+
+aspect pass[R](item: R) = lim(n: item)                         // reject: E-REF-001
+aspect echo[R](item: R) = show[R](value: item)
+aspect via(g: fn() Int) = call(f: g)
+
+func word() String => "oops"
+
+@pass(item: 50)
+func one(console: Console) Int => 1
+
+@echo(item: 50)                                                // reject: E-TYP-150
+func two(console: Console) String => "ok"
+
+@via(g: word)                                                  // reject: E-TYP-150
+func three(console: Console) {}
+
+func main(console: Console) {
+  console.print("${one(console)} ${two(console)}")
+  three(console)
+}

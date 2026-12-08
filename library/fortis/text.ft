@@ -24,4 +24,12 @@ export trusted pure func graphemes(text: StringView) Int
 export class Text {
   // intrinsic: the maximal runs of non-whitespace scalars (Unicode White_Space), in order, as owned strings; allocates; O(n)
   export trusted pure func words(text: StringView) List[String]
+  // intrinsic: the full Unicode 15.1 uppercase mapping of each scalar, language independent, with SpecialCasing's unconditional mappings, so the length may change (straße becomes STRASSE); allocates; O(n)
+  export trusted pure func upper(text: StringView) String
+  // intrinsic: the full Unicode 15.1 lowercase mapping of each scalar, language independent, with a capital sigma at the end of a word (Final_Sigma) mapped to the final form; allocates; O(n)
+  export trusted pure func lower(text: StringView) String
+  // intrinsic: Unicode Normalization Form C (UAX #15, Unicode 15.1): canonical decomposition, then canonical composition; allocates; O(n)
+  export trusted pure func nfc(text: StringView) String
+  // intrinsic: Unicode Normalization Form D (UAX #15, Unicode 15.1): canonical decomposition with the marks in canonical order; allocates; O(n)
+  export trusted pure func nfd(text: StringView) String
 }

@@ -1,0 +1,41 @@
+// execute: total 3|rows 2|nested 2|map 1|array 3|first 9|box 4
+// requires: runtime
+// covers: LANG-06-11, LANG-06-10
+// D-2062, D-2080 (X-1319): a type written whole, at every depth, runs on every backend; an associated call's owner
+// leaves the arguments it does not write to inference (`List.of`, `Array[Int<0..9>].filled`), and each argument it
+// writes is written whole (`List[List[Int]].fromText`). The forms refused are in
+// conformance/programs/kt_type_written_whole_bad.ft.
+import fortis.host { Console }
+
+class Box[T] {
+  export n: T
+}
+
+func total(xs: List[List[Int]]) Int {
+  let mut t = 0
+  for row in xs {
+    t = Int.wrappingAdd(t, row.count())
+  }
+  return t
+}
+
+func rows(xs: List[List[Int]]) Int => xs.count()
+
+func unbox(b: Box[Int]) Int => b.n
+
+try func main(console: Console) {
+  let inner: List[Int] = List.of(1, 2)
+  let other: List[Int] = List.of(3)
+  let xs: List[List[Int]] = List.of(move inner, move other)
+  console.print("total ${total(xs)}")
+  console.print("rows ${rows(xs)}")
+  let ys: List[List[Int]] = List[List[Int]].fromText("[[1],[2,3]]") or fail
+  console.print("nested ${ys.count()}")
+  let m: Map[String, List[Int]] = Map[String, List[Int]].fromText("[[\"k\",[1,2]]]") or fail
+  console.print("map ${m.count()}")
+  let a: Array[Int<0..9>, 3] = Array[Int<0..9>].filled(9)
+  console.print("array ${a.count()}")
+  console.print("first ${a.get(0) ?? 0}")
+  let f: fn(Box[Int]) Int = unbox
+  console.print("box ${f(Box(n: 4))}")
+}

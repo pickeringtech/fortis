@@ -1,0 +1,6 @@
+// accept
+import fortis.host { Console }
+property "holds authority" forall (n: Int) {
+  let value: Console? = null
+  expect n == n
+}

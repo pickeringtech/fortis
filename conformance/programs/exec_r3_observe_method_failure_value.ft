@@ -1,0 +1,26 @@
+// accept
+// requires: runtime
+// execute: mapped
+// reports: observation-frame:function=visit,outcome=success,fields={}|runtime-failure:test.broken
+// covers: LANG-11-09, LANG-13-02
+// D-1396: a handler may return a Failure as its successful payload.
+import fortis.host { Console }
+observation Seen {}
+error Broken {
+  code: "test.broken"
+}
+aspect rescue() {
+  on failure(f: Failure) Failure {
+    return move f
+  }
+}
+class State {
+  @observe(Seen)
+  @rescue
+  try func visit(self) Failure { fail Broken() }
+}
+try func main(console: Console) {
+  let value = State().visit() or fail
+  report move value
+  console.print("mapped")
+}

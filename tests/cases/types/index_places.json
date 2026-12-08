@@ -1,0 +1,281 @@
+[
+  {
+    "name": "fixed_list_write_unproved",
+    "input": {
+      "source": "func f(xs: editable FixedList[Int, 4]) { xs[0] = 1 }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "list_write_unproved",
+    "input": {
+      "source": "func f(xs: editable List[Int]) { xs[2] = 1 }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "field_list_write_unproved",
+    "input": {
+      "source": "class Holder { items: FixedList[Int, 2] }\nfunc f(h: editable Holder) { h.items[1] = 2 }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "array_write_in_range",
+    "input": {
+      "source": "func f(xs: editable Array[Int, 2]) { xs[1] = 1 }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "array_write_out_of_range",
+    "input": {
+      "source": "func f(xs: editable Array[Int, 2]) { xs[2] = 1 }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "array_hex_capacity_write",
+    "input": {
+      "source": "func f(xs: editable Array[Int, 0x10]) { xs[15] = 1 }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "array_hex_capacity_read",
+    "input": {
+      "source": "func f(xs: Array[Int, 0x10]) Int => xs[3]"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "array_binary_capacity_read_out",
+    "input": {
+      "source": "func f(xs: Array[Int, 0b10]) Int => xs[2]"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "compound_list_write_unproved",
+    "input": {
+      "source": "func f(xs: editable List[Int]) { xs[0] += 1 }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ]
+    }
+  },
+  {
+    "name": "refined_list_write_refused",
+    "input": {
+      "source": "func f(xs: editable List[Int]<length: 2..>) { xs[0] = 1 }"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-003"
+      ]
+    }
+  },
+  {
+    "name": "list_set_accepted",
+    "input": {
+      "source": "try func f(xs: editable FixedList[Int, 4]) { xs.set(0, 1) or fail }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "linear_list_index_write_overwrites",
+    "input": {
+      "source": "func f(xs: editable Array[Outcome[Int], 1]) { xs[0] = Outcome.success(1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-OBL-001"
+      ]
+    }
+  },
+  {
+    "name": "map_index_write",
+    "input": {
+      "source": "func f(m: editable Map[Int, Int]) { m[1] = 20 }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "m.set(1, 20)"
+      ]
+    }
+  },
+  {
+    "name": "linear_map_index_write",
+    "input": {
+      "source": "func f(m: editable Map[Int, Outcome[Int]]) { m[1] = Outcome.success(1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "m.set(1, Outcome.success(1))"
+      ]
+    }
+  },
+  {
+    "name": "ordered_map_index_write",
+    "input": {
+      "source": "func f(m: editable OrderedMap[Int, Int]) { m[1] = 2 }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "m.set(1, 2)"
+      ]
+    }
+  },
+  {
+    "name": "fixed_map_index_write",
+    "input": {
+      "source": "func f(m: editable FixedMap[Int, Int, 2]) { m[1] = 2 }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": []
+    }
+  },
+  {
+    "name": "field_map_index_write",
+    "input": {
+      "source": "class Holder { m: Map[Int, Int] }\nfunc f(h: editable Holder) { h.m[1] = 2 }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "h.m.set(1, 2)"
+      ]
+    }
+  },
+  {
+    "name": "compound_map_index_write",
+    "input": {
+      "source": "func f(m: editable Map[Int, Int]) { m[1] += 2 }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": []
+    }
+  },
+  {
+    "name": "set_index_write",
+    "input": {
+      "source": "func f(s: editable Set[Int]) { s[0] = 1 }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": []
+    }
+  },
+  {
+    "name": "int_index_write",
+    "input": {
+      "source": "func f() { let mut n = 5\n n[0] = 1 }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": []
+    }
+  },
+  {
+    "name": "map_index_read",
+    "input": {
+      "source": "func f(m: Map[Int, Int]) Int? => m[1]"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        ".get(1)"
+      ]
+    }
+  },
+  {
+    "name": "ordered_map_text_index_read",
+    "input": {
+      "source": "func f(m: OrderedMap[String, Int]) Int => m[\"a\"] ?? 0"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        ".get(\"a\")"
+      ]
+    }
+  },
+  {
+    "name": "fixed_map_index_read",
+    "input": {
+      "source": "func f(m: FixedMap[Int, Int, 2], k: Int) Int => m[k] ?? 0"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        ".get(k)"
+      ]
+    }
+  },
+  {
+    "name": "map_get_plain_accepted",
+    "input": {
+      "source": "func f(m: Map[Int, Int]) Int => m.get(1) ?? 0"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

@@ -1,0 +1,21 @@
+// execute: 7|7
+// requires: runtime
+// covers: LANG-11-02, LANG-12-03, LANG-12-05
+// X-1141: a noalloc factory constructs a cold future without running its boxed recursive body.
+import fortis.host { Console }
+func recursive(n: Int) Int {
+  checkpoint()
+  if n > 0 { return recursive(n - 1) }
+  return 7
+}
+async func worker() Int => recursive(3)
+noalloc func make() Future[Int] => worker()
+async func main(console: Console) {
+  let value = await make()
+  console.print("${value}")
+  scope tasks {
+    let t = tasks.launchParallel(worker())
+    let pooled = await t
+    console.print("${pooled}")
+  }
+}

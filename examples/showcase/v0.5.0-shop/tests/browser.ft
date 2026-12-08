@@ -1,0 +1,235 @@
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network, Path, Secret }
+import fortis.http.client { Header, Response }
+import showcase.shop.main { Account, Order, Shop, Store, cookieSessions, openDatabase }
+
+class TestKeys {
+  export sessionKey: Secret[String]
+}
+
+pure func cookie(response: Response, name: StringView) String {
+  for header in response.headers {
+    if header.value.startsWith(name) {
+      for part in header.value.split(";") {
+        return copy part
+      }
+    }
+  }
+  return ""
+}
+
+pure func token(cookieText: StringView) String => cookieText.replace("__Host-fortis-csrf=", "")
+
+pure func form(cookies: StringView) List[Header] => List.of(Header.of("Cookie", cookies), Header.of("Content-Type", "application/x-www-form-urlencoded"))
+
+test "shop: sign up, place orders, escaping, CSRF, sign out, sign in" (network: Network, environment: Environment, files: FileSystem, clock: Clock) {
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=0123456789abcdef0123456789abcdef\n") or fail
+  files.writeAll(Path.parse("0001_orders_by_owner.sql") or fail, "CREATE INDEX orders_by_owner ON orders (owner);\nCREATE UNIQUE INDEX accounts_by_email ON accounts (email);\n") or fail
+  let keys: TestKeys = Config.load(environment, files, List.of()) or fail
+  let database = openDatabase(files, "shop.db") or fail
+  let mut db = database.connect() or fail
+  expect (database.migrate(files, ".") or fail) == 1
+  expect (database.migrate(files, ".") or fail) == 0
+  let sessions = cookieSessions(database, keys.sessionKey)
+  let server = Shop.start(network, clock, authenticate: move sessions, state: Store.create(move database))
+  let client = server.client().withMaxRedirects(0)
+
+  let home = client.get("/")
+  expect home.status == 200
+  expect home.header("content-type") == "text/html; charset=utf-8"
+  expect home.body.contains("<h1>Fortis shop</h1>")
+  expect home.header("x-content-type-options") == "nosniff"
+
+  let signUpPage = client.get("/signup")
+  expect signUpPage.status == 200
+  let csrf = cookie(signUpPage, "__Host-fortis-csrf=")
+  expect signUpPage.body.contains("name=\"_csrf\" value=\"${token(csrf)}\"")
+  let body = "email=ada%40example.com&name=%3Cscript%3E%22%27%26&password=correct+horse+battery"
+  expect client.send("POST", "/signup", form(""), body).status == 403
+  expect client.send("POST", "/signup", form(csrf), body).status == 403
+  let crossSite = List.of(Header.of("Cookie", csrf), Header.of("Content-Type", "application/x-www-form-urlencoded"), Header.of("Sec-Fetch-Site", "cross-site"))
+  expect client.send("POST", "/signup", crossSite, "${body}&_csrf=${token(csrf)}").status == 403
+  expect Account.where(email: "ada@example.com").count(db) == 0
+  let invalid = client.send("POST", "/signup", form(csrf), "email=a&name=%3Cscript%3E%22%27%26&password=never-redisplay-this&_csrf=${token(csrf)}")
+  expect invalid.status == 200
+  expect invalid.body.contains("Enter 3 to 254 characters")
+  expect !invalid.body.contains("never-redisplay-this")
+  expect invalid.body.contains("&lt;script&gt;&quot;&#39;&amp;")
+  let signedUp = client.send("POST", "/signup", form(csrf), "${body}&_csrf=${token(csrf)}")
+  expect signedUp.status == 303
+  expect signedUp.header("location") == "/orders"
+  let session = cookie(signedUp, "__Host-fortis-session=")
+  expect session != ""
+  for header in signedUp.headers {
+    if header.value.startsWith("__Host-fortis-session=") {
+      expect header.value.contains("HttpOnly")
+      expect header.value.contains("Secure")
+      expect header.value.contains("SameSite=Lax")
+      expect header.value.contains("Path=/")
+    }
+  }
+
+  let orders = client.send("GET", "/orders", List.of(Header.of("Cookie", session)), "")
+  expect orders.status == 200
+  expect orders.body.contains("&lt;script&gt;\"'&amp;")
+  expect !orders.body.contains("<script>")
+  let csrf2 = cookie(orders, "__Host-fortis-csrf=")
+  let both = "${session}; ${csrf2}"
+  let placed = client.send("POST", "/orders", form(both), "product=Tea&quantity=2&_csrf=${token(csrf2)}")
+  expect placed.status == 303
+  let listed = client.send("GET", "/orders", List.of(Header.of("Cookie", session)), "")
+  expect listed.body.contains("<li>Tea: 2</li>")
+  expect !listed.body.contains("<script>")
+  let empty = client.send("POST", "/orders", form(both), "product=Tea&quantity=0&_csrf=${token(csrf2)}")
+  expect empty.status == 200
+  expect empty.body.contains("Enter a whole number from 1 to 20")
+  let unknown = client.send("POST", "/orders", form(both), "product=Unknown&quantity=2&_csrf=${token(csrf2)}")
+  expect unknown.status == 200
+  expect unknown.body.contains("Choose Tea or Coffee or Cocoa")
+  expect Order.where(quantity: 2).count(db) == 1
+
+  let out = client.send("POST", "/logout", form(both), "_csrf=${token(csrf2)}")
+  expect out.status == 303
+  expect out.header("location") == "/"
+  expect cookie(out, "__Host-fortis-session=") == "__Host-fortis-session="
+  for header in out.headers {
+    if header.value.startsWith("__Host-fortis-session=") {
+      expect header.value.contains("Max-Age=0")
+    }
+  }
+  expect client.send("GET", "/orders", List.of(Header.of("Cookie", session)), "").status == 303
+
+  let loginPage = client.get("/login")
+  let csrf3 = cookie(loginPage, "__Host-fortis-csrf=")
+  let wrong = client.send("POST", "/login", form(csrf3), "email=ada%40example.com&password=wrong&_csrf=${token(csrf3)}")
+  expect wrong.status == 200
+  expect wrong.body.contains("don&#39;t match") || wrong.body.contains("don't match")
+  let nobody = client.send("POST", "/login", form(csrf3), "email=nobody%40example.com&password=wrong&_csrf=${token(csrf3)}")
+  expect nobody.status == 200
+  expect nobody.body == wrong.body
+  let back = client.send("POST", "/login", form(csrf3), "email=ada%40example.com&password=correct+horse+battery&_csrf=${token(csrf3)}")
+  expect back.status == 303
+  let again = cookie(back, "__Host-fortis-session=")
+  expect again != session
+  let mine = client.send("GET", "/orders", List.of(Header.of("Cookie", again)), "")
+  expect mine.status == 200
+  expect mine.body.contains("<li>Tea: 2</li>")
+  let csrf4 = cookie(mine, "__Host-fortis-csrf=")
+  let rotated = client.send("POST", "/login", form("${again}; ${csrf4}"), "email=ada%40example.com&password=correct+horse+battery&_csrf=${token(csrf4)}")
+  expect rotated.status == 303
+  let replacement = cookie(rotated, "__Host-fortis-session=")
+  expect replacement != again
+  expect client.send("GET", "/orders", List.of(Header.of("Cookie", again)), "").status == 303
+  expect client.send("GET", "/orders", List.of(Header.of("Cookie", replacement)), "").status == 200
+}
+
+test "protected page redirects to a login page with no next parameter" (network: Network, environment: Environment, files: FileSystem, clock: Clock) {
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=0123456789abcdef0123456789abcdef\n") or fail
+  files.writeAll(Path.parse("0001_orders_by_owner.sql") or fail, "CREATE INDEX orders_by_owner ON orders (owner);\nCREATE UNIQUE INDEX accounts_by_email ON accounts (email);\n") or fail
+  let keys: TestKeys = Config.load(environment, files, List.of()) or fail
+  let database = openDatabase(files, "shop.db") or fail
+  let mut db = database.connect() or fail
+  expect (database.migrate(files, ".") or fail) == 1
+  expect (database.migrate(files, ".") or fail) == 0
+  let sessions = cookieSessions(database, keys.sessionKey)
+  let server = Shop.start(network, clock, authenticate: move sessions, state: Store.create(move database))
+  let client = server.client().withMaxRedirects(0)
+
+  let away = client.get("/orders")
+  expect away.status == 303
+  expect away.header("location") == "/login?next=%2Forders"
+  expect client.get(away.header("location") ?? "").status == 200
+
+}
+
+test "password refusals share a page and sign-in rotates the cookie" (network: Network, environment: Environment, files: FileSystem, clock: Clock) {
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=0123456789abcdef0123456789abcdef\n") or fail
+  files.writeAll(Path.parse("0001_orders_by_owner.sql") or fail, "CREATE INDEX orders_by_owner ON orders (owner);\nCREATE UNIQUE INDEX accounts_by_email ON accounts (email);\n") or fail
+  let keys: TestKeys = Config.load(environment, files, List.of()) or fail
+  let database = openDatabase(files, "shop.db") or fail
+  let mut db = database.connect() or fail
+  expect (database.migrate(files, ".") or fail) == 1
+  expect (database.migrate(files, ".") or fail) == 0
+  let sessions = cookieSessions(database, keys.sessionKey)
+  let server = Shop.start(network, clock, authenticate: move sessions, state: Store.create(move database))
+  let client = server.client().withMaxRedirects(0)
+
+  let signup = client.get("/signup")
+  let csrf = cookie(signup, "__Host-fortis-csrf=")
+  let created = client.send("POST", "/signup", form(csrf), "email=ada%40example.com&name=Ada&password=correct+horse+battery&_csrf=${token(csrf)}")
+  expect created.status == 303
+  let session = cookie(created, "__Host-fortis-session=")
+  let login = client.send("GET", "/login", List.of(Header.of("Cookie", session)), "")
+  expect login.status == 200
+  let csrf2 = cookie(login, "__Host-fortis-csrf=")
+  let both = "${session}; ${csrf2}"
+  let wrong = client.send("POST", "/login", form(both), "email=ada%40example.com&password=wrong&_csrf=${token(csrf2)}")
+  let nobody = client.send("POST", "/login", form(both), "email=nobody%40example.com&password=wrong&_csrf=${token(csrf2)}")
+  expect wrong.status == 200
+  expect nobody.status == 200
+  expect wrong.body == nobody.body
+  expect wrong.body.contains("That email and password don't match.")
+  expect !wrong.body.contains("value=\"wrong\"")
+  let back = client.send("POST", "/login", form(both), "email=ada%40example.com&password=correct+horse+battery&_csrf=${token(csrf2)}")
+  expect back.status == 303
+  let rotated = cookie(back, "__Host-fortis-session=")
+  expect rotated != session
+  expect client.send("GET", "/orders", List.of(Header.of("Cookie", rotated)), "").status == 200
+}
+
+test "production: sixth sign-in is limited, forwarded addresses from untrusted peers are ignored" (network: Network, environment: Environment, files: FileSystem, clock: Clock) {
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=0123456789abcdef0123456789abcdef\n") or fail
+  let keys: TestKeys = Config.load(environment, files, List.of()) or fail
+  let database = openDatabase(files, "shop.db") or fail
+  let sessions = cookieSessions(database, keys.sessionKey)
+  let server = Shop.start(network, clock, authenticate: move sessions, state: Store.create(move database))
+  let client = server.client().withMaxRedirects(0)
+  expect client.get("/health").status == 200
+  expect client.get("/ready").status == 200
+  let csrf = cookie(client.get("/login"), "__Host-fortis-csrf=")
+  for number in 1..5 {
+    let headers = List.of(Header.of("Cookie", csrf), Header.of("Content-Type", "application/x-www-form-urlencoded"), Header.of("X-Forwarded-For", "192.0.2.${number}"))
+    expect client.send("POST", "/login", headers, "email=a&_csrf=${token(csrf)}").status == 200
+  }
+  let headers = List.of(Header.of("Cookie", csrf), Header.of("Content-Type", "application/x-www-form-urlencoded"), Header.of("X-Forwarded-For", "192.0.2.6"))
+  let limited = client.send("POST", "/login", headers, "email=a&_csrf=${token(csrf)}")
+  expect limited.status == 429
+  expect limited.body.contains("http.rate_limited")
+  let retry = (limited.header("Retry-After") ?? "0") as Int or fail
+  expect retry > 0
+  expect retry <= 12
+  expect client.get("/ready").status == 200
+  let metrics = client.get("/metrics")
+  expect metrics.status == 200
+  expect metrics.body.contains("sign_in_attempt_total{valid=\"false\"} 5")
+  expect metrics.body.contains("# TYPE db_client_operation_duration_seconds histogram")
+  expect metrics.body.contains("db_client_operation_duration_seconds_count{")
+}
+
+test "production: HTTPS origin through trusted proxy" (network: Network, environment: Environment, files: FileSystem, clock: Clock) {
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=0123456789abcdef0123456789abcdef\n") or fail
+  let keys: TestKeys = Config.load(environment, files, List.of()) or fail
+  let database = openDatabase(files, "shop.db") or fail
+  let sessions = cookieSessions(database, keys.sessionKey)
+  let server = Shop.start(network, clock, authenticate: move sessions, state: Store.create(move database), trustedProxies: List.of("127.0.0.1/32"))
+  let client = server.client().withMaxRedirects(0)
+  let csrf = cookie(client.get("/login"), "__Host-fortis-csrf=")
+  let headers = List.of(Header.of("Cookie", csrf), Header.of("Content-Type", "application/x-www-form-urlencoded"), Header.of("Origin", "https://127.0.0.1:${server.port()}"), Header.of("X-Forwarded-Proto", "https"), Header.of("X-Forwarded-For", "192.0.2.10"))
+  let response = client.send("POST", "/login", headers, "email=a&_csrf=${token(csrf)}")
+  expect response.status == 200
+  expect response.body.contains("Enter 3 to 254 characters")
+}
+
+test "production: HTTPS origin through untrusted proxy" (network: Network, environment: Environment, files: FileSystem, clock: Clock) {
+  files.writeAll(Path.parse(".env") or fail, "APP__SESSION_KEY=0123456789abcdef0123456789abcdef\n") or fail
+  let keys: TestKeys = Config.load(environment, files, List.of()) or fail
+  let database = openDatabase(files, "shop.db") or fail
+  let sessions = cookieSessions(database, keys.sessionKey)
+  let server = Shop.start(network, clock, authenticate: move sessions, state: Store.create(move database))
+  let client = server.client().withMaxRedirects(0)
+  let csrf = cookie(client.get("/login"), "__Host-fortis-csrf=")
+  let headers = List.of(Header.of("Cookie", csrf), Header.of("Content-Type", "application/x-www-form-urlencoded"), Header.of("Origin", "https://127.0.0.1:${server.port()}"), Header.of("X-Forwarded-Proto", "https"), Header.of("X-Forwarded-For", "192.0.2.10"))
+  let response = client.send("POST", "/login", headers, "email=a&_csrf=${token(csrf)}")
+  expect response.status == 403
+  expect response.body.contains("http.forbidden")
+}

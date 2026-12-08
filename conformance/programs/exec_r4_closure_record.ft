@@ -1,0 +1,46 @@
+// accept
+// execute: 7 8
+// covers: LANG-13-01
+import fortis.host { Console }
+observation Seen { value: Bool required: none }
+aspect mark() {
+  before {
+    let emit = fn() { record Seen(value: true) }
+    discard emit()
+  }
+  after(result: Int) {
+    let emit = fn() { record Seen(value: false) }
+    discard emit()
+  }
+}
+@observe(Seen)
+@mark
+func visit() Int {
+  let emit = fn() { record Seen(value: true) }
+  discard emit()
+  let value = fn() Bool => true
+  let result = value()
+  capture value = result
+  return 7
+}
+class State {
+  @observe(Seen)
+  @mark
+  func visit(self) Int {
+    let emit = fn() { record Seen(value: false) }
+    discard emit()
+    let value = fn() Bool => false
+    let result = value()
+    capture value = result
+    return 8
+  }
+}
+func main(console: Console) {
+  let state = State()
+  console.print("${visit()} ${state.visit()}")
+}
+test "record in closures and capture of their result" {
+  let state = State()
+  expect visit() == 7
+  expect state.visit() == 8
+}

@@ -1,0 +1,22 @@
+[
+ {
+  "name": "a_detached_task_s_defect_poisons_its_guards",
+  "input": {
+   "source": "import fortis.host { Clock, Console, Supervisor }\n\nasync func child(m: owned Shared[Mutex[Int]]) Int {\n  let h = await m.lock() catch e {\n    report e\n    return 0\n  }\n  h.set(7)\n  injectDefect(\"contract_violation\")\n  return h.get()\n}\n\nasync func run(supervisor: Supervisor, console: Console, clock: Clock) {\n  let s = Shared.create(Mutex.create(1))\n  scope tasks {\n    let t = tasks.launch(child(s.retain()))\n    tasks.detach(move t, supervisor)\n  }\n  await clock.sleep(10ms)\n  let again = await s.lock() catch e {\n    console.print(\"parent ${e.code}\")\n    report e\n    return\n  }\n  console.print(\"parent sees ${again.get()}\")\n}\n\nasync func main(supervisor: Supervisor, console: Console, clock: Clock) {\n  await run(supervisor, console, clock)\n  console.print(\"done\")\n}\n"
+  },
+  "expect": [
+   "parent concurrency.poisoned",
+   "done"
+  ]
+ },
+ {
+  "name": "a_detached_task_that_completes_releases_its_guard",
+  "input": {
+   "source": "import fortis.host { Clock, Console, Supervisor }\n\nasync func child(m: owned Shared[Mutex[Int]]) Int {\n  let h = await m.lock() catch e {\n    report e\n    return 0\n  }\n  h.set(7)\n  return h.get()\n}\n\nasync func run(supervisor: Supervisor, console: Console, clock: Clock) {\n  let s = Shared.create(Mutex.create(1))\n  scope tasks {\n    let t = tasks.launch(child(s.retain()))\n    tasks.detach(move t, supervisor)\n  }\n  await clock.sleep(10ms)\n  let again = await s.lock() catch e {\n    console.print(\"parent ${e.code}\")\n    report e\n    return\n  }\n  console.print(\"parent sees ${again.get()}\")\n}\n\nasync func main(supervisor: Supervisor, console: Console, clock: Clock) {\n  await run(supervisor, console, clock)\n  console.print(\"done\")\n}\n"
+  },
+  "expect": [
+   "parent sees 7",
+   "done"
+  ]
+ }
+]

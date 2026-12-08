@@ -1,0 +1,11 @@
+// reject: E-TYP-070
+// covers: LANG-06-01
+// 6.9 (X-1173, D-1643): a variant map names each variant once.
+enum Lookup {
+  Found
+  NotFound
+}
+
+func main() {
+  let statuses: VariantMap[Lookup, Int] = { Found: 200, Found: 201, NotFound: 404 }
+}

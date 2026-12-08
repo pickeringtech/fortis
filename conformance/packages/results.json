@@ -15,7 +15,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "8842e42ccbc82a691eed94ff9cbbc8fc3976c5ce7ca3756dba9852311288952e",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -35,7 +35,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "f74c87a6486e1895a2def1aa70643a147e41f0336b1a1619fed21e56569e230a",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -54,7 +54,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "9f51d6a7f228fe89accba539e2166edc84aa55b9c19d4afd46f3ecf08a5f298d",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -74,7 +74,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "0125fa756e9b912080efb65a0794648a8408c53977436032fb5507afd518aca0",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -93,7 +93,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "74268dec729adadfa9a37b21bf88e5efde1dfed4e6d9067133635d8547cdb2d1",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -112,7 +112,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "476fca5138dab649c643924debca6cc2a746c5ec3974546f236d4720171c41b4",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -131,7 +131,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "7e67a019e28bd87e80a3339f9d113cbb0678e34824433592ee061b148a7775c0",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -150,7 +150,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "05d35c3b64e8db5f91894665c1e69c7f9bda3e51e117dc919e14e74c38603f93",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -169,7 +169,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "5fa90d743de7c9a3c5afb8984b136cae50df5582e30894842564c26caf318c85",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -188,7 +188,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "4dfc1a3c529a86cb7dfe3756a47d17e1847c777b6524ba6c2d48c92a5b042fbc",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -209,7 +209,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "9c7592e96e0010e2e27a97517973b5c607f65fd32cef2e2bdbac0707966a41f9",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -235,6 +235,113 @@
       ]
     },
     {
+      "id": "PKG-bad.b5.d271_cross_module_field",
+      "path": "conformance/packages/bad.b5.d271_cross_module_field",
+      "verdict": "reject",
+      "codes": [
+        "E-TYP-040"
+      ],
+      "covers": [],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "5fa4d0275653c9617f00723e02479b8aa02a747a5c1ebf210eda76681f4e83f1",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-TYP-040",
+      "observed": "reject:E-TYP-040",
+      "diagnostics": [
+        {
+          "class": "Type",
+          "code": "E-TYP-040",
+          "message": "field `run` has type pure noalloc fn(Int) Int, expected fn(Int) Int: each lambda has its own closure type (8.4): this position already holds one lambda's closure, and a second, different lambda needs a `dynamic fn(...)` position",
+          "rule": "LANG-08-04",
+          "file": "conformance/packages/bad.b5.d271_cross_module_field/src/steps.ft",
+          "line": 6,
+          "column": 38,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "fn(Int) Int",
+            "actual_type": "pure noalloc fn(Int) Int",
+            "primary_span": "run"
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-bad.b5.d485_cross_module_mixin",
+      "path": "conformance/packages/bad.b5.d485_cross_module_mixin",
+      "verdict": "reject",
+      "codes": [
+        "E-NAM-004",
+        "E-TYP-040"
+      ],
+      "covers": [],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "f67d259b5a44e7f298a44579e56031fcf8c85128d3af5fc200dfe8f9ef4c33da",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-NAM-004,E-TYP-040",
+      "observed": "reject:E-NAM-004,E-TYP-040",
+      "diagnostics": [
+        {
+          "class": "Names and modules",
+          "code": "E-NAM-004",
+          "message": "field `secret` of Vault is not exported; a mixin (Peeks) sees only the exported members of Vault (9.6) (mixin Peeks applied to d485.mixin.app.Vault)",
+          "rule": "LANG-09-02",
+          "file": "conformance/packages/bad.b5.d485_cross_module_mixin/src/shapes.ft",
+          "line": 7,
+          "column": 43,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "name": "secret",
+            "candidates": [
+              "name"
+            ]
+          }
+        },
+        {
+          "class": "Names and modules",
+          "code": "E-NAM-004",
+          "message": "field `secret` of Vault is not exported; a mixin (Peeks) sees only the exported members of Vault (9.6) (mixin Peeks applied to d485.mixin.app.Vault)",
+          "rule": "LANG-09-02",
+          "file": "conformance/packages/bad.b5.d485_cross_module_mixin/src/shapes.ft",
+          "line": 8,
+          "column": 58,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "name": "secret",
+            "candidates": [
+              "name"
+            ]
+          }
+        },
+        {
+          "class": "Type",
+          "code": "E-TYP-040",
+          "message": "argument `b` has type a string literal, expected Int: a string literal is a StringView (or a String where one is expected), not Int (mixin Peeks applied to d485.mixin.app.Vault)",
+          "rule": "LANG-06-01",
+          "file": "conformance/packages/bad.b5.d485_cross_module_mixin/src/shapes.ft",
+          "line": 8,
+          "column": 66,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "Int",
+            "actual_type": "a string literal",
+            "primary_span": "argument `b`"
+          }
+        }
+      ]
+    },
+    {
       "id": "PKG-bad.caps.dependency",
       "path": "conformance/packages/bad.caps.dependency",
       "verdict": "reject",
@@ -248,7 +355,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "e652b5fbbf0973edc5a0a4562c3e4f7606b8b30e6fb1f37967430cc51a815539",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-EFF-010 at caps.minter/src/lib.ft:5,caps.minter/src/lib.ft:6",
@@ -267,13 +374,14 @@
           "fields": {
             "required_contract": "the entry main only",
             "violating_effect": "io",
-            "witness_path": "function main"
+            "witness_path": "function main",
+            "evidence": "proved"
           }
         },
         {
           "class": "Effect",
           "code": "E-EFF-010",
-          "message": "function main performs I/O but takes no Authority value: a capability or per-activation authority must be a parameter (11.6)",
+          "message": "function main performs I/O requiring Console, which its signature does not name (11.6)",
           "rule": "LANG-11-07",
           "file": "conformance/packages/caps.minter/src/lib.ft",
           "line": 6,
@@ -281,9 +389,10 @@
           "severity": "error",
           "status": "violated",
           "fields": {
-            "required_contract": "an Authority parameter",
+            "required_contract": "an explicit Authority parameter",
             "violating_effect": "io",
-            "witness_path": "function main"
+            "witness_path": "function main",
+            "evidence": "trusted"
           }
         }
       ]
@@ -302,7 +411,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "d849a9197a199983e117544a8bdb40b86c5049e9e04662f7a26f40530a1ffb5a",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-EFF-010 at bad.caps.othermain/src/other.ft:4,bad.caps.othermain/src/other.ft:5",
@@ -321,13 +430,14 @@
           "fields": {
             "required_contract": "the entry main only",
             "violating_effect": "io",
-            "witness_path": "function main"
+            "witness_path": "function main",
+            "evidence": "proved"
           }
         },
         {
           "class": "Effect",
           "code": "E-EFF-010",
-          "message": "function main performs I/O but takes no Authority value: a capability or per-activation authority must be a parameter (11.6)",
+          "message": "function main performs I/O requiring Console, which its signature does not name (11.6)",
           "rule": "LANG-11-07",
           "file": "conformance/packages/bad.caps.othermain/src/other.ft",
           "line": 5,
@@ -335,9 +445,10 @@
           "severity": "error",
           "status": "violated",
           "fields": {
-            "required_contract": "an Authority parameter",
+            "required_contract": "an explicit Authority parameter",
             "violating_effect": "io",
-            "witness_path": "function main"
+            "witness_path": "function main",
+            "evidence": "trusted"
           }
         }
       ]
@@ -357,7 +468,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "c367b8f77e0779701a5b9cf1ffb17ab54cae10a4167f79d59dcd84af4dc7eab9",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-FUN-011,E-NAM-001",
@@ -493,7 +604,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "7ae081b6c3993230e6f5e78c227648f1840e0635c4ed6d9e30b065eb1fa64410",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -533,8 +644,8 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
-      "sha256": "78bdfb506ed470b78858a7c12f3bb03c2e3fe71e0f415e1e611f6d736827b2dd",
+      "commit": "2ed77efa",
+      "sha256": "ccf220337772688035ad97a0a5cad66d4aa54a555cba88e02c66431ee2d38b43",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-080 at bad.contract.import/src/app.ft:6",
       "observed": "reject:E-TYP-080 at bad.contract.import/src/app.ft:6",
@@ -550,9 +661,48 @@
           "severity": "error",
           "status": "violated",
           "fields": {
-            "expected_type": "func size(self, ) Int",
+            "expected_type": "noalloc func size(self, ) Int",
             "actual_type": "func size(self, ) Int",
             "primary_span": "size"
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-bad.d923.strict.unusedtestimport",
+      "path": "conformance/packages/bad.d923.strict.unusedtestimport",
+      "verdict": "reject",
+      "codes": [
+        "E-NAM-007"
+      ],
+      "covers": [
+        "LANG-04-03"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "1d6ed1c9828b7627b180805342f117b147c59921fd8b61d9b955fc3c07c33b8b",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-NAM-007",
+      "observed": "reject:E-NAM-007",
+      "diagnostics": [
+        {
+          "class": "Names and modules",
+          "code": "E-NAM-007",
+          "message": "unused import `fixture` from bad.d923.strict.unusedtestimport.tests.fixtures",
+          "rule": "LANG-04-03",
+          "file": "conformance/packages/bad.d923.strict.unusedtestimport/src/app.ft",
+          "line": 5,
+          "column": 8,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "name": "fixture",
+            "candidates": [
+              "bad.d923.strict.unusedtestimport.tests.fixtures"
+            ]
           }
         }
       ]
@@ -571,7 +721,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "73be4afc35c0617bac98785af2ba5e084c2996dcfc4bf23de0f999e66ce735b1",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -610,7 +760,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "d4b9ec3ce5cc4d256e8197fa28d830757f95c5879a0fbc8c90061d410db186d9",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -652,7 +802,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "1a2bc35d4e639f021db53242deb796308fdc64defc1da6e18ed13982a63b83a6",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001,E-OWN-002,E-TYP-040 at bad.facts.core/src/use.ft:9,bad.facts.core/src/open.ft:5,bad.facts.core/src/shadow.ft:8",
@@ -763,7 +913,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "efab3b1249968f5748e4df2a73ab48712f0f0ba480a92b569823ad7c87a1b12e",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040 at bad.facts.display/src/use.ft:11",
@@ -802,8 +952,8 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
-      "sha256": "c83836245f6d127d3b5388ae310e62aa45cf31294f6964ba7246d6fafde29e7e",
+      "commit": "2ed77efa",
+      "sha256": "3d3b8e8e2a9d13f5578c35dbcf313fc8ddf298b09db97eeee4cd38a6730c7b31",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-OBL-001 at bad.facts.linear/src/use.ft:7",
       "observed": "reject:E-OBL-001 at bad.facts.linear/src/use.ft:7",
@@ -841,7 +991,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "747569a2043ab7c2c0898f34041fa2147bfebb19118fc03ccb85bff049fa0096",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001,E-TYP-040 at bad.facts.member/src/use.ft:7,bad.facts.member/src/use.ft:8,bad.facts.member/src/use.ft:12",
@@ -915,7 +1065,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "85127d0b8e34944862ff917486d553026f6a3f71748448077a77cd8146a056da",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040 at bad.facts.nested/src/use.ft:13,bad.facts.nested/src/use.ft:14,bad.facts.nested/src/use.ft:15,bad.facts.nested/src/use.ft:16,bad.facts.nested/src/use.ft:17,bad.facts.nested/src/use.ft:18,bad.facts.nested/src/use.ft:19,bad.facts.nested/src/use.ft:20,bad.facts.nested/src/use.ft:21,bad.facts.nested/src/use.ft:22",
@@ -1129,7 +1279,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "2cd656bd6371b43ae809489e7cf14fa52b72d764799d82e84cba32d721ab9fdb",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001 at bad.field.member/src/user.ft:8",
@@ -1169,7 +1319,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "3a58959fe9f5413436f7de5817cabc366cbc081435a985da7693b3bdf3adb30c",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040",
@@ -1223,7 +1373,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "5ea8d65c6e1fd00c3b43f594de4ba916c2b5eacc9b7c0751a19e7e88c3ba23ee",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040 at bad.iface.alias/src/app.ft:6,bad.iface.alias/src/shadow.ft:8,bad.iface.alias/src/shadow.ft:11",
@@ -1326,7 +1476,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "8193d83013bc3193aaf99d999af2317f91336979d6181f2ef97331e2cb81d6dc",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-140",
@@ -1364,7 +1514,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "a72706fad4eb83e71e6b888bdc58377e3ae1b30ae4306b3f3edd4d63a139860c",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-070",
@@ -1402,7 +1552,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "f4262704734be8e1074f79121cce5903d440199c5fc331eb82e824664755ddbf",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -1458,7 +1608,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "8ab2892dc95b02c88aa7120e438855446c7c0bedab7e83d28b22c56358035d7e",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040 at bad.imported.const/src/braced.ft:7,bad.imported.const/src/aliased.ft:7",
@@ -1512,7 +1662,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "82c5d20c1aa80d934206d7066651c6587bc7de528a423236a335af90fdd4ba89",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-EFF-010 at bad.main.imported/src/again.ft:5",
@@ -1531,7 +1681,8 @@
           "fields": {
             "required_contract": "no reference to the entry main",
             "violating_effect": "io",
-            "witness_path": "function twice"
+            "witness_path": "function twice",
+            "evidence": "proved"
           }
         }
       ]
@@ -1550,7 +1701,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "6aa3b3be13f696a91af5e32c5e83377a3164efa51a6987648b3e1b04307d2500",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -1589,7 +1740,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "d4700736d4621e25a906d262e2169f9751d031193866f74df30ec9f4eaaa8613",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-EFF-001 at bad.main.unrecovered/src/app.ft:11",
@@ -1608,7 +1759,8 @@
           "fields": {
             "required_contract": "recovers",
             "violating_effect": "recovers",
-            "witness_path": "function main"
+            "witness_path": "function main",
+            "evidence": "proved"
           }
         }
       ]
@@ -1629,7 +1781,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "7019a7684d52074fee19186cf3564fa58003143a64b09087c107a7724468bea4",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004,E-TYP-040 at bad.mixin.application/src/shapes.ft:5,bad.mixin.application/src/shapes.ft:6",
@@ -1730,7 +1882,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "6b9f2deb956765cc2fce6901218906e7e190b01bd44b199b33daf5568cac5dd8",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004 at bad.mixin.visibility/src/shapes.ft:8,bad.mixin.visibility/src/app.ft:5,bad.mixin.visibility/src/app.ft:7",
@@ -1797,7 +1949,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "c3a9746742fc461bfccceba774b277dcb6d52a853ea5d4d183e20abb55b49057",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -2054,7 +2206,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "9a353c9aa108374dffcaf85e8e4604c53886204baacf8adadb463ddfa7e792fd",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040",
@@ -2093,7 +2245,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "bbf2b09b7be1b0f35286114203bdc5f49692417327fd0604e985b02159fa0f8b",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040",
@@ -2131,7 +2283,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "fcd58983d637d076bc4605fba628124ab2361c4ffeaba4b464117dbdfc6a7b92",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -2170,7 +2322,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "d61f962d408c2b449f4ba2be088d9608f01b261f9bba0c8aab22afc3f399e35e",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -2210,7 +2362,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "53313e9cd2be27a8062a7a998a11333dc8fcc6751220243fcb17c40212602758",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -2249,7 +2401,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "f44549d562ec66a03e51c10c1364c703339e52d5638a9cf800b09aedc9788adb",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-SYN-000",
@@ -2286,16 +2438,26 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "4f5d9afcb68ab844f42e277543f8dc3f1eb3c653d15a9792432f505f987215ed",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
       "observed": "reject:E-NAM-001",
       "diagnostics": [
         {
+          "class": "Names and modules",
           "code": "E-NAM-001",
           "message": "conformance/packages/bad.policy/project.yaml: `policy` is not a key of fortis.project/v1; configuration cannot add or remove checks, contracts or predicates (PROG-FND-04)",
-          "line": 1
+          "rule": "LANG-04-03",
+          "file": "conformance/packages/bad.policy/project.yaml",
+          "line": 1,
+          "column": 1,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "name": "",
+            "candidates": []
+          }
         }
       ]
     },
@@ -2313,7 +2475,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "ce33545638d0e5968c73a18085961d649887acfb6933ef20b0ac7c5dd3f90c41",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-010",
@@ -2354,7 +2516,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "95b9816f399edc5dc3a59d6eb826992e28d1e9d6c0a27155188134b0a65fee87",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-080",
@@ -2392,7 +2554,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "130badd4fa2cdc6f88ec05519c34add9eedf3aa252c5bd7ca44b379a5ec10b81",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -2431,7 +2593,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "03939bde872916145d2a7ec94080568c51887e827e8b1c73f0c6d94efc015be4",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -2457,6 +2619,150 @@
       ]
     },
     {
+      "id": "PKG-bad.t3.collision",
+      "path": "conformance/packages/bad.t3.collision",
+      "verdict": "reject",
+      "codes": [
+        "E-NAM-011"
+      ],
+      "covers": [],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "ffc7e67707c3a5012ed757971a3ce2113c2e2701e3c2ed571751ac94f3cfd014",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-NAM-011",
+      "observed": "reject:E-NAM-011",
+      "diagnostics": [
+        {
+          "class": "Names and modules",
+          "code": "E-NAM-011",
+          "message": "conformance/packages/bad.t3.collision/project.yaml: `tests/` and `src/tests/` cannot coexist: both use the package's tests module path",
+          "rule": "LANG-04-03",
+          "file": "conformance/packages/bad.t3.collision/project.yaml",
+          "line": 1,
+          "column": 1,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "name": "",
+            "candidates": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-bad.t3.private",
+      "path": "conformance/packages/bad.t3.private",
+      "verdict": "reject",
+      "codes": [
+        "E-NAM-001"
+      ],
+      "covers": [],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "fb9df362921d08363d6e5182dc010ac51951e7b8610c644ec90a0e99ab5d67f8",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-NAM-001",
+      "observed": "reject:E-NAM-001",
+      "diagnostics": [
+        {
+          "class": "Names and modules",
+          "code": "E-NAM-001",
+          "message": "bad.t3.private.api exports no secret",
+          "rule": "LANG-04-04",
+          "file": "conformance/packages/bad.t3.private/tests/private.ft",
+          "line": 2,
+          "column": 8,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "name": "secret",
+            "candidates": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-bad.t3.program",
+      "path": "conformance/packages/bad.t3.program",
+      "verdict": "reject",
+      "codes": [
+        "E-TYP-120"
+      ],
+      "covers": [],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "cb47d0874cd8175c46fa0fa7f2b2f5c954baac00cc68e689ec11720bf70d8e34",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-TYP-120",
+      "observed": "reject:E-TYP-120",
+      "diagnostics": [
+        {
+          "class": "Type",
+          "code": "E-TYP-120",
+          "message": "test-only import `expected` from bad.t3.program.tests.fixtures used outside a test or property body",
+          "rule": "LANG-14-04",
+          "file": "conformance/packages/bad.t3.program/src/api.ft",
+          "line": 3,
+          "column": 28,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "a test or property body",
+            "actual_type": "program code",
+            "primary_span": "expected",
+            "import": "bad.t3.program.tests.fixtures"
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-bad.t6.refinement",
+      "path": "conformance/packages/bad.t6.refinement",
+      "verdict": "reject",
+      "codes": [
+        "E-TYP-120"
+      ],
+      "covers": [],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "18f9bb3e27e9a3e73fc2a94a5484711bd3ba3e3f80265b5013e3a44c85988d82",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-TYP-120",
+      "observed": "reject:E-TYP-120",
+      "diagnostics": [
+        {
+          "class": "Type",
+          "code": "E-TYP-120",
+          "message": "test-only import `fixtureMax` from bad.t6.refinement.tests.fixtures used outside a test or property body",
+          "rule": "LANG-14-04",
+          "file": "conformance/packages/bad.t6.refinement/src/price.ft",
+          "line": 3,
+          "column": 35,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "expected_type": "a test or property body",
+            "actual_type": "program code",
+            "primary_span": "fixtureMax",
+            "import": "bad.t6.refinement.tests.fixtures"
+          }
+        }
+      ]
+    },
+    {
       "id": "PKG-bad.toplevel",
       "path": "conformance/packages/bad.toplevel",
       "verdict": "reject",
@@ -2470,7 +2776,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "6d86749e84b0585785e4988d3a9cedceca7dcaba384cc6964fe77f9849330dbe",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-SYN-000",
@@ -2507,7 +2813,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "6da482f69f1061e9ddfc6e99db236690d3e623ebcf09213660de5e628f910e91",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -2547,7 +2853,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "d7a371bfaec8e75e9c2407a363b67d4e679d98dd9e8d6835bc58c633bdb220f1",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -2587,7 +2893,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "1dd88070419b88d386a8b74b9f119ee6e83cc92fa9d337ca8d3ae9422a9ca9ac",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-090",
@@ -2623,7 +2929,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "123ad9f456ecdca897f1aa28ad6780d3fe927f8a225dacda75f15fe5b236f299",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -2643,7 +2949,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "6e51e7a2830a685ecf133a800cfcca1849b952edd8aff77416f38308a214e9e0",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -2665,7 +2971,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "40b5f7e09b4f8b90691a8e0734f8c2e5d1e15a7f54f4380217c69df8489dfbe3",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040",
@@ -2704,7 +3010,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "0b6aa69c55d5c9c913974aeebef02d90ad1edc338ccedbc3a902b7aada60c8d3",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040",
@@ -2759,7 +3065,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "875a2edb21fc2753ceca327181530fdb278554b69b4d609c0ca6d9c502b041c1",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040",
@@ -2798,7 +3104,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "c086c265b8f1f0b389c5e03bdf77748f3fe6302c7b61c2c1b9a9d0feb21708e6",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040",
@@ -2834,7 +3140,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "9368dc4832b527ea0db854b5fc7dcb199646c19ed1180fb07fa31f90c58fbcef",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -2853,8 +3159,362 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "caab1a11055c2e83a4d7e819d72c88c5701b05243fa4626f43fa8bfd3d878f74",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-e2.mixin.effects.bad",
+      "path": "conformance/packages/e2.mixin.effects.bad",
+      "verdict": "reject",
+      "codes": [
+        "E-EFF-001"
+      ],
+      "covers": [
+        "LANG-11-03"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "e2ed7adb2b422932c5591c4e17f82b5b59f4f6a1d19b8f04f11f4e43651ac6ac",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-EFF-001",
+      "observed": "reject:E-EFF-001",
+      "diagnostics": [
+        {
+          "class": "Effect",
+          "code": "E-EFF-001",
+          "message": "method Item.run is declared `noalloc` but its body allocates (mixin Worker applied to e2.mixin.effects.bad.app.Item)",
+          "rule": "LANG-11-03",
+          "file": "conformance/packages/e2.mixin.effects.bad/src/helpers.ft",
+          "line": 8,
+          "column": 55,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "required_contract": "noalloc",
+            "violating_effect": "alloc",
+            "witness_path": "method Item.run",
+            "evidence": "trusted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-e2b.authority.foreign.cleanup.exclusion",
+      "path": "conformance/packages/e2b.authority.foreign.cleanup.exclusion",
+      "verdict": "reject",
+      "codes": [
+        "E-EFF-001"
+      ],
+      "covers": [
+        "LANG-11-03",
+        "LANG-11-06"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "84c84c2118981fb8929d305fbd64bd93a6255f8be94011f29500ff09078feb39",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-EFF-001",
+      "observed": "reject:E-EFF-001",
+      "diagnostics": [
+        {
+          "class": "Effect",
+          "code": "E-EFF-001",
+          "message": "function consume carries contract NoConsole, which excludes capability Console, but calls a function that requires it",
+          "rule": "LANG-11-06",
+          "file": "conformance/packages/e2b.authority.foreign.cleanup.exclusion/src/app.ft",
+          "line": 4,
+          "column": 1,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "required_contract": "NoConsole",
+            "violating_effect": "io",
+            "witness_path": "function consume",
+            "evidence": "proved"
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-e2b.authority.foreign.generic.cleanup.exclusion",
+      "path": "conformance/packages/e2b.authority.foreign.generic.cleanup.exclusion",
+      "verdict": "reject",
+      "codes": [
+        "E-EFF-001"
+      ],
+      "covers": [
+        "LANG-11-03",
+        "LANG-11-06"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "32d0f6c93d5c4d1d156260dfae10214cf0c6f33ded5b5782529abc70953fed67",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-EFF-001",
+      "observed": "reject:E-EFF-001",
+      "diagnostics": [
+        {
+          "class": "Effect",
+          "code": "E-EFF-001",
+          "message": "type argument Resource: cleanup may use excluded capability Console, breaking `NoConsole`; drop the claim, or use a type whose operation does not use that authority (11.3)",
+          "rule": "LANG-11-06",
+          "file": "conformance/packages/e2b.authority.foreign.generic.cleanup.exclusion/src/app.ft",
+          "line": 5,
+          "column": 31,
+          "severity": "error",
+          "status": "unproved",
+          "fields": {
+            "required_contract": "NoConsole",
+            "violating_effect": "io",
+            "witness_path": "Resource",
+            "evidence": "proved"
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-e2b.authority.foreign.loan.exclusion",
+      "path": "conformance/packages/e2b.authority.foreign.loan.exclusion",
+      "verdict": "accept",
+      "codes": [],
+      "covers": [
+        "LANG-11-03",
+        "LANG-11-06"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "8690c97e2bb08e01833ccbb6901a562aaf04a6bd06b217662309f3e0e1aa1c33",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-e2b.external.async.no.block",
+      "path": "conformance/packages/e2b.external.async.no.block",
+      "verdict": "accept",
+      "codes": [],
+      "covers": [
+        "LANG-11-03"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "bcbd7f37b62cdcfef3ffabeb9d36f7963f77d7b1a5df3ebe5426a793b7babe6e",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-e2b.external.block",
+      "path": "conformance/packages/e2b.external.block",
+      "verdict": "reject",
+      "codes": [
+        "E-EFF-020"
+      ],
+      "covers": [
+        "LANG-11-03"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "922d657917f0d5ce97d0926dbef5afc66e9c4da72023f6febbcf840af0d8ec05",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-EFF-020",
+      "observed": "reject:E-EFF-020",
+      "diagnostics": [
+        {
+          "class": "Effect",
+          "code": "E-EFF-020",
+          "message": "function apply is `async` but its body may block the executor's thread",
+          "rule": "LANG-11-01",
+          "file": "conformance/packages/e2b.external.block/src/app.ft",
+          "line": 4,
+          "column": 22,
+          "severity": "error",
+          "status": "unproved",
+          "fields": {
+            "required_contract": "async",
+            "violating_effect": "block",
+            "witness_path": "function apply",
+            "evidence": "proved"
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-e2b.external.generic.cleanup",
+      "path": "conformance/packages/e2b.external.generic.cleanup",
+      "verdict": "reject",
+      "codes": [
+        "E-EFF-001"
+      ],
+      "covers": [
+        "LANG-11-03"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "e012da2cab56ba64e62b9cfa5ca37ef082ddb2343e69bdde1b73482432af920c",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-EFF-001",
+      "observed": "reject:E-EFF-001",
+      "diagnostics": [
+        {
+          "class": "Effect",
+          "code": "E-EFF-001",
+          "message": "type argument Resource: cleanup has effect `alloc`, breaking `noalloc`; drop the claim, or use a type whose cleanup has no such effect (11.3)",
+          "rule": "LANG-11-01",
+          "file": "conformance/packages/e2b.external.generic.cleanup/src/app.ft",
+          "line": 5,
+          "column": 17,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "required_contract": "noalloc",
+            "violating_effect": "alloc",
+            "witness_path": "Resource",
+            "evidence": "trusted"
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-e2b.external.pure.signature",
+      "path": "conformance/packages/e2b.external.pure.signature",
+      "verdict": "accept",
+      "codes": [],
+      "covers": [
+        "LANG-11-03"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "e4e29db9a306c41c90af6abc3847410db81839986839efb9ad761eb58044ca32",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-e2b.external.shadow.claim",
+      "path": "conformance/packages/e2b.external.shadow.claim",
+      "verdict": "reject",
+      "codes": [
+        "E-EFF-001"
+      ],
+      "covers": [
+        "LANG-11-03"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "e4b9d3034d70e3e62d684f89125698f96864db80dda405e652c1264e7c468f35",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-EFF-001",
+      "observed": "reject:E-EFF-001",
+      "diagnostics": [
+        {
+          "class": "Effect",
+          "code": "E-EFF-001",
+          "message": "function caller is declared `noalloc` but its body may allocate at call `work`: the declared boundary permits it, so its absence is not proved",
+          "rule": "LANG-11-03",
+          "file": "conformance/packages/e2b.external.shadow.claim/src/app.ft",
+          "line": 6,
+          "column": 25,
+          "severity": "error",
+          "status": "unproved",
+          "fields": {
+            "required_contract": "noalloc",
+            "violating_effect": "alloc",
+            "witness_path": "function caller",
+            "evidence": "proved"
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-e2b.external.signature",
+      "path": "conformance/packages/e2b.external.signature",
+      "verdict": "reject",
+      "codes": [
+        "E-EFF-001"
+      ],
+      "covers": [
+        "LANG-11-03"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "d8a3f637372bc3804b182d376f2e2da3dd3e67c53970e710df435e00b2ae2682",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-EFF-001",
+      "observed": "reject:E-EFF-001",
+      "diagnostics": [
+        {
+          "class": "Effect",
+          "code": "E-EFF-001",
+          "message": "function apply is declared `noalloc` but its body may allocate at call `work`: the declared boundary permits it, so its absence is not proved",
+          "rule": "LANG-11-03",
+          "file": "conformance/packages/e2b.external.signature/src/app.ft",
+          "line": 4,
+          "column": 24,
+          "severity": "error",
+          "status": "unproved",
+          "fields": {
+            "required_contract": "noalloc",
+            "violating_effect": "alloc",
+            "witness_path": "function apply",
+            "evidence": "proved"
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-e3.failure.identity",
+      "path": "conformance/packages/e3.failure.identity",
+      "verdict": "execute",
+      "codes": [],
+      "covers": [
+        "LANG-10-01",
+        "LANG-04-04",
+        "LANG-09-05"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "43ddb1001ab10b3f03fe81688d4986e90c6ce16f0d9dec3ec982cbb740c89346",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
       "observed": "accept",
@@ -2872,8 +3532,8 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
-      "sha256": "88f1972a5b7d11a316841e07efe6da781f9eb80d211f04ef8b3582a4ce5352b5",
+      "commit": "2ed77efa",
+      "sha256": "abeebb33fd266ee1022bc57e6d7c1d33b4b348ebff75d98cca0d4f4671b76ace",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
       "observed": "accept",
@@ -2893,7 +3553,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "e2e2a411551c58b402be8cead5f50137fff7ff94a747e7bbf354d9fb8ddeca35",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-EFF-001",
@@ -2902,7 +3562,7 @@
         {
           "class": "Effect",
           "code": "E-EFF-001",
-          "message": "function viaAlias is declared `noalloc` but its body may allocate at call `f`: a callback's type permits it, so it may happen (write the claim in the function type)",
+          "message": "function viaAlias is declared `noalloc` but its body may allocate at call `f`: the declared boundary permits it, so its absence is not proved",
           "rule": "LANG-11-03",
           "file": "conformance/packages/eff.module.callee/src/app.ft",
           "line": 20,
@@ -2912,13 +3572,14 @@
           "fields": {
             "required_contract": "noalloc",
             "violating_effect": "alloc",
-            "witness_path": "function viaAlias"
+            "witness_path": "function viaAlias",
+            "evidence": "proved"
           }
         },
         {
           "class": "Effect",
           "code": "E-EFF-001",
-          "message": "function viaMethod is declared `noalloc` but its body may allocate at call `m`: a callback's type permits it, so it may happen (write the claim in the function type)",
+          "message": "function viaMethod is declared `noalloc` but its body may allocate at call `m`: the declared boundary permits it, so its absence is not proved",
           "rule": "LANG-11-03",
           "file": "conformance/packages/eff.module.callee/src/app.ft",
           "line": 22,
@@ -2928,7 +3589,8 @@
           "fields": {
             "required_contract": "noalloc",
             "violating_effect": "alloc",
-            "witness_path": "function viaMethod"
+            "witness_path": "function viaMethod",
+            "evidence": "proved"
           }
         }
       ]
@@ -2946,7 +3608,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "dc2341ea961e3be461585d23a03c76950ab589fc6441f732a7477bcbfaed58f0",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -2966,8 +3628,65 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "e7eab2570e9c8208af9e94d3ed2fc35bb5173d80b8689cdd5513130257018a89",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-exec.b2.cwd",
+      "path": "conformance/packages/exec.b2.cwd",
+      "verdict": "execute",
+      "codes": [],
+      "covers": [
+        "LANG-06-14",
+        "LANG-04-04"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "5f34aae358ac0a99248195465cbc4c283d7ffcbf721528362d44fc9f33297042",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-exec.b5.d486_cross_module_mixin_backends",
+      "path": "conformance/packages/exec.b5.d486_cross_module_mixin_backends",
+      "verdict": "execute",
+      "codes": [],
+      "covers": [],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "836b73eff897946a547748c3ee7d23558eb69bf2a31f965619898b9f093fc9ce",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-exec.bare.variant",
+      "path": "conformance/packages/exec.bare.variant",
+      "verdict": "execute",
+      "codes": [],
+      "covers": [
+        "LANG-04-03",
+        "LANG-09-07"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "501ccb7f210c8357b69f6da8883e14f0f077235d3268c996e2bbca4335149a60",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
       "observed": "accept",
@@ -2985,8 +3704,87 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "d7ab638519ec2e6e8631a28b9a588ce3415b1aeb20561f232f979dd158bce0e9",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-exec.d914.strict.testimport",
+      "path": "conformance/packages/exec.d914.strict.testimport",
+      "verdict": "execute",
+      "codes": [],
+      "covers": [
+        "LANG-04-03",
+        "LANG-14-04"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "31987841bfdbb10879c32b8fecd8dd57e8f5d23efdcf6fc33f4bb6401a2bb337",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-exec.d923.strict.testuse",
+      "path": "conformance/packages/exec.d923.strict.testuse",
+      "verdict": "execute",
+      "codes": [],
+      "covers": [
+        "LANG-04-03",
+        "LANG-14-04"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "5f1d4e7410d531ec5cd47da5519f0d88d328f2cf8de08510b25d0047fafdcc87",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-exec.e2.future.forward",
+      "path": "conformance/packages/exec.e2.future.forward",
+      "verdict": "execute",
+      "codes": [],
+      "covers": [
+        "LANG-11-03",
+        "LANG-12-01"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "3e2cfdf1f45e7bc82d39de2139180276f4d35403e2f7491bbf711fc096479647",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-exec.e2.mixin.effects",
+      "path": "conformance/packages/exec.e2.mixin.effects",
+      "verdict": "execute",
+      "codes": [],
+      "covers": [
+        "LANG-11-03"
+      ],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "5b688e8e27c76c33b1883e464f6416e1c392ba5aacbc2ccac06c558288bdc1e1",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
       "observed": "accept",
@@ -3004,7 +3802,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "a9460fc08249712faf0dc7fd7705ce35c252aefe96135726f6fb016d3143aa50",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3024,7 +3822,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "f151329e65f224ccf9350a0c163eecd6e8db039ad182d26f78946db97b7a40e5",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3044,7 +3842,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "f2c531530e2b796d20a39d1c55a6aa1f5d4039a5a9a9fd7cf3bf981222df379c",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3064,7 +3862,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "fd9c195d789004d1da1647ffd68073c701bc3d9d6a505fa4308ee3bd0b3902ab",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3084,7 +3882,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "972ac6bc00caa70babf50b9563d2766d191ea7cc7a44bf378ed041d039c26e76",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3104,7 +3902,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "3e8cc002fb8819ecfd9459a8c5adaf247be30d81635ba92d381a7f94b20ea14f",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3123,7 +3921,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "d0fc807435eaea02824a28821542f954f7965919067a33782c7d6b368c21fe2e",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3143,7 +3941,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "87b8638b8aa623955b53f39ec6540834c2f1c2f22d2bf8ac7719609546de3370",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3163,7 +3961,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "60e895b1267e482d7561d8264837a3cc5a0ef845a3ab71450d64f3dae7a79e70",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3183,7 +3981,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "2547d1c93cb6d95c9ea144fe9f9e42d0b6c3802069abefaa8da930685380716e",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3203,7 +4001,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "b62b84a8ee78ee33749bfd48bbd5793aa63591f9c0fa3b6e237af8a45f2b7035",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3223,7 +4021,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "2ae33753c6f84245d49ad247ae5b85a7ac26ba7d4a4aa1a2ffc3d00443cdc6b5",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3243,7 +4041,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "72cbc6074e04590c580b5311234c1f5f96e1d7f688ee0778d998ffee47db6c9e",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3262,7 +4060,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "2a2460e34019076b296c414e3ea68aa5070259ceecbfcd2cfc10b19e3c335bda",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3282,7 +4080,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "5d8360dfbd20b273f52c9d503e98d16a72178d3693b928ebdedddc6f0ce377b6",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3302,7 +4100,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "79ce1351427b6796beedf44960de4f4a3d8827db9e276cb71187839418ba40d6",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3321,7 +4119,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "c12828eeda33da0d9f959b7b5e9f22aa856d963a7e3b33af49dae1f3b8bcc5bf",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3342,7 +4140,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "c89f7aef4ad72ca7c28816b6730b53d3733dafaf10603224517c91c1cfb141d1",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-EFF-001 at fortis.unlisted/src/app.ft:4",
@@ -3380,7 +4178,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "94c4b055bea805f222d7d6300c92f7930bd055be8019e5efd0d70b5a28039c2e",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-EFF-001",
@@ -3389,7 +4187,7 @@
         {
           "class": "Effect",
           "code": "E-EFF-001",
-          "message": "function viaAlias is declared `noalloc` but its body may allocate at call `f`: a callback's type permits it, so it may happen (write the claim in the function type)",
+          "message": "function viaAlias is declared `noalloc` but its body may allocate at call `f`: the declared boundary permits it, so its absence is not proved",
           "rule": "LANG-11-03",
           "file": "conformance/packages/fortissimo.callee/src/app.ft",
           "line": 19,
@@ -3399,13 +4197,14 @@
           "fields": {
             "required_contract": "noalloc",
             "violating_effect": "alloc",
-            "witness_path": "function viaAlias"
+            "witness_path": "function viaAlias",
+            "evidence": "proved"
           }
         },
         {
           "class": "Effect",
           "code": "E-EFF-001",
-          "message": "function viaMethod is declared `noalloc` but its body may allocate at call `m`: a callback's type permits it, so it may happen (write the claim in the function type)",
+          "message": "function viaMethod is declared `noalloc` but its body may allocate at call `m`: the declared boundary permits it, so its absence is not proved",
           "rule": "LANG-11-03",
           "file": "conformance/packages/fortissimo.callee/src/app.ft",
           "line": 21,
@@ -3415,7 +4214,8 @@
           "fields": {
             "required_contract": "noalloc",
             "violating_effect": "alloc",
-            "witness_path": "function viaMethod"
+            "witness_path": "function viaMethod",
+            "evidence": "proved"
           }
         }
       ]
@@ -3434,7 +4234,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "5ba30e3874bd0ac62dbb365d0e39170accd7094344c5c5809cc52bc7ccc5cae4",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040",
@@ -3470,7 +4270,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "00bda48a742f3cc9a7beb7ed5f811ff7dda09e90de609777560376cf1dddcfaa",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3491,7 +4291,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "d816aeb5008ad8d44fb06946d1df8941150622a906d71cb611292f23cd6ca3c6",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040 at fun.closure.field/src/steps.ft:6",
@@ -3530,7 +4330,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "7a1e09dc5d4deae67dd4bc61aa7ab9d76292780036edf38e1cc389101cf39e45",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004",
@@ -3567,7 +4367,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "1d87d122d506eb54c8f1fcc588241e2e6600430f2cc15c1e75a1f09ba92af768",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3587,7 +4387,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "87b583414ae62704c30731c7ce7d379be3eba7b4ce382b93f11ac6a767322d74",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3609,7 +4409,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "bd0e04f8454873d952b616818e2516936961e3d4aa3be4d1ed85d881ff5da0f2",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004",
@@ -3647,7 +4447,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "1f38d56115aeec8da619d557584dc441f4ca7f37b948ff6007eabdbdc7e1e2f0",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004",
@@ -3685,7 +4485,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "e9b8ad67068e09a2c99a811e2043987446cbe99ce64c7520b89afbc1ec3029f6",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004",
@@ -3723,7 +4523,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "7b7cdea14fe29a62259553594b950b58af607647c60c1a97bc4a41603d4d06f8",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -3761,7 +4561,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "ca11c1d861991ce19e0379d3a6ce13a212cdf44f7b0fd002f0b63bc473b25459",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-040",
@@ -3798,7 +4598,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "735132c2134e53056e9a861410f7faeaa00969b8917631d7d9512eb6ad7eacb9",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3819,7 +4619,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "fa2b27b5a3fb5e7f95552a067d2b988a3d94a813cd459f7c33ee18fb8e3848d6",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-001",
@@ -3857,7 +4657,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "bc27ae795691ef1199260911cba543f2fc60552182bb8ff67036c5f2f9f5ed29",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004",
@@ -3890,7 +4690,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "315a4f77635b24c841207baaa95af1e422eca5d247678b1d422a1579e96ddb75",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -3909,7 +4709,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "4f0f2eff0f1e3e13815ff7032d1c0a7a9ce86159499fa7882e73380b001ba7a6",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-034",
@@ -4012,8 +4812,8 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
-      "sha256": "a73d099a95324155163692b007e41614deec57eb0b92e09e5b0f5df02766e380",
+      "commit": "2ed77efa",
+      "sha256": "50081f43e2f5f7bb0fd88696898684ead50d7654489368b17389af3aba2f432c",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-050",
       "observed": "reject:E-TYP-050",
@@ -4048,12 +4848,119 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "f59722230fee58da096a1f3543240d4fe0fa2bd16a2248a653466fc4275a79d8",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
       "observed": "accept",
       "diagnostics": []
+    },
+    {
+      "id": "PKG-t3.ignored",
+      "path": "conformance/packages/t3.ignored",
+      "verdict": "accept",
+      "codes": [],
+      "covers": [],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "0eb0af4a45a657b50681b2bee67a8d28f8b8284614a10685042d7da0ad49fc5d",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": [
+        {
+          "class": "Names and modules",
+          "code": "E-NAM-008",
+          "message": "ignored source file outside src/ and tests/",
+          "rule": "LANG-04-02",
+          "file": "conformance/packages/t3.ignored/forgotten.ft",
+          "line": 1,
+          "column": 1,
+          "severity": "warning",
+          "status": "violated",
+          "fields": {
+            "name": "forgotten.ft",
+            "candidates": [
+              "src/",
+              "tests/"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "PKG-t3.test.modules",
+      "path": "conformance/packages/t3.test.modules",
+      "verdict": "accept",
+      "codes": [],
+      "covers": [],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "279257a2cf91bd23b34bc2f3238c7fff855b2568bbdfbc46b882875ac08cc270",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-t6.lint.default",
+      "path": "conformance/packages/t6.lint.default",
+      "verdict": "accept",
+      "codes": [],
+      "covers": [],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "cd629a3ac0f64c01db4f6b4711d68e8510b863c1b647493954dcab00f874c36a",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "accept",
+      "observed": "accept",
+      "diagnostics": []
+    },
+    {
+      "id": "PKG-t6.lint.strict",
+      "path": "conformance/packages/t6.lint.strict",
+      "verdict": "reject",
+      "codes": [
+        "E-NAM-007"
+      ],
+      "covers": [],
+      "stage": "core",
+      "packages": [],
+      "status": "PASS",
+      "backend": "names",
+      "commit": "2ed77efa",
+      "sha256": "659171416a470a4ec1766ca4b6523e8a9e91830abfed7ac149cfee53198995aa",
+      "command": "python3 -I conformance/tools/packages_check.py",
+      "expected": "reject:E-NAM-007",
+      "observed": "reject:E-NAM-007",
+      "diagnostics": [
+        {
+          "class": "Names and modules",
+          "code": "E-NAM-007",
+          "message": "unused import `value` from t6.lint.strict.helper",
+          "rule": "LANG-04-03",
+          "file": "conformance/packages/t6.lint.strict/src/main.ft",
+          "line": 2,
+          "column": 8,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "name": "value",
+            "candidates": [
+              "t6.lint.strict.helper"
+            ]
+          }
+        }
+      ]
     },
     {
       "id": "PKG-ver.mismatch",
@@ -4069,7 +4976,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "b8c5a9d24581937f4cca67007cc12ae373e6649403541512b18271eeb36bc80a",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-TYP-080",
@@ -4105,7 +5012,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "5be8d6b07fec26cce4d2d1a49300ab72ba79b59452790f9c4f6aa2c96815c080",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -4126,7 +5033,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "9a54f38b427103a20c5014c389bb1537bfee61057d0d3d11e657496ccd93b8c1",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004",
@@ -4163,7 +5070,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "402991f892da597d9e2c8366a8280ae800afa0e6f8921a26ad76fd487becc82b",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004",
@@ -4202,7 +5109,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "e29a32d2552718f4cd54b0b5ebf713b1cedbfb33ee6c75113b70a0bfc86e397a",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004",
@@ -4241,7 +5148,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "53fe6f7f619fe51071252925906d686ea22b14329ac411e005c53aa3615feace",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004",
@@ -4282,7 +5189,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "7d06d43d40aafd2e1cf0296e75d598cf59fb4bae2f2ccdb6c88d33840d510101",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004",
@@ -4399,7 +5306,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "61a7ed7da433642aaafcc9920697aa10b391221bbdbe619c6f6134533c4782de",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-NAM-004",
@@ -4449,7 +5356,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "8d76fd3adb999b5c94117382d4da272cf0339b1ac62ebc4e32cfce0492ee7c33",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "accept",
@@ -4468,7 +5375,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "7a2d504afd5918aba236e5f49267281f8aa863c917d0bca1fec140629342f290",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-DI-010",
@@ -4504,7 +5411,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "4ee1c272ed3f85351021f3db32813c5956808af1b5a424a93196d149a56fbb8e",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-DI-010",
@@ -4540,7 +5447,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "16367a5a485f7395b31605acb827a531e22d06a18f96a2cab6e10cd3d12be864",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-DI-010",
@@ -4576,7 +5483,7 @@
       "packages": [],
       "status": "PASS",
       "backend": "names",
-      "commit": "1f5e39ce",
+      "commit": "2ed77efa",
       "sha256": "c3377d31021f6b86e677b2c5ce54caa59b3a79aad2e006750b160ca185b7d3c0",
       "command": "python3 -I conformance/tools/packages_check.py",
       "expected": "reject:E-DI-010",

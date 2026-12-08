@@ -1,0 +1,30 @@
+// X-1291: after. A member added to an exported type breaks its users whatever its visibility or default: an
+// implementor lacks it, a destructure names every field, a user's `implement` block may already declare the name,
+// and a class with a cleanup cannot be destructured. An interface member gaining `pure` binds its implementors.
+export interface Shape {
+  func area(self) Int
+  func perimeter(self) Int
+}
+
+export interface Named {
+  pure func name(self) Int
+}
+
+export class Box {
+  export width: Int
+  export depth: Int = 1
+}
+
+export class Plain {
+  export n: Int
+
+  func label(self) Int => 2
+}
+
+export class Held {
+  export n: Int
+
+  cleanup(editable self) {
+    self.n = 0
+  }
+}

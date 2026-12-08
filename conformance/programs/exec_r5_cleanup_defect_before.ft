@@ -1,0 +1,20 @@
+// execute: defect:contract_violation
+// requires: runtime
+// records: ordered
+// reports: observation-frame:function=visit,outcome=defect,schema=Seen|defect:class=contract_violation
+import fortis.host { Console }
+observation Seen {}
+class Token {
+  cleanup(editable self) { injectDefect("contract_violation") }
+}
+error Broken {
+  code: "test.broken"
+}
+aspect stop() { before { fail Broken() } }
+@observe(Seen)
+@stop
+try func visit(t: owned Token) Int { return 7 }
+recovers func main(console: Console) {
+  let n = visit(Token()) or recover -1
+  console.print("${n}")
+}

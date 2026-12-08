@@ -1,0 +1,4 @@
+// Before: `opened` is private and `closed` exported.
+func opened(x: Int) Int => x
+
+export func closed(x: Int) Int => x

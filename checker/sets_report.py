@@ -35,7 +35,7 @@ def main(argv):
     rec = parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))
     lib = names.Library(rec)
     files = [a for a in argv if a.endswith(".ft")]
-    src = open(files[0], encoding="utf-8").read() if files else ""
+    src = open(files[0], encoding="utf-8", newline="").read() if files else ""
     tree = rec.parse(lexer.lex(src), "module") if src else rec.parse(lexer.lex("const nothing = 0\n"), "module")
     dc = DeclChecker(lib, files[0] if files else "<builtins>")
     dc.load(tree)
@@ -61,4 +61,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

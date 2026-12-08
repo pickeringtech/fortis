@@ -1,0 +1,30 @@
+// execute: Sorted2(inner: Queue2(items: [1, 2]))|Box3(sorted: Sorted2(inner: Queue2(items: [2.5])))|Sorted2(inner: Queue2(items: [true]))
+// requires: runtime
+// covers: LANG-06-10, LANG-09-02
+// D-991: a generic class's constructor nested in another's, with no type arguments written, takes its type arguments
+// from its own arguments: the outer constructor's expected `Queue2[T]` still holds the outer's unresolved `T`, which
+// fixes nothing. The value is `Sorted2[Int]` on both checkers, and its derived display builds natively (rustc refused
+// the generated `Sorted2<T>` outside any generic scope, E0425); every backend prints it.
+import fortis.host { Console }
+
+class Queue2[T] derive Displayable {
+  items: List[T]
+}
+
+class Sorted2[T] derive Displayable {
+  inner: Queue2[T]
+}
+
+class Box3[T] derive Displayable {
+  sorted: Sorted2[T]
+}
+
+func wrap[T](item: owned T) Sorted2[T] => Sorted2(inner: Queue2(items: List.of(move item)))
+
+func main(console: Console) {
+  let s = Sorted2(inner: Queue2(items: List.of(1, 2)))
+  let b = Box3(sorted: Sorted2(inner: Queue2(items: List.of(2.5))))
+  console.print("${s}")
+  console.print("${b}")
+  console.print("${wrap(true)}")
+}

@@ -84,11 +84,11 @@ def main(argv):
         backup.close()
         tmp = tempfile.mktemp(suffix=".json")
         try:
-            with open(path, "w", encoding="utf-8") as f:
+            with open(path, "w", encoding="utf-8", newline="") as f:
                 f.write(original.replace(old, new))
             subprocess.run([sys.executable, os.path.join(HERE, "telemetry_check.py"), "--json", tmp] + argv, cwd=ROOT,
-                           capture_output=True, text=True, timeout=3600)
-            summary = json.load(open(tmp)) if os.path.exists(tmp) else None
+                           capture_output=True, text=True, timeout=3600, encoding="utf-8")
+            summary = json.load(open(tmp, encoding="utf-8")) if os.path.exists(tmp) else None
             results = summary["results"] if summary and summary.get("complete") else None
         finally:
             shutil.copyfile(backup.name, path)
@@ -109,11 +109,14 @@ def main(argv):
     summary = {"mutations": len(rows), "expected": len(MUTATIONS), "killed": sum(r["killed"] for r in rows),
                "apparatus_failures": sum(1 for r in rows if r.get("apparatus_failure") or not r.get("applied")), "results": rows}
     if out_json:
-        with open(out_json, "w", encoding="utf-8") as f:
+        with open(out_json, "w", encoding="utf-8", newline="") as f:
             json.dump(summary, f, indent=1, sort_keys=True)
     print(f"{summary['killed']} of {summary['mutations']} mutations killed")
     return 0 if summary["killed"] == summary["mutations"] == len(MUTATIONS) else 1
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

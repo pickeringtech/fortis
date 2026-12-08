@@ -1,0 +1,4 @@
+export mixin Named {
+  export pure func name(self) Int => 1
+  export func tag(self) Int => 2
+}

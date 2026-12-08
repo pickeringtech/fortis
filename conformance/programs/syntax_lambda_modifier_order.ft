@@ -1,0 +1,9 @@
+// reject: E-SYN-014 (at the marked line)
+// covers: LANG-08-01
+// LR 8.1 (D-59.4): a lambda's modifiers follow the same order as a function's; the correction (and `fortis fmt`)
+// writes `pure async try`.
+func make() Int {
+  let g = try async pure fn() Int => 1    // reject: E-SYN-014 — modifiers out of order
+  discard g
+  return 1
+}

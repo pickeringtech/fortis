@@ -1,0 +1,4 @@
+export model Row {
+  table: "rows"
+  key id: Int
+}

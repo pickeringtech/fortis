@@ -1,0 +1,23 @@
+// execute: outer 7|inner 7|body|inner 7|outer 7|8
+// requires: runtime
+// covers: LANG-11-09
+// v0.5 R9: hooks see the receiver and target parameters.
+import fortis.host { Console }
+aspect logged(label: StringView) {
+  needs console: Console
+  before { console.print("${label} ${self.value}") }
+  after(result: Int) { console.print("${label} ${self.value}") }
+}
+class Counter {
+  value: Int
+  @logged("outer")
+  @logged("inner")
+  func work(self, console: Console, n: Int) Int {
+    console.print("body")
+    return n
+  }
+}
+func main(console: Console) {
+  let counter = Counter(value: 7)
+  console.print("${counter.work(console, 8)}")
+}

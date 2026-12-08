@@ -1,0 +1,593 @@
+[
+ {
+  "name": "html_success",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<p>Page</p>",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "html_declared_failure",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "fail": "page.missing"
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 404,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>404</title></head><body><h1>404</h1><p>page.missing</p></body></html>",
+   "failure": "page.missing",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "html_unexpected_failure",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "fail": "private.code"
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 500,
+   "headers": [
+    [
+     "Content-Type",
+     "text/html; charset=utf-8"
+    ],
+    [
+     "Content-Security-Policy",
+     "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ],
+    [
+     "X-Content-Type-Options",
+     "nosniff"
+    ],
+    [
+     "Referrer-Policy",
+     "same-origin"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>500</title></head><body><h1>500</h1><p>http.internal_error</p></body></html>",
+   "failure": "private.code",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "html_redirect",
+  "input": {
+   "routes": [
+    {
+     "method": "GET",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": {
+     "json": "<p>Page</p>",
+     "html": true,
+     "location": "/next"
+    }
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "GET",
+    "target": "/page",
+    "headers": [],
+    "body": ""
+   },
+   "fresh_id": "r-0",
+   "page": true
+  },
+  "expect": {
+   "status": 303,
+   "headers": [
+    [
+     "Location",
+     "/next"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "form_raw_body",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "form",
+       "place": "body",
+       "scalar": "json",
+       "optional": false,
+       "whole": true,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": "echo"
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded"
+     ]
+    ],
+    "body": "x=a+b&x=second"
+   },
+   "fresh_id": "r-0",
+   "page": true,
+   "form": true
+  },
+  "expect": {
+   "status": 201,
+   "headers": [
+    [
+     "Content-Type",
+     "application/json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"form\":x=a+b&x=second}",
+   "failure": null,
+   "route": "/page"
+  }
+ },
+ {
+  "name": "form_bad_encoding",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "form",
+       "place": "body",
+       "scalar": "json",
+       "optional": false,
+       "whole": true,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": "echo"
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded"
+     ]
+    ],
+    "body": "x=%ff"
+   },
+   "fresh_id": "r-0",
+   "page": true,
+   "form": true
+  },
+  "expect": {
+   "status": 400,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Bad Request\",\"status\":400,\"code\":\"http.bad_body\",\"requestId\":\"r-0\"}",
+   "failure": "http.bad_body",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "form_wrong_media",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "form",
+       "place": "body",
+       "scalar": "json",
+       "optional": false,
+       "whole": true,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": "echo"
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [],
+    "body": "x=a+b&x=second"
+   },
+   "fresh_id": "r-0",
+   "page": true,
+   "form": true
+  },
+  "expect": {
+   "status": 415,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Unsupported Media Type\",\"status\":415,\"code\":\"http.unsupported_media_type\",\"requestId\":\"r-0\"}",
+   "failure": "http.unsupported_media_type",
+   "route": "/page"
+  }
+ },
+ {
+  "name": "form_body_limit",
+  "input": {
+   "routes": [
+    {
+     "method": "POST",
+     "template": "/page",
+     "segments": [
+      [
+       "literal",
+       "page"
+      ]
+     ],
+     "kind": "handler",
+     "params": [
+      {
+       "name": "form",
+       "place": "body",
+       "scalar": "json",
+       "optional": false,
+       "whole": true,
+       "lenient": false
+      }
+     ],
+     "status": 201,
+     "responses": [],
+     "failures": [
+      [
+       "page.missing",
+       404
+      ]
+     ],
+     "auth": false
+    }
+   ],
+   "handlers": {
+    "0": "echo"
+   },
+   "identity": null,
+   "granted": [],
+   "authenticator": true,
+   "phase": "serving",
+   "ready": true,
+   "decode_fail": {},
+   "request": {
+    "method": "POST",
+    "target": "/page",
+    "headers": [
+     [
+      "Content-Type",
+      "application/x-www-form-urlencoded"
+     ]
+    ],
+    "body": "x=a+b&x=second"
+   },
+   "fresh_id": "r-0",
+   "page": true,
+   "form": true,
+   "body_limit": 2
+  },
+  "expect": {
+   "status": 413,
+   "headers": [
+    [
+     "Content-Type",
+     "application/problem+json"
+    ],
+    [
+     "X-Request-Id",
+     "r-0"
+    ]
+   ],
+   "body": "{\"type\":\"about:blank\",\"title\":\"Content Too Large\",\"status\":413,\"code\":\"http.too_large\",\"requestId\":\"r-0\"}",
+   "failure": "http.too_large",
+   "route": "/page"
+  }
+ }
+]

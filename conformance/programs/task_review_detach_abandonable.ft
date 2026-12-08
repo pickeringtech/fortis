@@ -1,0 +1,27 @@
+// execute: end
+// reports: task-completion:task=work#1,outcome=Completed|log:message=abandoned
+
+// execute-trace: launch work#1|detach work#1|suspend main|start work#1|suspend work#1|time 1ms|complete work#1|abandon Wrapped|time 5ms|resume main
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1537: supervisor invokes an owned Abandonable success after task completion.
+import fortis.host { Console, Clock, Supervisor }
+class Wrapped implements Abandonable {
+  witness: Must
+  func abandon(owned self) {
+    let Wrapped(witness: w) = move self
+    Must.discharge(move w)
+    log.info("abandoned")
+  }
+}
+async func work(clock: Clock) Wrapped {
+  await clock.sleep(1ms)
+  return Wrapped(witness: Must.create())
+}
+async func main(console: Console, clock: Clock, sup: Supervisor) {
+  scope tasks {
+    tasks.detach(tasks.launch(work(clock)), sup)
+  }
+  await clock.sleep(5ms)
+  console.print("end")
+}

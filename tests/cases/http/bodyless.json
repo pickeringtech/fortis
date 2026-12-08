@@ -1,0 +1,94 @@
+[
+  {
+    "name": "get_204",
+    "input": {
+      "method": "GET",
+      "status": 204
+    },
+    "expect": {
+      "status": 204,
+      "headers": {
+        "content-type": "application/json",
+        "connection": "close"
+      },
+      "body": ""
+    }
+  },
+  {
+    "name": "head_204",
+    "input": {
+      "method": "HEAD",
+      "status": 204
+    },
+    "expect": {
+      "status": 204,
+      "headers": {
+        "content-type": "application/json",
+        "connection": "close"
+      },
+      "body": ""
+    }
+  },
+  {
+    "name": "get_304",
+    "input": {
+      "method": "GET",
+      "status": 304
+    },
+    "expect": {
+      "status": 304,
+      "headers": {
+        "content-type": "application/json",
+        "connection": "close"
+      },
+      "body": ""
+    }
+  },
+  {
+    "name": "head_304",
+    "input": {
+      "method": "HEAD",
+      "status": 304
+    },
+    "expect": {
+      "status": 304,
+      "headers": {
+        "content-type": "application/json",
+        "connection": "close"
+      },
+      "body": ""
+    }
+  },
+  {
+    "name": "get_200",
+    "input": {
+      "method": "GET",
+      "status": 200
+    },
+    "expect": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "connection": "close",
+        "content-length": "4"
+      },
+      "body": "\"hi\""
+    }
+  },
+  {
+    "name": "head_200",
+    "input": {
+      "method": "HEAD",
+      "status": 200
+    },
+    "expect": {
+      "status": 200,
+      "headers": {
+        "content-type": "application/json",
+        "connection": "close",
+        "content-length": "4"
+      },
+      "body": ""
+    }
+  }
+]

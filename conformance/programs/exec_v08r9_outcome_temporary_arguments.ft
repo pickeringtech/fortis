@@ -1,0 +1,33 @@
+// execute: d8|peek 8|d4|count 1|d5|d6|both 2|end
+// requires: runtime
+// covers: LANG-07-07, LANG-10-01
+// 7.9, 10.2 (D-1884): the success of an `or fail` on an outcome made in the statement, lent to a read parameter,
+// stays in the statement's slot and is destroyed when the statement ends, on every backend; a local the operand moves
+// (`Outcome.collect(move parts)`) is not destroyed again on the failure path.
+import fortis.host { Console }
+
+class Tok {
+  n: Int
+  out: Shared[Console]
+  cleanup(editable self) { self.out.print("d${self.n}") }
+}
+
+func count(xs: List[Tok]) Int => xs.count()
+
+func peek(t: Tok) Int => t.n
+
+try func main(console: Console) {
+  let out = Shared.create(move console)
+  let n = peek(Outcome.success(Tok(n: 8, out: out.retain())) or fail)
+  out.print("peek ${n}")
+  let mut parts: List[Outcome[Tok]] = List.default()
+  parts.push(Outcome.success(Tok(n: 4, out: out.retain())))
+  let c = count(Outcome.collect(move parts) or fail)
+  out.print("count ${c}")
+  let mut more: List[Outcome[Tok]] = List.default()
+  more.push(Outcome.success(Tok(n: 5, out: out.retain())))
+  more.push(Outcome.success(Tok(n: 6, out: out.retain())))
+  let both = count(Outcome.collect(move more) or fail)
+  out.print("both ${both}")
+  out.print("end")
+}

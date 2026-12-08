@@ -1,0 +1,24 @@
+// execute: end
+// execute-trace: launch hold#1|cancel hold#1|suspend main|cancelled hold#1|complete hold#1|resume main|join hold#1|loans-end
+// reports: task-lifecycle:function=hold|log:message=c-lent|log:message=b-owned|log:message=recv
+// requires: runtime
+// covers: LANG-07-07, LANG-12-03
+// D-1605 variant (X-1152): a method call launched on a temporary receiver and cancelled before it starts: its lent
+// argument, its owned argument, then the receiver, newest first.
+import fortis.host { Console }
+class Res {
+  export label: String
+  cleanup(editable self) { log.info(self.label) }
+  async func hold(self, b: owned Res, c: Res) Int {
+    log.info("polled unexpectedly")
+    discard move b
+    return 1
+  }
+}
+async func main(console: Console) {
+  scope tasks {
+    let t = tasks.launch(Res(label: "recv").hold(Res(label: "b-owned"), Res(label: "c-lent")))
+    move t.abandon()
+  }
+  console.print("end")
+}

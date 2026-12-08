@@ -1,7 +1,11 @@
 """DEL-41 criterion 1 and DEL-43 criterion 3: `fortis fmt` is idempotent, preserves the parse tree on every
 fixture, and prints back every inferred fact (Programme 9.3, PROG-AGT-06, X-130).
 
-`python3 -I conformance/tools/fmt_check.py [--json]`
+`python3 -I conformance/tools/fmt_check.py [--json] [--jobs N]`
+
+The files are judged at once in worker processes (the reference parser runs in-process), and the goldens of each
+later criterion at once in threads (conformance/tools/parallel.py; `--jobs N`, or the gate's FORTIS_JOBS); every row
+and line is in the files' order. A native run holds its program's crate while it builds and runs (chains.py).
 
 For every `.ft` file of the corpus, the package fixtures, the library, the examples, the acceptance application and
 the benchmarks, `fortisc fmt` formats it once and then formats the result again. The following must hold:
@@ -57,8 +61,11 @@ the benchmarks, `fortisc fmt` formats it once and then formats the result again.
    program runs on the interpreter, the VM and natively with the same output and records before and after.
 
 A file the formatter refuses because it does not parse is listed with its header; each must be a fixture whose
-verdict expects a syntax error, or an illustrative fragment.
+verdict expects a syntax error, an illustrative fragment, or a Language Reference statement example: `fortis fmt`
+reads a file as `check` reads it, as a module, and refuses what that reading refuses (X-1226, X-1297), while the
+syntax runner reads a statement example as a function body (LR 0).
 """
+import contextlib
 import difflib
 import json
 import os
@@ -72,7 +79,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
+import chains  # noqa: E402
 import lexer   # noqa: E402
+import parallel  # noqa: E402
 import parser  # noqa: E402
 from tree import children, is_node, name  # noqa: E402
 
@@ -85,7 +94,8 @@ def files():
     for d in DIRS:
         for root, dirs, fs in os.walk(os.path.join(ROOT, d)):
             dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in ("build", "target"))
-            out += [os.path.relpath(os.path.join(root, f), ROOT) for f in sorted(fs) if f.endswith(".ft")]
+            # `/` on every host: a row names its file so, and the path seeds the file's scramble (D-2200)
+            out += [os.path.relpath(os.path.join(root, f), ROOT).replace(os.sep, "/") for f in sorted(fs) if f.endswith(".ft")]
     return out
 
 
@@ -98,6 +108,9 @@ def shape(node, mods) -> str:
     if not is_node(node):
         if node.kind in ("NL", "NEWLINE"):
             return node.kind
+        if node.kind == "BLOCK":
+            block = lexer.scan_block(node.text)
+            return f"BLOCK={block.tag!r}:{block.segments!r}:{[h[0] for h in block.holes]!r}"
         return f"{node.kind}={node.text}"
     if name(node) == "modifiers":
         words = [t.text for t in children(node) if not is_node(t)]
@@ -122,10 +135,15 @@ def same_program(a, b):
         return False, 0
     added = 0
     for x, y in zip(ma, mb):
-        extra = [w for w in y if w not in x]
-        if [w for w in y if w in x] != x or any(w not in REPRINTABLE for w in extra):
+        # the contracts are kept in their order; the single words are a set, which the formatter writes in canonical
+        # order and once each (LR 8.1, D-59.4), adding only reprintable facts
+        if [w for w in x if w not in ORDER] != [w for w in y if w not in ORDER]:
             return False, 0
-        ranks = [ORDER.index(w) for w in y if w in ORDER]
+        words = [w for w in y if w in ORDER]
+        extra = [w for w in words if w not in x]
+        if len(set(words)) != len(words) or not {w for w in x if w in ORDER} <= set(words) or any(w not in REPRINTABLE for w in extra):
+            return False, 0
+        ranks = [ORDER.index(w) for w in words]
         if ranks != sorted(ranks):
             return False, 0
         added += len(extra)
@@ -207,11 +225,11 @@ def scramble(src: str, rnd: random.Random) -> str:
 
 
 def fmt(text, migrate=False):
-    with tempfile.NamedTemporaryFile("w", suffix=".ft", delete=False, encoding="utf-8") as f:
+    with tempfile.NamedTemporaryFile("w", suffix=".ft", delete=False, encoding="utf-8", newline="") as f:
         f.write(text)
         path = f.name
     try:
-        r = subprocess.run([FORTISC, "fmt"] + ([] if migrate else ["--no-migrate"]) + [path], capture_output=True, text=True, timeout=120)
+        r = subprocess.run([FORTISC, "fmt"] + ([] if migrate else ["--no-migrate"]) + [path], capture_output=True, text=True, timeout=120, encoding="utf-8")
         return r.returncode, r.stdout, r.stderr
     finally:
         os.unlink(path)
@@ -236,12 +254,12 @@ def behaviour(path):
                         ev = r.get("evidence") if isinstance(r.get("evidence"), dict) else {}
                         out.append((r["test"], r["case"], r["status"], str(ev.get("actual", "")), str(ev.get("expected", ""))))
             return out
-        i = subprocess.run([sys.executable, "-I", FORTIS, "test", "--format", "json", path], capture_output=True, text=True, cwd=ROOT, timeout=300)
-        v = subprocess.run([FORTISC, "test", "--format", "json", path], capture_output=True, text=True, cwd=ROOT, timeout=300)
+        i = subprocess.run([sys.executable, "-I", FORTIS, "test", "--format", "json", path], capture_output=True, text=True, cwd=ROOT, timeout=300, encoding="utf-8")
+        v = subprocess.run([FORTISC, "test", "--format", "json", path], capture_output=True, text=True, cwd=ROOT, timeout=300, encoding="utf-8")
         return {"interpreter": (i.returncode, results(i.stderr.splitlines())), "vm": (v.returncode, results(v.stderr.splitlines()))}
     if re.search(r"^(export\s+)?((try|recovers)\s+)*func\s+main\s*\(", src, re.M):
-        i = subprocess.run([sys.executable, "-I", FORTIS, "run", path], capture_output=True, text=True, cwd=ROOT, timeout=300)
-        v = subprocess.run([FORTISC, "vm", path], capture_output=True, text=True, cwd=ROOT, timeout=300)
+        i = subprocess.run([sys.executable, "-I", FORTIS, "run", path], capture_output=True, text=True, cwd=ROOT, timeout=300, encoding="utf-8")
+        v = subprocess.run([FORTISC, "vm", path], capture_output=True, text=True, cwd=ROOT, timeout=300, encoding="utf-8")
         observed = "\n".join(l for l in v.stdout.splitlines() if l.startswith("observed: "))
         # a reading of the system clock differs from run to run, so it is compared as a reading
         clock = lambda s: re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z", "<now>", s)  # noqa: E731
@@ -249,37 +267,39 @@ def behaviour(path):
     return None
 
 
-def migrations():
+def migrations(jobs=1):
     """Rows for criterion 6: each migration golden formats to its `.formatted` text, idempotently, checks as before
-    and does what it did (`behaviour`)."""
-    rows = []
-    for f in sorted(x for x in os.listdir(MIGRATE) if x.endswith(".ft")):
-        path = os.path.join(MIGRATE, f)
-        src = open(path, encoding="utf-8").read()
-        want = open(path[:-3] + ".formatted", encoding="utf-8").read()
-        code, once, err = fmt(src, migrate=True)
-        code2, twice, _ = fmt(once, migrate=True)
-        before = subprocess.run([FORTISC, "check", path], capture_output=True, text=True).stdout.strip() == ""
-        # the migrated text beside a copy of the original, under the original's name, so that the two runs differ
-        # only in the text
-        d = tempfile.mkdtemp(prefix="fortis-migrate-")
-        try:
-            moved = os.path.join(d, f)
-            with open(moved, "w", encoding="utf-8") as t:
-                t.write(once)
-            after = subprocess.run([FORTISC, "check", moved], capture_output=True, text=True).stdout.strip() == ""
-            same = True
-            if before and after:
-                was, now = behaviour(path), behaviour(moved)
-                same = was == now
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
-        ok = code == 0 and once == want and twice == once and (after if before else True) and same
-        detail = err[:200] if code else ("" if once == want else "differs from the .formatted file")
-        if not same:
-            detail = f"runs differently after the migration: before {was}, after {now}"[:400]
-        rows.append({"migration": f, "ok": ok, "accepted": before, "ran": was is not None if before and after else False, "detail": detail})
-    return rows
+    and does what it did (`behaviour`); `jobs` goldens at once (threads: each waits on its child processes)."""
+    return parallel.run_all(migration_row, sorted(x for x in os.listdir(MIGRATE) if x.endswith(".ft")), jobs)
+
+
+def migration_row(f):
+    """One migration golden's row (`migrations`)."""
+    path = os.path.join(MIGRATE, f)
+    src = open(path, encoding="utf-8").read()
+    want = open(path[:-3] + ".formatted", encoding="utf-8").read()
+    code, once, err = fmt(src, migrate=True)
+    code2, twice, _ = fmt(once, migrate=True)
+    before = subprocess.run([FORTISC, "check", path], capture_output=True, text=True, encoding="utf-8").stdout.strip() == ""
+    # the migrated text beside a copy of the original, under the original's name, so that the two runs differ
+    # only in the text
+    d = tempfile.mkdtemp(prefix="fortis-migrate-")
+    try:
+        moved = os.path.join(d, f)
+        with open(moved, "w", encoding="utf-8", newline="") as t:
+            t.write(once)
+        after = subprocess.run([FORTISC, "check", moved], capture_output=True, text=True, encoding="utf-8").stdout.strip() == ""
+        same = True
+        if before and after:
+            was, now = behaviour(path), behaviour(moved)
+            same = was == now
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    ok = code == 0 and once == want and twice == once and (after if before else True) and same
+    detail = err[:200] if code else ("" if once == want else "differs from the .formatted file")
+    if not same:
+        detail = f"runs differently after the migration: before {was}, after {now}"[:400]
+    return {"migration": f, "ok": ok, "accepted": before, "ran": was is not None if before and after else False, "detail": detail}
 
 
 CONVERSIONS = os.path.join(ROOT, "conformance", "fmt", "conversions")
@@ -293,7 +313,9 @@ def conversion_behaviour(path):
         ("vm", [FORTISC, "vm", path]),
         ("native", [FORTISC, "native", path]),
     ):
-        r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=300)
+        # goldens run at once: a native run holds the step's native builds (chains.native_lock)
+        with chains.native_lock() if backend == "native" else contextlib.nullcontext():
+            r = subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=300, encoding="utf-8")
         observed = "|".join(r.stdout.splitlines()) if backend == "interpreter" else "\n".join(l[len("observed: "):] for l in r.stdout.splitlines() if l.startswith("observed: "))
         records = []
         for line in (r.stdout + "\n" + r.stderr).splitlines():
@@ -322,78 +344,83 @@ def conversion_behaviour(path):
     return runs
 
 
-def conversions():
-    """Retirements are resolved by identity and preserve execution on all three backends (LR 6.13, X-552)."""
-    rows = []
-    for f in sorted(x for x in os.listdir(CONVERSIONS) if x.endswith(".ft")):
-        path = os.path.join(CONVERSIONS, f)
-        src = open(path, encoding="utf-8").read()
-        want = open(path[:-3] + ".formatted", encoding="utf-8").read()
-        code, once, err = fmt(src, migrate=True)
-        code2, twice, _ = fmt(once, migrate=True)
-        note_file = path[:-3] + ".notes"
-        expected_notes = open(note_file, encoding="utf-8").read().splitlines() if os.path.exists(note_file) else []
-        with tempfile.TemporaryDirectory(prefix="fortis-conversions-") as directory:
-            moved = os.path.join(directory, f)
-            with open(moved, "w", encoding="utf-8") as out:
-                out.write(once)
-            checks = [subprocess.run(cmd + [p], capture_output=True, text=True, timeout=120).returncode == 0
-                      for p in (path, moved)
-                      for cmd in ([sys.executable, "-I", FORTIS, "check"], [FORTISC, "check"])]
-            expected = re.search(r"^// execute: (.*)$", src, re.M)
-            was = conversion_behaviour(path) if all(checks) and expected else None
-            now = conversion_behaviour(moved) if all(checks) and expected else None
-            same = was == now
-            runs_ok = not expected or (was is not None and all(v["exit"] == 0 and v["observed"] == expected.group(1)
-                and ("tests" not in v or (v["tests"]["exit"] == 0 and all(r[2] == "pass" for r in v["tests"]["results"])))
-                for v in was.values()))
-            # The command requested by users is --write: start with the original, then check the written fixed point.
-            with open(moved, "w", encoding="utf-8") as out:
-                out.write(src)
-            write = subprocess.run([FORTISC, "fmt", "--write", moved], capture_output=True, text=True, timeout=120)
-            wrote = write.returncode == 0 and open(moved, encoding="utf-8").read() == once
-            write_again = subprocess.run([FORTISC, "fmt", "--write", moved], capture_output=True, text=True, timeout=120)
-            wrote = wrote and write_again.returncode == 0 and open(moved, encoding="utf-8").read() == once
-        ok = code == code2 == 0 and once == want and twice == once and all(checks) and same and runs_ok and wrote and all(note in err for note in expected_notes)
-        detail = "" if ok else (f"golden={once == want}, idempotent={twice == once}, checks={checks}, write={wrote}, "
-                                 f"before={was}, after={now}, stderr={err[:250]}")
-        rows.append({"conversion": f, "ok": ok, "ran": was is not None, "detail": detail})
-    return rows
+def conversions(jobs=1):
+    """Retirements are resolved by identity and preserve execution on all three backends (LR 6.13, X-552); `jobs`
+    goldens at once (threads; a native build holds its crate, `conversion_behaviour`)."""
+    return parallel.run_all(conversion_row, sorted(x for x in os.listdir(CONVERSIONS) if x.endswith(".ft")), jobs)
+
+
+def conversion_row(f):
+    """One conversion golden's row (`conversions`)."""
+    path = os.path.join(CONVERSIONS, f)
+    src = open(path, encoding="utf-8").read()
+    want = open(path[:-3] + ".formatted", encoding="utf-8").read()
+    code, once, err = fmt(src, migrate=True)
+    code2, twice, _ = fmt(once, migrate=True)
+    note_file = path[:-3] + ".notes"
+    expected_notes = open(note_file, encoding="utf-8").read().splitlines() if os.path.exists(note_file) else []
+    with tempfile.TemporaryDirectory(prefix="fortis-conversions-") as directory:
+        moved = os.path.join(directory, f)
+        with open(moved, "w", encoding="utf-8", newline="") as out:
+            out.write(once)
+        checks = [subprocess.run(cmd + [p], capture_output=True, text=True, timeout=120, encoding="utf-8").returncode == 0
+                  for p in (path, moved)
+                  for cmd in ([sys.executable, "-I", FORTIS, "check"], [FORTISC, "check"])]
+        expected = re.search(r"^// execute: (.*)$", src, re.M)
+        was = conversion_behaviour(path) if all(checks) and expected else None
+        now = conversion_behaviour(moved) if all(checks) and expected else None
+        same = was == now
+        runs_ok = not expected or (was is not None and all(v["exit"] == 0 and v["observed"] == expected.group(1)
+            and ("tests" not in v or (v["tests"]["exit"] == 0 and all(r[2] == "pass" for r in v["tests"]["results"])))
+            for v in was.values()))
+        # The command requested by users is --write: start with the original, then check the written fixed point.
+        with open(moved, "w", encoding="utf-8", newline="") as out:
+            out.write(src)
+        write = subprocess.run([FORTISC, "fmt", "--write", moved], capture_output=True, text=True, timeout=120, encoding="utf-8")
+        wrote = write.returncode == 0 and open(moved, encoding="utf-8").read() == once
+        write_again = subprocess.run([FORTISC, "fmt", "--write", moved], capture_output=True, text=True, timeout=120, encoding="utf-8")
+        wrote = wrote and write_again.returncode == 0 and open(moved, encoding="utf-8").read() == once
+    ok = code == code2 == 0 and once == want and twice == once and all(checks) and same and runs_ok and wrote and all(note in err for note in expected_notes)
+    detail = "" if ok else (f"golden={once == want}, idempotent={twice == once}, checks={checks}, write={wrote}, "
+                             f"before={was}, after={now}, stderr={err[:250]}")
+    return {"conversion": f, "ok": ok, "ran": was is not None, "detail": detail}
 
 
 CLAIMS = os.path.join(ROOT, "conformance", "fmt", "claims")
 
 
-def claims():
+def claims(jobs=1):
     """Criterion 9 (R30, X-856): `fmt --claims` writes its golden, is idempotent, keeps both checkers' verdicts and
-    runs as before on the interpreter, the VM and natively."""
-    rows = []
-    for f in sorted(x for x in os.listdir(CLAIMS) if x.endswith(".ft")):
-        path = os.path.join(CLAIMS, f)
-        src = open(path, encoding="utf-8").read()
-        want = open(path[:-3] + ".formatted", encoding="utf-8").read()
-        with tempfile.TemporaryDirectory(prefix="fortis-claims-") as directory:
-            moved = os.path.join(directory, f)
-            with open(moved, "w", encoding="utf-8") as out:
-                out.write(src)
-            pending = subprocess.run([FORTISC, "fmt", "--claims", "--check", moved], capture_output=True, text=True, timeout=120)
-            write = subprocess.run([FORTISC, "fmt", "--claims", "--write", moved], capture_output=True, text=True, timeout=120)
-            once = open(moved, encoding="utf-8").read()
-            again = subprocess.run([FORTISC, "fmt", "--claims", "--check", moved], capture_output=True, text=True, timeout=120)
-            checks = [subprocess.run(cmd + [p], capture_output=True, text=True, timeout=120).returncode == 0
-                      for p in (path, moved)
-                      for cmd in ([sys.executable, "-I", FORTIS, "check"], [FORTISC, "check"])]
-            expected = re.search(r"^// execute: (.*)$", src, re.M)
-            was = conversion_behaviour(path) if all(checks) and expected else None
-            now = conversion_behaviour(moved) if all(checks) and expected else None
-        # a golden without `// execute:` is judged by both checkers only (use_site.ft: D-965 keeps it from native)
-        runs_ok = not expected or (was is not None and was == now and all(v["exit"] == 0 and v["observed"] == expected.group(1) for v in was.values()))
-        ok = (pending.returncode == 1 and write.returncode == 0 and once == want and once != src and again.returncode == 0
-              and not again.stdout and all(checks) and runs_ok)
-        detail = "" if ok else (f"check={pending.returncode}, write={write.returncode} {write.stderr[:200]}, golden={once == want}, "
-                                 f"again={again.returncode} {again.stdout[:200]}, checks={checks}, before={was}, after={now}")
-        rows.append({"claims": f, "ok": ok, "ran": was is not None, "detail": detail})
-    return rows
+    runs as before on the interpreter, the VM and natively; `jobs` goldens at once, as `conversions`."""
+    return parallel.run_all(claims_row, sorted(x for x in os.listdir(CLAIMS) if x.endswith(".ft")), jobs)
+
+
+def claims_row(f):
+    """One claims golden's row (`claims`)."""
+    path = os.path.join(CLAIMS, f)
+    src = open(path, encoding="utf-8").read()
+    want = open(path[:-3] + ".formatted", encoding="utf-8").read()
+    with tempfile.TemporaryDirectory(prefix="fortis-claims-") as directory:
+        moved = os.path.join(directory, f)
+        with open(moved, "w", encoding="utf-8", newline="") as out:
+            out.write(src)
+        pending = subprocess.run([FORTISC, "fmt", "--claims", "--check", moved], capture_output=True, text=True, timeout=120, encoding="utf-8")
+        write = subprocess.run([FORTISC, "fmt", "--claims", "--write", moved], capture_output=True, text=True, timeout=120, encoding="utf-8")
+        once = open(moved, encoding="utf-8").read()
+        again = subprocess.run([FORTISC, "fmt", "--claims", "--check", moved], capture_output=True, text=True, timeout=120, encoding="utf-8")
+        checks = [subprocess.run(cmd + [p], capture_output=True, text=True, timeout=120, encoding="utf-8").returncode == 0
+                  for p in (path, moved)
+                  for cmd in ([sys.executable, "-I", FORTIS, "check"], [FORTISC, "check"])]
+        expected = re.search(r"^// execute: (.*)$", src, re.M)
+        was = conversion_behaviour(path) if all(checks) and expected else None
+        now = conversion_behaviour(moved) if all(checks) and expected else None
+    # a golden without `// execute:` is judged by both checkers only
+    runs_ok = not expected or (was is not None and was == now and all(v["exit"] == 0 and v["observed"] == expected.group(1) for v in was.values()))
+    ok = (pending.returncode == 1 and write.returncode == 0 and once == want and once != src and again.returncode == 0
+          and not again.stdout and all(checks) and runs_ok)
+    detail = "" if ok else (f"check={pending.returncode}, write={write.returncode} {write.stderr[:200]}, golden={once == want}, "
+                             f"again={again.returncode} {again.stdout[:200]}, checks={checks}, before={was}, after={now}")
+    return {"claims": f, "ok": ok, "ran": was is not None, "detail": detail}
 
 
 FACTS = os.path.join(ROOT, "conformance", "fmt", "facts")
@@ -406,36 +433,40 @@ REQUIRED = [
 ]
 
 
-def facts_coverage():
-    """Rows for criterion 5."""
-    rows = []
-    for d, f in [(d, x) for d in (FACTS, REWRITES) for x in sorted(os.listdir(d)) if x.endswith(".ft")]:
-        path = os.path.join(d, f)
-        src = open(path, encoding="utf-8").read()
-        want = open(path[:-3] + ".formatted", encoding="utf-8").read()
-        code, once, err = fmt(src)
-        code2, twice, _ = fmt(once)
-        checked = subprocess.run([FORTISC, "check", path], capture_output=True, text=True).stdout
-        with tempfile.NamedTemporaryFile("w", suffix=".ft", delete=False, encoding="utf-8") as t:
-            t.write(once)
-        after = subprocess.run([FORTISC, "check", t.name], capture_output=True, text=True).stdout
-        os.unlink(t.name)
-        accepted = checked.strip() == ""
-        layout_only = once == fmt_layout(src) or set(old_forms_removed(src, once) or ["?"]) == {"Void"}   # X-345: Void is syntax
-        ok = code == 0 and once == want and twice == once and (after.strip() == "" if accepted else layout_only)
-        rows.append({"fact": f"{'rewritten' if d == REWRITES else 'reprinted'} ({f})", "ok": ok, "accepted": accepted, "detail": err[:200] if code else ""})
+def facts_coverage(jobs=1):
+    """Rows for criterion 5; `jobs` goldens at once (threads)."""
+    rows = parallel.run_all(fact_row, [(d, x) for d in (FACTS, REWRITES) for x in sorted(os.listdir(d)) if x.endswith(".ft")], jobs)
     for what, fixture, code_want in REQUIRED:
-        out = subprocess.run([FORTISC, "check", "--format", "text", os.path.join(ROOT, fixture)], capture_output=True, text=True).stdout
+        out = subprocess.run([FORTISC, "check", "--format", "text", os.path.join(ROOT, fixture)], capture_output=True, text=True, encoding="utf-8").stdout
         rows.append({"fact": f"required: {what}", "ok": f" {code_want} " in out, "fixture": fixture, "code": code_want})
     return rows
 
 
+def fact_row(golden):
+    """One golden's row of criterion 5 (`facts_coverage`): (its directory, its file name)."""
+    d, f = golden
+    path = os.path.join(d, f)
+    src = open(path, encoding="utf-8").read()
+    want = open(path[:-3] + ".formatted", encoding="utf-8").read()
+    code, once, err = fmt(src)
+    code2, twice, _ = fmt(once)
+    checked = subprocess.run([FORTISC, "check", path], capture_output=True, text=True, encoding="utf-8").stdout
+    with tempfile.NamedTemporaryFile("w", suffix=".ft", delete=False, encoding="utf-8", newline="") as t:
+        t.write(once)
+    after = subprocess.run([FORTISC, "check", t.name], capture_output=True, text=True, encoding="utf-8").stdout
+    os.unlink(t.name)
+    accepted = checked.strip() == ""
+    layout_only = once == fmt_layout(src) or set(old_forms_removed(src, once) or ["?"]) == {"Void"}   # X-345: Void is syntax
+    ok = code == 0 and once == want and twice == once and (after.strip() == "" if accepted else layout_only)
+    return {"fact": f"{'rewritten' if d == REWRITES else 'reprinted'} ({f})", "ok": ok, "accepted": accepted, "detail": err[:200] if code else ""}
+
+
 def fmt_layout(text):
-    with tempfile.NamedTemporaryFile("w", suffix=".ft", delete=False, encoding="utf-8") as f:
+    with tempfile.NamedTemporaryFile("w", suffix=".ft", delete=False, encoding="utf-8", newline="") as f:
         f.write(text)
         path = f.name
     try:
-        return subprocess.run([FORTISC, "fmt", "--layout", path], capture_output=True, text=True, timeout=120).stdout
+        return subprocess.run([FORTISC, "fmt", "--layout", path], capture_output=True, text=True, timeout=120, encoding="utf-8").stdout
     finally:
         os.unlink(path)
 
@@ -443,15 +474,16 @@ def fmt_layout(text):
 def canonical(path, label):
     """Check canonical layout; release-wide rewriting and fact reprinting are a separate pass."""
     result = subprocess.run([FORTISC, "fmt", "--layout", "--check", path], capture_output=True, text=True,
-                            cwd=ROOT, timeout=600)
+                            cwd=ROOT, timeout=600, encoding="utf-8")
     detail = (result.stdout + result.stderr).strip().replace(path, label)
     return {"path": label, "ok": result.returncode == 0, "exit": result.returncode, "detail": detail}
 
 
-def shipped_sources():
-    """All shipped examples, the pilot and complete guide programs, including rejected typed programs."""
+def shipped_sources(jobs=1):
+    """All shipped examples, the pilot and complete guide programs, including rejected typed programs; `jobs` checks
+    at once (threads)."""
     import docset_check
-    rows = [canonical(os.path.join(ROOT, path), path) for path in ("examples", "pilot/ledger")]
+    rows = parallel.run_all(lambda path: canonical(os.path.join(ROOT, path), path), ("examples", "pilot/ledger"), jobs)
     fixtures, problems = docset_check.collect([p for p in docset_check.doc_pages() if p.startswith("docs/guide/")])
     rows.extend({"path": p["id"], "ok": False, "detail": p["detail"]} for p in problems)
     with tempfile.TemporaryDirectory(prefix="fortis-fmt-guide-") as directory:
@@ -473,55 +505,41 @@ def shipped_sources():
             for name, source in sources.items():
                 dest = os.path.join(page, name)
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
-                with open(dest, "w", encoding="utf-8") as out:
+                with open(dest, "w", encoding="utf-8", newline="") as out:
                     out.write(source)
             targets.append((target, fixture["id"]))
         # Write every package first, so page-local dependencies keep their ordinary relative paths.
-        rows.extend(canonical(path, label) for path, label in targets)
+        rows.extend(parallel.run_all(lambda target: canonical(*target), targets, jobs))
     return rows
 
 
+def statements(rec, src):
+    """Whether the syntax runner reads a source as a statement example (run.py `judge`'s form `statements`): a file
+    `fortis fmt` refuses, as `check` does, because it is no module (X-1226, X-1297)."""
+    import run
+    saved = run.RECORDS[:]
+    try:
+        return run.judge(rec, src)[5] == "statements"
+    finally:
+        run.RECORDS[:] = saved
+
+
+_REC = []      # the grammar, loaded once per process (before the workers fork, so they share it)
+
+
+def grammar():
+    if not _REC:
+        _REC.append(parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf")))
+    return _REC[0]
+
+
 def main(argv):
-    rec = parser.load_grammar(os.path.join(ROOT, "reference", "grammar", "fortis.ebnf"))
-    rows, problems = [], 0
-    for p in files():
-        src = open(os.path.join(ROOT, p), encoding="utf-8").read()
-        code, once, err = fmt(src)
-        row = {"path": p}
-        if code == 4 or "defect" in err:
-            row.update(status="defect", detail=err.strip()[:300])
-            problems += 1
-        elif code != 0:
-            head = src.splitlines()[0] if src.strip() else ""
-            syntax = re.search(r"E-SYN-\d+", head) is not None or head.startswith(("// illustrative", "// base:"))
-            row.update(status="not formatted", detail=head[:120], expected=syntax)
-            problems += not syntax
-        else:
-            code2, twice, err2 = fmt(once)
-            idem = code2 == 0 and twice == once
-            code3, again, err3 = fmt(scramble(src, random.Random(p)))
-            row["layout_free"] = code3 == 0 and again == once
-            rewritten = "into the reading forms" in err
-            try:
-                if rewritten:
-                    # rewritten into the reading forms (X-345): the layout alone keeps the tree, and the formatter has
-                    # checked the rewritten module
-                    same, _ = same_program(tree_of(rec, src), tree_of(rec, fmt_layout(src)))
-                    facts = 0
-                else:
-                    same, facts = same_program(tree_of(rec, src), tree_of(rec, once))
-                if not same and not rewritten:
-                    # X-345: the old forms the rewrite dropped are the only other difference permitted
-                    removed = old_forms_removed(src, once)
-                    if removed:
-                        same, row["old_forms"] = True, len(removed)
-                        facts = sum(1 for t in lexer.lex(once) if t.text in REPRINTABLE) - sum(1 for t in lexer.lex(src) if t.text in REPRINTABLE)
-            except Exception as e:  # noqa: BLE001
-                same, facts = False, 0
-                row["detail"] = f"reference parser: {e}"
-            row.update(status="formatted", idempotent=idem, tree_equal=same, changed=once != src, facts=facts, rewritten=rewritten)
-            problems += not (idem and same and row["layout_free"])
-        rows.append(row)
+    grammar()
+    jobs = parallel.jobs(argv)
+    # every file on its own, in worker processes (the reference parser runs in-process); rows in the files' order
+    judged = parallel.run_all(format_row, files(), jobs, processes=True)
+    rows = [row for row, _ in judged]
+    problems = sum(n for _, n in judged)
     formatted = [r for r in rows if r["status"] == "formatted"]
     refused = [r for r in rows if r["status"] == "not formatted"]
     for r in rows:
@@ -534,33 +552,78 @@ def main(argv):
           f"{sum(1 for r in formatted if r.get('rewritten'))} rewritten into the reading forms; "
           f"{len(refused)} not formatted (syntax-error fixtures and fragments: {sum(r['expected'] for r in refused)} expected); "
           f"{sum(r['status'] == 'defect' for r in rows)} formatter defects")
-    coverage = facts_coverage()
+    coverage = facts_coverage(jobs)
     for c in coverage:
         print(f"{'PASS' if c['ok'] else 'FAIL'} inferred-fact coverage: {c['fact']}" + (f" ({c['code']} in {c['fixture']})" if "code" in c else ""))
         problems += not c["ok"]
-    migrated = migrations()
+    migrated = migrations(jobs)
     for m in migrated:
         print(f"{'PASS' if m['ok'] else 'FAIL'} migration {m['migration']}" + (f": {m['detail']}" if m["detail"] else ""))
         problems += not m["ok"]
-    converted = conversions()
+    converted = conversions(jobs)
     for row in converted:
         print(f"{'PASS' if row['ok'] else 'FAIL'} conversion {row['conversion']}" + (f": {row['detail']}" if row["detail"] else ""))
         problems += not row["ok"]
-    shipped = shipped_sources()
+    shipped = shipped_sources(jobs)
     for row in shipped:
         print(f"{'PASS' if row['ok'] else 'FAIL'} canonical source {row['path']}" + (f": {row['detail']}" if row["detail"] else ""))
         problems += not row["ok"]
-    claimed = claims()
+    claimed = claims(jobs)
     for row in claimed:
         print(f"{'PASS' if row['ok'] else 'FAIL'} claims {row['claims']}" + (f": {row['detail']}" if row["detail"] else ""))
         problems += not row["ok"]
     if "--json" in argv:
         os.makedirs(os.path.join(ROOT, "build"), exist_ok=True)
         json.dump({"rows": rows, "facts": coverage, "migrations": migrated, "conversions": converted, "shipped": shipped, "claims": claimed},
-                  open(os.path.join(ROOT, "build", "fmt.json"), "w"), indent=1)
+                  open(os.path.join(ROOT, "build", "fmt.json"), "w", encoding="utf-8", newline=""), indent=1)
     print("fmt check: " + ("OK" if problems == 0 else "FAILED"))
     return 1 if problems else 0
 
 
+def format_row(p):
+    """Criteria 1 to 4 for one file: (its row, the problems it counts)."""
+    rec = grammar()
+    problems = 0
+    src = open(os.path.join(ROOT, p), encoding="utf-8").read()
+    code, once, err = fmt(src)
+    row = {"path": p}
+    if code == 4 or "defect" in err:
+        row.update(status="defect", detail=err.strip()[:300])
+        problems += 1
+    elif code != 0:
+        head = src.splitlines()[0] if src.strip() else ""
+        syntax = re.search(r"E-SYN-\d+", head) is not None or head.startswith(("// illustrative", "// base:")) or statements(rec, src)
+        row.update(status="not formatted", detail=head[:120], expected=syntax)
+        problems += not syntax
+    else:
+        code2, twice, err2 = fmt(once)
+        idem = code2 == 0 and twice == once
+        code3, again, err3 = fmt(scramble(src, random.Random(p)))
+        row["layout_free"] = code3 == 0 and again == once
+        rewritten = "into the reading forms" in err
+        try:
+            if rewritten:
+                # rewritten into the reading forms (X-345): the layout alone keeps the tree, and the formatter has
+                # checked the rewritten module
+                same, _ = same_program(tree_of(rec, src), tree_of(rec, fmt_layout(src)))
+                facts = 0
+            else:
+                same, facts = same_program(tree_of(rec, src), tree_of(rec, once))
+            if not same and not rewritten:
+                # X-345: the old forms the rewrite dropped are the only other difference permitted
+                removed = old_forms_removed(src, once)
+                if removed:
+                    same, row["old_forms"] = True, len(removed)
+                    facts = sum(1 for t in lexer.lex(once) if t.text in REPRINTABLE) - sum(1 for t in lexer.lex(src) if t.text in REPRINTABLE)
+        except Exception as e:  # noqa: BLE001
+            same, facts = False, 0
+            row["detail"] = f"reference parser: {e}"
+        row.update(status="formatted", idempotent=idem, tree_equal=same, changed=once != src, facts=facts, rewritten=rewritten)
+        problems += not (idem and same and row["layout_free"])
+    return row, problems
+
+
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

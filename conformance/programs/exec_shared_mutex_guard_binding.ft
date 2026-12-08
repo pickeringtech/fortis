@@ -1,0 +1,51 @@
+// execute: local 1|peek 1|set 5|closed 5
+// requires: runtime
+// covers: LANG-12-07, LANG-07-08
+// D-1002: a guard bound from a mutex reached through a `Shared` (`let g = m.lockBlocking() catch e { ... }`) builds
+// natively, in a local, a method and a class's cleanup: the guard holds the mutex's state, so it outlives the
+// temporary the `Shared` is read through (rustc refused it, E0716). The lock is free again once each guard is dropped,
+// on every backend.
+import fortis.host { Console }
+
+class Locker {
+  m: Shared[Mutex[Int]]
+  out: Shared[Console]
+
+  export func peek(self) Int {
+    let g = self.m.lockBlocking() catch e {
+      report e
+      return 0
+    }
+    return g.get()
+  }
+
+  cleanup(editable self) {
+    let g = self.m.lockBlocking() catch e {
+      report e
+      return
+    }
+    self.out.print("closed ${g.get()}")
+  }
+}
+
+func main(console: Console) {
+  let out = Shared.create(move console)
+  let m = Shared.create(Mutex.create(1))
+  {
+    let g = m.lockBlocking() catch e {
+      report e
+      return
+    }
+    out.print("local ${g.get()}")
+  }
+  let l = Locker(m: m.retain(), out: out.retain())
+  out.print("peek ${l.peek()}")
+  {
+    let g = m.lockBlocking() catch e {
+      report e
+      return
+    }
+    g.set(5)
+    out.print("set ${g.get()}")
+  }
+}

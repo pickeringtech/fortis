@@ -39,5 +39,7 @@ fortis_testkit::case_tests!("types/unification.json", check;
     lr610_unify_wrong_container,
     lr610_unify_two_params,
     f1_record_infers_by_name,
-    f1_tuple_nested_infers
+    f1_tuple_nested_infers,
+    h_unresolved_self_stays_free,
+    h_distinct_parameters_substitute
 );

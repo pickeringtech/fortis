@@ -1,0 +1,18 @@
+// The cheapest quote, and none from an empty list.
+import showcase.prices.quotes { NoQuotes, Quote, cheapest }
+
+test "the cheapest quote" {
+  let mut quotes: List[Quote] = List.of()
+  let pence = 17
+  quotes.push(Quote(supplier: "north", pence))
+  quotes.push(Quote(supplier: "east", pence: 15))
+  quotes.push(Quote(supplier: "south", pence: 15))
+  let best = cheapest(quotes)
+  expect best.supplier == "east"
+  expect best.pence == 15
+}
+
+test "no quotes" {
+  let quotes: List[Quote] = List.of()
+  expect cheapest(quotes) fails NoQuotes
+}

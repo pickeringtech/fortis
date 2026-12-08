@@ -1,0 +1,24 @@
+// execute: done
+// requires: runtime
+// records: ordered
+// reports: log:message=matched,value=true|observation-frame:function=visit,outcome=success,schema=Seen|runtime-failure:test.broken
+import fortis.host { Console }
+observation Seen {}
+error Broken {
+  code: "test.broken"
+}
+aspect use() {
+  after(result: Failure) {
+    log.info("matched", value: result.code == "test.broken")
+  }
+}
+class State {
+  @observe(Seen)
+  @use
+  try func visit(self) Failure { return Broken() }
+}
+try func main(console: Console) {
+  let f = State().visit() or fail
+  report move f
+  console.print("done")
+}

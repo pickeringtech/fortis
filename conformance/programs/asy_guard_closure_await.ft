@@ -1,0 +1,27 @@
+// reject: E-ASY-002 (at the marked line)
+// covers: LANG-12-06
+// A closure's body between taking a guard and an `await` does not end the guard (12.3, 12.7; D-1131): the closure's
+// blocks are its own, so `g` is still live when the task awaits the launched work.
+import fortis.host { Console }
+
+async func main(console: Console) {
+  let s = Shared.create(Mutex.create(1))
+  let g = await s.lock() catch e {
+    report e
+    return
+  }
+  let s2 = s.retain()
+  scope tasks {
+    let w = tasks.launchBlocking(fn once[move s2]() Int {
+      let h = s2.lockBlocking() catch e {
+        report e
+        return 0
+      }
+      h.set(9)
+      return h.get()
+    })
+    checkpoint()
+    let n = await w                        // reject: E-ASY-002 — the guard g is live across the await
+    console.print("child ${n} parent ${g.get()}")
+  }
+}

@@ -1,0 +1,2 @@
+// X-1292: a module its package no longer lists in `exports:` cannot be imported from another package (LR 4.1).
+export func tax(n: Int) Int => n

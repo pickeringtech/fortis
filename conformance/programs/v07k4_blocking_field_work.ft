@@ -1,0 +1,38 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+// D-1612: a class field's function value carries no environment proof: the work is not proved.
+import fortis.host { Console }
+interface Bag {
+  func get(self) Int
+}
+class Box {
+  value: Int
+}
+implement Bag for Box {
+  func get(self) Int { return self.value }
+}
+class Job {
+  work: fn once() Int
+}
+func pick(work: owned fn once() Int) fn once() Int { return move work }
+func attach(bag: owned dynamic Bag, work: owned fn once() Int) fn once() Int {
+  return fn once[move bag, move work]() Int {
+    let n = move work()
+    discard n
+    return bag.get()
+  }
+}
+func both(a: owned fn once() Int, b: owned fn once() Int) fn once() Int {
+  return fn once[move a, move b]() Int {
+    let x = move a()
+    discard x
+    return move b()
+  }
+}
+async func main(console: Console) {
+  scope tasks {
+    let t = tasks.launchBlocking(Job(work: fn once() Int => 1).work)
+    let n = await t
+    console.print("${n}")
+  }
+}

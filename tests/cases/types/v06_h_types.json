@@ -1,0 +1,409 @@
+[
+  {
+    "name": "parameter_class",
+    "input": {
+      "source": "class Bad {}\nfunc use(value: dynamic Bad) {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "result_class",
+    "input": {
+      "source": "class Bad {}\nfunc use(value: dynamic Bad) dynamic Bad => value\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "field_class",
+    "input": {
+      "source": "class Bad {}\nclass Box { value: dynamic Bad }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "variant_class",
+    "input": {
+      "source": "class Bad {}\nenum Box { Item(value: dynamic Bad) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "alias_class",
+    "input": {
+      "source": "class Bad {}\ntype Box = dynamic Bad\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "argument_class",
+    "input": {
+      "source": "class Bad {}\nclass Box[T] {}\nfunc use(value: Box[dynamic Bad]) {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "constructor_class",
+    "input": {
+      "source": "class Bad {}\nclass Box[T] {}\nfunc main() { let held = Box[dynamic Bad]() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "implements_class",
+    "input": {
+      "source": "class Bad {}\ninterface Hold[T] {}\nclass Box implements Hold[dynamic Bad] {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "where_class",
+    "input": {
+      "source": "class Bad {}\ninterface Hold[T] {}\nfunc use[T](value: T) where T implements Hold[dynamic Bad] {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "lambda_class",
+    "input": {
+      "source": "class Bad {}\nfunc main() { let f = fn(value: dynamic Bad) => 1 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "pattern_class",
+    "input": {
+      "source": "class Bad {}\ntype Invalid = dynamic Bad\ninterface Port {}\nfunc use(value: dynamic Port) Int => match value { is Invalid => 1\n_ => 0 }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040",
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "parameter_refinement",
+    "input": {
+      "source": "class Bad {}\nfunc use(value: dynamic Int<0..9>) {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Int<0..9>"
+    }
+  },
+  {
+    "name": "result_refinement",
+    "input": {
+      "source": "class Bad {}\nfunc use(value: dynamic Int<0..9>) dynamic Int<0..9> => value\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Int<0..9>"
+    }
+  },
+  {
+    "name": "field_refinement",
+    "input": {
+      "source": "class Bad {}\nclass Box { value: dynamic Int<0..9> }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Int<0..9>"
+    }
+  },
+  {
+    "name": "variant_refinement",
+    "input": {
+      "source": "class Bad {}\nenum Box { Item(value: dynamic Int<0..9>) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Int<0..9>"
+    }
+  },
+  {
+    "name": "alias_refinement",
+    "input": {
+      "source": "class Bad {}\ntype Box = dynamic Int<0..9>\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Int<0..9>"
+    }
+  },
+  {
+    "name": "argument_refinement",
+    "input": {
+      "source": "class Bad {}\nclass Box[T] {}\nfunc use(value: Box[dynamic Int<0..9>]) {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Int<0..9>"
+    }
+  },
+  {
+    "name": "constructor_refinement",
+    "input": {
+      "source": "class Bad {}\nclass Box[T] {}\nfunc main() { let held = Box[dynamic Int<0..9>]() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Int<0..9>"
+    }
+  },
+  {
+    "name": "implements_refinement",
+    "input": {
+      "source": "class Bad {}\ninterface Hold[T] {}\nclass Box implements Hold[dynamic Int<0..9>] {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Int<0..9>"
+    }
+  },
+  {
+    "name": "where_refinement",
+    "input": {
+      "source": "class Bad {}\ninterface Hold[T] {}\nfunc use[T](value: T) where T implements Hold[dynamic Int<0..9>] {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Int<0..9>"
+    }
+  },
+  {
+    "name": "lambda_refinement",
+    "input": {
+      "source": "class Bad {}\nfunc main() { let f = fn(value: dynamic Int<0..9>) => 1 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Int<0..9>"
+    }
+  },
+  {
+    "name": "pattern_refinement",
+    "input": {
+      "source": "class Bad {}\ntype Invalid = dynamic Int<0..9>\ninterface Port {}\nfunc use(value: dynamic Port) Int => match value { is Invalid => 1\n_ => 0 }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040",
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Int<0..9>"
+    }
+  },
+  {
+    "name": "infer_concrete_dynamic",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass IntBox[T] implements Box[T] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(dynamic Box[T]) Int, value: dynamic Box[T]) Int => 4\nfunc main() { let n = apply(fn(item) => item.code(), IntBox[Int]()) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "infer_dynamic",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass IntBox[T] implements Box[T] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(dynamic Box[T]) Int, value: dynamic Box[T]) Int => 4\nfunc boxed() dynamic Box[Int] => IntBox[Int]()\nfunc main() { let n = apply(fn(item) => item.code(), boxed()) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "substitute_refinement",
+    "input": {
+      "source": "func apply[T](value: T, callback: fn(List[T]<length: 0..9>) Int) Int => 4\nfunc main() { let n = apply(6, fn(item) => 1) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "valid_forward_interface",
+    "input": {
+      "source": "func use(value: dynamic Box[Int]) Int => value.code()\ninterface Box[T] { func code(self) Int }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "constructor_ineligible",
+    "input": {
+      "source": "interface Bad { func method[T](self, value: T) T }\nclass Box[T] {}\nfunc main() { let held = Box[dynamic Bad]() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "implements_ineligible",
+    "input": {
+      "source": "interface Bad { func method[T](self, value: T) T }\ninterface Hold[T] {}\nclass Box implements Hold[dynamic Bad] {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "where_ineligible",
+    "input": {
+      "source": "interface Bad { func method[T](self, value: T) T }\ninterface Hold[T] {}\nfunc use[T](value: T) where T implements Hold[dynamic Bad] {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "infer_dynamic_parent",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\ninterface Child[T] requires Box[T] {}\nclass IntBox[T] implements Box[T], Child[T] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(dynamic Box[T]) Int, value: dynamic Box[T]) Int => 4\nfunc boxed() dynamic Child[Int] => IntBox[Int]()\nfunc main() { let n = apply(fn(item) => item.code(), boxed()) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "infer_refinement_base",
+    "input": {
+      "source": "func apply[T](callback: fn(T) Int, value: List[T]<length: 0..9>) Int => 4\nfunc use(values: List[Int]<length: 0..9>) Int => apply(fn(item) => item, values)"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "infer_dynamic_nested",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\ninterface Child[T] requires Box[T] {}\nclass IntBox[T] implements Box[T], Child[T] { func code(self) Int => 4 }\nfunc apply[T](callback: fn(T) Int, value: List[dynamic Box[T]]) Int => 4\nfunc use(values: List[dynamic Box[Int]]) Int => apply(fn(item) => item, values)"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "forward_class",
+    "input": {
+      "source": "interface Hold[T] {}\nclass Box implements Hold[dynamic Bad] {}\nclass Bad {}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-172"
+      ],
+      "actual_type": "dynamic Bad"
+    }
+  },
+  {
+    "name": "infer_implementation_block",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nclass IntBox {}\nimplement Box[Int] for IntBox { export func code(self) Int => 4 }\nfunc apply[T](callback: fn(dynamic Box[T]) Int, value: dynamic Box[T]) Int => 4\nfunc main() { let n = apply(fn(item) => item.code(), IntBox()) }"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "dynamic_unsolved_lambda",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nfunc use[T](callback: fn(dynamic Box[T]) Int) Int => 1\nfunc main() { let result = use(fn(item) => 1) }"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040",
+        "E-TYP-160"
+      ]
+    }
+  },
+  {
+    "name": "dynamic_caller_parameter",
+    "input": {
+      "source": "interface Box[T] { func code(self) Int }\nfunc apply[T](callback: fn(dynamic Box[T]) Int, value: dynamic Box[T]) Int => 4\nfunc forwarding[T](callback: fn(dynamic Box[T]) Int, value: dynamic Box[T]) Int => apply(callback, value)"
+    },
+    "expect": {
+      "codes": []
+    }
+  }
+]

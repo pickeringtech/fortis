@@ -4,12 +4,12 @@
 import fortis.host { Console }
 
 try recovers func main(console: Console) {
-  let q = Decimal.div(1d, 0d) catch e {
+  let q = 1d / 0d catch e {
     console.print(e.code)
     recover 0d
   }
   discard q
-  let big = Decimal.mul(79228162514264337593543950335d, 10d) catch e {
+  let big = 79228162514264337593543950335d * 10d catch e {
     console.print(e.code)
     recover 0d
   }

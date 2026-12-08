@@ -1,0 +1,40 @@
+// execute: text true|derived 7|defect:stack_exhaustion
+// requires: runtime
+// covers: LANG-10-06
+// LR 10.8 (X-1310; D-2037): a class's derived conversion (`derive convert from S`) is a generated `convert` member,
+// so its run is an activation on every backend; an enum's text derivation matches a variant's name and runs no body,
+// so it is none. `main` and 1,999 activations of `text` are 2,000, and the text conversion adds nothing; `main`,
+// 1,998 activations of `down` and the derived conversion are 2,000; one more `down` makes the conversion the 2,001st.
+// (The interpreter once ran a derived class conversion without counting it.)
+import fortis.host { Console }
+
+enum Size derive convert from String, Equatable {
+  Small
+  Large
+}
+
+class Source { n: Int }
+class Target derive convert from Source { n: Int }
+
+recovers func text(n: Int) Bool {
+  if n == 0 {
+    let s = "large" as Size or recover Size.Small
+    return s == Size.Large
+  }
+  return text(Int.wrappingSub(n, 1))
+}
+
+func down(n: Int) Int {
+  if n == 0 {
+    let s = Source(n: 7)
+    let t = s as Target
+    return t.n
+  }
+  return down(Int.wrappingSub(n, 1))
+}
+
+recovers func main(console: Console) {
+  console.print("text ${text(1998)}")
+  console.print("derived ${down(1997)}")
+  console.print("derived ${down(1998)}")
+}

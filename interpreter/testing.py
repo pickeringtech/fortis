@@ -140,7 +140,7 @@ def read_replay(path):
             out[k] = v
         return out
     try:
-        value = json.loads(path.read_text(), object_pairs_hook=pairs)
+        value = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=pairs)
     except RecursionError:
         raise ValueError('E-LIM-005: JSON nesting exceeds 128 levels') from None
     pending = [(value, 0)]
@@ -252,10 +252,10 @@ def property_run(title, domain, o, execute):
                 path = target / f'{p.fnv(body):016x}.json'
                 try:
                     target.mkdir(parents=True, exist_ok=True)
-                    path.write_text(body + '\n')
+                    path.write_text(body + '\n', encoding='utf-8', newline='')
                 except OSError as e:
                     records.append(error(title, case, f'cannot save failure: {e}'))
-                replay = f'{o.command} --replay {quote(str(path))}'
+                replay = f'{o.command} --replay {quote(path.as_posix())}'   # `/` on every host (D-2200)
             records.append(dict(kind='property-failure', protocol=p.VERSION, domain=domain, test=title,
                                 mode=mode, seed=str(seed), case=case, original=v, inputs=reduced['minimal'],
                                 replay=replay, rule='PROG-TST-02', **reduced))
@@ -280,7 +280,7 @@ def property_run(title, domain, o, execute):
                     body = json.dumps(saved(title, domain, v), sort_keys=True, ensure_ascii=False)
                     name = f'{p.fnv(body):016x}.json'
                     names.add(name)
-                    (directory / name).write_text(body)
+                    (directory / name).write_text(body, encoding='utf-8', newline='')
                 for path in directory.glob('*.json'):
                     if path.name not in names:
                         path.unlink()
@@ -308,7 +308,8 @@ def decode(it, d, v):
         if rep == 'Scalar': return Scalar(chr(n))
         return n
     if k == 'float':
-        return numeric.F32.of(float(v['float'])) if d.get('representation') == 'Float32' else float(v['float'])
+        # the digits rounded once into the type, as native code's `parse::<f32>()` reads them (D-2133)
+        return numeric.F32.of_text(v['float']) if d.get('representation') == 'Float32' else float(v['float'])
     if k == 'unit': return VOID
     if k == 'optional': return None if v is None else decode(it, d['item'], v)
     if k == 'bytes': return bytes.fromhex(v['bytes'])
@@ -316,6 +317,10 @@ def decode(it, d, v):
     if k == 'set':
         out = intrinsics.SetVal()
         for x in v: intrinsics.set_add(it, out, [decode(it, d['item'], x)])
+        return out
+    if k == 'map' and d.get('representation') == 'OrderedMap':
+        out = intrinsics.OrderedMapVal()        # built by `set` in generation order, so in key order (6.7; X-1174)
+        for x, y in v: intrinsics.ordered_set(it, out, decode(it, d['key'], x), decode(it, d['value'], y))
         return out
     if k == 'map':
         out = intrinsics.MapVal()
@@ -360,6 +365,7 @@ def run(it, o=None, allow_empty=False):
         except (OSError, ValueError, AttributeError) as exc: replay_error = str(exc)
     def execute(t, env, quiet=False):
         if o.fuzz: it.coverage_report.start_trial()
+        it.metrics.reset()                      # each activation's registry starts empty (LR 14; D-1060, X-947)
         status, evidence = 'pass', {}
         first = len(it.reports)
         it.test_quiet = quiet
@@ -369,8 +375,10 @@ def run(it, o=None, allow_empty=False):
         budget = STEPS.budget()
         it.test_fuel, it.test_coverage, it.test_ended = budget, None, False
         it.cleanup_left, it.test_abandoned, it.test_first = STEPS.ceiling(), False, None
+        task = None
         try:
             try:
+                task = it.enter_activation()    # the test's body is an activation of the task (LR 10.8)
                 it.run_block(t['block'], env)
             except (FortisError, FailureSignal, CleanupAbandoned):
                 # once the case has ended (an expectation failed or its budget ran out), a later failure (a cleanup's
@@ -387,13 +395,18 @@ def run(it, o=None, allow_empty=False):
                 evidence.update(line=e.site[0], column=e.site[1])
         except ReturnSignal:
             pass
-        except DefectSignal as e:
-            status, evidence = 'error', dict(actual=f'defect {e.kind}', expected='no defect', line=0)
+        except (DefectSignal, RecursionError) as e:
+            # a case that exhausts the stack ends in the stack_exhaustion defect, as any defect does: the case is an
+            # error and the run goes on to the next case, as on the VM and natively (LR 10.8, 14; D-1754)
+            kind = 'stack_exhaustion' if isinstance(e, RecursionError) else e.kind
+            status, evidence = 'error', dict(actual=f'defect {kind}', expected='no defect', line=0)
         except FortisError as e:
             status, evidence = 'error', dict(actual=str(e), expected='the case completes within its budget' if str(e).startswith('hang:') else 'a well-formed run', line=0)
         except CleanupAbandoned:
             status, evidence = 'error', dict(actual='hang: execution budget exhausted', expected='the case completes within its budget', line=0)
         finally:
+            if task is not None:
+                it.leave_activation(task)
             STEPS.spend(budget, it.test_fuel)
             STEPS.ended_region(STEPS.ceiling() - max(it.cleanup_left, 0))
             it.frames.pop(); it.in_test_body = False; it.test_label = None; it.test_fuel = None; it.test_ended = False; it.test_quiet = False

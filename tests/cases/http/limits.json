@@ -1,0 +1,162 @@
+[
+  {
+    "name": "nested_limits",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { bodyBytes: 65536, timeout: 5s, rate: { requests: 10, per: 1min } })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "timeout_zero",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { timeout: 0s })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-005"
+      ]
+    }
+  },
+  {
+    "name": "timeout_negative",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { timeout: -1s })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-005"
+      ]
+    }
+  },
+  {
+    "name": "period_zero",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { rate: { requests: 3, per: 0s } })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-005"
+      ]
+    }
+  },
+  {
+    "name": "period_negative",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { rate: { requests: 3, per: -1s } })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-005"
+      ]
+    }
+  },
+  {
+    "name": "rate_missing",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { rate: { per: 1h } })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "rate_wrong_type",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { rate: { requests: 3, per: 1 } })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040",
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "rate_bounds",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { rate: { requests: 0, per: 1h } })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ]
+    }
+  },
+  {
+    "name": "unknown_limit",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { retries: 1 })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-150"
+      ]
+    }
+  },
+  {
+    "name": "null_limits",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { timeout: null, rate: null })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "parenthesised_zero",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { timeout: (0s) })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-005"
+      ]
+    }
+  },
+  {
+    "name": "parenthesised_negative",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { timeout: (-1s) })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-005"
+      ]
+    }
+  },
+  {
+    "name": "parenthesised_positive",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { timeout: (2s) })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "grouped_named_zero",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get, HttpLimits }\nconst ceiling: HttpLimits = HttpLimits(timeout: 0s)\n@get(\"/n\", limits: (ceiling))\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-005"
+      ]
+    }
+  },
+  {
+    "name": "unevaluable_duration",
+    "input": {
+      "source": "import fortis.http.server { PublicApi, get }\n@get(\"/n\", limits: { timeout: Duration() })\nexport PublicApi func n() Int => 1\n"
+    },
+    "expect": {
+      "codes": [
+        "E-HTTP-005"
+      ]
+    }
+  }
+]

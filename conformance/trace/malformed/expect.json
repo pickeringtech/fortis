@@ -1,0 +1,13 @@
+{
+  "exit": 1,
+  "codes": [
+    "E-TRC-002",
+    "E-TRC-003",
+    "E-TRC-004"
+  ],
+  "features": [
+    [
+      "refunds"
+    ]
+  ]
+}

@@ -56,8 +56,10 @@ def check_state(self, data, expected):
 
 def check_use(self, data, expected):
     t, env = typer(), Env()
-    env.set("x", Named("String"), mutable=True, kind="mut")
-    env.set("y", Named("String"), mutable=True, kind="mut")
+    # The shared paths include x.a: give the field an actual resolved receiver.
+    cell = RecordT((("a", Named("String")),))
+    env.set("x", cell, mutable=True, kind="mut")
+    env.set("y", cell, mutable=True, kind="mut")
     if data["state"] == "moved":
         t.own.move("x")
     elif data["state"] != "free":

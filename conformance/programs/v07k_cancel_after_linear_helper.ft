@@ -1,0 +1,7 @@
+// reject: E-OBL-005
+class Must { value: Future[Int] }
+async func later() Int => 1
+func tick() { checkpoint() }
+aspect wrap() { after(result: Must) { tick() } }
+@wrap
+func probe() Must => Must(value: later())

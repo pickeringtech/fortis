@@ -1,0 +1,303 @@
+[
+  {
+    "name": "coefficient_above_maximum",
+    "input": {
+      "source": "func f() Decimal => 79228162514264337593543950336d"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "replacements": []
+    }
+  },
+  {
+    "name": "coefficient_at_maximum",
+    "input": {
+      "source": "func f() Decimal => 79228162514264337593543950335d"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "scale_above_maximum",
+    "input": {
+      "source": "func f() Decimal => 0.12345678901234567890123456789d"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "replacements": [
+        "0.1234567890123456789012345679d"
+      ]
+    }
+  },
+  {
+    "name": "scale_at_maximum",
+    "input": {
+      "source": "func f() Decimal => 0.0000000000000000000000000001d"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "trailing_zeros_count",
+    "input": {
+      "source": "func f() Decimal => 1.00000000000000000000000000000d"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "replacements": [
+        "1.0000000000000000000000000000d"
+      ]
+    }
+  },
+  {
+    "name": "rounding_carries",
+    "input": {
+      "source": "func f() Decimal => 0.99999999999999999999999999995d"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "replacements": [
+        "1.0000000000000000000000000000d"
+      ]
+    }
+  },
+  {
+    "name": "rounding_half_even_down",
+    "input": {
+      "source": "func f() Decimal => 0.00000000000000000000000000025d"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "replacements": [
+        "0.0000000000000000000000000002d"
+      ]
+    }
+  },
+  {
+    "name": "rounding_overflows",
+    "input": {
+      "source": "func f() Decimal => 9.99999999999999999999999999995d"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "replacements": []
+    }
+  },
+  {
+    "name": "in_a_hole",
+    "input": {
+      "source": "func f() String => \"${0.00000000000000000000000000005d}\""
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ],
+      "replacements": [
+        "0.0000000000000000000000000000d"
+      ]
+    }
+  },
+  {
+    "name": "in_a_pattern",
+    "input": {
+      "source": "func f(x: Decimal) Int {\n  return match x {\n    0.99999999999999999999999999995d => 1\n    otherwise => 0\n  }\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ]
+    }
+  },
+  {
+    "name": "in_a_constant",
+    "input": {
+      "source": "const big: Decimal = 79228162514264337593543950336d"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-001"
+      ]
+    }
+  },
+  {
+    "name": "underscores",
+    "input": {
+      "source": "func f() Decimal => 79_228_162_514_264_337_593_543_950_335d"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "hex_operand_correction",
+    "input": {
+      "source": "try func f(a: Decimal) Decimal => a * 0x10 or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "16d"
+      ]
+    }
+  },
+  {
+    "name": "binary_operand_correction",
+    "input": {
+      "source": "try func f(a: Decimal) Decimal => a * 0b1 or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "1d"
+      ]
+    }
+  },
+  {
+    "name": "octal_operand_correction",
+    "input": {
+      "source": "try func f(a: Decimal) Decimal => a * 0o17 or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "15d"
+      ]
+    }
+  },
+  {
+    "name": "decimal_operand_correction",
+    "input": {
+      "source": "try func f(a: Decimal) Decimal => a * 1_000 or fail"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "1_000d"
+      ]
+    }
+  },
+  {
+    "name": "compound_in_test",
+    "input": {
+      "source": "test \"t\" {\n  let mut y = 1.5d\n  y *= 2d\n  y += 1d\n  expect y == 4.0d\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "int_compound_in_test",
+    "input": {
+      "source": "func big() Int => 9223372036854775807\ntest \"t\" {\n  let mut n = big()\n  n += 1\n  expect n == 0\n}"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "compound_outside_test",
+    "input": {
+      "source": "try func f(price: Decimal) Decimal {\n  let mut total = price\n  total += 2d\n  return total\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "total = total + 2d or fail"
+      ]
+    }
+  },
+  {
+    "name": "compound_groups_operand",
+    "input": {
+      "source": "try func f(price: Decimal) Decimal {\n  let mut total = price\n  total *= (price - 1d or fail)\n  return total\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ],
+      "replacements": [
+        "total = total * (price - 1d or fail) or fail"
+      ]
+    }
+  },
+  {
+    "name": "int_compound_outside_test",
+    "input": {
+      "source": "func big() Int => 9223372036854775807\ntry func f() Int {\n  let mut n = big()\n  n += 1\n  return n\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-REF-002"
+      ],
+      "replacements": [
+        "n = n + 1 or fail"
+      ]
+    }
+  },
+  {
+    "name": "recovers_correction",
+    "input": {
+      "source": "try func f(a: Decimal, b: Decimal) Decimal => a + b or recover 0d"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "replacements": [
+        "recovers "
+      ]
+    }
+  },
+  {
+    "name": "recovers_correction_lambda",
+    "input": {
+      "source": "recovers func run(g: recovers fn(Int) Void) {\n  g(1)\n}\nrecovers func f() {\n  run(fn(x: Int) {\n    discard Int.add(x, 1) or recover 0\n  })\n}"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "replacements": [
+        "recovers "
+      ]
+    }
+  },
+  {
+    "name": "async_correction",
+    "input": {
+      "source": "async func g() Int => 1\ntry func f() Int => await g()"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ],
+      "replacements": [
+        "async "
+      ]
+    }
+  }
+]

@@ -1,0 +1,13 @@
+// After: `linePrice` takes a Console, logs, gains a failure and loses `pure`.
+import fortis.host { Console }
+
+error Free {
+  code: "prices.free"
+}
+
+// The price of a line, in pence, logged.
+export try func linePrice(console: Console, pence: Int, quantity: Int) Int {
+  console.print("pricing")
+  if pence == 0 { fail Free() }
+  return pence * quantity or fail
+}

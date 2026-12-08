@@ -1,0 +1,5 @@
+// reject: E-TYP-172
+// covers: LANG-09-07
+class Bad {}
+class Box[T] {}
+func main() { let held = Box[dynamic Int<0..9>]() }

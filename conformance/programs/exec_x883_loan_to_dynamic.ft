@@ -8,27 +8,27 @@
 import fortis.host { Console }
 
 pure try func risky(x: Int) Int {
-    if x > 0 {
-        fail Oops()
-    }
-    return x
+  if x > 0 {
+    fail Oops()
+  }
+  return x
 }
 
 export error Oops {
-    code: "x883.oops"
+  code: "x883.oops"
 }
 
 interface Getter {
-    pure func get(self) Int
+  pure func get(self) Int
 }
 
 class Lin {
-    o: Outcome[Int]
-    n: Int
+  o: Outcome[Int]
+  n: Int
 }
 
 implement Getter for Lin {
-    export pure func get(self) Int => self.n
+  export pure func get(self) Int => self.n
 }
 
 func use(g: dynamic Getter) Int => g.get()
@@ -36,15 +36,15 @@ func use(g: dynamic Getter) Int => g.get()
 func callIt(f: dynamic fn() Int) Int => f()
 
 func main(out: Console) {
-    let l = Lin(o: risky(0), n: 5)
-    let v = use(l)
-    let Lin(o: o, n: n) = move l
-    let r = o catch e {
-        report e
-        recover -1
-    }
-    let k = 7
-    let f = fn [copy k]() Int => k
-    let w = callIt(f)
-    out.print("v ${v} ${r} ${w}")
+  let l = Lin(o: risky(0), n: 5)
+  let v = use(l)
+  let Lin(o: o, n: n) = move l
+  let r = o catch e {
+    report e
+    recover -1
+  }
+  let k = 7
+  let f = fn[copy k]() Int => k
+  let w = callIt(f)
+  out.print("v ${v} ${r} ${w}")
 }

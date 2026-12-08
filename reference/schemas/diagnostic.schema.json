@@ -35,7 +35,13 @@
         "Defer and async",
         "Observation",
         "Dependency injection",
-        "Telemetry"
+        "Telemetry",
+        "HTTP",
+        "Data",
+        "Runtime host",
+        "Embedded languages",
+        "Architecture",
+        "Tracing"
       ]
     },
     "code": {
@@ -517,6 +523,127 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "HTTP"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "fields": {
+            "required": [
+              "endpoint",
+              "route",
+              "subject"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "Runtime host"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "fields": {
+            "required": [
+              "application",
+              "entry",
+              "candidates"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "Data",
+            "description": "Model declaration, query and immutable-key diagnostics (E-DATA-001 through E-DATA-007)."
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "fields": {
+            "required": [
+              "model",
+              "entry",
+              "candidates"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "Embedded languages"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "fields": {
+            "required": [
+              "binding",
+              "context"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "Architecture"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "fields": {
+            "required": [
+              "module",
+              "layer",
+              "subject",
+              "rule"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "class": {
+            "const": "Tracing"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "fields": {
+            "required": [
+              "item",
+              "subject",
+              "features"
+            ]
+          }
+        }
+      }
     }
   ],
   "x-fortis-classes": {
@@ -529,6 +656,7 @@
     "Type": {
       "prefixes": [
         "E-TYP",
+        "E-FORM",
         "E-MIX-001"
       ],
       "correction": "behaviour-preserving or behaviour-changing fix"
@@ -624,6 +752,43 @@
         "E-TEL"
       ],
       "correction": "fix (bind_at, a new metric name, a new schema version)"
+    },
+    "HTTP": {
+      "prefixes": [
+        "E-HTTP",
+        "W-HTTP"
+      ],
+      "correction": null
+    },
+    "Data": {
+      "prefixes": [
+        "E-DATA"
+      ],
+      "correction": null
+    },
+    "Runtime host": {
+      "prefixes": [
+        "E-APP"
+      ],
+      "correction": null
+    },
+    "Embedded languages": {
+      "prefixes": [
+        "E-EMB"
+      ],
+      "correction": null
+    },
+    "Architecture": {
+      "prefixes": [
+        "E-ARC"
+      ],
+      "correction": null
+    },
+    "Tracing": {
+      "prefixes": [
+        "E-TRC"
+      ],
+      "correction": null
     }
   }
 }

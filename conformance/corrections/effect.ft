@@ -1,0 +1,8 @@
+// reject: E-EFF-001 (at the marked line)
+// Pinned for the corrections check: the correction declares the missing effect, `async`, on a function nothing else
+// names, so the change of its type breaks no other use (D-2012).
+async func load() Int => 1
+
+func total() Int {
+  return await load()                      // reject: E-EFF-001
+}

@@ -1,0 +1,2521 @@
+[
+  {
+    "name": "integer",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "float",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Float\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "boolean",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  enabled: Bool\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "string",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  title: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "optional_scalars",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  number: Int?\n  fraction: Float?\n  enabled: Bool?\n  title: String?\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "sized_integers",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  n0: Int8\n  n1: Int16\n  n2: Int32\n  n3: Int64\n  n4: UInt8\n  n5: UInt16\n  n6: UInt32\n  n7: UInt64\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "enum_optional",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport enum State derive Equatable, Codec {\n  Draft\n  Live\n}\nexport model Item {\n  table: \"items\"\n  key id: Int\n  state: State\n  oldState: State?\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generated_key",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport type ItemId = Int<1..>\nexport model Item {\n  table: \"items\"\n  key id: ItemId\n  name: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nominal_string",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport type Label = String<scalars: 1..10>\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: Label\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "scalar_defaults",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  number: Int = 3\n  fraction: Float = 1.5\n  enabled: Bool = true\n  title: String = \"tea\"\n  note: String? = null\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nominal_default",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport type Stock = Int<0..10>\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Stock = Stock(3)\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "constant_default",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nconst stock = 3\nexport model Item {\n  table: \"items\"\n  key id: Int\n  count: Int = stock\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "ordinary_methods",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  stock: Int\n  export pure func inStock(self) Bool => self.stock > 0\n  export func restock(editable self, amount: Int) {\n    self.stock = amount\n  }\n}\nfunc read(item: Item) Bool => item.inStock()\nfunc restock(item: editable Item) { item.restock(3) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "generic_connection",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func read[C](conn: C, id: Int) Item? where C implements Connection {\n  return Item.find(conn, id) or fail\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "where_combo_and_limit",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String\n  stock: Int\n}\ntry func read(db: Db) List[Item] {\n  return Item.where(stock: 3, name: \"tea\").limit(5).all(db) or fail\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "private_query_top_level",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nimport fortis.data as data\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func leak(db: Db, params: ListView[String]) List[String] => data.query(db, \"SELECT 1\", params) or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "private_execute_top_level",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nimport fortis.data as data\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func leak(db: editable Db, params: ListView[String]) Int => data.execute(editable db, \"DELETE FROM items\", params) or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "private_query_copied_method",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nimport fortis.data as data\nexport model Item {\n  table: \"items\"\n  key id: Int\n  export try func leak(self, db: Db, params: ListView[String]) List[String] {\n    return data.query(db, \"SELECT 1\", params) or fail\n  }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "private_query_generated_alias",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nimport fortis.data as fortisDataKit\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func leak(db: Db, params: ListView[String]) List[String] => fortisDataKit.query(db, \"SELECT 1\", params) or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "private_query_no_model",
+    "input": {
+      "source": "import fortis.data as fortisDataKit\ntry func leak(db: fortisDataKit.Db, params: ListView[String]) List[String] => fortisDataKit.query(db, \"SELECT 1\", params) or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-NAM-004"
+      ]
+    }
+  },
+  {
+    "name": "bare_enum_column",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport enum State {\n  Draft\n  Ready\n}\nexport model Item {\n  table: \"items\"\n  key id: Int\n  state: State\n  previous: State?\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "bare_enum_authored_codec_refused",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport enum State {\n  Draft\n  Ready\n}\nexport model Item {\n  table: \"items\"\n  key id: Int\n  state: State\n}\nfunc text(value: State) String => value.toText()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "column_named_conn",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  conn: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_named_row",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  row: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_named_rows",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  rows: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_named_params",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  params: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_named_result",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  result: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_named_item",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  item: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "columns_named_generated_locals",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  conn: String\n  row: String\n  rows: String\n  params: String\n  result: String\n  item: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "helper_type_collision",
+    "input": {
+      "source": "import fortis.data { Db, Connection }\nclass FortisDataItemRow { value: Int }\nexport model Item {\n  table: \"items\"\n  key id: Int\n  name: String\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "nominal_type_c",
+    "input": {
+      "source": "import fortis.data\nexport type C = Int\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: C\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadowed_builtin_string",
+    "input": {
+      "source": "import fortis.data\nclass String {}\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadowed_builtin_list",
+    "input": {
+      "source": "import fortis.data\nclass List[T] {}\nexport model Item {\n  table: \"items\"\n  key id: Int\n  value: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "connection_db",
+    "input": {
+      "source": "import fortis.data { Db, Tx, Database, Connection }\nimport fortis.host { Console }\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func read(conn: Db) Item? {\n  return Item.find(conn, 1) or fail\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "connection_tx",
+    "input": {
+      "source": "import fortis.data { Db, Tx, Database, Connection }\nimport fortis.host { Console }\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func read(conn: Tx) Item? {\n  return Item.find(conn, 1) or fail\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "connection_database",
+    "input": {
+      "source": "import fortis.data { Db, Tx, Database, Connection }\nimport fortis.host { Console }\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func read(conn: Database) Item? {\n  return Item.find(conn, 1) or fail\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "connection_console",
+    "input": {
+      "source": "import fortis.data { Db, Tx, Database, Connection }\nimport fortis.host { Console }\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func read(conn: Console) Item? {\n  return Item.find(conn, 1) or fail\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "connection_int",
+    "input": {
+      "source": "import fortis.data { Db, Tx, Database, Connection }\nimport fortis.host { Console }\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func read(conn: Int, console: Console) Item? {\n  return Item.find(conn, 1) or fail\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "connection_authority_only",
+    "input": {
+      "source": "import fortis.data { Connection }\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func read[C](conn: C) Item? where C implements Authority {\n  return Item.find(conn, 1) or fail\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "connection_same_spelling",
+    "input": {
+      "source": "import fortis.data as data\ninterface Connection requires Authority {}\nexport model Item {\n  table: \"items\"\n  key id: Int\n}\ntry func read[C](conn: C) Item? where C implements Connection {\n  return Item.find(conn, 1) or fail\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "generic_receiver_method",
+    "input": {
+      "source": "import fortis.data { Connection }\nclass Holder[C] {\nvalue: C\nfunc peek(self) where C implements Connection {}\n}\nfunc main() {}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadow_codec",
+    "input": {
+      "source": "class Codec {}\nmodel Item { table: \"items\"\nkey id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadow_equatable",
+    "input": {
+      "source": "class Equatable {}\nmodel Item { table: \"items\"\nkey id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadow_encodable",
+    "input": {
+      "source": "class Encodable {}\nmodel Item { table: \"items\"\nkey id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadow_decodable",
+    "input": {
+      "source": "class Decodable {}\nmodel Item { table: \"items\"\nkey id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadow_fortisdataitemrow",
+    "input": {
+      "source": "class FortisDataItemRow {}\nmodel Item { table: \"items\"\nkey id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadow_fortisdataitemcolumn0",
+    "input": {
+      "source": "class FortisDataItemColumn0 {}\nmodel Item { table: \"items\"\nkey id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadow_fortisdataitemcount",
+    "input": {
+      "source": "class FortisDataItemCount {}\nmodel Item { table: \"items\"\nkey id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadow_fortisdataitemquerynone",
+    "input": {
+      "source": "class FortisDataItemQueryNone {}\nmodel Item { table: \"items\"\nkey id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadow_fortisdataitemconnectiontype",
+    "input": {
+      "source": "class FortisDataItemConnectionType {}\nmodel Item { table: \"items\"\nkey id: Int\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "shadow_all_generated_names",
+    "input": {
+      "source": "class Codec {}\nclass Equatable {}\nclass Encodable {}\nclass Decodable {}\nclass FortisDataItemRow {}\nclass FortisDataItemColumn0 {}\nclass FortisDataItemCount {}\nclass FortisDataItemQueryNone {}\nclass FortisDataItemQuery0 {}\nclass FortisDataItemConnectionType {}\nconst fortisDataKit = 1\nconst fortisDataKit1Prelude = 2\nmodel Item { table: \"items\"\nkey id: Int\n}\nfunc probe() { discard Item.where(id: 1) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_byte",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.Byte<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_uint",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.UInt<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_int",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.Int<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_int8",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.Int8<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_int16",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.Int16<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_int32",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.Int32<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_int64",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.Int64<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_uint8",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.UInt8<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_uint16",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.UInt16<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_uint32",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.UInt32<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_uint64",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.UInt64<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "qualified_refinement_string",
+    "input": {
+      "source": "import fortis.prelude\nmodel Item { table: \"items\"\nkey id: Int\nvalue: prelude.String<scalars: 1..8>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_byte",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.Byte<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_uint",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.UInt<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_int",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.Int<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_int8",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.Int8<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_int16",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.Int16<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_int32",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.Int32<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_int64",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.Int64<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_uint8",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.UInt8<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_uint16",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.UInt16<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_uint32",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.UInt32<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_uint64",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.UInt64<0..10>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "aliased_refinement_string",
+    "input": {
+      "source": "import fortis.prelude as p\nmodel Item { table: \"items\"\nkey id: Int\nvalue: p.String<scalars: 1..8>\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "authored_qualified_codec",
+    "input": {
+      "source": "import fortis.prelude as p\nclass Codec {}\nclass Value derive p.Codec { export number: Int }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "unresolved_qualified_codec",
+    "input": {
+      "source": "class Value derive absent.Codec { export number: Int }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-090"
+      ]
+    }
+  },
+  {
+    "name": "generic_receiver_queries",
+    "input": {
+      "source": "import fortis.data { Connection }\nmodel Item { table: \"items\"\nkey id: Int\n}\nclass Holder[C,D] {\n first: C\n second: D\n try func peek(self) Item? where C implements Connection, D implements Connection {\n   discard Item.find(self.first, 1) or fail\n   return Item.find(self.second, 2) or fail\n }\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_named_caught",
+    "input": {
+      "source": "model Item { table: \"items\"\nkey id: String\ncaught: Int = 8\n}\nfunc query() { let q = Item.where(caught: 8) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_named_raw",
+    "input": {
+      "source": "model Item { table: \"items\"\nkey id: String\nraw: Int = 8\n}\nfunc query() { let q = Item.where(raw: 8) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_named_value",
+    "input": {
+      "source": "model Item { table: \"items\"\nkey id: String\nvalue: Int = 8\n}\nfunc query() { let q = Item.where(value: 8) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_named_text",
+    "input": {
+      "source": "model Item { table: \"items\"\nkey id: String\ntext: Int = 8\n}\nfunc query() { let q = Item.where(text: 8) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_named_other",
+    "input": {
+      "source": "model Item { table: \"items\"\nkey id: String\nother: Int = 8\n}\nfunc query() { let q = Item.where(other: 8) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "column_named_n",
+    "input": {
+      "source": "model Item { table: \"items\"\nkey id: String\nn: Int = 8\n}\nfunc query() { let q = Item.where(n: 8) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "declared_shareable_db",
+    "input": {
+      "source": "import fortis.data { Db, Tx, Database }\nclass Holder implements Shareable { value: Db }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-080"
+      ]
+    }
+  },
+  {
+    "name": "declared_shareable_tx",
+    "input": {
+      "source": "import fortis.data { Db, Tx, Database }\nclass Holder implements Shareable { value: Tx }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-080"
+      ]
+    }
+  },
+  {
+    "name": "declared_shareable_closure",
+    "input": {
+      "source": "import fortis.data { Db, Tx, Database }\nclass Holder implements Shareable { value: fn mut() Int }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-080"
+      ]
+    }
+  },
+  {
+    "name": "declared_shareable_database",
+    "input": {
+      "source": "import fortis.data { Db, Tx, Database }\nclass Holder implements Shareable { value: Database }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "canonical_totext_model",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n export pure func toText(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_totext_class_derive",
+    "input": {
+      "source": "class Item derive Codec {\n export pure func toText(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_totext_enum_derive",
+    "input": {
+      "source": "enum Item derive Codec {\n One\n export pure func toText(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_totext_class_implements",
+    "input": {
+      "source": "class Item implements Codec, Encodable, Decodable {\n export pure func encode(self, into: editable Encoder) {}\n export try func decode(source: editable Decoder) Item => Item()\n export pure func toText(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_totext_enum_implements",
+    "input": {
+      "source": "enum Item implements Codec, Encodable, Decodable {\n One\n export pure func encode(self, into: editable Encoder) {}\n export try func decode(source: editable Decoder) Item => Item.One\n export pure func toText(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_totext_block",
+    "input": {
+      "source": "class Item derive Encodable, Decodable {}\nimplement Codec for Item {\n export pure func toText(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_totext_qualified",
+    "input": {
+      "source": "import fortis.prelude as p\nclass Codec {}\nclass Item derive p.Codec {\n export pure func toText(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_totext_shadow",
+    "input": {
+      "source": "interface Codec {}\nclass Item implements Codec {\n export pure func toText(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "canonical_fromtext_model",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n export pure func fromText(input: StringView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_fromtext_class_derive",
+    "input": {
+      "source": "class Item derive Codec {\n export pure func fromText(input: StringView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_fromtext_enum_derive",
+    "input": {
+      "source": "enum Item derive Codec {\n One\n export pure func fromText(input: StringView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_fromtext_class_implements",
+    "input": {
+      "source": "class Item implements Codec, Encodable, Decodable {\n export pure func encode(self, into: editable Encoder) {}\n export try func decode(source: editable Decoder) Item => Item()\n export pure func fromText(input: StringView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_fromtext_enum_implements",
+    "input": {
+      "source": "enum Item implements Codec, Encodable, Decodable {\n One\n export pure func encode(self, into: editable Encoder) {}\n export try func decode(source: editable Decoder) Item => Item.One\n export pure func fromText(input: StringView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_fromtext_block",
+    "input": {
+      "source": "class Item derive Encodable, Decodable {}\nimplement Codec for Item {\n export pure func fromText(input: StringView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_fromtext_qualified",
+    "input": {
+      "source": "import fortis.prelude as p\nclass Codec {}\nclass Item derive p.Codec {\n export pure func fromText(input: StringView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_fromtext_shadow",
+    "input": {
+      "source": "interface Codec {}\nclass Item implements Codec {\n export pure func fromText(input: StringView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "canonical_tobytes_model",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n export pure func toBytes(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_tobytes_class_derive",
+    "input": {
+      "source": "class Item derive Codec {\n export pure func toBytes(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_tobytes_enum_derive",
+    "input": {
+      "source": "enum Item derive Codec {\n One\n export pure func toBytes(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_tobytes_class_implements",
+    "input": {
+      "source": "class Item implements Codec, Encodable, Decodable {\n export pure func encode(self, into: editable Encoder) {}\n export try func decode(source: editable Decoder) Item => Item()\n export pure func toBytes(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_tobytes_enum_implements",
+    "input": {
+      "source": "enum Item implements Codec, Encodable, Decodable {\n One\n export pure func encode(self, into: editable Encoder) {}\n export try func decode(source: editable Decoder) Item => Item.One\n export pure func toBytes(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_tobytes_block",
+    "input": {
+      "source": "class Item derive Encodable, Decodable {}\nimplement Codec for Item {\n export pure func toBytes(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_tobytes_qualified",
+    "input": {
+      "source": "import fortis.prelude as p\nclass Codec {}\nclass Item derive p.Codec {\n export pure func toBytes(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_tobytes_shadow",
+    "input": {
+      "source": "interface Codec {}\nclass Item implements Codec {\n export pure func toBytes(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "canonical_frombytes_model",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n export pure func fromBytes(input: BytesView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_frombytes_class_derive",
+    "input": {
+      "source": "class Item derive Codec {\n export pure func fromBytes(input: BytesView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_frombytes_enum_derive",
+    "input": {
+      "source": "enum Item derive Codec {\n One\n export pure func fromBytes(input: BytesView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_frombytes_class_implements",
+    "input": {
+      "source": "class Item implements Codec, Encodable, Decodable {\n export pure func encode(self, into: editable Encoder) {}\n export try func decode(source: editable Decoder) Item => Item()\n export pure func fromBytes(input: BytesView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_frombytes_enum_implements",
+    "input": {
+      "source": "enum Item implements Codec, Encodable, Decodable {\n One\n export pure func encode(self, into: editable Encoder) {}\n export try func decode(source: editable Decoder) Item => Item.One\n export pure func fromBytes(input: BytesView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_frombytes_block",
+    "input": {
+      "source": "class Item derive Encodable, Decodable {}\nimplement Codec for Item {\n export pure func fromBytes(input: BytesView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_frombytes_qualified",
+    "input": {
+      "source": "import fortis.prelude as p\nclass Codec {}\nclass Item derive p.Codec {\n export pure func fromBytes(input: BytesView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_frombytes_shadow",
+    "input": {
+      "source": "interface Codec {}\nclass Item implements Codec {\n export pure func fromBytes(input: BytesView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "data_noalloc_reachable",
+    "input": {
+      "source": "import fortis.data { Database, Db, Tx }\nimport fortis.data.sqlite { Sqlite }\nimport fortis.host { FileSystem }\nnoalloc func probe(database: Database) Bool => database.reachable()\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "data_noalloc_commit",
+    "input": {
+      "source": "import fortis.data { Database, Db, Tx }\nimport fortis.data.sqlite { Sqlite }\nimport fortis.host { FileSystem }\nnoalloc try func finish(tx: owned Tx) { move tx.commit() or fail }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "data_noalloc_rollback",
+    "input": {
+      "source": "import fortis.data { Database, Db, Tx }\nimport fortis.data.sqlite { Sqlite }\nimport fortis.host { FileSystem }\nnoalloc func undo(tx: owned Tx) { move tx.rollback() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "data_noalloc_abandon",
+    "input": {
+      "source": "import fortis.data { Database, Db, Tx }\nimport fortis.data.sqlite { Sqlite }\nimport fortis.host { FileSystem }\nnoalloc func abandon(tx: owned Tx) { move tx.abandon() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "data_noalloc_connect",
+    "input": {
+      "source": "import fortis.data { Database, Db, Tx }\nimport fortis.data.sqlite { Sqlite }\nimport fortis.host { FileSystem }\nnoalloc try func connect(database: Database) Db => database.connect() or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "data_noalloc_transaction",
+    "input": {
+      "source": "import fortis.data { Database, Db, Tx }\nimport fortis.data.sqlite { Sqlite }\nimport fortis.host { FileSystem }\nnoalloc try func begin(db: Db) Tx => db.transaction() or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "data_noalloc_open",
+    "input": {
+      "source": "import fortis.data { Database, Db, Tx }\nimport fortis.data.sqlite { Sqlite }\nimport fortis.host { FileSystem }\nnoalloc try func open(files: FileSystem, path: StringView) Database => Sqlite.open(files, path) or fail\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_totext_half_codec",
+    "input": {
+      "source": "class Item derive Encodable {\n export pure func toText(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_totext_mixin",
+    "input": {
+      "source": "mixin Override {\n export pure func toText(self) Int => 7\n}\nclass Item derive Codec with Override {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_totext_block_target",
+    "input": {
+      "source": "class Item derive Encodable, Decodable {\n export pure func toText(self) Int => 7\n}\nimplement Codec for Item {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_fromtext_half_codec",
+    "input": {
+      "source": "class Item derive Decodable {\n export pure func fromText(input: StringView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_fromtext_mixin",
+    "input": {
+      "source": "mixin Override {\n export pure func fromText(input: StringView) Int => 7\n}\nclass Item derive Codec with Override {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_fromtext_block_target",
+    "input": {
+      "source": "class Item derive Encodable, Decodable {\n export pure func fromText(input: StringView) Int => 7\n}\nimplement Codec for Item {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_tobytes_half_codec",
+    "input": {
+      "source": "class Item derive Encodable {\n export pure func toBytes(self) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_tobytes_mixin",
+    "input": {
+      "source": "mixin Override {\n export pure func toBytes(self) Int => 7\n}\nclass Item derive Codec with Override {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_tobytes_block_target",
+    "input": {
+      "source": "class Item derive Encodable, Decodable {\n export pure func toBytes(self) Int => 7\n}\nimplement Codec for Item {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_frombytes_half_codec",
+    "input": {
+      "source": "class Item derive Decodable {\n export pure func fromBytes(input: BytesView) Int => 7\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_frombytes_mixin",
+    "input": {
+      "source": "mixin Override {\n export pure func fromBytes(input: BytesView) Int => 7\n}\nclass Item derive Codec with Override {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "canonical_frombytes_block_target",
+    "input": {
+      "source": "class Item derive Encodable, Decodable {\n export pure func fromBytes(input: BytesView) Int => 7\n}\nimplement Codec for Item {}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-MIX-001"
+      ]
+    }
+  },
+  {
+    "name": "data_noalloc_execute",
+    "input": {
+      "source": "import fortis.data { Db }\nmodel Item {\n table: \"items\"\n key id: Int\n}\nnoalloc try func run(db: editable Db) {\n Item.createTable(editable db) or fail\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "data_noalloc_query",
+    "input": {
+      "source": "import fortis.data { Db }\nmodel Item {\n table: \"items\"\n key id: Int\n}\nnoalloc try func run(db: editable Db) {\n discard Item.where().count(db) or fail\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-EFF-001"
+      ]
+    }
+  },
+  {
+    "name": "model_key_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc change(item: editable Item) { item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "model_key_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntry func change(item: editable Item) { item.id += 0 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "model_key_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc change(item: editable Item) { let key = editable item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "model_key_argument",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc set(value: editable Int) {}\nfunc change(item: editable Item) { set(editable item.id) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "model_key_nested",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Box[T] { item: T }\nfunc change(box: editable Box[Item]) { box.item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "model_key_record",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc change(box: editable { item: Item }) { box.item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "model_key_read",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc read(item: Item) Int => item.id\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "model_key_stock",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc change(item: editable Item) { item.stock = 2 }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "model_key_constructed",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc make() Item => Item(id: 9, stock: 4)\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "model_key_whole_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc change(item: editable Item) { let loan = editable item }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "model_key_ordinary",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Other { id: Int }\nfunc change(item: editable Other) { item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "model_key_self",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n func change(editable self) { self.id = 2 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "model_key_nested_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Box[T] { item: T }\nfunc change(box: editable Box[Item]) { let key = editable box.item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "model_key_index",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc change(items: editable List[Item]) {\n if 0 < items.count() { items[0].id = 2 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "model_key_capture",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc change(item: editable Item) { let callback = fn mut [editable item.id]() {} }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_optional_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { if item != null { item.id = 2 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_nested_optional_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Box { item: Item? }\nfunc poke(box: editable Box) { if box.item != null { box.item.id = 2 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_deep_optional_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable (Item?)?) { if item != null { item.id = 2 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](item: editable T) { item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_optional_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](item: editable T?) { if item != null { item.id = 2 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_method_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Holder[T] {\n item: T\n func poke(editable self) { self.item.id = 2 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_record_generic_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](box: editable { item: T }) { box.item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_mixin_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nmixin Poke { func poke(editable self) { self.item.id = 2 } }\nclass Box with Poke { export item: Item? }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_mixin_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nmixin Poke { func poke(editable self) { self.item.id = 2 } }\nclass Box[T] with Poke { export item: T }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_implementation_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ninterface Poke { func poke(editable self) }\nimplement Poke for Item { func poke(editable self) { self.id = 2 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_closure_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { let callback = fn mut [editable item]() { item.id = 2 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_optional_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { if item != null { item.id += 0 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_nested_optional_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Box { item: Item? }\nfunc poke(box: editable Box) { if box.item != null { box.item.id += 0 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_deep_optional_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable (Item?)?) { if item != null { item.id += 0 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](item: editable T) { item.id += 0 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_optional_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](item: editable T?) { if item != null { item.id += 0 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_method_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Holder[T] {\n item: T\n func poke(editable self) { self.item.id += 0 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_record_generic_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](box: editable { item: T }) { box.item.id += 0 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_mixin_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nmixin Poke { func poke(editable self) { self.item.id += 0 } }\nclass Box with Poke { export item: Item? }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_mixin_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nmixin Poke { func poke(editable self) { self.item.id += 0 } }\nclass Box[T] with Poke { export item: T }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_implementation_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ninterface Poke { func poke(editable self) }\nimplement Poke for Item { func poke(editable self) { self.id += 0 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_closure_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { let callback = fn mut [editable item]() { item.id += 0 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_optional_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { if item != null { let key = editable item.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_nested_optional_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Box { item: Item? }\nfunc poke(box: editable Box) { if box.item != null { let key = editable box.item.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_deep_optional_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable (Item?)?) { if item != null { let key = editable item.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](item: editable T) { let key = editable item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_optional_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](item: editable T?) { if item != null { let key = editable item.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_method_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Holder[T] {\n item: T\n func poke(editable self) { let key = editable self.item.id }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_record_generic_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](box: editable { item: T }) { let key = editable box.item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_mixin_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nmixin Poke { func poke(editable self) { let key = editable self.item.id } }\nclass Box with Poke { export item: Item? }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_mixin_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nmixin Poke { func poke(editable self) { let key = editable self.item.id } }\nclass Box[T] with Poke { export item: T }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_implementation_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ninterface Poke { func poke(editable self) }\nimplement Poke for Item { func poke(editable self) { let key = editable self.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_closure_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { let callback = fn mut [editable item]() { let key = editable item.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_optional_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { if item != null { let key = move item.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_nested_optional_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Box { item: Item? }\nfunc poke(box: editable Box) { if box.item != null { let key = move box.item.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_deep_optional_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable (Item?)?) { if item != null { let key = move item.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](item: editable T) { let key = move item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_optional_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](item: editable T?) { if item != null { let key = move item.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_method_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Holder[T] {\n item: T\n func poke(editable self) { let key = move self.item.id }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_record_generic_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](box: editable { item: T }) { let key = move box.item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_mixin_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nmixin Poke { func poke(editable self) { let key = move self.item.id } }\nclass Box with Poke { export item: Item? }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_mixin_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nmixin Poke { func poke(editable self) { let key = move self.item.id } }\nclass Box[T] with Poke { export item: T }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_implementation_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ninterface Poke { func poke(editable self) }\nimplement Poke for Item { func poke(editable self) { let key = move self.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_closure_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { let callback = fn mut [editable item]() { let key = move item.id } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_swap",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc swap(a: editable Int, b: editable Int) {}\nfunc poke(item: editable Item?) { let mut other = 2\n swap(editable item.id, editable other) }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_move_back",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { let key = move item.id\n item.id = key }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_loan_alias",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { let held = editable item\n held.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_destructure",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { let { held: held } = { held: editable item }\n held.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_unknown_receiver",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](item: editable T) { let mut held = copy item.child\n held.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_ordinary_optional",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Row { id: Int }\nfunc poke(item: editable Row?) { item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "key_route_nonkey_optional",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { item.stock = 2 }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "key_route_whole_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: owned Item?) { let held = move item }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "key_route_whole_destructure",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: owned Item) { let Item(id: key, stock: count) = move item }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "key_route_bound_method",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ninterface Poke { func poke(editable self) }\nclass Box implements Poke {\n item: Item\n func poke(editable self) { self.item.stock = 2 }\n}\nfunc call[T](item: editable T) where T implements Poke { editable item.poke() }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "key_route_subtract",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { item.id -= 0 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_multiply",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { item.id *= 1 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_divide",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { item.id /= 1 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_remainder",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item?) { item.id %= 1 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_five_optionals",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable ((((Item?)?)?)?)?) { item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_optional_index",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(items: editable List[Item?]?) { items[0].id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_index",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](items: editable T) { items[0].id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_generic_nested",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nclass Holder[T] { item: T }\nclass Box[T] {\n holder: Holder[T?]\n func poke(editable self) { self.holder.item.id = 2 }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_closure_owned",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: owned Item?) { let callback = fn once [move item]() { item.id = 2 }\n move callback() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_closure_generic",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke[T](item: editable T) { let callback = fn mut [editable item]() { item.id = 2 } }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_string_key_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nmodel TextKey {\n table: \"texts\"\n key name: String\n}\nfunc poke(item: owned TextKey) { let key = move item.name }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_dynamic_receiver",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ninterface Marker {}\nfunc poke(item: editable dynamic Marker) { item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_reconstruction",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc remake(item: owned Item) Item { let Item(id: key, stock: count) = move item\n return Item(id: 9, stock: count) }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "key_route_newtype_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\nfunc poke(item: editable Handle) { item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\nfunc poke(item: editable Handle) { item.id += 0 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\nfunc poke(item: editable Handle) { let key = editable item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\nfunc poke(item: editable Handle) { let key = move item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_optional_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\nfunc poke(item: editable Handle?) { item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_optional_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\nfunc poke(item: editable Handle?) { item.id += 0 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_optional_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\nfunc poke(item: editable Handle?) { let key = editable item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_optional_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\nfunc poke(item: editable Handle?) { let key = move item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_nested_assign",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\ntype Outer = Handle\nfunc poke(item: editable Outer?) { item.id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_nested_compound",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\ntype Outer = Handle\nfunc poke(item: editable Outer?) { item.id += 0 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_nested_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\ntype Outer = Handle\nfunc poke(item: editable Outer?) { let key = editable item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_nested_move",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\ntype Outer = Handle\nfunc poke(item: editable Outer?) { let key = move item.id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_newtype_nonkey",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\ntype Handle = Item\nfunc poke(item: editable Handle?) { item.stock = 2 }\n"
+    },
+    "expect": {
+      "codes": []
+    }
+  },
+  {
+    "name": "key_route_map_value",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(items: editable Map[Int, Item?]) { items[0].id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_map_value_loan",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(items: editable Map[Int, Item?]) { let key = editable items[0].id }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-NAM-001"
+      ]
+    }
+  },
+  {
+    "name": "key_route_map_nonkey",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(items: editable Map[Int, Item?]) { items[0].stock = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_tuple_key",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(items: editable (Item?, Int)) { items[0].id = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007",
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_tuple_nonkey",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(items: editable (Item?, Int)) { items[0].stock = 2 }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-TYP-040"
+      ]
+    }
+  },
+  {
+    "name": "key_route_key_method_explicit",
+    "input": {
+      "source": "export enum Key derive Equatable, Codec {\n One\n Two\n export func touch(editable self) {}\n}\nmodel EnumKey {\n table: \"keys\"\n key id: Key\n}\nfunc poke(item: editable EnumKey?) { if item == null { return }\n editable item.id.touch() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_key_method_implicit",
+    "input": {
+      "source": "export enum Key derive Equatable, Codec {\n One\n Two\n export func touch(editable self) {}\n}\nmodel EnumKey {\n table: \"keys\"\n key id: Key\n}\nfunc poke(item: editable EnumKey?) { if item == null { return }\n item.id.touch() }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-DATA-007"
+      ]
+    }
+  },
+  {
+    "name": "key_route_borrowed_model_destructure",
+    "input": {
+      "source": "model Item {\n table: \"items\"\n key id: Int\n stock: Int\n}\nfunc poke(item: editable Item) { let Item(id: key, stock: count) = editable item }\n"
+    },
+    "expect": {
+      "codes": [
+        "E-OWN-001"
+      ]
+    }
+  }
+]

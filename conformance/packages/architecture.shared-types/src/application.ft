@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-07
+import shop.domain { Order }
+export func total(order: Order) Int => order.total

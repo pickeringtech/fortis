@@ -1,0 +1,32 @@
+// A case that ends in a defect is that case's error, and the run goes on to the next case: stack exhaustion as
+// much as an injected defect, on the interpreter and the VM (LR 10.8, 14; D-1754). tests_check.py runs it; natively a
+// defect aborts the process (10.8's native column), so the native run stops at the first.
+func one() Int => 1
+
+func down(n: Int) Int {
+  if n == 0 {
+    return 0
+  }
+  let m = n % 1000
+  let r = down(m + 1)
+  return r % 7
+}
+
+examples {
+  test "deep" {
+    expect down(1) == 0
+  }
+
+  test "after the deep one" {
+    expect one() == 2
+  }
+
+  test "injected" {
+    injectDefect("runtime_invariant")
+    expect one() == 1
+  }
+
+  test "last" {
+    expect one() == 1
+  }
+}

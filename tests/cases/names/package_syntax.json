@@ -1,0 +1,491 @@
+[
+  {
+    "name": "misordered_head",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/lib.ft": "export noalloc pure func one() Int => 1\n",
+        "src/main.ft": "import shop.lib { one }\n\nfunc main() {\n  discard one()\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-014",
+          "file": "src/lib.ft",
+          "line": 1,
+          "column": 16,
+          "found": "pure",
+          "replacement": "pure noalloc"
+        }
+      ]
+    }
+  },
+  {
+    "name": "repeated_word",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/lib.ft": "export pure pure func one() Int => 1\n",
+        "src/main.ft": "import shop.lib { one }\n\nfunc main() {\n  discard one()\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-014",
+          "file": "src/lib.ft",
+          "line": 1,
+          "column": 13,
+          "found": "pure",
+          "replacement": "pure"
+        }
+      ]
+    }
+  },
+  {
+    "name": "misordered_lambda_in_body",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/lib.ft": "export func one() Int {\n  let g = try pure fn() Int => 1\n  return g() or recover 0\n}\n",
+        "src/main.ft": "import shop.lib { one }\n\nfunc main() {\n  discard one()\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-014",
+          "file": "src/lib.ft",
+          "line": 2,
+          "column": 15,
+          "found": "pure",
+          "replacement": "pure try"
+        }
+      ]
+    }
+  },
+  {
+    "name": "one_record_per_module_in_order",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/lib.ft": "export noalloc pure func one() Int => 1\n",
+        "src/main.ft": "import shop.lib { one }\n\nasync pure func two() Int => 2\n\nfunc main() {\n  discard one()\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-014",
+          "file": "src/lib.ft",
+          "line": 1,
+          "column": 16,
+          "found": "pure",
+          "replacement": "pure noalloc"
+        },
+        {
+          "code": "E-SYN-014",
+          "file": "src/main.ft",
+          "line": 3,
+          "column": 7,
+          "found": "pure",
+          "replacement": "pure async"
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_module_judged",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/lib.ft": "export func one() Int => 1\n",
+        "src/main.ft": "import shop.lib { one }\n\nfunc main() {\n  discard one()\n}\n",
+        "tests/lib.ft": "import shop.lib { one }\n\ntrusted trusted func helper() Int => one()\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-014",
+          "file": "tests/lib.ft",
+          "line": 3,
+          "column": 9,
+          "found": "trusted",
+          "replacement": "trusted"
+        }
+      ]
+    }
+  },
+  {
+    "name": "canonical_heads_accepted",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/lib.ft": "export trusted pure noalloc func one() Int => 1\n",
+        "src/main.ft": "import shop.lib { one }\n\nfunc main() {\n  discard one()\n}\n"
+      }
+    },
+    "expect": {
+      "records": []
+    }
+  },
+  {
+    "name": "parse_failure_still_first",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/lib.ft": "export func one( Int => 1\n",
+        "src/main.ft": "import shop.lib { one }\n\nasync pure func two() Int => 2\n\nfunc main() {\n  discard one()\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-000",
+          "file": "src/lib.ft",
+          "line": 1,
+          "column": 18,
+          "found": "Int",
+          "replacement": null
+        },
+        {
+          "code": "E-SYN-014",
+          "file": "src/main.ft",
+          "line": 3,
+          "column": 7,
+          "found": "pure",
+          "replacement": "pure async"
+        }
+      ]
+    }
+  },
+  {
+    "name": "operator_families_judged",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "func pick(a: Bool?, b: Bool) Bool {\n  return a ?? false || b\n}\n\nfunc main() {\n  discard pick(null, true)\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-004",
+          "file": "src/main.ft",
+          "line": 2,
+          "column": 21,
+          "found": "||",
+          "replacement": "("
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_handling_an_outcome_judged",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "import fortis.host { Console }\n\ntry func total(n: Int) Int => n\n\ntry func main(console: Console) {\n  console.print(\"stock ${total(3) or fail} cents\")\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-000",
+          "file": "src/main.ft",
+          "line": 6,
+          "column": 26,
+          "found": "or",
+          "replacement": null
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_awaiting_judged",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "import fortis.host { Console }\n\nasync func one() Int => 1\n\nasync func main(console: Console) {\n  console.print(\"v ${await one()}\")\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-000",
+          "file": "src/main.ft",
+          "line": 6,
+          "column": 22,
+          "found": "await",
+          "replacement": null
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_modifiers_judged_at_source_column",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "import fortis.host { Console }\n\nfunc run(g: pure fn(Int) Int) Int => g(2)\n\nfunc main(console: Console) {\n  console.print(\"x ${run(noalloc pure fn(n: Int) Int => n)}\")\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-014",
+          "file": "src/main.ft",
+          "line": 6,
+          "column": 34,
+          "found": "pure",
+          "replacement": "pure noalloc"
+        }
+      ]
+    }
+  },
+  {
+    "name": "hole_operator_families_judged",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "import fortis.host { Console }\n\nfunc main(console: Console) {\n  let a: Bool? = null\n  console.print(\"x ${a ?? false || true}\")\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-004",
+          "file": "src/main.ft",
+          "line": 5,
+          "column": 33,
+          "found": "||",
+          "replacement": "("
+        }
+      ]
+    }
+  },
+  {
+    "name": "semicolon_between_statements_corrected",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "func main() {\n  let a = 1; let b = 2\n  discard a + b\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-001",
+          "file": "src/main.ft",
+          "line": 2,
+          "column": 12,
+          "found": ";",
+          "replacement": "\n  "
+        }
+      ]
+    }
+  },
+  {
+    "name": "semicolon_at_line_end_deleted",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "func main() {\n  let a = 1;\n  discard a\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-001",
+          "file": "src/main.ft",
+          "line": 2,
+          "column": 12,
+          "found": ";",
+          "replacement": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "parse_failure_names_its_tokens",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "func main() {\n  let x = = 1\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-000",
+          "file": "src/main.ft",
+          "line": 2,
+          "column": 11,
+          "found": "=",
+          "replacement": null
+        }
+      ]
+    }
+  },
+  {
+    "name": "keyword_as_identifier_judged",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "func main() {\n  let match = 1\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-002",
+          "file": "src/main.ft",
+          "line": 2,
+          "column": 7,
+          "found": "match",
+          "replacement": null
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_body_judged_in_the_run_projection",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "func pick(a: Bool?, b: Bool) Bool => (a ?? false) || b\n\nfunc main() {\n  discard pick(null, true)\n}\n\ntest \"mixed\" {\n  let a: Bool? = null\n  expect (a ?? false || true)\n}\n"
+      },
+      "projection": "run"
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-004",
+          "file": "src/main.ft",
+          "line": 9,
+          "column": 22,
+          "found": "||",
+          "replacement": "("
+        }
+      ]
+    }
+  },
+  {
+    "name": "test_module_hole_judged",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/lib.ft": "export func one() Int => 1\n",
+        "src/main.ft": "import shop.lib { one }\n\nfunc main() {\n  discard one()\n}\n",
+        "tests/lib.ft": "import shop.lib { one }\n\nasync func two() Int => 2\n\ntest \"hole\" {\n  expect \"${await two()}\" == \"2\"\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-000",
+          "file": "tests/lib.ft",
+          "line": 6,
+          "column": 13,
+          "found": "await",
+          "replacement": null
+        }
+      ]
+    }
+  },
+  {
+    "name": "each_module_judged_in_order",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/a.ft": "export func one() Int => 1;\n",
+        "src/main.ft": "import shop.a { one }\n\nfunc main(b: Bool?) {\n  discard b ?? false && true\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-001",
+          "file": "src/a.ft",
+          "line": 1,
+          "column": 27,
+          "found": ";",
+          "replacement": ""
+        },
+        {
+          "code": "E-SYN-004",
+          "file": "src/main.ft",
+          "line": 4,
+          "column": 22,
+          "found": "&&",
+          "replacement": "("
+        }
+      ]
+    }
+  },
+  {
+    "name": "semicolon_in_a_hole_has_no_correction",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "import fortis.host { Console }\n\nfunc f(a: Int, b: Int) Int => a\n\nfunc main(console: Console) {\n  console.print(\"${f(1; 2)}\")\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-001",
+          "file": "src/main.ft",
+          "line": 6,
+          "column": 23,
+          "found": ";",
+          "replacement": null
+        }
+      ]
+    }
+  },
+  {
+    "name": "semicolon_ending_a_hole_is_deleted",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "import fortis.host { Console }\n\nfunc main(console: Console) {\n  let a = 1\n  console.print(\"${a;}\")\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-001",
+          "file": "src/main.ft",
+          "line": 5,
+          "column": 21,
+          "found": ";",
+          "replacement": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "semicolon_in_an_argument_list_has_no_correction",
+    "input": {
+      "manifest": "name: shop\nversion: 1.0.0\nentry: main\n",
+      "files": {
+        "src/main.ft": "func f(a: Int, b: Int) Int => a\n\nfunc main() {\n  discard f(1; 2)\n}\n"
+      }
+    },
+    "expect": {
+      "records": [
+        {
+          "code": "E-SYN-001",
+          "file": "src/main.ft",
+          "line": 4,
+          "column": 14,
+          "found": ";",
+          "replacement": null
+        }
+      ]
+    }
+  }
+]

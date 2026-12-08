@@ -1,0 +1,202 @@
+// accept
+// covers: PLAT-04-01, LANG-12-03, LANG-13-01
+// v0.7: every route aspect, function/state method and plain/try form has a synchronous twin.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, PublicProblem, HttpMethod, get, post, put, patch, delete, http }
+observation Answered {
+  value: Int
+}
+error Missing {
+  code: "test.missing"
+}
+export enum Reply {
+  Found(value: Int)
+  Unavailable(problem: PublicProblem)
+}
+async func value() Int => 1
+@get("/functionPlainGet", observe: Answered, limits: { timeout: 1s })
+export PublicApi async func functionPlainGet() Int {
+  capture value = 1
+  checkpoint()
+  scope tasks {
+    let a = tasks.launch(value())
+    let b = tasks.launchParallel(value())
+    let c = tasks.launchBlocking(pure fn once() Int => 1)
+    let first = await a
+    let second = await b
+    let third = await c
+    let pair = await join(value(), value())
+    let (left, right) = pair
+    if first == 1 && second == 1 && third == 1 && left == 1 && right == 1 { return 1 }
+    return 0
+  }
+}
+
+@post("/functionPlainPost", observe: Answered, limits: { timeout: 1s })
+export PublicApi async func functionPlainPost() Int {
+  capture value = 1
+  let n = await value()
+  return n
+}
+
+@put("/functionPlainPut", observe: Answered, limits: { timeout: 1s })
+export PublicApi async func functionPlainPut() Int {
+  capture value = 1
+  let n = await value()
+  return n
+}
+
+@patch("/functionPlainPatch", observe: Answered, limits: { timeout: 1s })
+export PublicApi async func functionPlainPatch() Int {
+  capture value = 1
+  let n = await value()
+  return n
+}
+
+@delete("/functionPlainDelete", observe: Answered, limits: { timeout: 1s })
+export PublicApi async func functionPlainDelete() Int {
+  capture value = 1
+  let n = await value()
+  return n
+}
+
+@http(method: HttpMethod.HEAD, path: "/functionPlainHttp", observe: Answered)
+export PublicApi async func functionPlainHttp() Int {
+  capture value = 1
+  let n = await value()
+  return n
+}
+
+@get("/functionTryGet", observe: Answered, limits: { timeout: 1s })
+export PublicApi async try func functionTryGet() Int {
+  capture value = 1
+  let n = await value()
+  return n
+}
+
+@post("/functionTryPost", observe: Answered, limits: { timeout: 1s })
+export PublicApi async try func functionTryPost() Int {
+  capture value = 1
+  let n = await value()
+  return n
+}
+
+@put("/functionTryPut", observe: Answered, limits: { timeout: 1s })
+export PublicApi async try func functionTryPut() Int {
+  capture value = 1
+  let n = await value()
+  return n
+}
+
+@patch("/functionTryPatch", observe: Answered, limits: { timeout: 1s })
+export PublicApi async try func functionTryPatch() Int {
+  capture value = 1
+  let n = await value()
+  return n
+}
+
+@delete("/functionTryDelete", observe: Answered, limits: { timeout: 1s })
+export PublicApi async try func functionTryDelete() Int {
+  capture value = 1
+  let n = await value()
+  return n
+}
+
+@http(method: HttpMethod.HEAD, path: "/functionTryHttp", observe: Answered)
+export PublicApi async try func functionTryHttp() Int {
+  capture value = 1
+  let n = await value()
+  return n
+}
+
+class State {
+  @get("/methodPlainGet", observe: Answered, limits: { timeout: 1s })
+  export PublicApi async func methodPlainGet(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+
+  @post("/methodPlainPost", observe: Answered, limits: { timeout: 1s })
+  export PublicApi async func methodPlainPost(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+
+  @put("/methodPlainPut", observe: Answered, limits: { timeout: 1s })
+  export PublicApi async func methodPlainPut(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+
+  @patch("/methodPlainPatch", observe: Answered, limits: { timeout: 1s })
+  export PublicApi async func methodPlainPatch(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+
+  @delete("/methodPlainDelete", observe: Answered, limits: { timeout: 1s })
+  export PublicApi async func methodPlainDelete(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+
+  @http(method: HttpMethod.HEAD, path: "/methodPlainHttp", observe: Answered)
+  export PublicApi async func methodPlainHttp(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+
+  @get("/methodTryGet", observe: Answered, limits: { timeout: 1s })
+  export PublicApi async try func methodTryGet(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+
+  @post("/methodTryPost", observe: Answered, limits: { timeout: 1s })
+  export PublicApi async try func methodTryPost(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+
+  @put("/methodTryPut", observe: Answered, limits: { timeout: 1s })
+  export PublicApi async try func methodTryPut(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+
+  @patch("/methodTryPatch", observe: Answered, limits: { timeout: 1s })
+  export PublicApi async try func methodTryPatch(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+
+  @delete("/methodTryDelete", observe: Answered, limits: { timeout: 1s })
+  export PublicApi async try func methodTryDelete(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+
+  @http(method: HttpMethod.HEAD, path: "/methodTryHttp", observe: Answered)
+  export PublicApi async try func methodTryHttp(self) Int {
+    capture value = 1
+    let n = await value()
+    return n
+  }
+}
+@get("/fallback", responses: { Found: 200, Unavailable: 503 }, fallback: Unavailable)
+export PublicApi async try func fallback() Reply { fail Missing() }
+application App { state: State
+  routes: [functionPlainGet, functionPlainPost, functionPlainPut, functionPlainPatch, functionPlainDelete, functionPlainHttp, functionTryGet, functionTryPost, functionTryPut, functionTryPatch, functionTryDelete, functionTryHttp, State.methodPlainGet, State.methodPlainPost, State.methodPlainPut, State.methodPlainPatch, State.methodPlainDelete, State.methodPlainHttp, State.methodTryGet, State.methodTryPost, State.methodTryPut, State.methodTryPatch, State.methodTryDelete, State.methodTryHttp, fallback]
+}
+try func main(network: Network) { App.run(network, state: State()) or fail }

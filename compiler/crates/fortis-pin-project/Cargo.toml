@@ -1,0 +1,13 @@
+[package]
+name = "fortis-pin-project"
+description = "Prebuilt toolchain path crate for the audited pin-project-lite 0.2.17 macros"
+version.workspace = true
+edition = "2018"
+license = "Apache-2.0 OR MIT"
+build = false
+
+[lib]
+# Compile the exact checksummed upstream source. No copied or modified vendor files.
+path = "../../vendor/pin-project-lite-0.2.17/src/lib.rs"
+# Upstream examples import its registry name; Fortis exercises the macros in fortis-native's tests.
+doctest = false

@@ -1,0 +1,14 @@
+// D-57.3 (LR 10.3; pilot FRICTION 40): a failure's origin names the module, function and line that made it.
+import fortis.host { Console }
+import exec.failure.origin.zulu { Day }
+import exec.failure.origin.alpha { Box }
+
+func main(console: Console) {
+  let b = Box.of(1)
+  console.print("box ${b.n}")
+  let d = Day.of(40) catch e {
+    report e
+    recover Day(n: 0)
+  }
+  console.print("day ${d.n}")
+}

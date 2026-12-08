@@ -1,0 +1,14 @@
+// reject: E-ASY-003
+// covers: LANG-12-05, LANG-12-03, LANG-06-09
+class Counter { n: Int }
+async func bump(c: editable Counter) { c.n = 2 }
+async func probe() {
+  let mut c = Counter(n: 1)
+  scope tasks {
+    let f = bump(editable c)
+    let t = tasks.launchParallel(move f)
+    await t
+  }
+}
+
+func main() {}

@@ -1,0 +1,20 @@
+// reject: E-ASY-003
+// covers: LANG-12-05
+// D-1595: a chained receiver rooted at a bound loan carries that loan.
+import fortis.host { Console, Supervisor }
+class Word {
+  s: String
+  func lent(self) alias Word from self => alias self
+  async func show(self, console: Console) { console.print("late ${self.s}") }
+  async func size(self) Int => self.s.scalarCount()
+  async func take(owned self) Int => self.s.scalarCount()
+  func set(editable self, s: String) { self.s = copy s }
+}
+async func main(console: Console, supervisor: Supervisor) {
+  scope tasks {
+    let w = Word(s: "abc")
+    let v = w.lent()
+    tasks.detach(tasks.launch(v.lent().show(console)), supervisor)
+  }
+  console.print("done")
+}

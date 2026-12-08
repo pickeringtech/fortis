@@ -1,0 +1,25 @@
+// accept
+// requires: runtime
+// covers: LANG-12-03, LANG-12-04
+// D-1582: native build limitation, not a lost owned-result failure.
+import fortis.host { Console, Clock }
+error Bad {
+  code: "probe.bad"
+}
+try func failer() Int { fail Bad() }
+interface Holder {
+  async func hold(self, r: owned Outcome[Int]) Outcome[Int]
+}
+class Worker implements Holder {
+  export async func hold(self, r: owned Outcome[Int]) Outcome[Int] { return move r }
+}
+async func carry(f: owned Future[Outcome[Int]]) Future[Outcome[Int]] => move f
+async func main(console: Console, clock: Clock) {
+  let w: dynamic Holder = Worker()
+  scope tasks {
+    let t = tasks.launch(carry(w.hold(failer())))
+    await clock.sleep(5ms)
+    move t.abandon()
+  }
+  console.print("end")
+}

@@ -1,0 +1,17 @@
+// reject: E-REF-001, E-TYP-040 (at the marked lines)
+// covers: LANG-09-03, LANG-06-02
+// An enum's associated constant is checked against its written type as a class's is (9.3, D-1874): its member is
+// the class member `enumMember` wraps. Unchecked, `Shape.small` held 10 as an `Int<0..5>` on every backend.
+import fortis.host { Console }
+
+enum Shape {
+  Dot
+
+  const small: Int<0..5> = 10      // reject: E-REF-001 — 10 is outside 0..5
+  const text: String = 3      // reject: E-TYP-040 — an Int, not a String
+}
+
+func main(console: Console) {
+  let n: Int<0..5> = Shape.small
+  console.print("${n} ${Shape.text}")
+}

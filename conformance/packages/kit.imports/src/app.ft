@@ -1,0 +1,21 @@
+// D-1055 (LR 4.3): a package imports the kits' modules as a one-module program does: here the HTTP server's aspect
+// and operational routes, and, through the head's elaboration, `fortis.runtime` and `fortis.http.client`.
+import fortis.host { Network }
+import fortis.http.server { PublicApi, get, operations }
+import kit.imports.calls { Visits }
+
+export class Shelf {
+  count: Int<0..100>
+
+  @get("/count")
+  export PublicApi func items(self) Int => self.count
+}
+
+application Shop {
+  state: Shelf
+  routes: [Shelf.items, operations]
+}
+
+try func main(network: Network) {
+  Shop.run(network, state: Shelf(count: Visits.first())) or fail
+}

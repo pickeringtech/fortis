@@ -1,0 +1,7 @@
+// accept
+// covers: LANG-04-07
+import shop.domain { OrderStore }
+import shop.application { checkout }
+class FakeOrders implements OrderStore { export func price(self) Int => 9 }
+test "fake port" { let store = FakeOrders()
+  expect checkout(store) == 9 }

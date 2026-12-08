@@ -1,0 +1,6 @@
+// accept
+// Compiler-created names retain the kit and prelude identities under local shadows.
+import fortis.web.ssr as web
+class String {}
+class List {}
+pure func render() web.Html[web.Flow] => ```html <p>${42}</p>```

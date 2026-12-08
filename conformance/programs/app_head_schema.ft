@@ -1,0 +1,29 @@
+// reject: E-APP-001 (at the marked lines)
+// covers: PLAT-02-07
+// The `application` head's schema (Platform 2.3): the grammar's entries (X-891), with the keys `state`, `routes`,
+// `readiness` and `shutdownDeadline`; `state:` and a non-empty `routes:` are required. A malformed head is reported
+// by the kit's records alone, as a failed elaboration is (D-90).
+import fortis.host { Network }
+
+export class Tally {
+  count: Int
+
+  export func hit(self) Int => self.count
+}
+
+application Counter {                     // reject: E-APP-001 — no `state:`
+  routes: [Tally.hit, Tally.hit]         // reject: E-APP-001 — listed twice
+  readiness: Tally.hit                   // reject: E-APP-001 — not a list
+  shutdownDeadline: 0s                   // reject: E-APP-001 — not positive
+  config: Tally                          // reject: E-APP-001 — no such entry
+  routes: []                             // reject: E-APP-001 — written twice
+}
+
+application Gauge {                        // reject: E-APP-001 — a module declares at most one application
+  state: Tally
+  routes: [Tally.hit]
+}
+
+try func main(network: Network) {
+  Counter.run(network, state: Tally(count: 0)) or fail
+}

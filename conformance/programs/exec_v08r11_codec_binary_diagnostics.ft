@@ -1,0 +1,117 @@
+// execute: r codec.invalid|r codec.invalid|r codec.invalid|r codec.invalid|s codec.invalid|s codec.invalid|fl codec.invalid|fl codec.invalid|fm codec.invalid|fm codec.invalid|a codec.invalid|a codec.invalid|st codec.invalid|m codec.invalid|d codec.invalid|d codec.invalid
+// reports: runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid|runtime-failure:codec.invalid
+// failure-records: exact
+// requires: runtime
+// covers: LANG-06-10
+// 6.10 (D-2004): a rejected binary value's failure payload is the same on every backend, whole: the tag expected and
+// found, the header, a fixed list's and a fixed map's capacity, an array's count and a set's tag.
+import fortis.host { Console }
+
+enum Slot derive Codec {
+  Empty
+  Full(n: Int)
+}
+
+class Rec derive Codec {
+  export a: Int
+  export b: String
+}
+
+recovers func rec(data: BytesView) String {
+  let r = Rec.fromBytes(data) catch f {
+    let c = f.code
+    report f
+    return "r ${c}"
+  }
+  return "r ${r.a}"
+}
+
+recovers func slot(data: BytesView) String {
+  let s = Slot.fromBytes(data) catch f {
+    let c = f.code
+    report f
+    return "s ${c}"
+  }
+  return "s ok"
+}
+
+recovers func fixed(data: BytesView) String {
+  let m = FixedList[Int, 2].fromBytes(data) catch f {
+    let c = f.code
+    report f
+    return "fl ${c}"
+  }
+  return "fl ${m.count()}"
+}
+
+recovers func fmap(data: BytesView) String {
+  let m = FixedMap[Int, Int, 1].fromBytes(data) catch f {
+    let c = f.code
+    report f
+    return "fm ${c}"
+  }
+  return "fm ${m.count()}"
+}
+
+recovers func arr(data: BytesView) String {
+  let m = Array[Int, 2].fromBytes(data) catch f {
+    let c = f.code
+    report f
+    return "a ${c}"
+  }
+  return "a ${m.count()}"
+}
+
+recovers func set(data: BytesView) String {
+  let m = Set[Int].fromBytes(data) catch f {
+    let c = f.code
+    report f
+    return "st ${c}"
+  }
+  return "st ${m.count()}"
+}
+
+recovers func map(data: BytesView) String {
+  let m = Map[Int, String].fromBytes(data) catch f {
+    let c = f.code
+    report f
+    return "m ${c}"
+  }
+  return "m ${m.count()}"
+}
+
+recovers func dec(data: BytesView) String {
+  let d = Decimal.fromBytes(data) catch f {
+    let c = f.code
+    report f
+    return "d ${c}"
+  }
+  return "d ${d}"
+}
+
+try recovers func main(console: Console) {
+  let three: List[Int] = List.of(1, 2, 3)
+  let one: List[Int] = List.of(1)
+  let mut two: Map[Int, Int] = Map.default()
+  two.set(1, 2)
+  two.set(2, 3)
+  let r = Rec(a: 1, b: "x")
+  let five: Int = 5
+  let fl: Float = 1.5
+  console.print(rec(five.toBytes()))
+  console.print(rec(three.toBytes()))
+  console.print(rec(("plain" as Bytes)))
+  console.print(rec(Slot.Full(n: 1).toBytes()))
+  console.print(slot(r.toBytes()))
+  console.print(slot(three.toBytes()))
+  console.print(fixed(three.toBytes()))
+  console.print(fixed(r.toBytes()))
+  console.print(fmap(two.toBytes()))
+  console.print(fmap(three.toBytes()))
+  console.print(arr(three.toBytes()))
+  console.print(arr(one.toBytes()))
+  console.print(set(three.toBytes()))
+  console.print(map(two.toBytes()))
+  console.print(dec(r.toBytes()))
+  console.print(dec(fl.toBytes()))
+}

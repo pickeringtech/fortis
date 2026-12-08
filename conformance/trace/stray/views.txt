@@ -1,0 +1,21 @@
+$ fortis view --spec BOX-06 conformance/trace/stray/
+conformance/trace/stray/specs/box.md:23: BOX-06 How it opens
+  feature boxes
+
+## BOX-06 How it opens
+
+A box opens to its size.
+
+implemented by
+  conformance/trace/stray/src/things.ft:37:8: things.Box.open  func open(self) Int
+not verified
+
+$ fortis view --why conformance/trace/stray/src/things.ft:35
+conformance/trace/stray/src/things.ft:35:22: implement things.Box  implement Opener for Box
+  feature boxes  (conformance/trace/stray/specs/box.md)
+  implements BOX-05 Opening  (conformance/trace/stray/specs/box.md:19)
+
+$ fortis view --why conformance/trace/stray/src/things.ft:37
+conformance/trace/stray/src/things.ft:37:8: method things.Box.open  func open(self) Int
+  feature boxes  (conformance/trace/stray/specs/box.md)
+  implements BOX-06 How it opens  (conformance/trace/stray/specs/box.md:23)

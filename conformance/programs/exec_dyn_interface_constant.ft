@@ -1,0 +1,63 @@
+// execute: v 4 named 4
+// requires: runtime
+// covers: LANG-09-03
+// DQ3 (X-889, X-894; D-1009): a class constant implements an interface constant of type `dynamic I` by the conversion
+// rule: a class that implements I, or a `dynamic J` where J requires I. Code that names the class reads its precise
+// type; a constant of a `dynamic` type converts its value where it is made.
+import fortis.host { Console }
+
+interface Getter {
+  pure func get(self) Int
+}
+
+interface NamedGetter requires Getter {
+  pure func name(self) String
+}
+
+class Plain {
+  k: Int
+}
+
+implement Getter for Plain {
+  export pure func get(self) Int => self.k
+}
+
+class Other {
+  z: Int
+}
+
+implement Getter for Other {
+  export pure func get(self) Int => self.z
+}
+
+class Named {
+  k: Int
+}
+
+implement Getter for Named {
+  export pure func get(self) Int => self.k
+}
+
+implement NamedGetter for Named {
+  export pure func name(self) String => "named"
+}
+
+interface HasFallback {
+  const fallback: dynamic Getter
+}
+
+class Shelf implements HasFallback {
+  const fallback: Plain = Plain(k: 4)
+  n: Int
+}
+
+class Tagged implements HasFallback {
+  const fallback: dynamic NamedGetter = Named(k: 2)
+  n: Int
+}
+
+const spare: dynamic Getter = Plain(k: 4)
+
+func main(console: Console) {
+  console.print("v ${Shelf.fallback.k} ${Tagged.fallback.name()} ${spare.get()}")
+}

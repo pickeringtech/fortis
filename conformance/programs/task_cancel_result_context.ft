@@ -1,0 +1,11 @@
+// accept
+// covers: LANG-12-03, LANG-12-04
+// D-1530: a return call result is not live across its own cancellation.
+func spin() Outcome[Int] { loop { checkpoint() } }
+async try func run() Int {
+  scope tasks {
+    let w = tasks.launchBlocking(fn once() Outcome[Int] { return spin() })
+    return await w or fail
+  }
+}
+func main() {}

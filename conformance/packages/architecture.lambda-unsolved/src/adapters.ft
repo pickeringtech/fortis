@@ -1,0 +1,6 @@
+// accept
+import shop.domain { receive }
+export func forward[T](value: T) where T implements Authority {
+  let send = fn(item) { receive(item) }
+  send(value)
+}

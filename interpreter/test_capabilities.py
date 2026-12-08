@@ -1,7 +1,8 @@
 """Deterministic test authority, separate from the live host adapters (LR 14, X-817)."""
+import os
 from tempfile import TemporaryDirectory
 from interpreter.values import Capability, ListVal, VOID, FortisError
-from interpreter.intrinsics import TimestampVal
+from interpreter.intrinsics import TimestampVal, temporary_parent
 from interpreter.executor import SleepVal, DefectSignal
 
 
@@ -42,10 +43,19 @@ METHODS = {
 }
 
 
+SUPPLIED: list = []       # the capabilities of the test running now, whose folders a signal removes too (D-2174)
+
+
+def close_supplied():
+    for supplied in list(SUPPLIED):
+        supplied.close()
+
+
 class Supplied:
     def __init__(self, params, seed):
         self.params, self.seed = params, seed
         self.values, self.folders = {}, []
+        SUPPLIED.append(self)
         try:
             for name, kind in params:
                 state = {}
@@ -53,9 +63,13 @@ class Supplied:
                 elif kind == 'Random': state['seed'] = seed
                 elif kind == 'Console': state['lines'] = []
                 elif kind == 'FileSystem':
-                    folder = TemporaryDirectory(prefix='fortis-test-')
-                    self.folders.append(folder)
-                    state['root'] = folder.name
+                    try:
+                        folder = TemporaryDirectory(prefix='fortis-test-', dir=temporary_parent())
+                        self.folders.append(folder)
+                        state['root'] = os.path.realpath(folder.name)     # a root is canonical (X-1238)
+                    except OSError:
+                        state['root'] = None
+                elif kind == 'Network': state['loopback'] = True      # serves and connects on loopback only (R13, X-932)
                 elif kind != 'Environment': raise FortisError('unsupported test capability: ' + kind)
                 self.values[name] = TestCapability(kind[0].lower() + kind[1:], state=state)
         except BaseException:
@@ -63,6 +77,8 @@ class Supplied:
             raise
 
     def close(self):
+        if self in SUPPLIED:
+            SUPPLIED.remove(self)
         for folder in self.folders:
             folder.cleanup()
 

@@ -1,0 +1,4 @@
+// accept
+import fortis.host { Console }
+class Order {}
+examples { test "runner" (console: Console) { console.print("x") } }

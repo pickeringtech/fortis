@@ -1,0 +1,11 @@
+// A v0.x library whose tests keep their explicit `or fail` (14).
+export error Overdrawn {
+  code: "ledger.overdrawn"
+}
+
+export try func withdraw(balance: Int<0..1_000_000>, amount: Int<0..1_000_000>) Int {
+  if amount > balance {
+    fail Overdrawn()
+  }
+  return balance - amount
+}

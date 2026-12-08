@@ -1,0 +1,9 @@
+// reject: E-TYP-090
+// Platform 8.2: the cookie-session checks (X-1003).
+import fortis.host { Secret }
+import fortis.data { Database }
+import fortis.http.server { Session, LocalPath, health }
+import fortis.security { Identity, Authenticator, Authenticators, ApiKeys }
+import fortis.security.sessions { Sessions }
+class User implements Identity { export name: String }
+func make(db: Database, key: Secret[String], path: LocalPath) Authenticator[User] => Sessions.cookie(db, key, sessionLifetime: 60s, loginPage: path)

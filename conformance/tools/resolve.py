@@ -14,31 +14,56 @@ import sys
 from typing import Dict, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import characters  # noqa: E402
 import diagnostics  # noqa: E402
+import editions     # noqa: E402
 import elaboration  # noqa: E402
+import lexer        # noqa: E402
 import parser       # noqa: E402
 import project      # noqa: E402
+import package_lock # noqa: E402
 import reading      # noqa: E402
 import tree         # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-CORE_MODULES = ["prelude", "text", "collections", "numeric", "time", "money", "host"]
+CORE_MODULES = ["prelude", "text", "collections", "numeric", "time", "money", "host", "config", "security"]
+KITS = os.path.join(ROOT, "reference", "library", "kits")
 # 4.6's entry forms: `async` and `try` as needed, and `recovers` when the program discharges a failure it did not report
 # (10.4, 11.3; D-111, the user's decision of 26 Oct 2026), in the grammar's modifier order
 MAIN_FORMS = {"", "try", "async", "async try", "recovers", "try recovers", "async recovers", "async try recovers"}
 # `run` stops at the first syntax error, before import checks: an unparsed module has no declarations, so judging
 # its exports would report members it might have declared. A one-file check that then sees no record for its file
-# must not succeed (D-51.8). Both CLIs and packages_check emit this record on project.yaml instead.
-NOT_NAME_CHECKED = "this module was not name-checked: another module of the package does not parse"
+# must not succeed (D-51.8). Both CLIs and packages_check emit this record on project.yaml instead. A syntax error is
+# any syntax record, one after a parse that succeeds included (E-SYN-004, E-SYN-014), so the module was checked no
+# further, its names included (X-1298; fortis-names' `NOT_NAME_CHECKED` is this text).
+NOT_NAME_CHECKED = "this module was not checked: another module of the package has a syntax error"
 # 4.6's signature names these prelude types. A module-level declaration or import of the same spelling is not that type.
 ENTRY_TYPES = ("List", "String", "Void")
 
 
+def standard_modules() -> List[str]:
+    """The standard package's modules, as an import names them after `fortis.`: the core modules, then the kits'
+    signature modules of reference/library/kits (`http.server`, `runtime`), which a package imports as a one-module
+    program does (D-1055). fortis-names' `standard_modules` gives the same list."""
+    kits = sorted(f[len("fortis."):-len(".ft")] for f in os.listdir(KITS) if f.startswith("fortis.") and f.endswith(".ft")) if os.path.isdir(KITS) else []
+    return CORE_MODULES + [k for k in kits if k not in CORE_MODULES]
+
+
+def is_standard_module(path: List[str]) -> bool:
+    """Whether `fortis.` and these segments name a module of the standard package (tests/cases/names/standard_modules.json)."""
+    return ".".join(path) in standard_modules()
+
+
 def rel(file):
-    """Repository-relative records inside the checkout, absolute records outside it, as fortisc."""
+    """Repository-relative records inside the checkout, absolute records outside it, as fortisc; written with `/`
+    on every host, as a record's file is a portable path (D-2200)."""
     absolute = os.path.abspath(file)
-    relative = os.path.relpath(absolute, ROOT)
-    return absolute if relative == ".." or relative.startswith(".." + os.sep) else relative
+    try:
+        relative = os.path.relpath(absolute, ROOT)
+    except ValueError:              # on Windows, a file on another drive than the checkout
+        relative = ".."
+    shown = absolute if relative == ".." or relative.startswith(".." + os.sep) else relative
+    return shown.replace(os.sep, "/")
 
 
 def manifest_record(error, file):
@@ -48,58 +73,122 @@ def manifest_record(error, file):
     if code != 'E-NAM-001':
         message = message.split(': ', 1)[1]
     source, sep, detail = message.partition(': ')
-    if sep and source.endswith('project.yaml'):
+    # a refusal of one line of the manifest names it, `project.yaml:LINE` (a repeated or mis-shaped key; D-1910)
+    at = re.fullmatch(r'(.*project\.yaml):([1-9][0-9]*)', source) if sep else None
+    line = int(at.group(2)) if at else 1
+    if at:
+        file = at.group(1)
+    elif sep and source.endswith('project.yaml'):
         file = source
     else:
         detail = message
-    file = os.path.realpath(file)
-    relative = os.path.relpath(file, ROOT)
-    if relative != '..' and not relative.startswith('..' + os.sep):
-        file = relative
-    message = f'{file}: {detail}'
+    file = rel(file)
+    # what the manifest quotes is written so that it can be seen (characters.visible; D-2035)
+    message = characters.visible(f'{file}: {detail}')
     if code == 'E-LIM-003':
         fields = {'budget': message.split('the budget of ', 1)[-1], 'operation': message.split(' exceeds', 1)[0]}
         return diagnostics.make(code, message, 'PROG-SEC-01', file, 1, 1, fields)
-    return diagnostics.make(code, message, 'LANG-04-03', file, 1, 1, {'name': '', 'candidates': []})
+    if code == 'E-NAM-001' and detail.startswith('`edition'):
+        # an unknown edition names the editions this toolchain knows (4.8, X-1244)
+        known = [str(e) for e in editions.known()] if ('is not an edition this toolchain knows' in detail or 'is stated twice' in detail) else []
+        return diagnostics.make(code, message, 'LANG-04-11', file, line, 1, {'name': 'edition', 'candidates': known})
+    # a refused manifest breaks LR 4.1's manifest rule (LANG-04-10, D-1762); the tests/ collision keeps its own rule
+    return diagnostics.make(code, message, 'LANG-04-03' if code == 'E-NAM-011' else 'LANG-04-10', file, line, 1, {'name': '', 'candidates': []})
+
+
+def load_graph(root_dir, search):
+    """Resolve identities once for loading, lock writing and verification, without parsing."""
+    root = project.Package(root_dir)
+    packages, identities, records = [root], {root.identity: root}, []
+    def record(code, message, rule, file, line, col, fields):
+        records.append(diagnostics.make(code, characters.visible(message), rule, rel(file), line, col, fields))
+    todo = [root]
+    while todo:
+        pkg = todo.pop()
+        for dep, ver in sorted(pkg.dependencies.items()):
+            if package_lock.is_standard(dep):
+                finding = package_lock.check_standard(dep, ver, os.path.join(pkg.dir, "project.yaml"))
+                if finding:
+                    records.append(finding)
+                continue
+            d = project.find_package_dir(search, dep, ver)
+            if d is None:
+                record("E-NAM-001", f"dependency {dep}@{ver} of {pkg.identity} not found", "LANG-04-03", os.path.join(pkg.dir, "project.yaml"), 1, 1, {"name": dep, "candidates": []})
+                continue
+            p = project.Package(d)
+            if p.identity != f"{dep}@{ver}":
+                record("E-NAM-001", f"dependency {dep}@{ver} of {pkg.identity}: the package found is {p.identity}", "LANG-04-03", os.path.join(pkg.dir, "project.yaml"), 1, 1, {"name": dep, "candidates": [p.identity]})
+                continue
+            previous = identities.get(p.identity)
+            if previous is not None:
+                if os.path.realpath(previous.dir) != os.path.realpath(p.dir):
+                    record("E-NAM-001", f"package identity {p.identity} resolves to more than one directory", "LANG-04-03", os.path.join(pkg.dir, "project.yaml"), 1, 1, {"name": p.identity, "candidates": sorted([rel(previous.dir), rel(p.dir)])})
+                continue
+            identities[p.identity] = p
+            packages.append(p)
+            todo.append(p)
+    return packages, records
+
+
+def module_syntax_records(m, rec):
+    """A package module judged as a lone file is, however it is reached (D-1764, D-1767), naming the module as its
+    other records do: one that does not parse has the file's records (`E-SYN-001` with its correction, `E-SYN-000`
+    with its tokens; run.py's `try_parse`), and one that parses is judged after its grammar (`E-SYN-004`, `E-SYN-014`,
+    the interpolation holes; run.py's `judge_tree`). A package read without its test syntax (`run`, `build`) is
+    parsed again whole, so its tests are judged as a lone file's are. fortis-syntax's `module_records` and
+    fortis-names' `syntax_records` are the same judgement."""
+    import run
+    saved, file = run.RECORDS[:], run.CURRENT_FILE[0]
+    try:
+        del run.RECORDS[:]
+        run.CURRENT_FILE[0] = rel(m.file)
+        if m.error is None and m.package.include_tests:
+            run.judge_tree(rec, m.tree, lexer.lex(m.source))
+        else:
+            run.try_parse(rec, m.source, "module")
+        found = list(run.RECORDS)
+    finally:
+        run.RECORDS[:] = saved
+        run.CURRENT_FILE[0] = file
+    if m.error and not found:
+        at = re.search(r"at (\d+):(\d+)", m.error)      # the parser names the position of the offending token
+        found = [diagnostics.make("E-SYN-000", m.error, "LANG-03-02", rel(m.file), int(at.group(1)) if at else 1, int(at.group(2)) if at else 1, {"expected_tokens": [], "found_token": ""})]
+    return found
 
 
 class PackageSet:
     def __init__(self, root_dir: str, search: str, rec):
         self.rec = rec
         self.records: List[dict] = []
-        self.root = project.Package(root_dir)
-        self.packages: Dict[str, project.Package] = {self.root.name: self.root}
-        self.versions: Dict[str, str] = {self.root.name: self.root.version}
-        self.identities = {self.root.identity}
-        todo = [self.root]
-        while todo:
-            pkg = todo.pop()
-            for dep, ver in pkg.dependencies.items():
-                if dep == "fortis":
-                    continue
-                d = project.find_package_dir(search, dep, ver)
-                if d is None:
-                    self.record("E-NAM-001", f"dependency {dep}@{ver} of {pkg.identity} not found", "LANG-04-03", os.path.join(pkg.dir, "project.yaml"), 1, 1, {"name": dep, "candidates": []})
-                    continue
-                p = project.Package(d)
-                key = f"{p.name}@{p.version}" if p.name in self.packages and self.packages[p.name].version != p.version else p.name
-                if key not in self.packages:
-                    self.packages[key] = p
-                    self.identities.add(p.identity)
-                    todo.append(p)
-        for p in self.packages.values():
-            p.parse_all(rec)
+        graph, self.records = load_graph(root_dir, search)
+        self.root = graph[0]
+        self.packages = {}
+        self.versions = {self.root.name: self.root.version}
+        self.identities = {p.identity for p in graph}
+        for p in graph:
+            key = p.identity if p.name in self.packages else p.name
+            self.packages[key] = p
+        with project.with_model_packages(self.packages.values()):
+            for p in self.packages.values():
+                p.parse_all(rec)
+        for finding in package_lock.load_records(root_dir, search):
+            # a command that reads text leaves the pins out, never the refusal of the lockfile's text (D-2039)
+            if package_lock.TEXT_ONLY and package_lock.is_pin(finding):
+                continue
+            if finding not in self.records:
+                self.records.append(finding)
 
     def record(self, code, msg, rule, file, line, col, fields):
-        self.records.append(diagnostics.make(code, msg, rule, rel(file), line, col, fields))
+        # a manifest's names and versions are quoted so that they can be seen (D-2035)
+        self.records.append(diagnostics.make(code, characters.visible(msg), rule, rel(file), line, col, fields))
 
     # ---- the import split ------------------------------------------------
     def visible_packages(self, pkg: project.Package) -> Dict[str, project.Package]:
         """Packages the import split may name from `pkg`: itself, its declared dependencies (pinned
         version), and the core package `fortis` (modelled as a package with the seven modules)."""
         out = {pkg.name: pkg}
-        for dep, ver in pkg.dependencies.items():
-            if dep == "fortis":
+        for dep, ver in sorted(pkg.dependencies.items()):
+            if package_lock.is_standard(dep):
                 continue
             for p in self.packages.values():
                 if p.name == dep and p.version == ver:
@@ -112,7 +201,7 @@ class PackageSet:
             for b in names:
                 if b != a and b.startswith(a + "."):
                     rest = b[len(a) + 1:]
-                    mods = CORE_MODULES if a == "fortis" else list(self.visible_packages(pkg)[a].modules)
+                    mods = standard_modules() if a == "fortis" else list(self.visible_packages(pkg)[a].modules)
                     if rest in mods or any(m.startswith(rest + ".") for m in mods):
                         self.record("E-NAM-010", f"package {b} is also module path {rest} of package {a}: the import split is ambiguous", "LANG-04-03",
                                     os.path.join(pkg.dir, "project.yaml"), 1, 1, {"name": b, "candidates": [a, b]})
@@ -139,11 +228,11 @@ class PackageSet:
                             {"name": ".".join(imp["path"]), "candidates": sorted(self.visible_packages(pkg))})
                 continue
             if pkg_name == "fortis":
-                if len(rest) != 1 or rest[0] not in CORE_MODULES:
-                    self.record("E-NAM-001", f"fortis has no module {'.'.join(rest)}", "LANG-04-03", mod.file, tok.line, tok.col, {"name": ".".join(rest), "candidates": CORE_MODULES})
+                if not is_standard_module(rest):
+                    self.record("E-NAM-001", f"fortis has no module {'.'.join(rest)}", "LANG-04-03", mod.file, tok.line, tok.col, {"name": ".".join(rest), "candidates": standard_modules()})
                     continue
                 target = None
-                modname = rest[0]
+                modname = ".".join(rest)
             else:
                 target_pkg = self.visible_packages(pkg)[pkg_name]
                 modname = ".".join(rest) if rest else (target_pkg.root or "")
@@ -180,6 +269,14 @@ class PackageSet:
                     self.record("E-NAM-001", f"import binds {n} twice or collides with a declaration", "LANG-04-03", mod.file, tok.line, tok.col, {"name": n, "candidates": [bound.get(n, "declaration")]})
                 if n not in bound:
                     bound[n] = ".".join(imp["path"])
+        # the module is judged by its own package's edition (4.8, X-1244): a form that edition retires is refused
+        entry = pkg.entry is not None and mod.path == pkg.entry and pkg.entry not in pkg.exports
+        for tok, message in editions.retired_forms(mod.tree, entry, pkg.edition):
+            self.record("E-NAM-001", message, "LANG-04-11", mod.file, tok.line, tok.col, {"name": "main", "candidates": []})
+            # the record's correction removes the retired `export` (4.8; D-2084)
+            self.records[-1]["correction"] = {"kind": "remove `export`", "edits": [{
+                "file": rel(mod.file), "line": tok.line, "column": tok.col, "end_line": tok.line,
+                "end_column": editions.removal_end(mod.tree, tok), "replacement": ""}]}
 
     def check_entry(self):
         pkg = self.root
@@ -220,9 +317,9 @@ class PackageSet:
     def run(self):
         for p in self.packages.values():
             for m in p.modules.values():
-                if m.error:
-                    at = re.search(r"at (\d+):(\d+)", m.error)      # the parser names the position of the offending token
-                    self.record("E-SYN-000", m.error, "LANG-03-02", m.file, int(at.group(1)) if at else 1, int(at.group(2)) if at else 1, {"expected_tokens": [], "found_token": ""})
+                if m.error or m.tree is not None:
+                    # judged as a lone file is (D-1764, D-1767), as fortis-names' `syntax_records` judges it
+                    self.records.extend(module_syntax_records(m, self.rec))
         self.check_prefix_ambiguity(self.root)
         if self.records:
             # an ambiguous dependency set is rejected as a whole (4.3); a module that does not parse is reported by its
@@ -289,4 +386,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     sys.exit(main(sys.argv[1:]))

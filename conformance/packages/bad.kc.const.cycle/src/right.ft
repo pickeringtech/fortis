@@ -1,0 +1,6 @@
+import bad.kc.const.cycle.left
+export const y: Int = left.x
+export enum Shape {
+  Dot
+  export const j: Int = left.Box.k
+}

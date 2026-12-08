@@ -1,0 +1,4 @@
+// accept
+// covers: LANG-04-07
+import shop.application
+export class Order { export total: Int }

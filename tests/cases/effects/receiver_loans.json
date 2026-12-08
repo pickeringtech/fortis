@@ -1,0 +1,348 @@
+[
+  {
+    "name": "from_receiver_inline",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\nasync func probe(flag: Bool) Int {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n return await tasks.launchParallel(w.lent().size())\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ASY-003"
+      ],
+      "records": [
+        {
+          "class": "Defer and async",
+          "code": "E-ASY-003",
+          "message": "the future's environment is not proved Shareable without loans: loans never cross a pool launch (12.5)",
+          "rule": "LANG-12-05",
+          "file": "receiver.ft",
+          "line": 9,
+          "column": 21,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "offending_statement": "launchParallel",
+            "rule_reference": "12.7"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "from_receiver_bound",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\nasync func probe(flag: Bool) Int {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n let f = w.lent().size()\n return await tasks.launchParallel(move f)\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ASY-003"
+      ],
+      "records": [
+        {
+          "class": "Defer and async",
+          "code": "E-ASY-003",
+          "message": "the future's environment is not proved Shareable without loans: loans never cross a pool launch (12.5)",
+          "rule": "LANG-12-05",
+          "file": "receiver.ft",
+          "line": 10,
+          "column": 21,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "offending_statement": "launchParallel",
+            "rule_reference": "12.7"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "from_receiver_tuple",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\nasync func probe(flag: Bool) Int {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n let pair = (w.lent().size(), 0)\n let (f, n) = move pair\n return await tasks.launchParallel(move f)\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ASY-003"
+      ],
+      "records": [
+        {
+          "class": "Defer and async",
+          "code": "E-ASY-003",
+          "message": "the future's environment is not proved Shareable without loans: loans never cross a pool launch (12.5)",
+          "rule": "LANG-12-05",
+          "file": "receiver.ft",
+          "line": 11,
+          "column": 21,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "offending_statement": "launchParallel",
+            "rule_reference": "12.7"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "from_receiver_record",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\nasync func probe(flag: Bool) Int {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n let pair = { future: w.lent().size(), n: 0 }\n let { future: f, n: n } = move pair\n return await tasks.launchParallel(move f)\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ASY-003"
+      ],
+      "records": [
+        {
+          "class": "Defer and async",
+          "code": "E-ASY-003",
+          "message": "the future's environment is not proved Shareable without loans: loans never cross a pool launch (12.5)",
+          "rule": "LANG-12-05",
+          "file": "receiver.ft",
+          "line": 11,
+          "column": 21,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "offending_statement": "launchParallel",
+            "rule_reference": "12.7"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "from_receiver_if",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\nasync func probe(flag: Bool) Int {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n let f = if flag { give w.lent().size() } else { give w.lent().size() }\n return await tasks.launchParallel(move f)\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ASY-003"
+      ],
+      "records": [
+        {
+          "class": "Defer and async",
+          "code": "E-ASY-003",
+          "message": "the future's environment is not proved Shareable without loans: loans never cross a pool launch (12.5)",
+          "rule": "LANG-12-05",
+          "file": "receiver.ft",
+          "line": 10,
+          "column": 21,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "offending_statement": "launchParallel",
+            "rule_reference": "12.7"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "from_receiver_match",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\nasync func probe(flag: Bool) Int {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n let f = match flag { true => w.lent().size()\n false => w.lent().size() }\n return await tasks.launchParallel(move f)\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ASY-003"
+      ],
+      "records": [
+        {
+          "class": "Defer and async",
+          "code": "E-ASY-003",
+          "message": "the future's environment is not proved Shareable without loans: loans never cross a pool launch (12.5)",
+          "rule": "LANG-12-05",
+          "file": "receiver.ft",
+          "line": 11,
+          "column": 21,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "offending_statement": "launchParallel",
+            "rule_reference": "12.7"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "from_receiver_test",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\ntest \"loan receiver\" {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n discard await tasks.launchParallel(w.lent().size())\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ASY-003"
+      ],
+      "records": [
+        {
+          "class": "Defer and async",
+          "code": "E-ASY-003",
+          "message": "the future's environment is not proved Shareable without loans: loans never cross a pool launch (12.5)",
+          "rule": "LANG-12-05",
+          "file": "receiver.ft",
+          "line": 9,
+          "column": 22,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "offending_statement": "launchParallel",
+            "rule_reference": "12.7"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "from_receiver_self",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\nclass Runner {\n word: Word\n func lent(self) alias Word from self => alias self.word\n async func probe(self) Int {\n scope tasks {\n return await tasks.launchParallel(self.lent().size())\n }\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ASY-003"
+      ],
+      "records": [
+        {
+          "class": "Defer and async",
+          "code": "E-ASY-003",
+          "message": "the future's environment is not proved Shareable without loans: loans never cross a pool launch (12.5)",
+          "rule": "LANG-12-05",
+          "file": "receiver.ft",
+          "line": 11,
+          "column": 21,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "offending_statement": "launchParallel",
+            "rule_reference": "12.7"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "from_receiver_blocking",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\nasync func probe(flag: Bool) Int {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n let f = await tasks.launchBlocking(fn once[alias w]() => w.lent().size())\n return await f\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ASY-003",
+        "E-OWN-051"
+      ],
+      "records": [
+        {
+          "class": "Defer and async",
+          "code": "E-ASY-003",
+          "message": "the closure captures a loan of `w` (`alias`): loans never cross a pool launch (12.5)",
+          "rule": "LANG-12-05",
+          "file": "receiver.ft",
+          "line": 9,
+          "column": 45,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "offending_statement": "launchBlocking",
+            "rule_reference": "12.7"
+          }
+        },
+        {
+          "class": "Ownership",
+          "code": "E-OWN-051",
+          "message": "the returned value keeps a loan of `w`, a local or temporary that ends with the function",
+          "rule": "LANG-07-06",
+          "file": "receiver.ft",
+          "line": 9,
+          "column": 59,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "place": "w",
+            "conflict": "loan of a local returned",
+            "spans": "w",
+            "loan_region": ""
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "from_receiver_detach",
+    "input": {
+      "source": "import fortis.host { Supervisor }\nclass Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\nasync func main(supervisor: Supervisor) {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n tasks.detach(tasks.launch(w.lent().size()), supervisor)\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ASY-003"
+      ],
+      "records": [
+        {
+          "class": "Defer and async",
+          "code": "E-ASY-003",
+          "message": "the task is detached, so it leaves its scope and may outlive what its future borrows (`w`): a detached task's future holds no loan; pass it owned values, a `Shared` handle by `retain()` (12.5)",
+          "rule": "LANG-12-05",
+          "file": "receiver.ft",
+          "line": 10,
+          "column": 15,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "offending_statement": "detach",
+            "rule_reference": "12.7"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "from_receiver_function",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\nfunc lend(x: Word) alias Word from x => alias x\nasync func probe(flag: Bool) Int {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n let f = lend(alias w).size()\n return await tasks.launchParallel(move f)\n }\n}\n"
+    },
+    "expect": {
+      "codes": [
+        "E-ASY-003"
+      ],
+      "records": [
+        {
+          "class": "Defer and async",
+          "code": "E-ASY-003",
+          "message": "the future's environment is not proved Shareable without loans: loans never cross a pool launch (12.5)",
+          "rule": "LANG-12-05",
+          "file": "receiver.ft",
+          "line": 11,
+          "column": 21,
+          "severity": "error",
+          "status": "violated",
+          "fields": {
+            "offending_statement": "launchParallel",
+            "rule_reference": "12.7"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "from_receiver_cooperative",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n}\nasync func probe(flag: Bool) Int {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n return await tasks.launch(w.lent().size())\n }\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  },
+  {
+    "name": "from_receiver_owned",
+    "input": {
+      "source": "class Word {\n s: String\n func lent(self) alias Word from self => alias self\n async func size(self) Int => self.s.scalarCount()\n async func take(owned self) Int => self.s.scalarCount()\n}\nasync func probe(flag: Bool) Int {\n let w = Word(s: String.from(\"abc\"))\n scope tasks {\n return await tasks.launchParallel(Word(s: String.from(\"abc\")).take())\n }\n}\n"
+    },
+    "expect": {
+      "codes": [],
+      "records": []
+    }
+  }
+]

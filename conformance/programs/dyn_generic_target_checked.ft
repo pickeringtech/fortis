@@ -1,0 +1,70 @@
+// reject: E-TYP-040, E-OBL-003, E-EFF-020 (at the marked lines)
+// covers: LANG-09-07, LANG-10-02, LANG-11-01
+// A value becomes `dynamic I` under the same rules when the target still holds a free type parameter, a generic
+// class's field or a generic callee's parameter (9.5; X-875, X-880; D-1135): the interface, a linear value and a
+// destruction that may block are judged as they are where the target is closed.
+export interface Tag {
+  func n(self) Int
+}
+
+export class IsTag implements Tag {
+  export k: Int
+
+  func n(self) Int => self.k
+}
+
+export class NotTag {
+  export k: Int
+}
+
+// linear: it holds an outcome (X-880)
+export class Pending implements Tag {
+  export o: Outcome[Int]
+
+  func n(self) Int => 0
+}
+
+// destroying it blocks: its cleanup takes a lock
+export class Locker implements Tag {
+  export m: Mutex[Int]
+
+  func n(self) Int => 0
+
+  cleanup(editable self) {
+    let g = self.m.lockBlocking() catch e {
+      report e
+      return
+    }
+    g.set(0)
+  }
+}
+
+class Box[A] {
+  item: (dynamic Tag, A)
+}
+
+func make[A](value: owned A, extra: owned A) Box[A] {
+  return Box(item: (move value, move extra))      // reject: E-TYP-040 — no bound of A grants Tag
+}
+
+func notTag[A](extra: owned A) Box[A] {
+  return Box(item: (NotTag(k: 7), move extra))      // reject: E-TYP-040 — NotTag does not implement Tag
+}
+
+func take[A](pair: owned (dynamic Tag, A)) Int => pair.0.n()
+
+func passed[A](extra: owned A) Int {
+  return take((NotTag(k: 7), move extra))           // reject: E-TYP-040 — the same, as a generic callee's argument
+}
+
+func pending[A](extra: owned A) Box[A] {
+  return Box(item: (Pending(o: Outcome.success(1)), move extra))     // reject: E-OBL-003 — a linear value
+}
+
+async func locked[A](extra: owned A) Box[A] {
+  return Box(item: (Locker(m: Mutex.create(1)), move extra))         // reject: E-EFF-020 — its destruction blocks
+}
+
+func fine[A](extra: owned A) Box[A] {
+  return Box(item: (IsTag(k: 1), move extra))
+}

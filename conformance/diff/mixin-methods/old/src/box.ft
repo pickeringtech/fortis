@@ -1,0 +1,6 @@
+// The class takes its methods from the mixin, in another module.
+import shop.named { Named }
+
+export class Box with Named {
+  export n: Int
+}

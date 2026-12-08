@@ -274,12 +274,12 @@ def main():
                     os.remove(os.path.join(d, f))
     for l in range(LAYERS):
         os.makedirs(os.path.join(src, f"l{l}"), exist_ok=True)
-    with open(os.path.join(a.out, "project.yaml"), "w", encoding="utf-8") as f:
+    with open(os.path.join(a.out, "project.yaml"), "w", encoding="utf-8", newline="") as f:
         f.write("schema: fortis.project/v1\nname: work.app\nversion: 1.0.0\ndependencies:\n  fortis: \"1.0\"\n")
     files, total = [], 0
     for m, text in enumerate(texts):
         rel = os.path.join("src", f"l{layer[m]}", f"m{m:05d}.ft")
-        with open(os.path.join(a.out, rel), "w", encoding="utf-8") as f:
+        with open(os.path.join(a.out, rel), "w", encoding="utf-8", newline="") as f:
             f.write(text)
         total += sum(1 for x in text.splitlines() if x.strip())
         files.append((rel, hashlib.sha256(text.encode()).hexdigest()))
@@ -288,11 +288,15 @@ def main():
         "hubs": {h: {"home": os.path.join("src", f"l{layer[i['home']]}", f"m{i['home']:05d}.ft"), "callers": [[os.path.join("src", f"l{layer[cm]}", f"m{cm:05d}.ft"), c] for cm, c in i["callers"]]} for h, i in hubs.items()},
         "lines": total,
     }
-    with open(os.path.join(a.out, "manifest.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(a.out, "manifest.json"), "w", encoding="utf-8", newline="") as f:
         json.dump(manifest, f, indent=1, sort_keys=True)
     digest = hashlib.sha256("".join(f"{h}  {r}\n" for r, h in files).encode()).hexdigest()
     print(f"{count} modules, {total} non-blank lines, sources sha256 {digest}")
 
 
 if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "conformance", "tools"))
+    import hosttext  # noqa: E402  (UTF-8 and LF on every host; D-2202)
+    hosttext.utf8_stdio()
     main()

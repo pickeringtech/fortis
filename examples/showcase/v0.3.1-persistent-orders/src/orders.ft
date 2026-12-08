@@ -1,0 +1,37 @@
+// What the service reads and writes: the body of `POST /orders`, the order it answers with, and the failures an
+// endpoint maps to statuses (v0.3 R5, R7). Each class derives `Codec`, so the JSON codec reads and writes it; a body
+// with an unknown key, or a value of the wrong type, is a 422 problem before the handler runs.
+
+export error NoSuchOrder {
+  code: "orders.no_such_order"
+  payload { id: Int }
+}
+
+export error TooMany {
+  code: "orders.too_many"
+  payload { limit: Int }
+}
+
+export class NewOrder derive Codec {
+  export item: String<scalars: 1..40>
+  export quantity: Int<1..1000>
+}
+
+export class NewItem derive Codec {
+  export name: String<scalars: 1..40>
+  export stock: Int<0..>
+}
+
+export error NoSuchItem {
+  code: "orders.no_such_item"
+  payload { name: String }
+}
+
+export error OutOfStock {
+  code: "orders.out_of_stock"
+  payload { name: String }
+}
+
+export class OrderCount derive Codec {
+  export count: Int
+}

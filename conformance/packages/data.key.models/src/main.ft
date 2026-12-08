@@ -1,0 +1,4 @@
+import data.key.models.rows as rows
+class Holder[T] { item: T }
+func change(holder: editable Holder[rows.Row]) { holder.item.id = 2 }
+func main() {}

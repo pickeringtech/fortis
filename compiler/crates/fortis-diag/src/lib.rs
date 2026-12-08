@@ -3,8 +3,9 @@
 //! `json.dumps(record, sort_keys=True, ensure_ascii=False)`.
 
 use std::collections::BTreeMap;
+pub mod paths;
 mod schema;
-pub use schema::{validate_json, validate_coverage};
+pub use schema::{validate_json, validate_coverage, validate_review};
 
 /// A JSON value; objects keep sorted keys, as the reference writes them.
 #[derive(Clone, Debug, PartialEq)]
@@ -345,7 +346,9 @@ impl Record {
             Json::Obj(m) => m,
             _ => BTreeMap::new(),
         };
-        Record { code: code.into(), message: message.into(), rule: rule.into(), file: file.into(), line, column, severity: "error", status: "violated", fields, correction: None }
+        // a record's file is a portable path, `/` on every host, as the reference's diagnostics.make writes it (D-2204)
+        let file = paths::slashed(file, std::path::MAIN_SEPARATOR);
+        Record { code: code.into(), message: message.into(), rule: rule.into(), file, line, column, severity: "error", status: "violated", fields, correction: None }
     }
 
     pub fn class(&self) -> Option<&'static str> {
@@ -365,7 +368,7 @@ impl Record {
         m.insert("status".into(), Json::str(self.status));
         m.insert("fields".into(), Json::Obj(self.fields.clone()));
         if let Some(c) = &self.correction {
-            m.insert("correction".into(), c.clone());
+            m.insert("correction".into(), portable_correction(c));
         }
         Json::Obj(m)
     }
@@ -425,6 +428,7 @@ impl Record {
             s.push_str(&format!("\n    {}: {}", k, v.to_line()));
         }
         if let Some(c) = &self.correction {
+            let c = &portable_correction(c);
             let text = |j: Option<&Json>| match j {
                 Some(Json::Str(x)) => x.clone(),
                 Some(other) => other.to_line(),
@@ -447,6 +451,25 @@ impl Record {
         }
         s
     }
+}
+
+/// A correction as a record writes it: each edit names its file with `/` on every host, as the record's own file is
+/// named (`Record::new`), whatever spelling the checker was given; the reference's checker.check.portable_corrections
+/// (D-2204).
+fn portable_correction(c: &Json) -> Json {
+    let mut c = c.clone();
+    if let Json::Obj(m) = &mut c {
+        if let Some(Json::Arr(edits)) = m.get_mut("edits") {
+            for edit in edits {
+                if let Json::Obj(e) = edit {
+                    if let Some(Json::Str(file)) = e.get_mut("file") {
+                        *file = paths::slashed(file, std::path::MAIN_SEPARATOR);
+                    }
+                }
+            }
+        }
+    }
+    c
 }
 
 #[cfg(test)]
