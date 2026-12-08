@@ -38,7 +38,27 @@ Start with the tour, then read in order; each chapter follows one section of the
 | [Embedded languages](embedded-languages.md): fenced blocks and checked HTML | 3, 16 |
 | [Keywords](appendix-a-keywords.md), [closed decisions](appendix-b-decisions.md), [lowering to Rust](appendix-c-lowering.md), [rule index](appendix-d-rules.md) | A, B, C, D |
 
-Further reading:
+## Look up an error
+
+When the checker refuses a program, it gives a code, such as `E-OWN-001` (LR 7.5). [Error codes, explained](errors.md)
+lists every one. Each has an entry that says what the code means and why the rule exists, with a small program that gives
+it and the same program put right:
+
+| Page | Codes |
+|---|---|
+| [Ownership and closures](errors-ownership.md) | E-OWN, E-FUN |
+| [Types](errors-types.md) | E-TYP, E-MIX |
+| [Ranges and patterns](errors-refinements.md) | E-REF, E-MAT |
+| [Outcomes and obligations](errors-outcomes.md) | E-OBL, E-ERR |
+| [Names, modules and packages](errors-names.md) | E-NAM, E-ARC |
+| [Effects and capabilities](errors-effects.md) | E-EFF |
+| [`defer`, async and tasks](errors-async.md) | E-DEF, E-ASY |
+| [Syntax and embedded HTML](errors-syntax.md) | E-SYN, E-EMB |
+| [Observation and tests](errors-testing.md) | E-OBS, E-TST |
+| [Kits](errors-kits.md) | E-HTTP, E-APP, E-FORM, E-DATA, E-DI, E-TEL |
+| [Limits, tracing and the toolchain](errors-tools.md) | E-LIM, E-TRC, E-INT |
+
+## Further reading
 
 - [Model a domain](worked-example.md): the v0.1 coffee shop, from checked types to a receipt and tests.
 - [Build a web service](web-service.md): the v0.3 orders service, from its configuration and secrets to its

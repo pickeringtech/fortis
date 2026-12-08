@@ -1,6 +1,8 @@
 # Patterns that take ownership
 
-The complete program `parcel.ft`, from the `docs/guide/09-classes.md#28` example of the Fortis documentation.
+A value can be taken apart in one step. Whoever takes it apart owns the pieces, and the old name is gone.
+
+`parcel.ft`, from `docs/guide/09-classes.md#28`:
 
 ```fortis
 import fortis.host { Console }
@@ -33,8 +35,10 @@ false
 
 Review notes:
 
-1. **Ownership in the signature** — `owned Parcel` means `heavy` takes the parcel. The caller gives it up. (lines 8)
-2. **Pure, and checked** — `pure` rules out I/O and non-determinism. Local computation may allocate; `noalloc` is a separate claim. (lines 8)
-3. **Consume and take apart** — `match move p` consumes the parcel. The pattern binds the field it needs, and `_` discards the label. (lines 9–10)
-4. **Destructuring a move** — `let Parcel(…) = move parcel` takes the fields out. `parcel` can't be used after this line. (lines 16)
-5. **Fresh values need no marker** — A constructor's result is a fresh value, so it goes straight into `heavy` without `move`. (lines 18)
+1. **Ownership in the signature**: `owned Parcel` means `heavy` takes the parcel. The caller gives it up. (line 8)
+2. **Pure, and checked**: `pure` rules out I/O and non-determinism. Local computation may allocate; `noalloc` is a separate claim. (line 8)
+3. **Consume and take apart**: `match move p` consumes the parcel. The pattern binds the field it needs, and `_` discards the label. (lines 9–10)
+4. **Destructuring a move**: `let Parcel(…) = move parcel` takes the fields out. `parcel` can't be used after this line. (line 16)
+5. **Fresh values need no marker**: A constructor's result is a fresh value, so it goes straight into `heavy` without `move`. (line 18)
+
+The chapter that teaches it: [Classes, interfaces, mixins and enums](/docs/guide/09-classes.md#patterns-and-match).

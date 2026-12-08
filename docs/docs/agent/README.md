@@ -25,7 +25,7 @@ The release check remains the integrator's work.
 
 ## Tools
 
-Run from the repository root after `cd compiler && cargo build --release`. `fortis` is `bin/fortis`.
+Run from the repository root after `make` (`cargo build --release --manifest-path compiler/Cargo.toml`). `fortis` is `bin/fortis`.
 
 | Command | Output (pipe, or `--format json`) | Use |
 |---|---|---|

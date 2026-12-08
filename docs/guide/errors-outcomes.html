@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Errors: outcomes and obligations | Fortis docs</title>
+<meta name="description" content="A function that can fail says try and returns an outcome: a value or a failure.">
+<link rel="canonical" href="https://fortis.picktech.co.uk/docs/guide/errors-outcomes.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fortis">
+<meta property="og:title" content="Errors: outcomes and obligations | Fortis docs">
+<meta property="og:description" content="A function that can fail says try and returns an outcome: a value or a failure.">
+<meta property="og:url" content="https://fortis.picktech.co.uk/docs/guide/errors-outcomes.html">
+<meta property="og:image" content="https://fortis.picktech.co.uk/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Errors: outcomes and obligations | Fortis docs">
+<meta name="twitter:description" content="A function that can fail says try and returns an outcome: a value or a failure.">
+<meta name="twitter:image" content="https://fortis.picktech.co.uk/assets/og.png">
+<link rel="icon" href="/assets/favicon.ico" sizes="16x16 32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="alternate" type="text/markdown" href="/docs/guide/errors-outcomes.md">
+<script>document.documentElement.classList.add('js');try{const kept=localStorage.getItem('fortis-theme');if(kept==='light'||kept==='dark')document.documentElement.dataset.theme=kept}catch{}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="/assets/site-39322811.css">
+<link rel="stylesheet" href="../style-9f22aea4.css">
+<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/docs/*"},"eagerness":"moderate"}]}</script>
+</head>
+<body class="docs mode-human" data-root=".." data-search="search-e9bb231a.js">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar" id="top"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Main"><a class="docs-link keep" href="/docs/" aria-current="page">Docs</a><a class="keep" href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a></nav><button class="find" type="button" aria-label="Search the documentation" aria-keyshortcuts="/"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+<label class="theme"><span>Theme</span><select id="theme" aria-label="Colour theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<button class="menu-toggle" type="button" aria-expanded="false" aria-controls="menu" aria-label="Open the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></header>
+<div class="menu" id="menu" role="dialog" aria-modal="true" aria-label="Menu" inert><div class="wrap">
+<div class="menu-top"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a><button class="menu-toggle menu-close" type="button" aria-label="Close the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<nav class="menu-links" aria-label="Menu"><a href="/docs/" aria-current="page">Docs<small>The guide, the tour and the reference</small></a><a href="/examples/">Examples<small>Programs with a reviewer’s notes</small></a><a href="/why/">Why Fortis<small>What you can see without running it</small></a><a href="/versions/">Versions<small>What each one changed, line by line</small></a><a href="/start/">Get started<small>Build the tools, run a program, ship it</small></a><a href="/docs/agent/">For agents<small>The same documentation, written for coding agents</small></a></nav>
+<fieldset class="menu-themes"><legend>Theme</legend><div><label><input class="sr-only" type="radio" name="menu-theme" value="system" checked><span>System</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="light"><span>Light</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="dark"><span>Dark</span></label></div></fieldset></div></div>
+<div class="place"><div class="wrap"><a class="step" href="errors-refinements.html" aria-label="Previous: Ranges and patterns"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></a><a class="where" href="#docs-chapters"><span><small>Error codes</small><b>Outcomes and obligations</b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></a><a class="step" href="errors-names.html" aria-label="Next: Names, modules and packages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div></div>
+<div class="wrap layout">
+<nav class="side" id="docs-chapters" aria-label="Documentation"><div class="sets"><a href="index.html" aria-current=true>Guide</a><a href="../agent/index.html">For agents</a><a href="../reference/specification.html">Reference</a><a href="../releases/v1.0.1.html">Releases</a></div><details class="group" open><summary>Start here<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="index.html">About the guide</a></li><li><a href="tour.html">A tour of Fortis</a></li><li><a href="from-rust.html">Coming from Rust</a></li><li><a href="from-typescript.html">Coming from TypeScript</a></li><li><a href="from-python.html">Coming from Python</a></li></ul></details><details class="group" open><summary>The language<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="03-lexical.html">Lexical structure</a></li><li><a href="04-modules.html">Modules and packages</a></li><li><a href="05-statements.html">Statements and expressions</a></li><li><a href="06-types.html">Types</a></li><li><a href="06-proofs.html">Proving arithmetic and indexing</a></li><li><a href="07-ownership.html">Ownership</a></li><li><a href="08-functions.html">Functions and closures</a></li><li><a href="09-classes.html">Classes, interfaces, mixins and enums</a></li><li><a href="10-outcomes.html">Outcomes and failures</a></li><li><a href="11-effects.html">Effects and contracts</a></li><li><a href="12-async.html">Cleanup, async and concurrency</a></li><li><a href="13-observation.html">Observation</a></li><li><a href="14-tests.html">Tests</a></li><li><a href="15-runtime.html">The core runtime</a></li><li><a href="16-kits.html">Kits and declaration heads</a></li><li><a href="embedded-languages.html">Embedded languages</a></li></ul></details><details class="group" open><summary>Build something<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="worked-example.html">Model a domain</a></li><li><a href="web-service.html">Build a web service</a></li><li><a href="data.html">Keep a service&#x27;s data</a></li><li><a href="web-apps.html">Build web apps</a></li><li><a href="production.html">Run in production</a></li><li><a href="scale.html">Work at scale</a></li><li><a href="worked-examples.html">Worked examples</a></li></ul></details><details class="group" open><summary>Error codes<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="errors.html">Every code</a></li><li><a href="errors-ownership.html">Ownership and closures</a></li><li><a href="errors-types.html">Types</a></li><li><a href="errors-refinements.html">Ranges and patterns</a></li><li><a href="errors-outcomes.html" aria-current=page>Outcomes and obligations</a></li><li><a href="errors-names.html">Names, modules and packages</a></li><li><a href="errors-effects.html">Effects and capabilities</a></li><li><a href="errors-async.html">defer, async and tasks</a></li><li><a href="errors-syntax.html">Syntax and embedded HTML</a></li><li><a href="errors-testing.html">Observation and tests</a></li><li><a href="errors-kits.html">Kits</a></li><li><a href="errors-tools.html">Limits, tracing and the toolchain</a></li></ul></details><details class="group" open><summary>Look it up<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="library.html">The core library</a></li><li><a href="glossary.html">Glossary</a></li><li><a href="appendix-a-keywords.html">Keywords</a></li><li><a href="appendix-b-decisions.html">Closed decisions</a></li><li><a href="appendix-c-lowering.html">Lowering to Rust</a></li><li><a href="appendix-d-rules.html">Rule index</a></li><li><a href="known-limitations.html">Known limitations of v1.0.1</a></li></ul></details></nav>
+<main id="main" tabindex="-1">
+<div class="above"><nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="../index.html">Docs</a></li><li><a href="index.html">Guide</a></li><li><span aria-current="page">Outcomes and obligations</span></li></ol></nav></div>
+<article class="text">
+<h1 id="errors-outcomes-and-obligations">Errors: outcomes and obligations<a class="anchor" href="#errors-outcomes-and-obligations" aria-label="link">#</a></h1><details class="fold"><summary>On this page<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#E-OBL-001"><code>E-OBL-001</code> something that must be handled is dropped (LR 10.1)</a></li><li><a href="#E-OBL-002"><code>E-OBL-002</code> a catch block ends without deciding (LR 10.4)</a></li><li><a href="#E-OBL-003"><code>E-OBL-003</code> generic code would lose an obligation (LR 10.7)</a></li><li><a href="#E-OBL-005"><code>E-OBL-005</code> an obligation could be lost half way (LR 12.4)</a></li><li><a href="#E-OBL-006"><code>E-OBL-006</code> a closure that can run twice holds an obligation (LR 8.3)</a></li><li><a href="#E-OBL-007"><code>E-OBL-007</code> building one value from another loses an obligation (LR 9.2)</a></li><li><a href="#E-OBL-008"><code>E-OBL-008</code> an aspect could fail while it holds an obligation (LR 11.8)</a></li><li><a href="#E-ERR-001"><code>E-ERR-001</code> this function may not fail (LR 5.4)</a></li></ol></details>
+<p class="modes"><em>Human mode. Agent mode: <a href="../agent/codes.html">Diagnostic codes</a>. Source of truth: <a class="cite" href="../reference/language.html#10-outcomes-and-failures">LR 10</a>, <a class="cite" href="../reference/language.html#612-linear-types">LR 6.12</a>.</em></p>
+<p>A function that can fail says <code><span class="t-effect">try</span></code> and returns an outcome: a value or a failure. An outcome is an <strong>obligation</strong>. It must be dealt with exactly once, and it can neither be forgotten nor dealt with twice. The same holds for a task that is still running and a transaction that is still open. The language calls such values <em>linear</em>. The codes on this page say that an obligation would be lost, or that a failure has nowhere to go. The chapter behind them is <a href="10-outcomes.html">Outcomes and failures</a> (<a class="cite" href="../reference/language.html#10-outcomes-and-failures">LR 10</a>). The other classes are in <a href="errors.html">the index of codes</a>.</p>
+<h2 id="E-OBL-001"><span id="e-obl-001-something-that-must-be-handled-is-dropped-lr-101"></span>E-OBL-001: something that must be handled is dropped (LR 10.1)<a class="anchor" href="#E-OBL-001" aria-label="link">#</a></h2>
+<p>An outcome, a failure, a future, a task or another linear value reaches the end of its life without being used up. The most common case is calling a function that can fail and ignoring what it returns.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-OBL-001">E-OBL-001</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-OBL-001</span>
+<span class="t-keyword">error</span> <span class="t-type">Full</span> <span class="t-punctuation">{</span>
+  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"demo.full"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">save</span><span class="t-punctuation">(</span><span class="t-label">count</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">count</span> <span class="t-operator">&gt;</span> <span class="t-number">100</span> <span class="t-punctuation">{</span>
+    <span class="t-effect">fail</span> <span class="t-type">Full</span><span class="t-punctuation">()</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-function">save</span><span class="t-punctuation">(</span><span class="t-number">101</span><span class="t-punctuation">)</span>                       <span class="t-reject">// reject: E-OBL-001</span></span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>In a language with exceptions this call might stop the program far away, and with error codes it might be silently lost. Here you choose, on the line. Pass the failure on with <code><span class="t-effect">or</span> <span class="t-effect">fail</span></code>, replace it with a value using <code><span class="t-effect">or</span> <span class="t-effect">recover</span></code>, or look at it with <code><span class="t-effect">catch</span></code> or <code><span class="t-keyword">match</span></code>.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">error</span> <span class="t-type">Full</span> <span class="t-punctuation">{</span>
+  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"demo.full"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">save</span><span class="t-punctuation">(</span><span class="t-label">count</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">count</span> <span class="t-operator">&gt;</span> <span class="t-number">100</span> <span class="t-punctuation">{</span>
+    <span class="t-effect">fail</span> <span class="t-type">Full</span><span class="t-punctuation">()</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+  <span class="t-function">save</span><span class="t-punctuation">(</span><span class="t-number">10</span><span class="t-punctuation">)</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><code><span class="t-effect">discard</span></code> is not an answer for an outcome: it says that a value does not matter, and a failure does. A failure that you have caught is used up by <code><span class="t-effect">report</span></code>, by <code><span class="t-effect">fail</span></code>, or by <code><span class="t-effect">recover</span></code> in the <code><span class="t-effect">catch</span></code> block.</p>
+<p>Other ways to meet this code are a task that nobody awaits, a <code>_</code> in a pattern that would swallow an outcome, a <code>clear()</code> on a list of outcomes, and a database transaction that is neither committed nor rolled back.</p>
+<p><em>Read more:</em> <a href="10-outcomes.html#consuming-an-outcome">Consuming an outcome</a>, <a href="06-types.html#linear-types">Linear types</a>, <a class="cite" href="../reference/language.html#101-fallible-functions">LR 10.1</a>, <a class="cite" href="../reference/language.html#102-consuming-operations">LR 10.2</a>, <a class="cite" href="../reference/language.html#612-linear-types">LR 6.12</a>. An ordinary result that is ignored is <a class="code" href="errors-types.html#E-TYP-140"><code class="w">E-TYP-140</code></a> (<a class="cite" href="../reference/language.html#55-expression-statements-and-discard">LR 5.5</a>).</p>
+<h2 id="E-OBL-002"><span id="e-obl-002-a-catch-block-ends-without-deciding-lr-104"></span>E-OBL-002: a <code><span class="t-effect">catch</span></code> block ends without deciding (LR 10.4)<a class="anchor" href="#E-OBL-002" aria-label="link">#</a></h2>
+<p><code>let v = f() catch e { … }</code> must give <code>v</code> a value or leave the function. A path through this block does neither, so there would be nothing to put in <code>v</code>.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-OBL-002">E-OBL-002</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-OBL-002</span>
+<span class="t-keyword">error</span> <span class="t-type">Missing</span> <span class="t-punctuation">{</span>
+  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"demo.missing"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">load</span><span class="t-punctuation">(</span><span class="t-label">key</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">key</span> <span class="t-operator">==</span> <span class="t-number">0</span> <span class="t-punctuation">{</span>
+    <span class="t-effect">fail</span> <span class="t-type">Missing</span><span class="t-punctuation">()</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-name">key</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-keyword">let</span> <span class="t-name">value</span> <span class="t-operator">=</span> <span class="t-function">load</span><span class="t-punctuation">(</span><span class="t-number">0</span><span class="t-punctuation">)</span> <span class="t-effect">catch</span> <span class="t-name">e</span> <span class="t-punctuation">{</span>   <span class="t-reject">// reject: E-OBL-002</span></span>
+    <span class="t-effect">report</span> <span class="t-name">e</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-effect">discard</span> <span class="t-name">value</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><code><span class="t-effect">report</span></code> records the failure, and the block still has to say what happens next. End every path with <code><span class="t-effect">recover</span></code> and a value, <code><span class="t-keyword">return</span></code>, <code><span class="t-effect">fail</span></code>, or a call that never returns.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">error</span> <span class="t-type">Missing</span> <span class="t-punctuation">{</span>
+  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"demo.missing"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">load</span><span class="t-punctuation">(</span><span class="t-label">key</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">key</span> <span class="t-operator">==</span> <span class="t-number">0</span> <span class="t-punctuation">{</span>
+    <span class="t-effect">fail</span> <span class="t-type">Missing</span><span class="t-punctuation">()</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-name">key</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">loadOrOne</span><span class="t-punctuation">(</span><span class="t-label">key</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">return</span> <span class="t-function">load</span><span class="t-punctuation">(</span><span class="t-name">key</span><span class="t-punctuation">)</span> <span class="t-effect">catch</span> <span class="t-name">e</span> <span class="t-punctuation">{</span>
+    <span class="t-effect">report</span> <span class="t-name">e</span>
+    <span class="t-effect">recover</span> <span class="t-number">1</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"a missing key counts as one"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">loadOrOne</span><span class="t-punctuation">(</span><span class="t-number">0</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">1</span>
+  <span class="t-keyword">expect</span> <span class="t-function">loadOrOne</span><span class="t-punctuation">(</span><span class="t-number">5</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">5</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="10-outcomes.html#catch-and-recover"><code><span class="t-effect">catch</span></code> and <code><span class="t-effect">recover</span></code></a>, <a class="cite" href="../reference/language.html#104-catch-and-recover">LR 10.4</a>. A function body that ends without a result is <a class="code" href="errors-types.html#E-TYP-110"><code class="w">E-TYP-110</code></a> (<a class="cite" href="../reference/language.html#54-function-exits">LR 5.4</a>).</p>
+<h2 id="E-OBL-003"><span id="e-obl-003-generic-code-would-lose-an-obligation-lr-107"></span>E-OBL-003: generic code would lose an obligation (LR 10.7)<a class="anchor" href="#E-OBL-003" aria-label="link">#</a></h2>
+<p><code>sink[T]</code> below accepts a value of any type and drops it, which is fine for a number. It is not fine for an outcome. A generic function or class that holds a <code>T</code> can only be used with a linear type if it declares <code>T: linear</code>, because its body is then checked to use each <code>T</code> up.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-OBL-003">E-OBL-003</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-OBL-003</span>
+<span class="t-keyword">func</span> <span class="t-function">sink</span><span class="t-punctuation">[</span><span class="t-type">T</span><span class="t-punctuation">](</span><span class="t-label">item</span><span class="t-punctuation">:</span> <span class="t-own">owned</span> <span class="t-type">T</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">pending</span> <span class="t-operator">=</span> <span class="t-type">Outcome</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">].</span><span class="t-function">success</span><span class="t-punctuation">(</span><span class="t-number">3</span><span class="t-punctuation">)</span>
+<span class="hit">  <span class="t-function">sink</span><span class="t-punctuation">(</span><span class="t-own">move</span> <span class="t-name">pending</span><span class="t-punctuation">)</span>              <span class="t-reject">// reject: E-OBL-003</span></span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>If the function only passes the value on, add the bound. If it only looks at the value, take it as a plain parameter, which is a loan and leaves the obligation with the caller.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">func</span> <span class="t-function">handOn</span><span class="t-punctuation">[</span><span class="t-type">T</span><span class="t-punctuation">](</span><span class="t-label">item</span><span class="t-punctuation">:</span> <span class="t-own">owned</span> <span class="t-type">T</span><span class="t-punctuation">)</span> <span class="t-type">T</span> <span class="t-keyword">where</span> <span class="t-type">T</span><span class="t-punctuation">:</span> <span class="t-keyword">linear</span> <span class="t-operator">=&gt;</span> <span class="t-own">move</span> <span class="t-name">item</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"the obligation comes back"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">pending</span> <span class="t-operator">=</span> <span class="t-function">handOn</span><span class="t-punctuation">(</span><span class="t-type">Outcome</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">].</span><span class="t-function">success</span><span class="t-punctuation">(</span><span class="t-number">3</span><span class="t-punctuation">))</span>
+  <span class="t-keyword">expect</span> <span class="t-punctuation">(</span><span class="t-own">move</span> <span class="t-name">pending</span> <span class="t-effect">or</span> <span class="t-effect">fail</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">3</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Standard operations that might drop an element are refused in the same way: <code>set</code> on a map or a list of outcomes, or a <code>Shared</code> of one. Keep linear values in a <code>List</code>, whose <code>push</code>, <code>pop</code> and consuming loop lose nothing.</p>
+<p><em>Read more:</em> <a href="10-outcomes.html#linear-containers">Linear containers</a>, <a href="06-types.html#linear-types">Linear types</a>, <a class="cite" href="../reference/language.html#107-linear-containers-and-generic-code">LR 10.7</a>, <a class="cite" href="../reference/language.html#612-linear-types">LR 6.12</a>.</p>
+<h2 id="E-OBL-005"><span id="e-obl-005-an-obligation-could-be-lost-half-way-lr-124"></span>E-OBL-005: an obligation could be lost half way (LR 12.4)<a class="anchor" href="#E-OBL-005" aria-label="link">#</a></h2>
+<p>Some lines can leave the function early: <code><span class="t-effect">or</span> <span class="t-effect">fail</span></code> when there is a failure, and an <code><span class="t-effect">await</span></code> or a <code>checkpoint()</code> when the task is cancelled. If an obligation is still open at such a line, leaving would lose it.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-OBL-005">E-OBL-005</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-OBL-005</span>
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">pending</span> <span class="t-operator">=</span> <span class="t-type">Outcome</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">].</span><span class="t-function">success</span><span class="t-punctuation">(</span><span class="t-number">3</span><span class="t-punctuation">)</span>
+<span class="hit">  <span class="t-function">checkpoint</span><span class="t-punctuation">()</span>                    <span class="t-reject">// reject: E-OBL-005</span></span>
+  <span class="t-effect">discard</span> <span class="t-name">pending</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Deal with the obligation first, and then do the thing that may leave.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">value</span> <span class="t-operator">=</span> <span class="t-type">Outcome</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">].</span><span class="t-function">success</span><span class="t-punctuation">(</span><span class="t-number">3</span><span class="t-punctuation">)</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+  <span class="t-function">checkpoint</span><span class="t-punctuation">()</span>
+  <span class="t-effect">discard</span> <span class="t-name">value</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>In a <code><span class="t-effect">catch</span></code> block the open obligation is the failure you caught. Failing with a new error there would lose the first one: <code><span class="t-effect">report</span> <span class="t-name">e</span></code> before the new <code><span class="t-effect">fail</span></code>, or keep both with <code><span class="t-effect">fail</span> <span class="t-function">annotate</span><span class="t-punctuation">(</span><span class="t-own">move</span> <span class="t-name">e</span><span class="t-punctuation">,</span> <span class="t-string">"while saving"</span><span class="t-punctuation">)</span></code>.</p>
+<p>A type can state what should happen to it on an early exit by implementing <code>Abandonable</code>. Such a value may stay open across these lines.</p>
+<p><em>Read more:</em> <a href="12-async.html#cancellation">Cancellation</a>, <a href="10-outcomes.html#translating-a-caught-failure">Translating a caught failure</a>, <a class="cite" href="../reference/language.html#124-cancellation">LR 12.4</a>, <a class="cite" href="../reference/language.html#104-catch-and-recover">LR 10.4</a>. An obligation that is never dealt with on any path is <a class="code" href="#E-OBL-001"><code class="w">E-OBL-001</code></a>.</p>
+<h2 id="E-OBL-006"><span id="e-obl-006-a-closure-that-can-run-twice-holds-an-obligation-lr-83"></span>E-OBL-006: a closure that can run twice holds an obligation (LR 8.3)<a class="anchor" href="#E-OBL-006" aria-label="link">#</a></h2>
+<p>A linear value is used up exactly once. A <code><span class="t-keyword">fn</span></code> or <code><span class="t-keyword">fn</span> <span class="t-own">mut</span></code> closure may be called many times, or never, so it cannot be the owner of one. The body below does not use its outcome up either, which the second code reports.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-OBL-006">E-OBL-006</a>, <a class="code" href="#E-OBL-001">E-OBL-001</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-OBL-006, E-OBL-001</span>
+<span class="t-effect">recovers</span> <span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">pending</span> <span class="t-operator">=</span> <span class="t-type">Outcome</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">].</span><span class="t-function">success</span><span class="t-punctuation">(</span><span class="t-number">3</span><span class="t-punctuation">)</span>
+<span class="hit">  <span class="t-keyword">let</span> <span class="t-own">mut</span> <span class="t-name">later</span> <span class="t-operator">=</span> <span class="t-keyword">fn</span> <span class="t-own">mut</span><span class="t-punctuation">[</span><span class="t-own">move</span> <span class="t-name">pending</span><span class="t-punctuation">]()</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>   <span class="t-reject">// reject: E-OBL-006, E-OBL-001</span></span>
+    <span class="t-keyword">return</span> <span class="t-number">0</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-effect">discard</span> <span class="t-function">later</span><span class="t-punctuation">()</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Declare it <code><span class="t-keyword">fn</span> <span class="t-keyword">once</span></code>. It is then called exactly once, with <code><span class="t-own">move</span></code>, and the checker holds you to that.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">recovers</span> <span class="t-keyword">func</span> <span class="t-function">later</span><span class="t-punctuation">()</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">pending</span> <span class="t-operator">=</span> <span class="t-type">Outcome</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">].</span><span class="t-function">success</span><span class="t-punctuation">(</span><span class="t-number">3</span><span class="t-punctuation">)</span>
+  <span class="t-keyword">let</span> <span class="t-name">finish</span> <span class="t-operator">=</span> <span class="t-effect">recovers</span> <span class="t-keyword">fn</span> <span class="t-keyword">once</span><span class="t-punctuation">[</span><span class="t-own">move</span> <span class="t-name">pending</span><span class="t-punctuation">]()</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+    <span class="t-keyword">return</span> <span class="t-own">move</span> <span class="t-name">pending</span> <span class="t-effect">or</span> <span class="t-effect">recover</span> <span class="t-number">0</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-own">move</span> <span class="t-function">finish</span><span class="t-punctuation">()</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"once, and only once"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">later</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-number">3</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="08-functions.html#closures-and-linear-values">Closures and linear values</a>, <a class="cite" href="../reference/language.html#83-capture-lists">LR 8.3</a>, <a class="cite" href="../reference/language.html#101-fallible-functions">LR 10.1</a>. A closure whose kind is too weak for what its body does is <a class="code" href="errors-ownership.html#E-FUN-010"><code class="w">E-FUN-010</code></a>.</p>
+<h2 id="E-OBL-007"><span id="e-obl-007-building-one-value-from-another-loses-an-obligation-lr-92"></span>E-OBL-007: building one value from another loses an obligation (LR 9.2)<a class="anchor" href="#E-OBL-007" aria-label="link">#</a></h2>
+<p><code>Label(...move job)</code> builds a <code>Label</code> from the fields of <code>job</code> that have the same names, and drops the rest. One of the fields it would drop is an outcome.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-OBL-007">E-OBL-007</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-OBL-007</span>
+<span class="t-keyword">class</span> <span class="t-type">Job</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-type">String</span>
+  <span class="t-keyword">export</span> <span class="t-label">result</span><span class="t-punctuation">:</span> <span class="t-type">Outcome</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">]</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Label</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-type">String</span>
+<span class="t-punctuation">}</span>
+
+<span class="hit"><span class="t-keyword">func</span> <span class="t-function">label</span><span class="t-punctuation">(</span><span class="t-label">job</span><span class="t-punctuation">:</span> <span class="t-own">owned</span> <span class="t-type">Job</span><span class="t-punctuation">)</span> <span class="t-type">Label</span> <span class="t-operator">=&gt;</span> <span class="t-type">Label</span><span class="t-punctuation">(</span><span class="t-operator">...</span><span class="t-own">move</span> <span class="t-name">job</span><span class="t-punctuation">)</span>   <span class="t-reject">// reject: E-OBL-007</span></span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Take the value apart by name, and handle the outcome where you can see it.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">class</span> <span class="t-type">Job</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-type">String</span>
+  <span class="t-keyword">export</span> <span class="t-label">result</span><span class="t-punctuation">:</span> <span class="t-type">Outcome</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">]</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Label</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-type">String</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">label</span><span class="t-punctuation">(</span><span class="t-label">job</span><span class="t-punctuation">:</span> <span class="t-own">owned</span> <span class="t-type">Job</span><span class="t-punctuation">)</span> <span class="t-type">Label</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-type">Job</span><span class="t-punctuation">(</span><span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-name">name</span><span class="t-punctuation">,</span> <span class="t-label">result</span><span class="t-punctuation">:</span> <span class="t-name">result</span><span class="t-punctuation">)</span> <span class="t-operator">=</span> <span class="t-own">move</span> <span class="t-name">job</span>
+  <span class="t-effect">discard</span> <span class="t-name">result</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+  <span class="t-keyword">return</span> <span class="t-type">Label</span><span class="t-punctuation">(</span><span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-own">move</span> <span class="t-name">name</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"the result was looked at"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">made</span> <span class="t-operator">=</span> <span class="t-function">label</span><span class="t-punctuation">(</span><span class="t-type">Job</span><span class="t-punctuation">(</span><span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-string">"print"</span><span class="t-punctuation">,</span> <span class="t-label">result</span><span class="t-punctuation">:</span> <span class="t-type">Outcome</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">].</span><span class="t-function">success</span><span class="t-punctuation">(</span><span class="t-number">1</span><span class="t-punctuation">)))</span>
+  <span class="t-keyword">expect</span> <span class="t-name">made</span><span class="t-punctuation">.</span><span class="t-name">name</span> <span class="t-operator">==</span> <span class="t-string">"print"</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="09-classes.html#spreading-one-value-into-another">Spreading one value into another</a>, <a class="cite" href="../reference/language.html#92-construction">LR 9.2</a>, <a class="cite" href="../reference/language.html#107-linear-containers-and-generic-code">LR 10.7</a>.</p>
+<h2 id="E-OBL-008"><span id="e-obl-008-an-aspect-could-fail-while-it-holds-an-obligation-lr-118"></span>E-OBL-008: an aspect could fail while it holds an obligation (LR 11.8)<a class="anchor" href="#E-OBL-008" aria-label="link">#</a></h2>
+<p>An aspect's <code>after</code> hook sees the function's result before the caller does. If the hook fails, its failure replaces that result. When the result is itself an obligation, such as an outcome, it would be lost.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-OBL-008">E-OBL-008</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-OBL-008</span>
+<span class="t-keyword">error</span> <span class="t-type">Stop</span> <span class="t-punctuation">{</span>
+  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"demo.stop"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">aspect</span> <span class="t-aspect">strict</span><span class="t-punctuation">[</span><span class="t-type">R</span><span class="t-punctuation">]()</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">after</span><span class="t-punctuation">(</span><span class="t-label">result</span><span class="t-punctuation">:</span> <span class="t-type">R</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+<span class="hit">    <span class="t-effect">fail</span> <span class="t-type">Stop</span><span class="t-punctuation">()</span>                   <span class="t-reject">// reject: E-OBL-008</span></span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-aspect">@strict</span><span class="t-punctuation">()</span>
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">produce</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Outcome</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">]</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">return</span> <span class="t-type">Outcome</span><span class="t-punctuation">.</span><span class="t-function">success</span><span class="t-punctuation">(</span><span class="t-name">n</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Apply a failing hook only to functions whose result may be dropped, such as a number.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">error</span> <span class="t-type">Stop</span> <span class="t-punctuation">{</span>
+  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"demo.stop"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">aspect</span> <span class="t-aspect">positive</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">after</span><span class="t-punctuation">(</span><span class="t-label">result</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+    <span class="t-keyword">if</span> <span class="t-name">result</span> <span class="t-operator">&lt;</span> <span class="t-number">0</span> <span class="t-punctuation">{</span>
+      <span class="t-effect">fail</span> <span class="t-type">Stop</span><span class="t-punctuation">()</span>
+    <span class="t-punctuation">}</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-aspect">@positive</span><span class="t-punctuation">()</span>
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">produce</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">n</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"the hook judges a plain value"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">produce</span><span class="t-punctuation">(</span><span class="t-number">3</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">3</span>
+  <span class="t-keyword">expect</span> <span class="t-function">produce</span><span class="t-punctuation">(</span><span class="t-operator">-</span><span class="t-number">3</span><span class="t-punctuation">)</span> <span class="t-effect">fails</span> <span class="t-type">Stop</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="11-effects.html#declaring-an-aspect">Declaring an aspect</a>, <a class="cite" href="../reference/language.html#118-aspects">LR 11.8</a>.</p>
+<h2 id="E-ERR-001"><span id="e-err-001-this-function-may-not-fail-lr-54"></span>E-ERR-001: this function may not fail (LR 5.4)<a class="anchor" href="#E-ERR-001" aria-label="link">#</a></h2>
+<p>The body uses <code><span class="t-effect">fail</span></code> or <code><span class="t-effect">or</span> <span class="t-effect">fail</span></code>, and the function's head does not say <code><span class="t-effect">try</span></code>. A reader of the head, and every caller, relies on that word to know that a call can fail.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-ERR-001">E-ERR-001</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-ERR-001</span>
+<span class="t-keyword">error</span> <span class="t-type">TooLarge</span> <span class="t-punctuation">{</span>
+  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"demo.too_large"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">check</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">n</span> <span class="t-operator">&gt;</span> <span class="t-number">100</span> <span class="t-punctuation">{</span>
+<span class="hit">    <span class="t-effect">fail</span> <span class="t-type">TooLarge</span><span class="t-punctuation">()</span>               <span class="t-reject">// reject: E-ERR-001</span></span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Write <code><span class="t-effect">try</span></code> in the head. Callers then have an outcome to handle, and the checker shows you each of them (<a class="code" href="#E-OBL-001"><code class="w">E-OBL-001</code></a>, <a class="cite" href="../reference/language.html#101-fallible-functions">LR 10.1</a>).</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">error</span> <span class="t-type">TooLarge</span> <span class="t-punctuation">{</span>
+  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"demo.too_large"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">check</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">n</span> <span class="t-operator">&gt;</span> <span class="t-number">100</span> <span class="t-punctuation">{</span>
+    <span class="t-effect">fail</span> <span class="t-type">TooLarge</span><span class="t-punctuation">()</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"too large"</span> <span class="t-punctuation">{</span>
+  <span class="t-function">check</span><span class="t-punctuation">(</span><span class="t-number">5</span><span class="t-punctuation">)</span>
+  <span class="t-keyword">expect</span> <span class="t-function">check</span><span class="t-punctuation">(</span><span class="t-number">101</span><span class="t-punctuation">)</span> <span class="t-effect">fails</span> <span class="t-type">TooLarge</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>If the function should not fail, deal with the problem inside it, with <code><span class="t-effect">or</span> <span class="t-effect">recover</span></code> or <code><span class="t-effect">catch</span></code>.</p>
+<p><em>Read more:</em> <a href="10-outcomes.html#fallible-functions">Fallible functions</a>, <a class="cite" href="../reference/language.html#54-function-exits">LR 5.4</a>, <a class="cite" href="../reference/language.html#101-fallible-functions">LR 10.1</a>. The other words of a head (<code><span class="t-effect">pure</span></code>, <code><span class="t-effect">async</span></code>, <code><span class="t-effect">recovers</span></code>) are checked by <a class="code" href="errors-effects.html#E-EFF-001"><code class="w">E-EFF-001</code></a> (<a class="cite" href="../reference/language.html#111-the-effect-set">LR 11.1</a>).</p>
+</article>
+<nav class="turn" aria-label="Next and previous page"><a class="prev" href="errors-refinements.html"><small>Previous</small>Ranges and patterns</a><a class="next" href="errors-names.html"><small>Next</small>Names, modules and packages</a></nav>
+<p class="built">Built from the repository at 3343d075001b by <code>conformance/tools/site.py</code>; every example on this page is checked by <code>conformance/tools/docset_check.py</code>.</p>
+</main>
+<aside class="toc"><nav aria-labelledby="on-this-page"><p id="on-this-page">On this page</p><ol><li><a href="#E-OBL-001"><code>E-OBL-001</code> something that must be handled is dropped (LR 10.1)</a></li><li><a href="#E-OBL-002"><code>E-OBL-002</code> a catch block ends without deciding (LR 10.4)</a></li><li><a href="#E-OBL-003"><code>E-OBL-003</code> generic code would lose an obligation (LR 10.7)</a></li><li><a href="#E-OBL-005"><code>E-OBL-005</code> an obligation could be lost half way (LR 12.4)</a></li><li><a href="#E-OBL-006"><code>E-OBL-006</code> a closure that can run twice holds an obligation (LR 8.3)</a></li><li><a href="#E-OBL-007"><code>E-OBL-007</code> building one value from another loses an obligation (LR 9.2)</a></li><li><a href="#E-OBL-008"><code>E-OBL-008</code> an aspect could fail while it holds an obligation (LR 11.8)</a></li><li><a href="#E-ERR-001"><code>E-ERR-001</code> this function may not fail (LR 5.4)</a></li></ol></nav></aside>
+</div>
+<footer class="foot"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.0.1.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
+<p>Developed by Pickering Technologies Ltd. Released under the MIT License.</p></div></footer>
+<p class="sr-only" id="said" role="status" aria-live="polite"></p>
+<script src="/assets/site-532e9a1a.js"></script>
+<script src="../site-111be416.js"></script>
+</body>
+</html>

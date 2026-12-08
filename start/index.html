@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Get started with Fortis</title>
+<meta name="description" content="Build the Fortis tools, run a first program, and put one in a container.">
+<link rel="canonical" href="https://fortis.picktech.co.uk/start/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fortis">
+<meta property="og:title" content="Get started with Fortis">
+<meta property="og:description" content="Build the Fortis tools, run a first program, and put one in a container.">
+<meta property="og:url" content="https://fortis.picktech.co.uk/start/">
+<meta property="og:image" content="https://fortis.picktech.co.uk/assets/og/start.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Get started with Fortis">
+<meta name="twitter:description" content="Build the Fortis tools, run a first program, and put one in a container.">
+<meta name="twitter:image" content="https://fortis.picktech.co.uk/assets/og/start.png">
+<link rel="icon" href="/assets/favicon.ico" sizes="16x16 32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<script>document.documentElement.classList.add('js');try{const kept=localStorage.getItem('fortis-theme');if(kept==='light'||kept==='dark')document.documentElement.dataset.theme=kept}catch{}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="/assets/site-39322811.css">
+<link rel="stylesheet" href="/assets/pages-81d66fc1.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar" id="top"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Main"><a class="docs-link keep" href="/docs/">Docs</a><a class="keep" href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/" aria-current="page">Get started</a></nav>
+<label class="theme"><span>Theme</span><select id="theme" aria-label="Colour theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<button class="menu-toggle" type="button" aria-expanded="false" aria-controls="menu" aria-label="Open the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></header>
+<div class="menu" id="menu" role="dialog" aria-modal="true" aria-label="Menu" inert><div class="wrap">
+<div class="menu-top"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a><button class="menu-toggle menu-close" type="button" aria-label="Close the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<nav class="menu-links" aria-label="Menu"><a href="/docs/">Docs<small>The guide, the tour and the reference</small></a><a href="/examples/">Examples<small>Programs with a reviewer’s notes</small></a><a href="/why/">Why Fortis<small>What you can see without running it</small></a><a href="/versions/">Versions<small>What each one changed, line by line</small></a><a href="/start/" aria-current="page">Get started<small>Build the tools, run a program, ship it</small></a><a href="/docs/agent/">For agents<small>The same documentation, written for coding agents</small></a></nav>
+<fieldset class="menu-themes"><legend>Theme</legend><div><label><input class="sr-only" type="radio" name="menu-theme" value="system" checked><span>System</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="light"><span>Light</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="dark"><span>Dark</span></label></div></fieldset></div></div>
+<main id="main" class="start-page" tabindex="-1">
+  <section class="plain-hero"><div class="wrap">
+    <h1>From nothing to a running program</h1>
+    <p class="lead">You need Git, Python 3.12 or later and Rust, from rustup.rs. If you have Docker, you can <a href="#containers">build in a container</a> instead.</p>
+  </div></section>
+  <div class="wrap"><ol class="path">
+    <li><div><h2>Get Fortis and build it</h2><p>The source is <a href="https://github.com/pickeringtech/fortis">on GitHub</a>, under the MIT License. <code>make</code> builds it, which takes a few minutes the first time, and tells you if something is missing. <code>make hello</code> runs a first program.</p></div>
+      <div><pre class="cmd" tabindex="0" role="region" aria-label="Commands to get and build Fortis"><code class="sh" id="get"><span class="t-command">git</span> <span class="t-subcommand">clone</span> <span class="t-path">https://github.com/pickeringtech/fortis</span>
+<span class="t-command">cd</span> fortis
+<span class="t-command">make</span>
+<span class="t-command">make</span> hello</code></pre><button class="copy" type="button" data-copy-from="get" hidden>Copy the commands</button></div></li>
+    <li><div><h2>Save a program</h2><p>Save this one as <code>mean.ft</code> in the <code>fortis</code> directory. It <a href="/examples/mean/">has notes</a> on what each line tells a reviewer.</p></div>
+      <div><div class="ex-code"><div class="file"><p class="file-bar"><b>mean.ft</b><span>Fortis, 27 lines</span><button class="copy" type="button" data-copy="mean.ft" hidden>Copy</button></p><pre tabindex="0" role="region" aria-label="mean.ft"><code id="mean-code"><span class="ln" style="--i:1"><span class="t-keyword">import</span> <span class="t-name">fortis</span><span class="t-punctuation">.</span><span class="t-name">host</span> <span class="t-punctuation">{</span> <span class="t-type">Console</span> <span class="t-punctuation">}</span></span>
+<span class="ln" style="--i:2"></span>
+<span class="ln" style="--i:3"><span class="t-keyword">export</span> <span class="t-keyword">error</span> <span class="t-type">Empty</span> <span class="t-punctuation">{</span></span>
+<span class="ln" style="--i:4">  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"demo.empty"</span></span>
+<span class="ln" style="--i:5"><span class="t-punctuation">}</span></span>
+<span class="ln" style="--i:6"></span>
+<span class="ln" style="--i:7"><span class="t-effect">pure</span> <span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">mean</span><span class="t-punctuation">(</span><span class="t-label">readings</span><span class="t-punctuation">:</span> <span class="t-type">ListView</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">1000</span><span class="t-punctuation">&gt;])</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span></span>
+<span class="ln" style="--i:8">  <span class="t-keyword">let</span> <span class="t-name">n</span> <span class="t-operator">=</span> <span class="t-name">readings</span><span class="t-punctuation">.</span><span class="t-function">count</span><span class="t-punctuation">()</span></span>
+<span class="ln" style="--i:9">  <span class="t-keyword">if</span> <span class="t-name">n</span> <span class="t-operator">&lt;=</span> <span class="t-number">0</span> <span class="t-punctuation">{</span></span>
+<span class="ln" style="--i:10">    <span class="t-effect">fail</span> <span class="t-type">Empty</span><span class="t-punctuation">()</span></span>
+<span class="ln" style="--i:11">  <span class="t-punctuation">}</span></span>
+<span class="ln" style="--i:12" data-air>  <span class="t-keyword">let</span> <span class="t-own">mut</span> <span class="t-name">total</span> <span class="t-operator">=</span> <span class="t-number">0</span></span>
+<span class="ln" style="--i:13">  <span class="t-keyword">for</span> <span class="t-name">r</span> <span class="t-keyword">in</span> <span class="t-name">readings</span> <span class="t-punctuation">{</span></span>
+<span class="ln" style="--i:14">    <span class="t-name">total</span> <span class="t-operator">=</span> <span class="t-name">total</span> <span class="t-operator">+</span> <span class="t-name">r</span> <span class="t-effect">or</span> <span class="t-effect">fail</span></span>
+<span class="ln" style="--i:15">  <span class="t-punctuation">}</span></span>
+<span class="ln" style="--i:16" data-air>  <span class="t-keyword">return</span> <span class="t-name">total</span> <span class="t-operator">/</span> <span class="t-name">n</span></span>
+<span class="ln" style="--i:17"><span class="t-punctuation">}</span></span>
+<span class="ln" style="--i:18"></span>
+<span class="ln" style="--i:19"><span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">(</span><span class="t-label">console</span><span class="t-punctuation">:</span> <span class="t-type">Console</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span></span>
+<span class="ln" style="--i:20">  <span class="t-keyword">let</span> <span class="t-own">mut</span> <span class="t-name">readings</span><span class="t-punctuation">:</span> <span class="t-type">List</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">1000</span><span class="t-punctuation">&gt;]</span> <span class="t-operator">=</span> <span class="t-type">List</span><span class="t-punctuation">.</span><span class="t-function">of</span><span class="t-punctuation">(</span><span class="t-number">12</span><span class="t-punctuation">,</span> <span class="t-number">30</span><span class="t-punctuation">,</span> <span class="t-number">18</span><span class="t-punctuation">)</span></span>
+<span class="ln" style="--i:21">  <span class="t-name">readings</span><span class="t-punctuation">.</span><span class="t-function">push</span><span class="t-punctuation">(</span><span class="t-number">40</span><span class="t-punctuation">)</span></span>
+<span class="ln" style="--i:22" data-air>  <span class="t-keyword">let</span> <span class="t-name">m</span> <span class="t-operator">=</span> <span class="t-function">mean</span><span class="t-punctuation">(</span><span class="t-name">readings</span><span class="t-punctuation">)</span> <span class="t-effect">catch</span> <span class="t-name">e</span> <span class="t-punctuation">{</span></span>
+<span class="ln" style="--i:23">    <span class="t-effect">report</span> <span class="t-name">e</span></span>
+<span class="ln" style="--i:24">    <span class="t-effect">recover</span> <span class="t-number">0</span></span>
+<span class="ln" style="--i:25">  <span class="t-punctuation">}</span></span>
+<span class="ln" style="--i:26" data-air>  <span class="t-name">console</span><span class="t-punctuation">.</span><span class="t-function">print</span><span class="t-punctuation">(</span><span class="t-string">"mean of </span><span class="t-punctuation">${</span><span class="t-name">readings</span><span class="t-punctuation">.</span><span class="t-function">count</span><span class="t-punctuation">()}</span><span class="t-string"> readings: </span><span class="t-punctuation">${</span><span class="t-name">m</span><span class="t-punctuation">}</span><span class="t-string">"</span><span class="t-punctuation">)</span></span>
+<span class="ln" style="--i:27"><span class="t-punctuation">}</span></span></code></pre></div></div></div></li>
+    <li><div><h2>Check it and run it</h2><p>The checker reads the whole program first. Then it prints <code>mean of 4 readings: 25</code>.</p></div>
+      <div><pre class="cmd" tabindex="0" role="region" aria-label="Commands to check and run the program"><code class="sh" id="go"><span class="t-command">bin/fortis</span> <span class="t-subcommand">check</span> <span class="t-path">mean.ft</span>
+<span class="t-command">bin/fortis</span> <span class="t-subcommand">run</span> <span class="t-path">mean.ft</span></code></pre><button class="copy" type="button" data-copy-from="go" hidden>Copy the commands</button></div></li>
+    <li><div><h2>Make it an executable</h2><p>The same program, compiled to native code. It prints the same thing, as it must.</p></div>
+      <div><pre class="cmd" tabindex="0" role="region" aria-label="Commands to build and run an executable"><code class="sh" id="native"><span class="t-command">bin/fortis</span> <span class="t-subcommand">build</span> <span class="t-path">mean.ft</span> <span class="t-option">--out</span> mean
+<span class="t-command">./mean</span></code></pre><button class="copy" type="button" data-copy-from="native" hidden>Copy the commands</button></div></li>
+    <li id="containers"><div><h2>Put it in a container</h2><p>Two images on Alpine Linux, for x86-64, come with each release from v1.0.1. <code>fortis</code> holds the tools, to test and build an application. <code>fortis-runtime</code> holds what the finished program needs, and runs it as a user who is not root.</p>
+      <p>The program is one static executable. Its files are in <code>/data</code>, and a service has to listen on <code>0.0.0.0</code> to be reached from outside. <a href="/docs/guide/production.html#run-in-a-container">Read about containers</a></p></div>
+      <div><div class="file plain"><p class="file-bar"><b>Dockerfile</b><button class="copy" type="button" data-copy="Dockerfile" hidden>Copy</button></p><pre tabindex="0" role="region" aria-label="Dockerfile"><code><span class="t-keyword">FROM</span> ghcr.io/pickeringtech/fortis:1.0.1 <span class="t-keyword">AS</span> build
+<span class="t-keyword">COPY</span> . /app
+<span class="t-keyword">RUN</span> <span class="t-command">fortis</span> <span class="t-subcommand">test</span> <span class="t-path">/app</span> <span class="t-operator">&amp;&amp;</span> <span class="t-command">fortis</span> <span class="t-subcommand">build</span> <span class="t-path">/app</span> <span class="t-option">--out</span> <span class="t-path">/server</span>
+
+<span class="t-keyword">FROM</span> ghcr.io/pickeringtech/fortis-runtime:1.0.1
+<span class="t-keyword">COPY</span> <span class="t-option">--from</span>=build /server /server
+<span class="t-keyword">CMD</span> [<span class="t-string">"/server"</span>]</code></pre></div><pre class="cmd" tabindex="0" role="region" aria-label="Commands to build and run the example container"><code class="sh" id="docker"><span class="t-command">docker</span> <span class="t-subcommand">build</span> <span class="t-option">-t</span> guestbook <span class="t-path">docker/example</span>
+<span class="t-command">docker</span> <span class="t-subcommand">run</span> <span class="t-option">-d</span> <span class="t-option">--read-only</span> <span class="t-option">--cap-drop</span> <span class="t-label">ALL</span> <span class="t-option">-v</span> <span class="t-path">guestbook:/data</span> <span class="t-option">-p</span> 8080:8080 guestbook
+<span class="t-command">curl</span> <span class="t-path">http://localhost:8080/entries</span></code></pre><button class="copy" type="button" data-copy-from="docker" hidden>Copy the commands</button>
+      <p class="aside">This is the guest book in the repository’s <code>docker/example</code>.</p></div></li>
+  </ol></div>
+  <section class="band examples" aria-labelledby="then-title"><div class="wrap">
+    <h2 id="then-title">Then</h2>
+    <ul class="doors">
+      <li><a href="/docs/guide/tour.html">Take the tour</a><p>The tools, the first program and a whole one explained.</p></li>
+      <li><a href="/docs/guide/web-service.html">Build a web service</a><p>Then give it <a href="/docs/guide/data.html">a database</a> and <a href="/docs/guide/production.html">run it in production</a>.</p></li>
+      <li><a href="/docs/agent/">Set up your agent</a><p>The reference for agents, and the <a href="/docs/skills/fortis-code/SKILL.html">fortis-code skill</a> that teaches one to write Fortis.</p></li>
+    </ul>
+  </div></section>
+</main>
+
+<footer class="foot"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.0.1.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
+<p>Developed by Pickering Technologies Ltd. Released under the MIT License.</p></div></footer>
+<p class="sr-only" id="said" role="status" aria-live="polite"></p>
+<script src="/assets/site-532e9a1a.js"></script>
+<script src="/assets/pages-192ad5d6.js"></script>
+</body>
+</html>

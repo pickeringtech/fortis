@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Errors: types | Fortis docs</title>
+<meta name="description" content="Fortis works out the type of every expression before a program runs, and never converts one type into another unless the line says so.">
+<link rel="canonical" href="https://fortis.picktech.co.uk/docs/guide/errors-types.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fortis">
+<meta property="og:title" content="Errors: types | Fortis docs">
+<meta property="og:description" content="Fortis works out the type of every expression before a program runs, and never converts one type into another unless the line says so.">
+<meta property="og:url" content="https://fortis.picktech.co.uk/docs/guide/errors-types.html">
+<meta property="og:image" content="https://fortis.picktech.co.uk/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Errors: types | Fortis docs">
+<meta name="twitter:description" content="Fortis works out the type of every expression before a program runs, and never converts one type into another unless the line says so.">
+<meta name="twitter:image" content="https://fortis.picktech.co.uk/assets/og.png">
+<link rel="icon" href="/assets/favicon.ico" sizes="16x16 32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="alternate" type="text/markdown" href="/docs/guide/errors-types.md">
+<script>document.documentElement.classList.add('js');try{const kept=localStorage.getItem('fortis-theme');if(kept==='light'||kept==='dark')document.documentElement.dataset.theme=kept}catch{}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="/assets/site-39322811.css">
+<link rel="stylesheet" href="../style-9f22aea4.css">
+<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/docs/*"},"eagerness":"moderate"}]}</script>
+</head>
+<body class="docs mode-human" data-root=".." data-search="search-e9bb231a.js">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar" id="top"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Main"><a class="docs-link keep" href="/docs/" aria-current="page">Docs</a><a class="keep" href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a></nav><button class="find" type="button" aria-label="Search the documentation" aria-keyshortcuts="/"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+<label class="theme"><span>Theme</span><select id="theme" aria-label="Colour theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<button class="menu-toggle" type="button" aria-expanded="false" aria-controls="menu" aria-label="Open the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></header>
+<div class="menu" id="menu" role="dialog" aria-modal="true" aria-label="Menu" inert><div class="wrap">
+<div class="menu-top"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a><button class="menu-toggle menu-close" type="button" aria-label="Close the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<nav class="menu-links" aria-label="Menu"><a href="/docs/" aria-current="page">Docs<small>The guide, the tour and the reference</small></a><a href="/examples/">Examples<small>Programs with a reviewer’s notes</small></a><a href="/why/">Why Fortis<small>What you can see without running it</small></a><a href="/versions/">Versions<small>What each one changed, line by line</small></a><a href="/start/">Get started<small>Build the tools, run a program, ship it</small></a><a href="/docs/agent/">For agents<small>The same documentation, written for coding agents</small></a></nav>
+<fieldset class="menu-themes"><legend>Theme</legend><div><label><input class="sr-only" type="radio" name="menu-theme" value="system" checked><span>System</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="light"><span>Light</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="dark"><span>Dark</span></label></div></fieldset></div></div>
+<div class="place"><div class="wrap"><a class="step" href="errors-ownership.html" aria-label="Previous: Ownership and closures"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></a><a class="where" href="#docs-chapters"><span><small>Error codes</small><b>Types</b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></a><a class="step" href="errors-refinements.html" aria-label="Next: Ranges and patterns"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div></div>
+<div class="wrap layout">
+<nav class="side" id="docs-chapters" aria-label="Documentation"><div class="sets"><a href="index.html" aria-current=true>Guide</a><a href="../agent/index.html">For agents</a><a href="../reference/specification.html">Reference</a><a href="../releases/v1.0.1.html">Releases</a></div><details class="group" open><summary>Start here<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="index.html">About the guide</a></li><li><a href="tour.html">A tour of Fortis</a></li><li><a href="from-rust.html">Coming from Rust</a></li><li><a href="from-typescript.html">Coming from TypeScript</a></li><li><a href="from-python.html">Coming from Python</a></li></ul></details><details class="group" open><summary>The language<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="03-lexical.html">Lexical structure</a></li><li><a href="04-modules.html">Modules and packages</a></li><li><a href="05-statements.html">Statements and expressions</a></li><li><a href="06-types.html">Types</a></li><li><a href="06-proofs.html">Proving arithmetic and indexing</a></li><li><a href="07-ownership.html">Ownership</a></li><li><a href="08-functions.html">Functions and closures</a></li><li><a href="09-classes.html">Classes, interfaces, mixins and enums</a></li><li><a href="10-outcomes.html">Outcomes and failures</a></li><li><a href="11-effects.html">Effects and contracts</a></li><li><a href="12-async.html">Cleanup, async and concurrency</a></li><li><a href="13-observation.html">Observation</a></li><li><a href="14-tests.html">Tests</a></li><li><a href="15-runtime.html">The core runtime</a></li><li><a href="16-kits.html">Kits and declaration heads</a></li><li><a href="embedded-languages.html">Embedded languages</a></li></ul></details><details class="group" open><summary>Build something<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="worked-example.html">Model a domain</a></li><li><a href="web-service.html">Build a web service</a></li><li><a href="data.html">Keep a service&#x27;s data</a></li><li><a href="web-apps.html">Build web apps</a></li><li><a href="production.html">Run in production</a></li><li><a href="scale.html">Work at scale</a></li><li><a href="worked-examples.html">Worked examples</a></li></ul></details><details class="group" open><summary>Error codes<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="errors.html">Every code</a></li><li><a href="errors-ownership.html">Ownership and closures</a></li><li><a href="errors-types.html" aria-current=page>Types</a></li><li><a href="errors-refinements.html">Ranges and patterns</a></li><li><a href="errors-outcomes.html">Outcomes and obligations</a></li><li><a href="errors-names.html">Names, modules and packages</a></li><li><a href="errors-effects.html">Effects and capabilities</a></li><li><a href="errors-async.html">defer, async and tasks</a></li><li><a href="errors-syntax.html">Syntax and embedded HTML</a></li><li><a href="errors-testing.html">Observation and tests</a></li><li><a href="errors-kits.html">Kits</a></li><li><a href="errors-tools.html">Limits, tracing and the toolchain</a></li></ul></details><details class="group" open><summary>Look it up<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="library.html">The core library</a></li><li><a href="glossary.html">Glossary</a></li><li><a href="appendix-a-keywords.html">Keywords</a></li><li><a href="appendix-b-decisions.html">Closed decisions</a></li><li><a href="appendix-c-lowering.html">Lowering to Rust</a></li><li><a href="appendix-d-rules.html">Rule index</a></li><li><a href="known-limitations.html">Known limitations of v1.0.1</a></li></ul></details></nav>
+<main id="main" tabindex="-1">
+<div class="above"><nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="../index.html">Docs</a></li><li><a href="index.html">Guide</a></li><li><span aria-current="page">Types</span></li></ol></nav></div>
+<article class="text">
+<h1 id="errors-types">Errors: types<a class="anchor" href="#errors-types" aria-label="link">#</a></h1><details class="fold"><summary>On this page<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#E-TYP-010"><code>E-TYP-010</code> a condition is not a Bool (LR 5.2)</a></li><li><a href="#E-TYP-020"><code>E-TYP-020</code> this type cannot be refined that way (LR 6.3)</a></li><li><a href="#E-TYP-030"><code>E-TYP-030</code> an exported signature shows a type that others cannot name (LR 4.4)</a></li><li><a href="#E-TYP-040"><code>E-TYP-040</code> the types do not match (LR 6.1)</a></li><li><a href="#E-TYP-050"><code>E-TYP-050</code> something required was left out (LR 5.8)</a></li><li><a href="#E-TYP-060"><code>E-TYP-060</code> two interfaces require each other (LR 9.5)</a></li><li><a href="#E-TYP-070"><code>E-TYP-070</code> a name is declared twice in one type (LR 9.1)</a></li><li><a href="#E-TYP-080"><code>E-TYP-080</code> a type does not keep its interface's promise (LR 9.5)</a></li><li><a href="#E-TYP-090"><code>E-TYP-090</code> a type lacks an interface that this use needs (LR 6.10)</a></li><li><a href="#E-TYP-100"><code>E-TYP-100</code> an implementation is in the wrong place, or there are two (LR 9.5)</a></li><li><a href="#E-TYP-110"><code>E-TYP-110</code> the function can end without a result (LR 5.4)</a></li><li><a href="#E-TYP-120"><code>E-TYP-120</code> a statement is outside the construct it belongs to (LR 5.4)</a></li><li><a href="#E-TYP-130"><code>E-TYP-130</code> an argument does not belong to this call (LR 5.8)</a></li><li><a href="#E-TYP-140"><code>E-TYP-140</code> a result is thrown away without saying so (LR 5.5)</a></li><li><a href="#E-TYP-150"><code>E-TYP-150</code> an aspect does not fit what it is applied to (LR 11.8)</a></li><li><a href="#E-TYP-160"><code>E-TYP-160</code> the checker cannot tell which type you mean (LR 6.10)</a></li><li><a href="#E-TYP-170"><code>E-TYP-170</code> a type parameter has no functions of its own to call (LR 6.10)</a></li><li><a href="#E-TYP-171"><code>E-TYP-171</code> an interface cannot be implemented for this type (LR 9.5)</a></li><li><a href="#E-TYP-172"><code>E-TYP-172</code> this interface cannot be used with dynamic (LR 9.5)</a></li><li><a href="#E-TYP-180"><code>E-TYP-180</code> there is no conversion between these types (LR 6.13)</a></li><li><a href="#E-TYP-181"><code>E-TYP-181</code> the value already has this type (LR 6.13)</a></li><li><a href="#E-TYP-182"><code>E-TYP-182</code> one conversion is declared twice (LR 6.13)</a></li><li><a href="#E-TYP-183"><code>E-TYP-183</code> this conversion already exists (LR 6.13)</a></li><li><a href="#E-TYP-184"><code>E-TYP-184</code> a conversion cannot be declared for this kind of type (LR 6.13)</a></li><li><a href="#E-MIX-001"><code>E-MIX-001</code> two sources give one method (LR 9.6)</a></li></ol></details>
+<p class="modes"><em>Human mode. Agent mode: <a href="../agent/codes.html">Diagnostic codes</a>. Source of truth: <a class="cite" href="../reference/language.html#5-statements-and-expressions">LR 5</a>, <a class="cite" href="../reference/language.html#6-types">LR 6</a>, <a class="cite" href="../reference/language.html#9-classes-interfaces-mixins-and-enums">LR 9</a>.</em></p>
+<p>Fortis works out the type of every expression before a program runs, and never converts one type into another unless the line says so. The codes on this page are what the checker reports when a value is not what the place it goes to expects, when a call or a declaration is incomplete, or when a type promises an interface it does not keep. The chapters behind them are <a href="06-types.html">Types</a>, <a href="05-statements.html">Statements and expressions</a> and <a href="09-classes.html">Classes, interfaces, mixins and enums</a> (<a class="cite" href="../reference/language.html#5-statements-and-expressions">LR 5</a>, <a class="cite" href="../reference/language.html#6-types">LR 6</a>, <a class="cite" href="../reference/language.html#9-classes-interfaces-mixins-and-enums">LR 9</a>). Ranges such as <code>Int&lt;0..10&gt;</code> have <a href="errors-refinements.html">a page of their own</a>, and the other classes are in <a href="errors.html">the index of codes</a>.</p>
+<h2 id="E-TYP-010"><span id="e-typ-010-a-condition-is-not-a-bool-lr-52"></span>E-TYP-010: a condition is not a <code>Bool</code> (LR 5.2)<a class="anchor" href="#E-TYP-010" aria-label="link">#</a></h2>
+<p><code><span class="t-keyword">if</span></code>, <code><span class="t-keyword">while</span></code>, <code><span class="t-keyword">when</span></code> and <code><span class="t-keyword">expect</span></code> need a <code>Bool</code>. A number, some text or an optional value is not true or false by itself.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-010">E-TYP-010</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-010</span>
+<span class="t-keyword">func</span> <span class="t-function">describe</span><span class="t-punctuation">(</span><span class="t-label">count</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">String</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-keyword">if</span> <span class="t-name">count</span> <span class="t-punctuation">{</span>                      <span class="t-reject">// reject: E-TYP-010</span></span>
+    <span class="t-keyword">return</span> <span class="t-string">"some"</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-string">"none"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Languages that accept any value here each have their own list of which values count as false, and readers must know it. Fortis has no such list. Write the comparison you mean: <code>!= 0</code> for a number, <code>!= null</code> for an optional, <code>text != ""</code> for text.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">func</span> <span class="t-function">describe</span><span class="t-punctuation">(</span><span class="t-label">count</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">String</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">count</span> <span class="t-operator">!=</span> <span class="t-number">0</span> <span class="t-punctuation">{</span>
+    <span class="t-keyword">return</span> <span class="t-string">"some"</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-string">"none"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"zero is none"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">describe</span><span class="t-punctuation">(</span><span class="t-number">0</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-string">"none"</span>
+  <span class="t-keyword">expect</span> <span class="t-function">describe</span><span class="t-punctuation">(</span><span class="t-number">3</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-string">"some"</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="05-statements.html#conditionals">Conditionals</a>, <a href="06-types.html#optional-values">Optional values</a>, <a class="cite" href="../reference/language.html#52-conditionals">LR 5.2</a>, <a class="cite" href="../reference/language.html#68-optional-values">LR 6.8</a>.</p>
+<h2 id="E-TYP-020"><span id="e-typ-020-this-type-cannot-be-refined-that-way-lr-63"></span>E-TYP-020: this type cannot be refined that way (LR 6.3)<a class="anchor" href="#E-TYP-020" aria-label="link">#</a></h2>
+<p>A refinement adds a rule to a type: <code>Int&lt;0..100&gt;</code> is an integer from 0 to 100, and <code>String&lt;scalars: 1..20&gt;</code> is text of 1 to 20 characters. Only integers, text, bytes and lists can be refined, each by its own measure, and the bounds must be known when the program is checked. The refinement here has a base, a measure or a bound that the rule does not allow.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-020">E-TYP-020</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-020</span>
+<span class="hit"><span class="t-keyword">type</span> <span class="t-type">Ratio</span> <span class="t-operator">=</span> <span class="t-type">Float</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">1</span><span class="t-punctuation">&gt;</span>          <span class="t-reject">// reject: E-TYP-020</span></span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Checked ranges are for integers, whose arithmetic is exact, so a <code>Float</code> is refused. Other causes are an empty range (<code>Int&lt;5..1&gt;</code>), a bound that the base cannot hold (<code>UInt8&lt;0..300&gt;</code>), and a measure that belongs to another type (<code>String&lt;length: 1..5&gt;</code>, where text is measured in <code>scalars</code>).</p>
+<p>Use an integer in a smaller unit, or check the value by hand where it enters the program.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">type</span> <span class="t-type">BasisPoints</span> <span class="t-operator">=</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">10000</span><span class="t-punctuation">&gt;</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"half, in basis points"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">half</span> <span class="t-operator">=</span> <span class="t-type">BasisPoints</span><span class="t-punctuation">(</span><span class="t-number">5000</span><span class="t-punctuation">)</span>
+  <span class="t-keyword">expect</span> <span class="t-name">half</span> <span class="t-operator">==</span> <span class="t-number">5000</span> <span class="t-keyword">as</span> <span class="t-type">BasisPoints</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="06-types.html#refinements">Refinements</a>, <a class="cite" href="../reference/language.html#63-refinements">LR 6.3</a>. If the type is fine and the value does not fit it, that is <a class="code" href="errors-refinements.html#E-REF-001"><code class="w">E-REF-001</code></a>.</p>
+<h2 id="E-TYP-030"><span id="e-typ-030-an-exported-signature-shows-a-type-that-others-cannot-name-lr-44"></span>E-TYP-030: an exported signature shows a type that others cannot name (LR 4.4)<a class="anchor" href="#E-TYP-030" aria-label="link">#</a></h2>
+<p>Another module can call an exported function, so it must be able to name every type in the signature. A type that is not exported has no name outside its module. Tuples, anonymous records and variant maps are refused in exported signatures too: they are conveniences for use inside a module, with no declaration that a caller could look up.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-030">E-TYP-030</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-030</span>
+<span class="hit"><span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">bounds</span><span class="t-punctuation">()</span> <span class="t-punctuation">(</span><span class="t-type">Int</span><span class="t-punctuation">,</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-operator">=&gt;</span> <span class="t-punctuation">(</span><span class="t-number">1</span><span class="t-punctuation">,</span> <span class="t-number">2</span><span class="t-punctuation">)</span>   <span class="t-reject">// reject: E-TYP-030</span></span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Give the result a name, and export it.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">export</span> <span class="t-keyword">class</span> <span class="t-type">Bounds</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">low</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+  <span class="t-keyword">export</span> <span class="t-label">high</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">bounds</span><span class="t-punctuation">()</span> <span class="t-type">Bounds</span> <span class="t-operator">=&gt;</span> <span class="t-type">Bounds</span><span class="t-punctuation">(</span><span class="t-label">low</span><span class="t-punctuation">:</span> <span class="t-number">1</span><span class="t-punctuation">,</span> <span class="t-label">high</span><span class="t-punctuation">:</span> <span class="t-number">2</span><span class="t-punctuation">)</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"the parts have names"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">bounds</span><span class="t-punctuation">().</span><span class="t-name">high</span> <span class="t-operator">==</span> <span class="t-number">2</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>If nothing outside the module calls the function, remove its <code><span class="t-keyword">export</span></code> instead.</p>
+<p><em>Read more:</em> <a href="04-modules.html#visibility">Visibility</a>, <a href="06-types.html#tuples-records-variant-maps-and-newtypes">Tuples, records, variant maps and newtypes</a>, <a class="cite" href="../reference/language.html#44-visibility">LR 4.4</a>, <a class="cite" href="../reference/language.html#69-tuples-anonymous-records-and-newtypes">LR 6.9</a>. Using a declaration that is not exported is <a class="code" href="errors-names.html#E-NAM-004"><code class="w">E-NAM-004</code></a>.</p>
+<h2 id="E-TYP-040"><span id="e-typ-040-the-types-do-not-match-lr-61"></span>E-TYP-040: the types do not match (LR 6.1)<a class="anchor" href="#E-TYP-040" aria-label="link">#</a></h2>
+<p>The place expects one type and the value has another. This is the most general type error, and the record says both types: read <code>expected_type</code> and <code>actual_type</code> first. Nothing is converted behind your back, so the fix is to change the value, change the declared type, or write a conversion.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-040">E-TYP-040</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-040</span>
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-keyword">let</span> <span class="t-name">count</span><span class="t-punctuation">:</span> <span class="t-type">Int</span> <span class="t-operator">=</span> <span class="t-string">"three"</span>        <span class="t-reject">// reject: E-TYP-040</span></span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Here the conversion can fail, since not every text is a number, so the line says what happens then.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">parse</span><span class="t-punctuation">(</span><span class="t-label">text</span><span class="t-punctuation">:</span> <span class="t-type">String</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">text</span> <span class="t-keyword">as</span> <span class="t-type">Int</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"text becomes a number by name"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">parse</span><span class="t-punctuation">(</span><span class="t-string">"3"</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">3</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>A common cause is using the result of a call that can fail. <code>find</code> below gives an <code>Outcome[Int]</code>, which is an <code>Int</code> or a failure, and the line treats it as an <code>Int</code>. The second code says the same thing from the other side: the failure is never handled (<a class="code" href="errors-outcomes.html#E-OBL-001"><code class="w">E-OBL-001</code></a>, <a class="cite" href="../reference/language.html#101-fallible-functions">LR 10.1</a>).</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-040">E-TYP-040</a>, <a class="code" href="errors-outcomes.html#E-OBL-001">E-OBL-001</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-040, E-OBL-001</span>
+<span class="t-keyword">error</span> <span class="t-type">NotFound</span> <span class="t-punctuation">{</span>
+  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"demo.not_found"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">find</span><span class="t-punctuation">(</span><span class="t-label">id</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">id</span> <span class="t-operator">==</span> <span class="t-number">0</span> <span class="t-punctuation">{</span>
+    <span class="t-effect">fail</span> <span class="t-type">NotFound</span><span class="t-punctuation">()</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-name">id</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-keyword">let</span> <span class="t-name">found</span><span class="t-punctuation">:</span> <span class="t-type">Int</span> <span class="t-operator">=</span> <span class="t-function">find</span><span class="t-punctuation">(</span><span class="t-number">7</span><span class="t-punctuation">)</span>        <span class="t-reject">// reject: E-TYP-040, E-OBL-001</span></span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Say what happens on failure, and the value is an <code>Int</code>:</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">error</span> <span class="t-type">NotFound</span> <span class="t-punctuation">{</span>
+  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"demo.not_found"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">find</span><span class="t-punctuation">(</span><span class="t-label">id</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">id</span> <span class="t-operator">==</span> <span class="t-number">0</span> <span class="t-punctuation">{</span>
+    <span class="t-effect">fail</span> <span class="t-type">NotFound</span><span class="t-punctuation">()</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-name">id</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">found</span><span class="t-punctuation">:</span> <span class="t-type">Int</span> <span class="t-operator">=</span> <span class="t-function">find</span><span class="t-punctuation">(</span><span class="t-number">7</span><span class="t-punctuation">)</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+  <span class="t-effect">discard</span> <span class="t-name">found</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Other causes that are easy to meet:</p>
+<ul><li>A <code>List[Int&lt;0..5&gt;]</code> is not a <code>List[Int]</code>, and a <code>List[Circle]</code> is not a <code>List[dynamic Shape]</code>. The element type must be the same one, because a list that could be written through the wider type would end up holding the wrong values.</li><li>Two newtypes over the same representation are different types: that is what a newtype is for. Build the one that is expected.</li><li><code>Decimal</code> arithmetic can overflow, so it is written <code>a + b or fail</code>, and a <code>Decimal</code> literal ends in <code>d</code>.</li><li>A map has no <code>m[k]</code>. Read an entry with <code>m.get(k)</code> and write one with <code>m.set(k, v)</code>.</li><li>A stored lambda's parameter types must be written, unless the place it goes to already states them.</li></ul>
+<p><em>Read more:</em> <a href="06-types.html#nominal-types">Nominal types</a>, <a href="06-types.html#conversions">Conversions</a>, <a href="10-outcomes.html#consuming-an-outcome">Consuming an outcome</a>, <a class="cite" href="../reference/language.html#61-overview">LR 6.1</a>, <a class="cite" href="../reference/language.html#101-fallible-functions">LR 10.1</a>. If the type is right and only its range is wrong, that is <a class="code" href="errors-refinements.html#E-REF-001"><code class="w">E-REF-001</code></a> (<a class="cite" href="../reference/language.html#63-refinements">LR 6.3</a>). If an <code>as</code> has no meaning for the pair, it is <a class="code" href="#E-TYP-180"><code class="w">E-TYP-180</code></a> (<a class="cite" href="../reference/language.html#613-conversions">LR 6.13</a>).</p>
+<h2 id="E-TYP-050"><span id="e-typ-050-something-required-was-left-out-lr-58"></span>E-TYP-050: something required was left out (LR 5.8)<a class="anchor" href="#E-TYP-050" aria-label="link">#</a></h2>
+<p>A call did not give a value for a parameter that has no default, or a constructor left a field without one. A <code>cases</code> table whose row lacks a field, and a variant map without an entry for one of the variants, give the same code.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-050">E-TYP-050</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-050</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">area</span><span class="t-punctuation">(</span><span class="t-label">width</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;,</span> <span class="t-label">height</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">width</span> <span class="t-operator">*</span> <span class="t-name">height</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-effect">discard</span> <span class="t-function">area</span><span class="t-punctuation">(</span><span class="t-label">width</span><span class="t-punctuation">:</span> <span class="t-number">2</span><span class="t-punctuation">)</span>          <span class="t-reject">// reject: E-TYP-050</span></span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Pass it. If most callers would pass the same value, give the parameter a default in its declaration.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">area</span><span class="t-punctuation">(</span><span class="t-label">width</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;,</span> <span class="t-label">height</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;</span> <span class="t-operator">=</span> <span class="t-number">1</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">width</span> <span class="t-operator">*</span> <span class="t-name">height</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"the default fills the gap"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">area</span><span class="t-punctuation">(</span><span class="t-label">width</span><span class="t-punctuation">:</span> <span class="t-number">2</span><span class="t-punctuation">,</span> <span class="t-label">height</span><span class="t-punctuation">:</span> <span class="t-number">3</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">6</span>
+  <span class="t-keyword">expect</span> <span class="t-function">area</span><span class="t-punctuation">(</span><span class="t-label">width</span><span class="t-punctuation">:</span> <span class="t-number">2</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">2</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="05-statements.html#calls-named-arguments-and-defaults">Calls, named arguments and defaults</a>, <a href="09-classes.html#construction">Construction</a>, <a class="cite" href="../reference/language.html#58-calls-named-arguments-and-defaults">LR 5.8</a>, <a class="cite" href="../reference/language.html#92-construction">LR 9.2</a>. An argument that should not be there is <a class="code" href="#E-TYP-130"><code class="w">E-TYP-130</code></a>.</p>
+<h2 id="E-TYP-060"><span id="e-typ-060-two-interfaces-require-each-other-lr-95"></span>E-TYP-060: two interfaces require each other (LR 9.5)<a class="anchor" href="#E-TYP-060" aria-label="link">#</a></h2>
+<p><code>interface Left requires Right</code> says that everything that is a <code>Left</code> is also a <code>Right</code>. If <code>Right</code> requires <code>Left</code> in turn, neither can be satisfied first, and the two names mean the same thing.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-060">E-TYP-060</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-060</span>
+<span class="hit"><span class="t-keyword">interface</span> <span class="t-type">Left</span> <span class="t-keyword">requires</span> <span class="t-type">Right</span> <span class="t-punctuation">{</span>   <span class="t-reject">// reject: E-TYP-060</span></span>
+<span class="t-punctuation">}</span>
+
+<span class="hit"><span class="t-keyword">interface</span> <span class="t-type">Right</span> <span class="t-keyword">requires</span> <span class="t-type">Left</span> <span class="t-punctuation">{</span>   <span class="t-reject">// reject: E-TYP-060</span></span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Decide which one is the more general, and let only the other require it. If they really are one idea, write one interface.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">interface</span> <span class="t-type">Named</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">name</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">interface</span> <span class="t-type">Greeter</span> <span class="t-keyword">requires</span> <span class="t-type">Named</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">greet</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Host</span> <span class="t-keyword">implements</span> <span class="t-type">Named</span><span class="t-punctuation">,</span> <span class="t-type">Greeter</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">name</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span> <span class="t-operator">=&gt;</span> <span class="t-string">"Ada"</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">greet</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span> <span class="t-operator">=&gt;</span> <span class="t-string">"Hello from </span><span class="t-punctuation">${</span><span class="t-keyword">self</span><span class="t-punctuation">.</span><span class="t-function">name</span><span class="t-punctuation">()}</span><span class="t-string">"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"a greeter is named"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-type">Host</span><span class="t-punctuation">().</span><span class="t-function">greet</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-string">"Hello from Ada"</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="09-classes.html#requirements-bundles-and-markers">Requirements, bundles and markers</a>, <a class="cite" href="../reference/language.html#95-interfaces">LR 9.5</a>.</p>
+<h2 id="E-TYP-070"><span id="e-typ-070-a-name-is-declared-twice-in-one-type-lr-91"></span>E-TYP-070: a name is declared twice in one type (LR 9.1)<a class="anchor" href="#E-TYP-070" aria-label="link">#</a></h2>
+<p>The fields, methods and constants of a class share one set of names, so a method cannot have the name of a field. A variant map that names the same variant twice gives this code as well.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-070">E-TYP-070</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-070</span>
+<span class="t-keyword">class</span> <span class="t-type">Account</span> <span class="t-punctuation">{</span>
+  <span class="t-label">balance</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+<span class="hit">  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">balance</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-keyword">self</span><span class="t-punctuation">.</span><span class="t-name">balance</span>   <span class="t-reject">// reject: E-TYP-070</span></span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>With two meanings, <code>account.balance</code> would depend on whether brackets follow it. Rename one. If the method only returns the field, export the field instead.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">class</span> <span class="t-type">Account</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">balance</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"an exported field can be read"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-type">Account</span><span class="t-punctuation">(</span><span class="t-label">balance</span><span class="t-punctuation">:</span> <span class="t-number">5</span><span class="t-punctuation">).</span><span class="t-name">balance</span> <span class="t-operator">==</span> <span class="t-number">5</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="09-classes.html#classes">Classes</a>, <a class="cite" href="../reference/language.html#91-classes">LR 9.1</a>, <a class="cite" href="../reference/language.html#69-tuples-anonymous-records-and-newtypes">LR 6.9</a>. A local name declared twice is <a class="code" href="errors-names.html#E-NAM-003"><code class="w">E-NAM-003</code></a> (<a class="cite" href="../reference/language.html#45-names-and-resolution">LR 4.5</a>).</p>
+<h2 id="E-TYP-080"><span id="e-typ-080-a-type-does-not-keep-its-interfaces-promise-lr-95"></span>E-TYP-080: a type does not keep its interface's promise (LR 9.5)<a class="anchor" href="#E-TYP-080" aria-label="link">#</a></h2>
+<p>The class says <code><span class="t-keyword">implements</span></code> and something is missing or different: a method is absent, its parameters or result differ, or it promises less than the interface does. The record names the member and what was expected.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-080">E-TYP-080</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-080</span>
+<span class="t-keyword">interface</span> <span class="t-type">Priced</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">price</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">Int</span>
+<span class="t-punctuation">}</span>
+
+<span class="hit"><span class="t-keyword">class</span> <span class="t-type">Pear</span> <span class="t-keyword">implements</span> <span class="t-type">Priced</span> <span class="t-punctuation">{</span>    <span class="t-reject">// reject: E-TYP-080</span></span>
+  <span class="t-keyword">export</span> <span class="t-keyword">func</span> <span class="t-function">price</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-number">4</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Here the method is there, but the interface promises that <code>price</code> is <code><span class="t-effect">pure</span></code>, so that callers may rely on it having no effects. The class must promise at least as much.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">interface</span> <span class="t-type">Priced</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">price</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">Int</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Pear</span> <span class="t-keyword">implements</span> <span class="t-type">Priced</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">price</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-number">4</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">double</span><span class="t-punctuation">[</span><span class="t-type">T</span><span class="t-punctuation">](</span><span class="t-label">item</span><span class="t-punctuation">:</span> <span class="t-type">T</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-keyword">where</span> <span class="t-type">T</span> <span class="t-keyword">implements</span> <span class="t-type">Priced</span> <span class="t-operator">=&gt;</span> <span class="t-type">Int</span><span class="t-punctuation">.</span><span class="t-function">saturatingAdd</span><span class="t-punctuation">(</span><span class="t-name">item</span><span class="t-punctuation">.</span><span class="t-function">price</span><span class="t-punctuation">(),</span> <span class="t-name">item</span><span class="t-punctuation">.</span><span class="t-function">price</span><span class="t-punctuation">())</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"a pear has a price"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">double</span><span class="t-punctuation">(</span><span class="t-type">Pear</span><span class="t-punctuation">())</span> <span class="t-operator">==</span> <span class="t-number">8</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>A mixin's <code><span class="t-keyword">requires</span></code> works the same way: the class that uses the mixin must have the method, with that signature.</p>
+<p><em>Read more:</em> <a href="09-classes.html#interfaces">Interfaces</a>, <a href="09-classes.html#mixins">Mixins</a>, <a class="cite" href="../reference/language.html#95-interfaces">LR 9.5</a>, <a class="cite" href="../reference/language.html#96-mixins">LR 9.6</a>. A type argument that lacks an interface is <a class="code" href="#E-TYP-090"><code class="w">E-TYP-090</code></a>.</p>
+<h2 id="E-TYP-090"><span id="e-typ-090-a-type-lacks-an-interface-that-this-use-needs-lr-610"></span>E-TYP-090: a type lacks an interface that this use needs (LR 6.10)<a class="anchor" href="#E-TYP-090" aria-label="link">#</a></h2>
+<p>Some uses need a type that can do something. A map must be able to hash its keys and compare them, an <code>OrderedMap</code> must be able to order them, and a generic function states its needs with <code><span class="t-keyword">where</span></code>. The type you gave does not have the interface, or a <code><span class="t-keyword">derive</span></code> asks for one that a field cannot support.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-090">E-TYP-090</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-090</span>
+<span class="t-keyword">class</span> <span class="t-type">Seat</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">row</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+<span class="t-punctuation">}</span>
+
+<span class="hit"><span class="t-keyword">func</span> <span class="t-function">empty</span><span class="t-punctuation">()</span> <span class="t-type">Map</span><span class="t-punctuation">[</span><span class="t-type">Seat</span><span class="t-punctuation">,</span> <span class="t-type">String</span><span class="t-punctuation">]</span> <span class="t-operator">=&gt;</span> <span class="t-type">Map</span><span class="t-punctuation">.</span><span class="t-function">default</span><span class="t-punctuation">()</span>   <span class="t-reject">// reject: E-TYP-090</span></span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>For a class whose fields all have the interface, one word is enough: <code><span class="t-keyword">derive</span></code> writes the implementation.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">class</span> <span class="t-type">Seat</span> <span class="t-keyword">derive</span> <span class="t-type">Equatable</span><span class="t-punctuation">,</span> <span class="t-type">Hashable</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">row</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">empty</span><span class="t-punctuation">()</span> <span class="t-type">Map</span><span class="t-punctuation">[</span><span class="t-type">Seat</span><span class="t-punctuation">,</span> <span class="t-type">String</span><span class="t-punctuation">]</span> <span class="t-operator">=&gt;</span> <span class="t-type">Map</span><span class="t-punctuation">.</span><span class="t-function">default</span><span class="t-punctuation">()</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"a seat can be a key"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-own">mut</span> <span class="t-name">names</span> <span class="t-operator">=</span> <span class="t-function">empty</span><span class="t-punctuation">()</span>
+  <span class="t-effect">discard</span> <span class="t-name">names</span><span class="t-punctuation">.</span><span class="t-function">set</span><span class="t-punctuation">(</span><span class="t-type">Seat</span><span class="t-punctuation">(</span><span class="t-label">row</span><span class="t-punctuation">:</span> <span class="t-number">4</span><span class="t-punctuation">),</span> <span class="t-string">"Ada"</span><span class="t-punctuation">)</span>
+  <span class="t-keyword">expect</span> <span class="t-name">names</span><span class="t-punctuation">.</span><span class="t-function">count</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-number">1</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>In a generic function, add the bound instead: <code>where K implements Hashable</code>. The capacity of an <code>Array</code>, <code>FixedList</code> or <code>FixedMap</code> gives this code too, when it is not a whole number from 0 to 65535 written in the type.</p>
+<p><em>Read more:</em> <a href="06-types.html#the-built-in-interfaces-and-derive">The built-in interfaces and derive</a>, <a href="06-types.html#keys-of-maps-and-sets">Keys of maps and sets</a>, <a class="cite" href="../reference/language.html#610-generics-and-built-in-interfaces">LR 6.10</a>, <a class="cite" href="../reference/language.html#67-collections">LR 6.7</a>. A class that says it implements an interface and does not is <a class="code" href="#E-TYP-080"><code class="w">E-TYP-080</code></a> (<a class="cite" href="../reference/language.html#95-interfaces">LR 9.5</a>).</p>
+<h2 id="E-TYP-100"><span id="e-typ-100-an-implementation-is-in-the-wrong-place-or-there-are-two-lr-95"></span>E-TYP-100: an implementation is in the wrong place, or there are two (LR 9.5)<a class="anchor" href="#E-TYP-100" aria-label="link">#</a></h2>
+<p>A type implements an interface once. This line adds a second implementation, or adds one in a package that declares neither the interface nor the type.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-100">E-TYP-100</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-100</span>
+<span class="t-keyword">interface</span> <span class="t-type">Named</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">name</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Fig</span> <span class="t-keyword">implements</span> <span class="t-type">Named</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">name</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span> <span class="t-operator">=&gt;</span> <span class="t-string">"fig"</span>
+<span class="t-punctuation">}</span>
+
+<span class="hit"><span class="t-keyword">implement</span> <span class="t-type">Named</span> <span class="t-keyword">for</span> <span class="t-type">Fig</span> <span class="t-punctuation">{</span>         <span class="t-reject">// reject: E-TYP-100</span></span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">name</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span> <span class="t-operator">=&gt;</span> <span class="t-string">"a fig"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>If any package could add one, two of your dependencies could disagree about what <code>fig.name()</code> does, and adding a dependency could change the meaning of a program that never mentions it. Keep one implementation, in the class or beside it.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">interface</span> <span class="t-type">Named</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">name</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Fig</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">sweet</span><span class="t-punctuation">:</span> <span class="t-type">Bool</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">implement</span> <span class="t-type">Named</span> <span class="t-keyword">for</span> <span class="t-type">Fig</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">name</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span> <span class="t-operator">=&gt;</span> <span class="t-string">"fig"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">label</span><span class="t-punctuation">[</span><span class="t-type">T</span><span class="t-punctuation">](</span><span class="t-label">item</span><span class="t-punctuation">:</span> <span class="t-type">T</span><span class="t-punctuation">)</span> <span class="t-type">String</span> <span class="t-keyword">where</span> <span class="t-type">T</span> <span class="t-keyword">implements</span> <span class="t-type">Named</span> <span class="t-operator">=&gt;</span> <span class="t-name">item</span><span class="t-punctuation">.</span><span class="t-function">name</span><span class="t-punctuation">()</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"one implementation"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">label</span><span class="t-punctuation">(</span><span class="t-type">Fig</span><span class="t-punctuation">(</span><span class="t-label">sweet</span><span class="t-punctuation">:</span> <span class="t-constant">true</span><span class="t-punctuation">))</span> <span class="t-operator">==</span> <span class="t-string">"fig"</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Where both the type and the interface belong to other packages, wrap the value in a class of your own and implement the interface for that.</p>
+<p><em>Read more:</em> <a href="09-classes.html#coherence">Coherence</a>, <a class="cite" href="../reference/language.html#95-interfaces">LR 9.5</a>. A target that can never be implemented this way, such as <code>Int</code>, is <a class="code" href="#E-TYP-171"><code class="w">E-TYP-171</code></a>.</p>
+<h2 id="E-TYP-110"><span id="e-typ-110-the-function-can-end-without-a-result-lr-54"></span>E-TYP-110: the function can end without a result (LR 5.4)<a class="anchor" href="#E-TYP-110" aria-label="link">#</a></h2>
+<p>The function declares a result, and one path reaches the closing brace without giving one. The code is reported at the function, since the missing line has no place of its own. A branch of an <code><span class="t-keyword">if</span></code> or <code><span class="t-keyword">match</span></code> that is used as a value, and does not <code><span class="t-keyword">give</span></code> one, has the same error.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-110">E-TYP-110</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-110</span>
+<span class="hit"><span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">sign</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>      <span class="t-reject">// reject: E-TYP-110</span></span>
+  <span class="t-keyword">if</span> <span class="t-name">n</span> <span class="t-operator">&lt;</span> <span class="t-number">0</span> <span class="t-punctuation">{</span>
+    <span class="t-keyword">return</span> <span class="t-operator">-</span><span class="t-number">1</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>There is no default result such as zero or null. Say what the remaining path returns.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">sign</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">n</span> <span class="t-operator">&lt;</span> <span class="t-number">0</span> <span class="t-punctuation">{</span>
+    <span class="t-keyword">return</span> <span class="t-operator">-</span><span class="t-number">1</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-number">1</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"every path returns"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">sign</span><span class="t-punctuation">(</span><span class="t-operator">-</span><span class="t-number">4</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-operator">-</span><span class="t-number">1</span>
+  <span class="t-keyword">expect</span> <span class="t-function">sign</span><span class="t-punctuation">(</span><span class="t-number">4</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">1</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="05-statements.html#leaving-a-block-return-fail-give-and-recover">Leaving a block: <code><span class="t-keyword">return</span></code>, <code><span class="t-effect">fail</span></code>, <code><span class="t-keyword">give</span></code> and <code><span class="t-effect">recover</span></code></a>, <a class="cite" href="../reference/language.html#54-function-exits">LR 5.4</a>. A <code><span class="t-effect">catch</span></code> block that ends without deciding is <a class="code" href="errors-outcomes.html#E-OBL-002"><code class="w">E-OBL-002</code></a> (<a class="cite" href="../reference/language.html#104-catch-and-recover">LR 10.4</a>).</p>
+<h2 id="E-TYP-120"><span id="e-typ-120-a-statement-is-outside-the-construct-it-belongs-to-lr-54"></span>E-TYP-120: a statement is outside the construct it belongs to (LR 5.4)<a class="anchor" href="#E-TYP-120" aria-label="link">#</a></h2>
+<p>Some statements only have a meaning inside something: <code><span class="t-keyword">break</span></code> and <code><span class="t-keyword">continue</span></code> in a loop, <code><span class="t-keyword">give</span></code> in a branch that makes a value, <code><span class="t-effect">recover</span></code> in a <code><span class="t-effect">catch</span></code> block, and <code><span class="t-keyword">expect</span></code> in a test. This one is somewhere else.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-120">E-TYP-120</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-120</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">double</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-keyword">expect</span> <span class="t-name">n</span> <span class="t-operator">&gt;=</span> <span class="t-number">0</span>                   <span class="t-reject">// reject: E-TYP-120</span></span>
+  <span class="t-keyword">return</span> <span class="t-name">n</span> <span class="t-operator">*</span> <span class="t-number">2</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><code><span class="t-keyword">expect</span></code> is for tests, and is not compiled into a program. Move it into one. A function that must check its input does so with its parameter's type, as here, or with an <code><span class="t-keyword">if</span></code> that fails.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">double</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">n</span> <span class="t-operator">*</span> <span class="t-number">2</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"doubling"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">double</span><span class="t-punctuation">(</span><span class="t-number">3</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">6</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>An ordinary module may import a module that exists only for tests, but using it outside a test or property gives this code too (<a class="cite" href="../reference/language.html#43-imports">LR 4.3</a>).</p>
+<p><em>Read more:</em> <a href="05-statements.html#leaving-a-block-return-fail-give-and-recover">Leaving a block</a>, <a href="14-tests.html#expect-belongs-in-the-test-lr-14"><code><span class="t-keyword">expect</span></code> belongs in the test</a>, <a class="cite" href="../reference/language.html#54-function-exits">LR 5.4</a>, <a class="cite" href="../reference/language.html#14-test-declarations">LR 14</a>. A <code><span class="t-effect">fail</span></code> in a function that is not <code><span class="t-effect">try</span></code> is <a class="code" href="errors-outcomes.html#E-ERR-001"><code class="w">E-ERR-001</code></a>.</p>
+<h2 id="E-TYP-130"><span id="e-typ-130-an-argument-does-not-belong-to-this-call-lr-58"></span>E-TYP-130: an argument does not belong to this call (LR 5.8)<a class="anchor" href="#E-TYP-130" aria-label="link">#</a></h2>
+<p>The call has an argument that the declaration has no place for: a name that is no parameter, the same parameter twice, more arguments than parameters, or a positional argument after a named one.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-130">E-TYP-130</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-130</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">area</span><span class="t-punctuation">(</span><span class="t-label">width</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;,</span> <span class="t-label">height</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">width</span> <span class="t-operator">*</span> <span class="t-name">height</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-effect">discard</span> <span class="t-function">area</span><span class="t-punctuation">(</span><span class="t-label">width</span><span class="t-punctuation">:</span> <span class="t-number">2</span><span class="t-punctuation">,</span> <span class="t-label">depth</span><span class="t-punctuation">:</span> <span class="t-number">3</span><span class="t-punctuation">,</span> <span class="t-label">height</span><span class="t-punctuation">:</span> <span class="t-number">4</span><span class="t-punctuation">)</span>   <span class="t-reject">// reject: E-TYP-130</span></span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Compare the call with the declaration. The record names the argument and the function.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">area</span><span class="t-punctuation">(</span><span class="t-label">width</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;,</span> <span class="t-label">height</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">width</span> <span class="t-operator">*</span> <span class="t-name">height</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"positional first, then named"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">area</span><span class="t-punctuation">(</span><span class="t-number">2</span><span class="t-punctuation">,</span> <span class="t-label">height</span><span class="t-punctuation">:</span> <span class="t-number">4</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">8</span>
+  <span class="t-keyword">expect</span> <span class="t-function">area</span><span class="t-punctuation">(</span><span class="t-label">height</span><span class="t-punctuation">:</span> <span class="t-number">4</span><span class="t-punctuation">,</span> <span class="t-label">width</span><span class="t-punctuation">:</span> <span class="t-number">2</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">8</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="05-statements.html#calls-named-arguments-and-defaults">Calls, named arguments and defaults</a>, <a class="cite" href="../reference/language.html#58-calls-named-arguments-and-defaults">LR 5.8</a>. An argument that is missing is <a class="code" href="#E-TYP-050"><code class="w">E-TYP-050</code></a>.</p>
+<h2 id="E-TYP-140"><span id="e-typ-140-a-result-is-thrown-away-without-saying-so-lr-55"></span>E-TYP-140: a result is thrown away without saying so (LR 5.5)<a class="anchor" href="#E-TYP-140" aria-label="link">#</a></h2>
+<p>The line calls something for its result and does nothing with the result. Usually that is a mistake: a method that returns a new value was taken for one that changes its receiver, or an assignment was forgotten.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-140">E-TYP-140</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-140</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">double</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">1000</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">n</span> <span class="t-operator">*</span> <span class="t-number">2</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-function">double</span><span class="t-punctuation">(</span><span class="t-number">4</span><span class="t-punctuation">)</span>                       <span class="t-reject">// reject: E-TYP-140</span></span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Use the value. If you really want only the call, say so with <code><span class="t-effect">discard</span></code>.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">double</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">1000</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">n</span> <span class="t-operator">*</span> <span class="t-number">2</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">discard</span> <span class="t-function">double</span><span class="t-punctuation">(</span><span class="t-number">4</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>When most callers will ignore a function's result, its author can declare it <code>@ignorable</code>, and no caller needs the <code><span class="t-effect">discard</span></code>.</p>
+<p><em>Read more:</em> <a href="05-statements.html#expression-statements-and-discard">Expression statements and <code><span class="t-effect">discard</span></code></a>, <a class="cite" href="../reference/language.html#55-expression-statements-and-discard">LR 5.5</a>. A result that must be handled, such as an outcome, cannot simply be ignored: that is <a class="code" href="errors-outcomes.html#E-OBL-001"><code class="w">E-OBL-001</code></a>.</p>
+<h2 id="E-TYP-150"><span id="e-typ-150-an-aspect-does-not-fit-what-it-is-applied-to-lr-118"></span>E-TYP-150: an aspect does not fit what it is applied to (LR 11.8)<a class="anchor" href="#E-TYP-150" aria-label="link">#</a></h2>
+<p>An aspect such as <code>@logged("count")</code> wraps a function, and states what it needs from it. This application does not match: the aspect is unknown, an argument has the wrong type, or the function has no parameter of a type the aspect <code>needs</code>.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-150">E-TYP-150</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-150</span>
+<span class="t-keyword">import</span> <span class="t-name">fortis</span><span class="t-punctuation">.</span><span class="t-name">host</span> <span class="t-punctuation">{</span> <span class="t-type">Console</span> <span class="t-punctuation">}</span>
+
+<span class="t-keyword">aspect</span> <span class="t-aspect">logged</span><span class="t-punctuation">(</span><span class="t-label">label</span><span class="t-punctuation">:</span> <span class="t-type">StringView</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">needs</span> <span class="t-label">console</span><span class="t-punctuation">:</span> <span class="t-type">Console</span>
+  <span class="t-keyword">before</span> <span class="t-punctuation">{</span>
+    <span class="t-name">console</span><span class="t-punctuation">.</span><span class="t-function">print</span><span class="t-punctuation">(</span><span class="t-string">"before </span><span class="t-punctuation">${</span><span class="t-name">label</span><span class="t-punctuation">}</span><span class="t-string">"</span><span class="t-punctuation">)</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="hit"><span class="t-aspect">@logged</span><span class="t-punctuation">(</span><span class="t-string">"count"</span><span class="t-punctuation">)</span>                  <span class="t-reject">// reject: E-TYP-150</span></span>
+<span class="t-keyword">func</span> <span class="t-function">count</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">n</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><code>logged</code> prints, so it needs a <code>Console</code>, and it can only use one that the function has. This keeps authority visible: an aspect cannot give a function a power that its signature does not show.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">import</span> <span class="t-name">fortis</span><span class="t-punctuation">.</span><span class="t-name">host</span> <span class="t-punctuation">{</span> <span class="t-type">Console</span> <span class="t-punctuation">}</span>
+
+<span class="t-keyword">aspect</span> <span class="t-aspect">logged</span><span class="t-punctuation">(</span><span class="t-label">label</span><span class="t-punctuation">:</span> <span class="t-type">StringView</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">needs</span> <span class="t-label">console</span><span class="t-punctuation">:</span> <span class="t-type">Console</span>
+  <span class="t-keyword">before</span> <span class="t-punctuation">{</span>
+    <span class="t-name">console</span><span class="t-punctuation">.</span><span class="t-function">print</span><span class="t-punctuation">(</span><span class="t-string">"before </span><span class="t-punctuation">${</span><span class="t-name">label</span><span class="t-punctuation">}</span><span class="t-string">"</span><span class="t-punctuation">)</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-aspect">@logged</span><span class="t-punctuation">(</span><span class="t-string">"count"</span><span class="t-punctuation">)</span>
+<span class="t-keyword">func</span> <span class="t-function">count</span><span class="t-punctuation">(</span><span class="t-label">console</span><span class="t-punctuation">:</span> <span class="t-type">Console</span><span class="t-punctuation">,</span> <span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">n</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">(</span><span class="t-label">console</span><span class="t-punctuation">:</span> <span class="t-type">Console</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">discard</span> <span class="t-function">count</span><span class="t-punctuation">(</span><span class="t-name">console</span><span class="t-punctuation">,</span> <span class="t-number">3</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<div class="code result" data-lang="output"><p class="code-bar"><span>Output</span><button class="take" type="button">Copy</button></p><pre><code>before count</code></pre></div>
+<p><code>@ignorable</code> on a function whose result must be handled (one that is <code><span class="t-effect">try</span></code> or <code><span class="t-effect">async</span></code>, for example) gives this code too.</p>
+<p><em>Read more:</em> <a href="11-effects.html#aspects">Aspects</a>, <a class="cite" href="../reference/language.html#118-aspects">LR 11.8</a>, <a class="cite" href="../reference/language.html#55-expression-statements-and-discard">LR 5.5</a>.</p>
+<h2 id="E-TYP-160"><span id="e-typ-160-the-checker-cannot-tell-which-type-you-mean-lr-610"></span>E-TYP-160: the checker cannot tell which type you mean (LR 6.10)<a class="anchor" href="#E-TYP-160" aria-label="link">#</a></h2>
+<p>A generic type or call has a type argument that nothing settles. <code>List.default()</code> is an empty list, and an empty list says nothing about what it will hold.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-160">E-TYP-160</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-160</span>
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-keyword">let</span> <span class="t-name">names</span> <span class="t-operator">=</span> <span class="t-type">List</span><span class="t-punctuation">.</span><span class="t-function">default</span><span class="t-punctuation">()</span>      <span class="t-reject">// reject: E-TYP-160</span></span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>The type is taken from the arguments and from the place the result goes to, never from what later lines do with it, so a reader does not have to search forward for it either. Write it on the binding.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">test</span> <span class="t-string">"an empty list of names"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-own">mut</span> <span class="t-name">names</span><span class="t-punctuation">:</span> <span class="t-type">List</span><span class="t-punctuation">[</span><span class="t-type">String</span><span class="t-punctuation">]</span> <span class="t-operator">=</span> <span class="t-type">List</span><span class="t-punctuation">.</span><span class="t-function">default</span><span class="t-punctuation">()</span>
+  <span class="t-name">names</span><span class="t-punctuation">.</span><span class="t-function">push</span><span class="t-punctuation">(</span><span class="t-string">"Ada"</span><span class="t-punctuation">)</span>
+  <span class="t-keyword">expect</span> <span class="t-name">names</span><span class="t-punctuation">.</span><span class="t-function">count</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-number">1</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>A generic type written without its arguments (<code><span class="t-keyword">func</span> <span class="t-function">size</span><span class="t-punctuation">(</span><span class="t-label">xs</span><span class="t-punctuation">:</span> <span class="t-type">List</span><span class="t-punctuation">)</span></code>) has the same error: write <code>List[Int]</code>. So has a decoder: write <code>List[Int].fromText(text)</code>.</p>
+<p><em>Read more:</em> <a href="06-types.html#generics">Generics</a>, <a class="cite" href="../reference/language.html#610-generics-and-built-in-interfaces">LR 6.10</a>.</p>
+<h2 id="E-TYP-170"><span id="e-typ-170-a-type-parameter-has-no-functions-of-its-own-to-call-lr-610"></span>E-TYP-170: a type parameter has no functions of its own to call (LR 6.10)<a class="anchor" href="#E-TYP-170" aria-label="link">#</a></h2>
+<p>Inside <code><span class="t-keyword">func</span> <span class="t-function">fresh</span><span class="t-punctuation">[</span><span class="t-type">T</span><span class="t-punctuation">]()</span></code>, the name <code>T</code> stands for a type that the caller chooses. <code>T.default()</code> asks that unknown type for an associated function, and no bound can promise that it has one.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-170">E-TYP-170</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-170</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">fresh</span><span class="t-punctuation">[</span><span class="t-type">T</span><span class="t-punctuation">]()</span> <span class="t-type">T</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-keyword">return</span> <span class="t-type">T</span><span class="t-punctuation">.</span><span class="t-function">default</span><span class="t-punctuation">()</span>              <span class="t-reject">// reject: E-TYP-170</span></span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Let the caller, who knows the type, supply the function.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">func</span> <span class="t-function">fresh</span><span class="t-punctuation">[</span><span class="t-type">T</span><span class="t-punctuation">](</span><span class="t-label">make</span><span class="t-punctuation">:</span> <span class="t-keyword">fn</span><span class="t-punctuation">()</span> <span class="t-type">T</span><span class="t-punctuation">)</span> <span class="t-type">T</span> <span class="t-operator">=&gt;</span> <span class="t-function">make</span><span class="t-punctuation">()</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"the caller says how to make one"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">fresh</span><span class="t-punctuation">(</span><span class="t-keyword">fn</span><span class="t-punctuation">()</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-number">7</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">7</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Taking a value of <code>T</code> as a parameter works too. Methods called on a value (<code>x.describe()</code>) are different: a bound such as <code>where T implements Describe</code> makes those available.</p>
+<p><em>Read more:</em> <a href="06-types.html#a-generic-body-must-work-for-every-permitted-type">A generic body must work for every permitted type</a>, <a class="cite" href="../reference/language.html#610-generics-and-built-in-interfaces">LR 6.10</a>.</p>
+<h2 id="E-TYP-171"><span id="e-typ-171-an-interface-cannot-be-implemented-for-this-type-lr-95"></span>E-TYP-171: an interface cannot be implemented for this type (LR 9.5)<a class="anchor" href="#E-TYP-171" aria-label="link">#</a></h2>
+<p>An <code><span class="t-keyword">implement</span></code> block adds an interface to a class or an enum that your program declares, and that is not generic. A built-in type such as <code>Int</code>, a newtype, an optional or a generic class cannot be its target.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-171">E-TYP-171</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-171</span>
+<span class="t-keyword">interface</span> <span class="t-type">Describe</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">describe</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span>
+<span class="t-punctuation">}</span>
+
+<span class="hit"><span class="t-keyword">implement</span> <span class="t-type">Describe</span> <span class="t-keyword">for</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>      <span class="t-reject">// reject: E-TYP-171</span></span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">describe</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span> <span class="t-operator">=&gt;</span> <span class="t-string">"a number"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Wrap the value in a class that says what the number is. That is usually a better place for the method anyway.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">interface</span> <span class="t-type">Describe</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">describe</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Temperature</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">celsius</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">implement</span> <span class="t-type">Describe</span> <span class="t-keyword">for</span> <span class="t-type">Temperature</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">describe</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">String</span> <span class="t-operator">=&gt;</span> <span class="t-string">"</span><span class="t-punctuation">${</span><span class="t-keyword">self</span><span class="t-punctuation">.</span><span class="t-name">celsius</span><span class="t-punctuation">}</span><span class="t-string"> C"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">show</span><span class="t-punctuation">[</span><span class="t-type">T</span><span class="t-punctuation">](</span><span class="t-label">item</span><span class="t-punctuation">:</span> <span class="t-type">T</span><span class="t-punctuation">)</span> <span class="t-type">String</span> <span class="t-keyword">where</span> <span class="t-type">T</span> <span class="t-keyword">implements</span> <span class="t-type">Describe</span> <span class="t-operator">=&gt;</span> <span class="t-name">item</span><span class="t-punctuation">.</span><span class="t-function">describe</span><span class="t-punctuation">()</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"a temperature describes itself"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">show</span><span class="t-punctuation">(</span><span class="t-type">Temperature</span><span class="t-punctuation">(</span><span class="t-label">celsius</span><span class="t-punctuation">:</span> <span class="t-number">21</span><span class="t-punctuation">))</span> <span class="t-operator">==</span> <span class="t-string">"21 C"</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>For a generic class of your own, list the interface in its declaration (<code>class Box[T] implements Describe</code>).</p>
+<p><em>Read more:</em> <a href="09-classes.html#interfaces">Interfaces</a>, <a class="cite" href="../reference/language.html#95-interfaces">LR 9.5</a>. Two implementations for one type are <a class="code" href="#E-TYP-100"><code class="w">E-TYP-100</code></a>.</p>
+<h2 id="E-TYP-172"><span id="e-typ-172-this-interface-cannot-be-used-with-dynamic-lr-95"></span>E-TYP-172: this interface cannot be used with <code><span class="t-keyword">dynamic</span></code> (LR 9.5)<a class="anchor" href="#E-TYP-172" aria-label="link">#</a></h2>
+<p><code>dynamic Shape</code> holds a value of any type that implements <code>Shape</code>, chosen while the program runs. That only works when every method can be called without knowing the type behind it. An interface with a generic method, or with a method that takes or returns another <code><span class="t-keyword">Self</span></code>, cannot be used this way, and neither can something that is not an interface.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-172">E-TYP-172</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-172</span>
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-keyword">let</span> <span class="t-name">nothing</span><span class="t-punctuation">:</span> <span class="t-keyword">dynamic</span> <span class="t-type">Equatable</span><span class="t-operator">?</span> <span class="t-operator">=</span> <span class="t-constant">null</span>   <span class="t-reject">// reject: E-TYP-172</span></span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><code>Equatable</code> compares a value with another of the same type. Two <code>dynamic Equatable</code> values may have different types, so there would be nothing to call. Use a type parameter, which stands for one type throughout.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">same</span><span class="t-punctuation">[</span><span class="t-type">T</span><span class="t-punctuation">](</span><span class="t-label">a</span><span class="t-punctuation">:</span> <span class="t-type">T</span><span class="t-punctuation">,</span> <span class="t-label">b</span><span class="t-punctuation">:</span> <span class="t-type">T</span><span class="t-punctuation">)</span> <span class="t-type">Bool</span> <span class="t-keyword">where</span> <span class="t-type">T</span> <span class="t-keyword">implements</span> <span class="t-type">Equatable</span> <span class="t-operator">=&gt;</span> <span class="t-name">a</span> <span class="t-operator">==</span> <span class="t-name">b</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"both have one type"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">same</span><span class="t-punctuation">(</span><span class="t-number">2</span><span class="t-punctuation">,</span> <span class="t-number">2</span><span class="t-punctuation">)</span>
+  <span class="t-keyword">expect</span> <span class="t-operator">!</span><span class="t-function">same</span><span class="t-punctuation">(</span><span class="t-string">"tea"</span><span class="t-punctuation">,</span> <span class="t-string">"milk"</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="09-classes.html#dynamic-dispatch">Dynamic dispatch</a>, <a class="cite" href="../reference/language.html#95-interfaces">LR 9.5</a>.</p>
+<h2 id="E-TYP-180"><span id="e-typ-180-there-is-no-conversion-between-these-types-lr-613"></span>E-TYP-180: there is no conversion between these types (LR 6.13)<a class="anchor" href="#E-TYP-180" aria-label="link">#</a></h2>
+<p><code>x as T</code> converts where the language, or a <code>convert</code> member in the program, says how. For this pair nobody has. Often there is more than one sensible answer and Fortis will not choose for you: turning a <code>Float</code> into an <code>Int</code> needs a decision about rounding.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-180">E-TYP-180</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-180</span>
+<span class="hit"><span class="t-keyword">func</span> <span class="t-function">whole</span><span class="t-punctuation">(</span><span class="t-label">price</span><span class="t-punctuation">:</span> <span class="t-type">Float</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">price</span> <span class="t-keyword">as</span> <span class="t-type">Int</span>   <span class="t-reject">// reject: E-TYP-180</span></span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Use the function that the message names, which makes the choice visible, or go in steps that each have a conversion.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">pence</span><span class="t-punctuation">(</span><span class="t-label">price</span><span class="t-punctuation">:</span> <span class="t-type">Float</span><span class="t-punctuation">)</span> <span class="t-type">Decimal</span> <span class="t-operator">=&gt;</span> <span class="t-type">Decimal</span><span class="t-punctuation">.</span><span class="t-function">fromFloat</span><span class="t-punctuation">(</span><span class="t-name">price</span><span class="t-punctuation">,</span> <span class="t-number">2</span><span class="t-punctuation">,</span> <span class="t-type">HalfEven</span><span class="t-punctuation">)</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"the rounding is written down"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">pence</span><span class="t-punctuation">(</span><span class="t-number">2.5</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">2.50d</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><code>as</code> never searches for a route through a third type, so a conversion in two steps is written as two.</p>
+<p><em>Read more:</em> <a href="06-types.html#conversions">Conversions</a>, <a href="06-types.html#floating-point-and-decimal">Floating point and Decimal</a>, <a class="cite" href="../reference/language.html#613-conversions">LR 6.13</a>. An <code>as</code> to the type the value already has is <a class="code" href="#E-TYP-181"><code class="w">E-TYP-181</code></a>.</p>
+<h2 id="E-TYP-181"><span id="e-typ-181-the-value-already-has-this-type-lr-613"></span>E-TYP-181: the value already has this type (LR 6.13)<a class="anchor" href="#E-TYP-181" aria-label="link">#</a></h2>
+<p>The <code>as</code> does nothing. A value's own type is one case. So is a refinement and its base: every <code>Int&lt;0..9&gt;</code> is already an <code>Int</code>.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-181">E-TYP-181</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-181</span>
+<span class="hit"><span class="t-keyword">func</span> <span class="t-function">widen</span><span class="t-punctuation">(</span><span class="t-label">digit</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">9</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">digit</span> <span class="t-keyword">as</span> <span class="t-type">Int</span>   <span class="t-reject">// reject: E-TYP-181</span></span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>A reader takes <code>as</code> as a sign that something changes here, so one that changes nothing is refused rather than ignored. Remove it.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">func</span> <span class="t-function">widen</span><span class="t-punctuation">(</span><span class="t-label">digit</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">9</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">digit</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"a digit is an Int"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">widen</span><span class="t-punctuation">(</span><span class="t-number">7</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">7</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="06-types.html#conversions">Conversions</a>, <a class="cite" href="../reference/language.html#613-conversions">LR 6.13</a>. The other direction, from <code>Int</code> to <code>Int&lt;0..9&gt;</code>, needs an <code>as</code>, because it can fail, unless an <code><span class="t-keyword">if</span></code> has already shown the range (<a class="code" href="errors-refinements.html#E-REF-001"><code class="w">E-REF-001</code></a>, <a class="cite" href="../reference/language.html#63-refinements">LR 6.3</a>).</p>
+<h2 id="E-TYP-182"><span id="e-typ-182-one-conversion-is-declared-twice-lr-613"></span>E-TYP-182: one conversion is declared twice (LR 6.13)<a class="anchor" href="#E-TYP-182" aria-label="link">#</a></h2>
+<p>A conversion between two types may be declared on either of them: <code>convert to Fahrenheit</code> in <code>Celsius</code>, or <code>convert from Celsius</code> in <code>Fahrenheit</code>. Here both exist, so <code>c as Fahrenheit</code> would have to choose.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-182">E-TYP-182</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-182</span>
+<span class="t-keyword">class</span> <span class="t-type">Celsius</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+  <span class="t-keyword">export</span> <span class="t-keyword">convert</span> <span class="t-keyword">to</span> <span class="t-type">Fahrenheit</span> <span class="t-punctuation">{</span>
+    <span class="t-keyword">return</span> <span class="t-type">Fahrenheit</span><span class="t-punctuation">(</span><span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-keyword">self</span><span class="t-punctuation">.</span><span class="t-name">degrees</span><span class="t-punctuation">)</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Fahrenheit</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+<span class="hit">  <span class="t-keyword">export</span> <span class="t-keyword">convert</span> <span class="t-keyword">from</span> <span class="t-type">Celsius</span><span class="t-punctuation">(</span><span class="t-name">c</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>   <span class="t-reject">// reject: E-TYP-182</span></span>
+    <span class="t-keyword">return</span> <span class="t-type">Fahrenheit</span><span class="t-punctuation">(</span><span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-name">c</span><span class="t-punctuation">.</span><span class="t-name">degrees</span><span class="t-punctuation">)</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Delete one of them. Keep the one in the type that knows more about the other.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">class</span> <span class="t-type">Celsius</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-operator">-</span><span class="t-number">100</span><span class="t-operator">..</span><span class="t-number">1000</span><span class="t-punctuation">&gt;</span>
+  <span class="t-keyword">export</span> <span class="t-keyword">convert</span> <span class="t-keyword">to</span> <span class="t-type">Fahrenheit</span> <span class="t-punctuation">{</span>
+    <span class="t-keyword">return</span> <span class="t-type">Fahrenheit</span><span class="t-punctuation">(</span><span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-keyword">self</span><span class="t-punctuation">.</span><span class="t-name">degrees</span> <span class="t-operator">*</span> <span class="t-number">9</span> <span class="t-operator">/</span> <span class="t-number">5</span> <span class="t-operator">+</span> <span class="t-number">32</span><span class="t-punctuation">)</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Fahrenheit</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"water boils"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">boiling</span> <span class="t-operator">=</span> <span class="t-type">Celsius</span><span class="t-punctuation">(</span><span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-number">100</span><span class="t-punctuation">)</span> <span class="t-keyword">as</span> <span class="t-type">Fahrenheit</span>
+  <span class="t-keyword">expect</span> <span class="t-name">boiling</span><span class="t-punctuation">.</span><span class="t-name">degrees</span> <span class="t-operator">==</span> <span class="t-number">212</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="06-types.html#conversions">Conversions</a>, <a class="cite" href="../reference/language.html#613-conversions">LR 6.13</a>.</p>
+<h2 id="E-TYP-183"><span id="e-typ-183-this-conversion-already-exists-lr-613"></span>E-TYP-183: this conversion already exists (LR 6.13)<a class="anchor" href="#E-TYP-183" aria-label="link">#</a></h2>
+<p>The <code>convert</code> member is for a pair that the language itself decides: a type to itself, two names of one type, or one of the built-in conversions.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-183">E-TYP-183</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-183</span>
+<span class="t-keyword">class</span> <span class="t-type">Celsius</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+<span class="hit">  <span class="t-keyword">export</span> <span class="t-keyword">convert</span> <span class="t-keyword">to</span> <span class="t-type">Celsius</span> <span class="t-punctuation">{</span>     <span class="t-reject">// reject: E-TYP-183</span></span>
+    <span class="t-keyword">return</span> <span class="t-type">Celsius</span><span class="t-punctuation">(</span><span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-keyword">self</span><span class="t-punctuation">.</span><span class="t-name">degrees</span><span class="t-punctuation">)</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>A program cannot give a built-in conversion a second meaning. Delete the member. If you wanted an operation that returns a changed value of the same type, write a method with a name that says what it does.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">class</span> <span class="t-type">Celsius</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">warmer</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">Celsius</span> <span class="t-operator">=&gt;</span> <span class="t-type">Celsius</span><span class="t-punctuation">(</span><span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">.</span><span class="t-function">saturatingAdd</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">.</span><span class="t-name">degrees</span><span class="t-punctuation">,</span> <span class="t-number">1</span><span class="t-punctuation">))</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"a method has a name"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-type">Celsius</span><span class="t-punctuation">(</span><span class="t-label">degrees</span><span class="t-punctuation">:</span> <span class="t-number">20</span><span class="t-punctuation">).</span><span class="t-function">warmer</span><span class="t-punctuation">().</span><span class="t-name">degrees</span> <span class="t-operator">==</span> <span class="t-number">21</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="06-types.html#conversions">Conversions</a>, <a class="cite" href="../reference/language.html#613-conversions">LR 6.13</a>.</p>
+<h2 id="E-TYP-184"><span id="e-typ-184-a-conversion-cannot-be-declared-for-this-kind-of-type-lr-613"></span>E-TYP-184: a conversion cannot be declared for this kind of type (LR 6.13)<a class="anchor" href="#E-TYP-184" aria-label="link">#</a></h2>
+<p>A <code>convert</code> member joins two whole, named types. It cannot be declared in a generic class or enum, and its other side cannot be a refinement such as <code>Int&lt;0..10&gt;</code>.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-TYP-184">E-TYP-184</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-TYP-184</span>
+<span class="t-keyword">class</span> <span class="t-type">Score</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">points</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+<span class="hit">  <span class="t-keyword">export</span> <span class="t-keyword">convert</span> <span class="t-keyword">to</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">10</span><span class="t-punctuation">&gt;</span> <span class="t-punctuation">{</span>  <span class="t-reject">// reject: E-TYP-184</span></span>
+    <span class="t-keyword">return</span> <span class="t-number">0</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Converting to a refinement already has one meaning: check the value, and fail if it is outside the range. Convert to a type with a name of its own.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">type</span> <span class="t-type">Rating</span> <span class="t-operator">=</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">10</span><span class="t-punctuation">&gt;</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Score</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">points</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;</span>
+  <span class="t-keyword">export</span> <span class="t-keyword">convert</span> <span class="t-keyword">to</span> <span class="t-type">Rating</span> <span class="t-punctuation">{</span>
+    <span class="t-keyword">return</span> <span class="t-type">Rating</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">.</span><span class="t-name">points</span> <span class="t-operator">/</span> <span class="t-number">10</span><span class="t-punctuation">)</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"a score becomes a rating"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-type">Score</span><span class="t-punctuation">(</span><span class="t-label">points</span><span class="t-punctuation">:</span> <span class="t-number">75</span><span class="t-punctuation">)</span> <span class="t-keyword">as</span> <span class="t-type">Rating</span> <span class="t-operator">==</span> <span class="t-type">Rating</span><span class="t-punctuation">(</span><span class="t-number">7</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>For a generic class, declare an ordinary method.</p>
+<p><em>Read more:</em> <a href="06-types.html#conversions">Conversions</a>, <a href="06-types.html#newtypes">Newtypes</a>, <a class="cite" href="../reference/language.html#613-conversions">LR 6.13</a>.</p>
+<h2 id="E-MIX-001"><span id="e-mix-001-two-sources-give-one-method-lr-96"></span>E-MIX-001: two sources give one method (LR 9.6)<a class="anchor" href="#E-MIX-001" aria-label="link">#</a></h2>
+<p>A class gets a method from two places, and neither has priority. Two mixins may both provide it, or the class derives an interface that it also implements by hand.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-MIX-001">E-MIX-001</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-MIX-001</span>
+<span class="t-keyword">mixin</span> <span class="t-type">English</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">hello</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">StringView</span> <span class="t-own">from</span> <span class="t-own">static</span> <span class="t-operator">=&gt;</span> <span class="t-string">"hello"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">mixin</span> <span class="t-type">French</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">hello</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">StringView</span> <span class="t-own">from</span> <span class="t-own">static</span> <span class="t-operator">=&gt;</span> <span class="t-string">"bonjour"</span>
+<span class="t-punctuation">}</span>
+
+<span class="hit"><span class="t-keyword">class</span> <span class="t-type">Greeter</span> <span class="t-keyword">with</span> <span class="t-type">English</span><span class="t-punctuation">,</span> <span class="t-type">French</span> <span class="t-punctuation">{</span>   <span class="t-reject">// reject: E-MIX-001</span></span>
+  <span class="t-keyword">export</span> <span class="t-label">id</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>The order of the mixins does not decide, because reordering a list should not change what a program does. Declare the method in the class, which wins over both, or use only one of them. For a <code><span class="t-keyword">derive</span></code>, remove either the <code><span class="t-keyword">derive</span></code> or your own method.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">mixin</span> <span class="t-type">English</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">hello</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">StringView</span> <span class="t-own">from</span> <span class="t-own">static</span> <span class="t-operator">=&gt;</span> <span class="t-string">"hello"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">mixin</span> <span class="t-type">French</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">hello</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">StringView</span> <span class="t-own">from</span> <span class="t-own">static</span> <span class="t-operator">=&gt;</span> <span class="t-string">"bonjour"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Greeter</span> <span class="t-keyword">with</span> <span class="t-type">English</span><span class="t-punctuation">,</span> <span class="t-type">French</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">id</span><span class="t-punctuation">:</span> <span class="t-type">Int</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">hello</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">StringView</span> <span class="t-own">from</span> <span class="t-own">static</span> <span class="t-operator">=&gt;</span> <span class="t-string">"hello, bonjour"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"the class decides"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-type">Greeter</span><span class="t-punctuation">(</span><span class="t-label">id</span><span class="t-punctuation">:</span> <span class="t-number">1</span><span class="t-punctuation">).</span><span class="t-function">hello</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-string">"hello, bonjour"</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="09-classes.html#mixins">Mixins</a>, <a class="cite" href="../reference/language.html#96-mixins">LR 9.6</a>, <a class="cite" href="../reference/language.html#95-interfaces">LR 9.5</a>.</p>
+</article>
+<nav class="turn" aria-label="Next and previous page"><a class="prev" href="errors-ownership.html"><small>Previous</small>Ownership and closures</a><a class="next" href="errors-refinements.html"><small>Next</small>Ranges and patterns</a></nav>
+<p class="built">Built from the repository at 3343d075001b by <code>conformance/tools/site.py</code>; every example on this page is checked by <code>conformance/tools/docset_check.py</code>.</p>
+</main>
+<aside class="toc"><nav aria-labelledby="on-this-page"><p id="on-this-page">On this page</p><ol><li><a href="#E-TYP-010"><code>E-TYP-010</code> a condition is not a Bool (LR 5.2)</a></li><li><a href="#E-TYP-020"><code>E-TYP-020</code> this type cannot be refined that way (LR 6.3)</a></li><li><a href="#E-TYP-030"><code>E-TYP-030</code> an exported signature shows a type that others cannot name (LR 4.4)</a></li><li><a href="#E-TYP-040"><code>E-TYP-040</code> the types do not match (LR 6.1)</a></li><li><a href="#E-TYP-050"><code>E-TYP-050</code> something required was left out (LR 5.8)</a></li><li><a href="#E-TYP-060"><code>E-TYP-060</code> two interfaces require each other (LR 9.5)</a></li><li><a href="#E-TYP-070"><code>E-TYP-070</code> a name is declared twice in one type (LR 9.1)</a></li><li><a href="#E-TYP-080"><code>E-TYP-080</code> a type does not keep its interface's promise (LR 9.5)</a></li><li><a href="#E-TYP-090"><code>E-TYP-090</code> a type lacks an interface that this use needs (LR 6.10)</a></li><li><a href="#E-TYP-100"><code>E-TYP-100</code> an implementation is in the wrong place, or there are two (LR 9.5)</a></li><li><a href="#E-TYP-110"><code>E-TYP-110</code> the function can end without a result (LR 5.4)</a></li><li><a href="#E-TYP-120"><code>E-TYP-120</code> a statement is outside the construct it belongs to (LR 5.4)</a></li><li><a href="#E-TYP-130"><code>E-TYP-130</code> an argument does not belong to this call (LR 5.8)</a></li><li><a href="#E-TYP-140"><code>E-TYP-140</code> a result is thrown away without saying so (LR 5.5)</a></li><li><a href="#E-TYP-150"><code>E-TYP-150</code> an aspect does not fit what it is applied to (LR 11.8)</a></li><li><a href="#E-TYP-160"><code>E-TYP-160</code> the checker cannot tell which type you mean (LR 6.10)</a></li><li><a href="#E-TYP-170"><code>E-TYP-170</code> a type parameter has no functions of its own to call (LR 6.10)</a></li><li><a href="#E-TYP-171"><code>E-TYP-171</code> an interface cannot be implemented for this type (LR 9.5)</a></li><li><a href="#E-TYP-172"><code>E-TYP-172</code> this interface cannot be used with dynamic (LR 9.5)</a></li><li><a href="#E-TYP-180"><code>E-TYP-180</code> there is no conversion between these types (LR 6.13)</a></li><li><a href="#E-TYP-181"><code>E-TYP-181</code> the value already has this type (LR 6.13)</a></li><li><a href="#E-TYP-182"><code>E-TYP-182</code> one conversion is declared twice (LR 6.13)</a></li><li><a href="#E-TYP-183"><code>E-TYP-183</code> this conversion already exists (LR 6.13)</a></li><li><a href="#E-TYP-184"><code>E-TYP-184</code> a conversion cannot be declared for this kind of type (LR 6.13)</a></li><li><a href="#E-MIX-001"><code>E-MIX-001</code> two sources give one method (LR 9.6)</a></li></ol></nav></aside>
+</div>
+<footer class="foot"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.0.1.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
+<p>Developed by Pickering Technologies Ltd. Released under the MIT License.</p></div></footer>
+<p class="sr-only" id="said" role="status" aria-live="polite"></p>
+<script src="/assets/site-532e9a1a.js"></script>
+<script src="../site-111be416.js"></script>
+</body>
+</html>

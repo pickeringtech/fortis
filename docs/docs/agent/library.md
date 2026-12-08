@@ -866,7 +866,8 @@ The capabilities, `Path`, `Secret` and `reveal` (LR 11.6, LR 15).
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted try func resolve(self, host: StringView) String` | alloc, fail, block, io; fails open | the address of host. Development adapter: offline; `localhost` resolves to 127.0.0.1 and every other host fails `network.unreachable`; blocks the calling thread (the `block` effect, 11.1) |
+| `trusted try func resolve(self, host: StringView) String` | alloc, fail, block, io; fails open | the address of host; fails `network.not_allowed` for a host outside the list of a Network that allowHosts narrowed. Development adapter: offline; `localhost` resolves to 127.0.0.1 and every other host fails `network.unreachable`; blocks the calling thread (the `block` effect, 11.1) |
+| `trusted try func allowHosts(self, hosts: List[String]) Network` | alloc, fail, io; fails open | a Network that reaches only those of this one's hosts that are in the list, each a name or an IP address matched whole, on any port; narrowing twice reaches the hosts in both lists and an empty list reaches none. Fails `network.bad_host`, with the entry's index, for an entry that is no host (a URL, a port, a path, a wildcard, blank). No lookup and no I/O; listening and serving do not change (attenuation never widens) |
 
 ### `class Clock implements Authority`
 
@@ -1205,8 +1206,9 @@ A response: its status, its headers in the order they came, and its body as text
 A client that sends HTTP/1.1 requests, over TLS for `https`, and waits for each response (Platform 4.6, 8.3). A
 request's target is an absolute `http` or `https` URL, or, on a running server's client, a path starting with `/`.
 Each call fails `http.bad_request` before anything is sent for a method that is not an HTTP token, a target that is
-not one of those, or a header that is malformed or one the client writes itself; `network.unreachable` when the
-host cannot be reached (a test's `Network` reaches loopback only); `http.timeout` when the whole exchange, redirects
+not one of those, or a header that is malformed or one the client writes itself; `network.not_allowed`, before any
+lookup, when the host, or a redirect's, is not one its `Network` was narrowed to (`allowHosts`); `network.unreachable`
+when the host cannot be reached (a test's `Network` reaches loopback only); `http.timeout` when the whole exchange, redirects
 included, takes longer than the client's timeout or its enclosing request's remaining deadline; `http.untrusted_certificate` when the server's certificate does
 not verify for its host, and `http.tls` when no secure connection can be agreed; `http.too_large` when a body is
 longer than the client's limit; `http.too_many_redirects` past its redirect limit; `http.insecure_redirect` for a
@@ -1215,7 +1217,7 @@ redirect from `https` to `http`; `http.bad_response` for a response that is not 
 
 | Declaration | Effects | Contract |
 |---|---|---|
-| `trusted func create(network: Network) Client` | alloc, io | A client whose requests go through `network`, with Platform 8.3's limits: 30 seconds for each call's whole exchange, a body of at most 8 MiB, and at most 5 redirects followed. Certificates are verified against the system's authorities. |
+| `trusted func create(network: Network) Client` | alloc, io | A client whose requests go through `network`, with Platform 8.3's limits: 30 seconds for each call's whole exchange, a body of at most 8 MiB, and at most 5 redirects followed. Certificates are verified against the system's authorities. From a `Network` that `allowHosts` narrowed, the client, and every client made from it, reaches only the hosts in the list. |
 | `trusted pure func withTimeout(self, timeout: Duration) Client` | pure; alloc | This client with at most `timeout` for each call's whole exchange, redirects included. |
 | `trusted pure func withMaxBody(self, bytes: Int<0..1073741824>) Client` | pure; alloc | This client with a response body of at most `bytes` bytes. |
 | `trusted pure func withMaxRedirects(self, count: Int<0..20>) Client` | pure; alloc | This client following at most `count` redirects; with 0 it follows none, and a redirect is the response. |

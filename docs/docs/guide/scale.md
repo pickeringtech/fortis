@@ -213,7 +213,7 @@ and placing an order prints a receipt (`CHK-04`). It also lets a discount take t
 `fortis diff OLD NEW` takes two module files or two package directories, and prints one line per change, then a
 summary:
 
-```text
+```console
 $ fortis diff before checkout
 checkout/src/orders.ft:41:17: authority added: orders.place: {} -> {Console} (breaking, exported)
 checkout/src/main.ft:4:10: effects added: main.main: {alloc, io, fail} -> {alloc, io, mutate, nondet, block, fail} (none)
@@ -284,7 +284,7 @@ the first group each one changes, so a change of authority comes before everythi
 checker's reason for each change, with the line and column it comes from. After the summary come the changed
 lines of each file:
 
-```text
+```console
 $ fortis review before checkout --explain
 orders.place        src/orders.ft:41   exported, breaking
   authority    + Console                 the parameter `console: Console`                                                      41:23
@@ -450,7 +450,7 @@ the tests that verify it. `DIR` is written with a `/` or a `.` (`checkout/`, `.`
 the name of a feature. Other words name the features to trace; with none, it traces them all. Before the
 change, two items had no code (LR 4.1):
 
-```text
+```console
 $ fortis trace before/
 checkout  (before/specs/checkout.md)
   CHK-01  Pricing a cart  implemented by orders.Line, orders.linePrice, orders.total, orders.place  verified by 2 tests
@@ -470,7 +470,7 @@ before/specs/checkout.md:18:1: warning E-TRC-002 [PROG-PRD-45] (Tracing, violate
 
 An item that nothing implements is an `E-TRC-002` warning (LR 4.1). After the change, every item has code:
 
-```text
+```console
 $ fortis trace checkout/
 checkout  (checkout/specs/checkout.md)
   CHK-01  Pricing a cart  implemented by orders.Line, orders.linePrice, orders.total, orders.place  verified by 2 tests
@@ -499,7 +499,7 @@ read as a link (LR 4.1). To make a broken link fail a build, run `fortis trace` 
 
 `fortis view --spec ID DIR` shows an item, then the code that implements it and the tests that verify it:
 
-```text
+```console
 $ fortis view --spec CHK-03 checkout/
 checkout/specs/checkout.md:14: CHK-03 An empty cart
   feature checkout
@@ -518,7 +518,7 @@ verified by
 `fortis view --why FILE:LINE` goes the other way: the declaration that holds a line, the feature its module
 belongs to and the items it implements. A member with no links of its own shows its owner's (LR 4.1):
 
-```text
+```console
 $ fortis view --why checkout/src/orders.ft:44
 checkout/src/orders.ft:41:17: func orders.place  try func place(console: Console, lines: List[Line], percent: Int<0..100>) Int
   feature checkout  (checkout/specs/checkout.md)

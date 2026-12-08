@@ -32,8 +32,8 @@
 - `derive Default` on a class gives `Name.default()`, no arguments: each field at its initialiser, a field without
   one at its type's default (`false`, `0`, empty, `null`, a class's own derived default, the `default()` of a type
   that implements `Default`, a newtype's representation's); a field with neither is `E-TYP-090` (a class without
-  `Default`, a capability, `Int<1..10>`, an `Array` or `OrderedMap`, also behind a newtype, a type parameter
-  `T`); a `FixedList` or `FixedMap` field is empty at its type's capacity (X-1178). On an enum it is `E-TYP-090`:
+  `Default`, a capability, `Int<1..10>`, an `Array`, also behind a newtype, a type parameter `T`); an `OrderedMap`
+  field is empty, and a `FixedList` or `FixedMap` field at its type's capacity (X-1178). On an enum it is `E-TYP-090`:
   the enum `implements Default` and its `default()` returns the variant. Use it instead of a hand-written
   `create()` that sets every field empty (LR 6.10, LR 9.2, X-345).
 - Receivers: `self` (read; call `v.m()`), `editable self` (exclusive; call `p.m()` on a `let mut` binding, an

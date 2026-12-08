@@ -1,6 +1,8 @@
 # Recover, report or pass on
 
-The complete program `half.ft`, from the `docs/guide/10-outcomes.md#4` example of the Fortis documentation.
+A failure is a value that somebody has to deal with. Here are the ways to do it, and each one shows on the line.
+
+`half.ft`, from `docs/guide/10-outcomes.md#4`:
 
 ```fortis
 import fortis.host { Console }
@@ -46,9 +48,11 @@ half of 6 is 3
 
 Review notes:
 
-1. **Errors are declared** — An error has a stable code and a typed payload. (lines 3–6)
-2. **Failing is in the signature** — `try` says `half` can fail, and `fail` is where it does. (lines 8, 10)
-3. **Recover in place** — `or recover 0` handles the failure on the spot. (lines 15)
-4. **Or match on the outcome** — `match` sees success and failure as two explicit cases. (lines 18–20)
-5. **Nothing is lost** — `report f` records the failure before carrying on with a value. (lines 21–22)
-6. **Recovery is visible** — `recovers` is transitive: a function that absorbs a failure says so, and so does every function that reaches one, up to `main`. (lines 15, 17, 27)
+1. **Errors are declared**: An error has a stable code and a typed payload. (lines 3–6)
+2. **Failing is in the signature**: `try` says `half` can fail, and `fail` is where it does. (lines 8, 10)
+3. **Recover in place**: `or recover 0` handles the failure on the spot. (line 15)
+4. **Or match on the outcome**: `match` sees success and failure as two explicit cases. (lines 18–20)
+5. **Nothing is lost**: `report f` records the failure before carrying on with a value. (lines 21–22)
+6. **Recovery is visible**: `recovers` is transitive: a function that absorbs a failure says so, and so does every function that reaches one, up to `main`. (lines 15, 17, 27)
+
+The chapter that teaches it: [Outcomes and failures](/docs/guide/10-outcomes.md#consuming-an-outcome).

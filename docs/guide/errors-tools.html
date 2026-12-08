@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Errors: limits, tracing and the toolchain | Fortis docs</title>
+<meta name="description" content="Most codes say that a program breaks a rule of the language.">
+<link rel="canonical" href="https://fortis.picktech.co.uk/docs/guide/errors-tools.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fortis">
+<meta property="og:title" content="Errors: limits, tracing and the toolchain | Fortis docs">
+<meta property="og:description" content="Most codes say that a program breaks a rule of the language.">
+<meta property="og:url" content="https://fortis.picktech.co.uk/docs/guide/errors-tools.html">
+<meta property="og:image" content="https://fortis.picktech.co.uk/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Errors: limits, tracing and the toolchain | Fortis docs">
+<meta name="twitter:description" content="Most codes say that a program breaks a rule of the language.">
+<meta name="twitter:image" content="https://fortis.picktech.co.uk/assets/og.png">
+<link rel="icon" href="/assets/favicon.ico" sizes="16x16 32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="alternate" type="text/markdown" href="/docs/guide/errors-tools.md">
+<script>document.documentElement.classList.add('js');try{const kept=localStorage.getItem('fortis-theme');if(kept==='light'||kept==='dark')document.documentElement.dataset.theme=kept}catch{}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="/assets/site-39322811.css">
+<link rel="stylesheet" href="../style-9f22aea4.css">
+<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/docs/*"},"eagerness":"moderate"}]}</script>
+</head>
+<body class="docs mode-human" data-root=".." data-search="search-e9bb231a.js">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar" id="top"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Main"><a class="docs-link keep" href="/docs/" aria-current="page">Docs</a><a class="keep" href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a></nav><button class="find" type="button" aria-label="Search the documentation" aria-keyshortcuts="/"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+<label class="theme"><span>Theme</span><select id="theme" aria-label="Colour theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<button class="menu-toggle" type="button" aria-expanded="false" aria-controls="menu" aria-label="Open the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></header>
+<div class="menu" id="menu" role="dialog" aria-modal="true" aria-label="Menu" inert><div class="wrap">
+<div class="menu-top"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a><button class="menu-toggle menu-close" type="button" aria-label="Close the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<nav class="menu-links" aria-label="Menu"><a href="/docs/" aria-current="page">Docs<small>The guide, the tour and the reference</small></a><a href="/examples/">Examples<small>Programs with a reviewer’s notes</small></a><a href="/why/">Why Fortis<small>What you can see without running it</small></a><a href="/versions/">Versions<small>What each one changed, line by line</small></a><a href="/start/">Get started<small>Build the tools, run a program, ship it</small></a><a href="/docs/agent/">For agents<small>The same documentation, written for coding agents</small></a></nav>
+<fieldset class="menu-themes"><legend>Theme</legend><div><label><input class="sr-only" type="radio" name="menu-theme" value="system" checked><span>System</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="light"><span>Light</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="dark"><span>Dark</span></label></div></fieldset></div></div>
+<div class="place"><div class="wrap"><a class="step" href="errors-kits.html" aria-label="Previous: Kits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></a><a class="where" href="#docs-chapters"><span><small>Error codes</small><b>Limits, tracing and the toolchain</b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></a><a class="step" href="library.html" aria-label="Next: The core library"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div></div>
+<div class="wrap layout">
+<nav class="side" id="docs-chapters" aria-label="Documentation"><div class="sets"><a href="index.html" aria-current=true>Guide</a><a href="../agent/index.html">For agents</a><a href="../reference/specification.html">Reference</a><a href="../releases/v1.0.1.html">Releases</a></div><details class="group" open><summary>Start here<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="index.html">About the guide</a></li><li><a href="tour.html">A tour of Fortis</a></li><li><a href="from-rust.html">Coming from Rust</a></li><li><a href="from-typescript.html">Coming from TypeScript</a></li><li><a href="from-python.html">Coming from Python</a></li></ul></details><details class="group" open><summary>The language<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="03-lexical.html">Lexical structure</a></li><li><a href="04-modules.html">Modules and packages</a></li><li><a href="05-statements.html">Statements and expressions</a></li><li><a href="06-types.html">Types</a></li><li><a href="06-proofs.html">Proving arithmetic and indexing</a></li><li><a href="07-ownership.html">Ownership</a></li><li><a href="08-functions.html">Functions and closures</a></li><li><a href="09-classes.html">Classes, interfaces, mixins and enums</a></li><li><a href="10-outcomes.html">Outcomes and failures</a></li><li><a href="11-effects.html">Effects and contracts</a></li><li><a href="12-async.html">Cleanup, async and concurrency</a></li><li><a href="13-observation.html">Observation</a></li><li><a href="14-tests.html">Tests</a></li><li><a href="15-runtime.html">The core runtime</a></li><li><a href="16-kits.html">Kits and declaration heads</a></li><li><a href="embedded-languages.html">Embedded languages</a></li></ul></details><details class="group" open><summary>Build something<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="worked-example.html">Model a domain</a></li><li><a href="web-service.html">Build a web service</a></li><li><a href="data.html">Keep a service&#x27;s data</a></li><li><a href="web-apps.html">Build web apps</a></li><li><a href="production.html">Run in production</a></li><li><a href="scale.html">Work at scale</a></li><li><a href="worked-examples.html">Worked examples</a></li></ul></details><details class="group" open><summary>Error codes<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="errors.html">Every code</a></li><li><a href="errors-ownership.html">Ownership and closures</a></li><li><a href="errors-types.html">Types</a></li><li><a href="errors-refinements.html">Ranges and patterns</a></li><li><a href="errors-outcomes.html">Outcomes and obligations</a></li><li><a href="errors-names.html">Names, modules and packages</a></li><li><a href="errors-effects.html">Effects and capabilities</a></li><li><a href="errors-async.html">defer, async and tasks</a></li><li><a href="errors-syntax.html">Syntax and embedded HTML</a></li><li><a href="errors-testing.html">Observation and tests</a></li><li><a href="errors-kits.html">Kits</a></li><li><a href="errors-tools.html" aria-current=page>Limits, tracing and the toolchain</a></li></ul></details><details class="group" open><summary>Look it up<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="library.html">The core library</a></li><li><a href="glossary.html">Glossary</a></li><li><a href="appendix-a-keywords.html">Keywords</a></li><li><a href="appendix-b-decisions.html">Closed decisions</a></li><li><a href="appendix-c-lowering.html">Lowering to Rust</a></li><li><a href="appendix-d-rules.html">Rule index</a></li><li><a href="known-limitations.html">Known limitations of v1.0.1</a></li></ul></details></nav>
+<main id="main" tabindex="-1">
+<div class="above"><nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="../index.html">Docs</a></li><li><a href="index.html">Guide</a></li><li><span aria-current="page">Limits, tracing and the toolchain</span></li></ol></nav></div>
+<article class="text">
+<h1 id="errors-limits-tracing-and-the-toolchain">Errors: limits, tracing and the toolchain<a class="anchor" href="#errors-limits-tracing-and-the-toolchain" aria-label="link">#</a></h1><details class="fold"><summary>On this page<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#E-TRC-001"><code>E-TRC-001</code> a link names an item that does not exist (LR 4.1)</a></li><li><a href="#E-TRC-002"><code>E-TRC-002</code> nothing implements this item (LR 4.1)</a></li><li><a href="#E-TRC-003"><code>E-TRC-003</code> this exported declaration implements nothing (LR 4.1)</a></li><li><a href="#E-TRC-004"><code>E-TRC-004</code> a link or a feature is in the wrong place (LR 4.1)</a></li><li><a href="#E-LIM-001"><code>E-LIM-001</code> a generic function never stops growing (LR 6.10)</a></li><li><a href="#E-LIM-002"><code>E-LIM-002</code> a source file is too large or too deeply nested (LR 3.1)</a></li><li><a href="#E-LIM-003"><code>E-LIM-003</code> the manifest is too large (LR 4.1)</a></li><li><a href="#E-LIM-004"><code>E-LIM-004</code> the lockfile is too large (LR 4.1)</a></li><li><a href="#E-LIM-005"><code>E-LIM-005</code> a JSON file for the toolchain is too large (LR 4.1)</a></li><li><a href="#E-INT-001"><code>E-INT-001</code> the toolchain met a defect of its own (LR 4.1)</a></li><li><a href="#E-INT-002"><code>E-INT-002</code> the generated Rust does not compile (LR 4.1)</a></li><li><a href="#E-INT-003"><code>E-INT-003</code> the native build cannot find a tool (LR 4.1)</a></li></ol></details>
+<p class="modes"><em>Human mode. Agent mode: <a href="../agent/codes.html">Diagnostic codes</a>. Source of truth: <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>, <a class="cite" href="../reference/language.html#31-source-text">LR 3.1</a>, <a class="cite" href="../reference/language.html#610-generics-and-built-in-interfaces">LR 6.10</a>.</em></p>
+<p>Most codes say that a program breaks a rule of the language. The ones on this page say something else. <code class="w">E-TRC</code> codes come from <code><span class="t-command">fortis</span> <span class="t-subcommand">trace</span></code>, which compares a package with its written specification (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>). <code class="w">E-LIM</code> codes say that an input is larger than the toolchain agrees to read or build (<a class="cite" href="../reference/language.html#31-source-text">LR 3.1</a>, <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>, <a class="cite" href="../reference/language.html#610-generics-and-built-in-interfaces">LR 6.10</a>). <code class="w">E-INT</code> codes say that the toolchain itself could not do its work (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>). The other classes are in <a href="errors.html">the index of codes</a>.</p>
+<p>Few of these can be shown by a program that the checker refuses. Their examples show the input and what the toolchain printed for it, with the leading directories of each path, and sometimes a record's lesser fields, left out. Those examples are shown, not checked; every <code>accept</code> program is.</p>
+<h2 id="E-TRC-001"><span id="e-trc-001-a-link-names-an-item-that-does-not-exist-lr-41"></span>E-TRC-001: a link names an item that does not exist (LR 4.1)<a class="anchor" href="#E-TRC-001" aria-label="link">#</a></h2>
+<p>A package can keep its specification beside its code. In the specification, a heading that starts with an ID, such as <code class="w">PRC-01</code>, is an <em>item</em>. In the code, a comment line <code>implements PRC-01</code> above a declaration says which item it is there for, and <code>verifies PRC-01</code> above a test says which item it tests. This code means that such a line names an ID that no specification of the package has.</p>
+<p>The four tracing entries on this page share one small package, whose specification is this file, <code>specs/pricing.md</code>:</p>
+<div class="code" data-lang="markdown"><p class="code-bar"><span>Markdown</span><button class="take" type="button">Copy</button></p><pre><code># Pricing
+
+## PRC-01 Tea
+
+A cup of tea costs 250 pence.</code></pre></div>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">trace</span></code> prints a table of the items first, and may print other records too. Except under <a class="code" href="#E-TRC-002"><code class="w">E-TRC-002</code></a>, only the record in question is shown here.</p>
+<p>Here the comment above <code>tea</code> says <code>implements PRC-1</code>, with a figure missing. <code class="w">PRC-01</code> is then reported as <a class="code" href="#E-TRC-002"><code class="w">E-TRC-002</code></a> as well, because nothing names it:</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">trace</span> <span class="t-path">shop/</span>
+<span class="t-place">shop/src/prices.ft:2:15</span><span class="t-quiet">: </span><span class="t-reject">error</span> <span class="t-code">E-TRC-001</span><span class="t-quiet"> [PROG-PRD-45] (Tracing, violated):</span> <span class="t-quoted">`implements PRC-1`</span>: no spec of the package has an item PRC-1
+    <span class="t-field">features</span><span class="t-quiet">:</span><span class="t-string"> ["pricing"]</span>
+    <span class="t-field">item</span><span class="t-quiet">:</span><span class="t-string"> "PRC-1"</span>
+    <span class="t-field">subject</span><span class="t-quiet">:</span><span class="t-string"> "prices.tea"</span></code></pre></div>
+<p>A wrong ID is worse than none, because it looks like an answer to "why is this here?". Correct the ID, or add the item to the specification if the code is ahead of it.</p>
+<div class="code" data-lang="yaml"><p class="code-bar"><b>err_traced/project.yaml</b><button class="take" type="button">Copy</button></p><pre><code><span class="t-comment"># file: err_traced/project.yaml</span>
+<span class="t-label">schema</span><span class="t-punctuation">:</span> <span class="t-string">fortis.project/v1</span>
+<span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-string">err_traced</span>
+<span class="t-label">version</span><span class="t-punctuation">:</span> <span class="t-string">1.0.0</span>
+<span class="t-label">exports</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">prices</span><span class="t-punctuation">]</span>
+<span class="t-label">dependencies</span><span class="t-punctuation">:</span>
+  <span class="t-label">fortis</span><span class="t-punctuation">:</span> <span class="t-string">"1.0"</span>
+<span class="t-label">specs</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">specs</span><span class="t-punctuation">]</span>
+<span class="t-label">features</span><span class="t-punctuation">:</span>
+  <span class="t-label">pricing</span><span class="t-punctuation">:</span> <span class="t-punctuation">{</span> <span class="t-label">spec</span><span class="t-punctuation">:</span> <span class="t-string">specs/pricing.md</span><span class="t-punctuation">,</span> <span class="t-label">modules</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">prices</span><span class="t-punctuation">]</span> <span class="t-punctuation">}</span></code></pre></div>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><b>err_traced/src/prices.ft</b><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-comment">// file: err_traced/src/prices.ft</span>
+<span class="t-comment">// The price of a cup of tea, in pence.</span>
+<span class="t-comment">// implements PRC-01</span>
+<span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">tea</span><span class="t-punctuation">()</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-number">250</span>
+
+<span class="t-comment">// verifies PRC-01</span>
+<span class="t-keyword">test</span> <span class="t-string">"tea costs 250 pence"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">tea</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-number">250</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">check</span></code> never reads these lines, so a broken link does not stop a build. To make it stop one, run <code><span class="t-command">fortis</span> <span class="t-subcommand">trace</span></code> in the build's script: its exit status is 1 when it reports an error.</p>
+<p><em>Read more:</em> <a href="scale.html#trace-features-to-their-specs">Trace features to their specs</a>, <a href="04-modules.html#specs-and-features">Specs and features</a>, <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>. An item that no code names is <a class="code" href="#E-TRC-002"><code class="w">E-TRC-002</code></a>. A link in a place where it cannot count is <a class="code" href="#E-TRC-004"><code class="w">E-TRC-004</code></a>.</p>
+<h2 id="E-TRC-002"><span id="e-trc-002-nothing-implements-this-item-lr-41"></span>E-TRC-002: nothing implements this item (LR 4.1)<a class="anchor" href="#E-TRC-002" aria-label="link">#</a></h2>
+<p>The specification of a feature has an item, and no declaration has an <code><span class="t-keyword">implements</span></code> line that names it. Either the work has not been done, or it has and the code does not say so. This is a warning: an item is often written before its code.</p>
+<p>Here the specification has gained an item <code class="w">PRC-02</code>, about cake:</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">trace</span> <span class="t-path">shop/</span>
+<span class="t-output">pricing  (shop/specs/pricing.md)</span>
+<span class="t-output">  PRC-01  Tea   implemented by prices.tea  not verified</span>
+<span class="t-output">  PRC-02  Cake  not implemented            not verified</span>
+
+<span class="t-place">shop/specs/pricing.md:7:1</span><span class="t-quiet">: </span><span class="t-warning">warning</span> <span class="t-code">E-TRC-002</span><span class="t-quiet"> [PROG-PRD-45] (Tracing, violated):</span> item PRC-02 has no <span class="t-quoted">`implements`</span> line naming it
+    <span class="t-field">features</span><span class="t-quiet">:</span><span class="t-string"> ["pricing"]</span>
+    <span class="t-field">item</span><span class="t-quiet">:</span><span class="t-string"> "PRC-02"</span>
+    <span class="t-field">subject</span><span class="t-quiet">:</span><span class="t-string"> "shop/specs/pricing.md"</span></code></pre></div>
+<p>Write the code and name the item above it. If the code is there already, only the line is missing. If nobody wants the item any more, remove it from the specification.</p>
+<div class="code" data-lang="yaml"><p class="code-bar"><b>err_tracedcake/project.yaml</b><button class="take" type="button">Copy</button></p><pre><code><span class="t-comment"># file: err_tracedcake/project.yaml</span>
+<span class="t-label">schema</span><span class="t-punctuation">:</span> <span class="t-string">fortis.project/v1</span>
+<span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-string">err_tracedcake</span>
+<span class="t-label">version</span><span class="t-punctuation">:</span> <span class="t-string">1.0.0</span>
+<span class="t-label">exports</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">prices</span><span class="t-punctuation">]</span>
+<span class="t-label">dependencies</span><span class="t-punctuation">:</span>
+  <span class="t-label">fortis</span><span class="t-punctuation">:</span> <span class="t-string">"1.0"</span>
+<span class="t-label">specs</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">specs</span><span class="t-punctuation">]</span>
+<span class="t-label">features</span><span class="t-punctuation">:</span>
+  <span class="t-label">pricing</span><span class="t-punctuation">:</span> <span class="t-punctuation">{</span> <span class="t-label">spec</span><span class="t-punctuation">:</span> <span class="t-string">specs/pricing.md</span><span class="t-punctuation">,</span> <span class="t-label">modules</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">prices</span><span class="t-punctuation">]</span> <span class="t-punctuation">}</span></code></pre></div>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><b>err_tracedcake/src/prices.ft</b><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-comment">// file: err_tracedcake/src/prices.ft</span>
+<span class="t-comment">// The price of a cup of tea, in pence.</span>
+<span class="t-comment">// implements PRC-01</span>
+<span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">tea</span><span class="t-punctuation">()</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-number">250</span>
+
+<span class="t-comment">// The price of a slice of cake, in pence.</span>
+<span class="t-comment">// implements PRC-02</span>
+<span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">cake</span><span class="t-punctuation">()</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-number">300</span>
+
+<span class="t-comment">// verifies PRC-01, PRC-02</span>
+<span class="t-keyword">test</span> <span class="t-string">"the menu"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">tea</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-number">250</span>
+  <span class="t-keyword">expect</span> <span class="t-function">cake</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-number">300</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>An item that is implemented but not verified is not a warning. The table shows it, and leaves it to you to decide whether it needs a test.</p>
+<p><em>Read more:</em> <a href="scale.html#fortis-trace"><code><span class="t-command">fortis</span> <span class="t-subcommand">trace</span></code></a>, <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>. The same gap seen from the other side, code that no item asks for, is <a class="code" href="#E-TRC-003"><code class="w">E-TRC-003</code></a>.</p>
+<h2 id="E-TRC-003"><span id="e-trc-003-this-exported-declaration-implements-nothing-lr-41"></span>E-TRC-003: this exported declaration implements nothing (LR 4.1)<a class="anchor" href="#E-TRC-003" aria-label="link">#</a></h2>
+<p>A module that belongs to a feature exports a declaration, and neither it nor any of its members has an <code><span class="t-keyword">implements</span></code> line. Nothing in the specification explains why it is there. This is a warning, for the features you trace.</p>
+<p>Here <code>cake</code> is exported, and the specification still has only its item about tea:</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">trace</span> <span class="t-path">shop/</span>
+<span class="t-place">shop/src/prices.ft:5:18</span><span class="t-quiet">: </span><span class="t-warning">warning</span> <span class="t-code">E-TRC-003</span><span class="t-quiet"> [PROG-PRD-45] (Tracing, violated):</span> exported func prices.cake has no <span class="t-quoted">`implements`</span> line
+    <span class="t-field">features</span><span class="t-quiet">:</span><span class="t-string"> ["pricing"]</span>
+    <span class="t-field">item</span><span class="t-quiet">:</span><span class="t-string"> ""</span>
+    <span class="t-field">subject</span><span class="t-quiet">:</span><span class="t-string"> "prices.cake"</span></code></pre></div>
+<p>There are three honest answers. If an item asks for the declaration, name it in an <code><span class="t-keyword">implements</span></code> line. If the feature has outgrown its specification, write the item first. If the declaration is only a helper, do not export it: a private declaration needs no line.</p>
+<div class="code" data-lang="yaml"><p class="code-bar"><b>err_tracedhelper/project.yaml</b><button class="take" type="button">Copy</button></p><pre><code><span class="t-comment"># file: err_tracedhelper/project.yaml</span>
+<span class="t-label">schema</span><span class="t-punctuation">:</span> <span class="t-string">fortis.project/v1</span>
+<span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-string">err_tracedhelper</span>
+<span class="t-label">version</span><span class="t-punctuation">:</span> <span class="t-string">1.0.0</span>
+<span class="t-label">exports</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">prices</span><span class="t-punctuation">]</span>
+<span class="t-label">dependencies</span><span class="t-punctuation">:</span>
+  <span class="t-label">fortis</span><span class="t-punctuation">:</span> <span class="t-string">"1.0"</span>
+<span class="t-label">specs</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">specs</span><span class="t-punctuation">]</span>
+<span class="t-label">features</span><span class="t-punctuation">:</span>
+  <span class="t-label">pricing</span><span class="t-punctuation">:</span> <span class="t-punctuation">{</span> <span class="t-label">spec</span><span class="t-punctuation">:</span> <span class="t-string">specs/pricing.md</span><span class="t-punctuation">,</span> <span class="t-label">modules</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">prices</span><span class="t-punctuation">]</span> <span class="t-punctuation">}</span></code></pre></div>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><b>err_tracedhelper/src/prices.ft</b><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-comment">// file: err_tracedhelper/src/prices.ft</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">pounds</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">n</span> <span class="t-operator">*</span> <span class="t-number">100</span>
+
+<span class="t-comment">// The price of a cup of tea, in pence.</span>
+<span class="t-comment">// implements PRC-01</span>
+<span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">tea</span><span class="t-punctuation">()</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-type">Int</span><span class="t-punctuation">.</span><span class="t-function">saturatingAdd</span><span class="t-punctuation">(</span><span class="t-function">pounds</span><span class="t-punctuation">(</span><span class="t-number">2</span><span class="t-punctuation">),</span> <span class="t-number">50</span><span class="t-punctuation">)</span>
+
+<span class="t-comment">// verifies PRC-01</span>
+<span class="t-keyword">test</span> <span class="t-string">"tea costs 250 pence"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">tea</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-number">250</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="scale.html#fortis-trace"><code><span class="t-command">fortis</span> <span class="t-subcommand">trace</span></code></a>, <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>. An item without code is <a class="code" href="#E-TRC-002"><code class="w">E-TRC-002</code></a>.</p>
+<h2 id="E-TRC-004"><span id="e-trc-004-a-link-or-a-feature-is-in-the-wrong-place-lr-41"></span>E-TRC-004: a link or a feature is in the wrong place (LR 4.1)<a class="anchor" href="#E-TRC-004" aria-label="link">#</a></h2>
+<p>The parts of the trace do not fit together, so a link cannot be counted. In the code, a test has an <code><span class="t-keyword">implements</span></code> line (a test verifies, it does not implement), something that is not a test has a <code>verifies</code> line, or a link stands where no declaration's comment holds it, for instance with a blank line between the two. In the manifest, a feature names a specification or a module that is not there. In the specification, two items have the same ID.</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">trace</span> <span class="t-path">shop/</span>
+<span class="t-place">shop/src/prices.ft:5:4</span><span class="t-quiet">: </span><span class="t-reject">error</span> <span class="t-code">E-TRC-004</span><span class="t-quiet"> [PROG-PRD-45] (Tracing, violated):</span> <span class="t-quoted">`implements`</span> on test "tea": a test verifies items and implements none
+    <span class="t-field">features</span><span class="t-quiet">:</span><span class="t-string"> ["pricing"]</span>
+    <span class="t-field">item</span><span class="t-quiet">:</span><span class="t-string"> "PRC-01"</span>
+    <span class="t-field">subject</span><span class="t-quiet">:</span><span class="t-string"> "prices.\"tea\""</span></code></pre></div>
+<p>Put each line directly above the declaration it is about, with <code><span class="t-keyword">implements</span></code> on code and <code>verifies</code> on tests.</p>
+<div class="code" data-lang="yaml"><p class="code-bar"><b>err_tracedtest/project.yaml</b><button class="take" type="button">Copy</button></p><pre><code><span class="t-comment"># file: err_tracedtest/project.yaml</span>
+<span class="t-label">schema</span><span class="t-punctuation">:</span> <span class="t-string">fortis.project/v1</span>
+<span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-string">err_tracedtest</span>
+<span class="t-label">version</span><span class="t-punctuation">:</span> <span class="t-string">1.0.0</span>
+<span class="t-label">exports</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">prices</span><span class="t-punctuation">]</span>
+<span class="t-label">dependencies</span><span class="t-punctuation">:</span>
+  <span class="t-label">fortis</span><span class="t-punctuation">:</span> <span class="t-string">"1.0"</span>
+<span class="t-label">specs</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">specs</span><span class="t-punctuation">]</span>
+<span class="t-label">features</span><span class="t-punctuation">:</span>
+  <span class="t-label">pricing</span><span class="t-punctuation">:</span> <span class="t-punctuation">{</span> <span class="t-label">spec</span><span class="t-punctuation">:</span> <span class="t-string">specs/pricing.md</span><span class="t-punctuation">,</span> <span class="t-label">modules</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">prices</span><span class="t-punctuation">]</span> <span class="t-punctuation">}</span></code></pre></div>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><b>err_tracedtest/src/prices.ft</b><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-comment">// file: err_tracedtest/src/prices.ft</span>
+<span class="t-comment">// The price of a cup of tea, in pence.</span>
+<span class="t-comment">// implements PRC-01</span>
+<span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">tea</span><span class="t-punctuation">()</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-number">250</span>
+
+<span class="t-comment">// verifies PRC-01</span>
+<span class="t-keyword">test</span> <span class="t-string">"tea"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">tea</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-number">250</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>A comment such as <code>// implements the menu</code> is not a link and is never reported: a link is followed by an ID, which starts with an upper-case letter and has a <code class="w">-</code> in it.</p>
+<p><em>Read more:</em> <a href="scale.html#trace-features-to-their-specs">Trace features to their specs</a>, <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>. A <code>features:</code> line whose shape is wrong is refused earlier, by every command, as <a class="code" href="errors-names.html#E-NAM-001"><code class="w">E-NAM-001</code></a>. A link that is in the right place but names no item is <a class="code" href="#E-TRC-001"><code class="w">E-TRC-001</code></a>.</p>
+<h2 id="E-LIM-001"><span id="e-lim-001-a-generic-function-never-stops-growing-lr-610"></span>E-LIM-001: a generic function never stops growing (LR 6.10)<a class="anchor" href="#E-LIM-001" aria-label="link">#</a></h2>
+<p>A native build makes one copy of a generic function for each type it is used with. This function calls itself with a larger type each time, so the list of copies has no end, and the build stops after 32 steps. The record shows the start of the chain. The program is not wrong in itself: the checker accepts it, and the interpreter and the VM, which make no copies, run it.</p>
+<div class="code" data-lang="text"><p class="code-bar"><span>Text</span><button class="take" type="button">Copy</button></p><pre><code>class Box[T] {
+  export value: T
+}
+
+pure func wrap[T](x: T, times: Int&lt;0..100&gt;) Int where T implements Copyable {
+  if times == 0 {
+    return 0
+  }
+  return wrap(Box(value: copy x), times - 1)
+}
+
+func main() {
+  discard wrap(1, 5)
+}</code></pre></div>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortisc</span> <span class="t-subcommand">build</span> <span class="t-option">--format</span> text <span class="t-path">wrap.ft</span>
+<span class="t-place">wrap.ft:9:1</span><span class="t-quiet">: </span><span class="t-reject">error</span> <span class="t-code">E-LIM-001</span><span class="t-quiet"> [PROG-SEC-01] (Resource limit, violated):</span> the build's budget of instantiation depth 32 is exhausted in function wrap: a generic function instantiates itself at an ever larger type, so it has no last instantiation; recurse through a non-generic helper over the concrete type, or pass a <span class="t-quoted">`dynamic`</span> interface value
+    <span class="t-field">budget</span><span class="t-quiet">:</span><span class="t-string"> "instantiation depth 32"</span>
+    <span class="t-field">operation</span><span class="t-quiet">:</span><span class="t-string"> "instantiating main -&gt; wrap[Int] -&gt; wrap[Box[Int]] -&gt; wrap[Box[Box[Int]]] -&gt; … -&gt; wrap with type arguments 33 deep"</span></code></pre></div>
+<p><code>times</code> says that five calls are enough, but types are settled before the program runs, and they do not depend on the value of a number. Give every level the same type. A <code><span class="t-keyword">dynamic</span></code> interface value does that: it stands for anything that implements the interface.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">interface</span> <span class="t-type">Nested</span> <span class="t-punctuation">{</span>
+  <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">depth</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">Int</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Leaf</span> <span class="t-keyword">implements</span> <span class="t-type">Nested</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">depth</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-number">0</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">class</span> <span class="t-type">Box</span> <span class="t-keyword">implements</span> <span class="t-type">Nested</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">inner</span><span class="t-punctuation">:</span> <span class="t-keyword">dynamic</span> <span class="t-type">Nested</span>
+  <span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">depth</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-type">Int</span><span class="t-punctuation">.</span><span class="t-function">saturatingAdd</span><span class="t-punctuation">(</span><span class="t-keyword">self</span><span class="t-punctuation">.</span><span class="t-name">inner</span><span class="t-punctuation">.</span><span class="t-function">depth</span><span class="t-punctuation">(),</span> <span class="t-number">1</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">wrap</span><span class="t-punctuation">(</span><span class="t-label">x</span><span class="t-punctuation">:</span> <span class="t-own">owned</span> <span class="t-keyword">dynamic</span> <span class="t-type">Nested</span><span class="t-punctuation">,</span> <span class="t-label">times</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">times</span> <span class="t-operator">==</span> <span class="t-number">0</span> <span class="t-punctuation">{</span>
+    <span class="t-keyword">return</span> <span class="t-name">x</span><span class="t-punctuation">.</span><span class="t-function">depth</span><span class="t-punctuation">()</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-function">wrap</span><span class="t-punctuation">(</span><span class="t-type">Box</span><span class="t-punctuation">(</span><span class="t-label">inner</span><span class="t-punctuation">:</span> <span class="t-own">move</span> <span class="t-name">x</span><span class="t-punctuation">),</span> <span class="t-name">times</span> <span class="t-operator">-</span> <span class="t-number">1</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"one type, any depth"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">wrap</span><span class="t-punctuation">(</span><span class="t-type">Leaf</span><span class="t-punctuation">(),</span> <span class="t-number">5</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">5</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="06-types.html#generics">Generics</a>, <a href="09-classes.html#dynamic-dispatch">Dynamic dispatch</a>, <a class="cite" href="../reference/language.html#610-generics-and-built-in-interfaces">LR 6.10</a>.</p>
+<h2 id="E-LIM-002"><span id="e-lim-002-a-source-file-is-too-large-or-too-deeply-nested-lr-31"></span>E-LIM-002: a source file is too large or too deeply nested (LR 3.1)<a class="anchor" href="#E-LIM-002" aria-label="link">#</a></h2>
+<p>A source file may hold 16 MiB of text and 2,000,000 tokens, and its brackets, blocks, prefix operators and string holes may stand inside one another 256 deep. A file past any of these is refused before it is parsed. Source is an input like any other, and a tool that other people's code is fed to must not be brought down by one strange file.</p>
+<p>No one writes such a file by hand, so the usual cause is a program that writes programs. This is what 300 brackets around one number give:</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortisc</span> <span class="t-subcommand">check</span> <span class="t-option">--format</span> text <span class="t-path">nest.ft</span>
+<span class="t-place">nest.ft:2:266</span><span class="t-quiet">: </span><span class="t-reject">error</span> <span class="t-code">E-LIM-002</span><span class="t-quiet"> [PROG-SEC-01] (Resource limit, violated):</span> nesting 257 deep exceeds the budget of nesting depth 256: the input is not parsed
+    <span class="t-field">budget</span><span class="t-quiet">:</span><span class="t-string"> "nesting depth 256"</span>
+    <span class="t-field">operation</span><span class="t-quiet">:</span><span class="t-string"> "nesting 257 deep"</span></code></pre></div>
+<p>Change what the generator writes. Give each inner part a name of its own and refer to it, or add one item at a time. Large tables are better kept as data that the program reads than as source, and source that is merely long can be split into several modules.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">test</span> <span class="t-string">"one step at a time"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-own">mut</span> <span class="t-name">total</span> <span class="t-operator">=</span> <span class="t-number">0</span>
+  <span class="t-keyword">for</span> <span class="t-name">part</span> <span class="t-keyword">in</span> <span class="t-type">List</span><span class="t-punctuation">.</span><span class="t-function">of</span><span class="t-punctuation">(</span><span class="t-number">1</span><span class="t-punctuation">,</span> <span class="t-number">2</span><span class="t-punctuation">,</span> <span class="t-number">3</span><span class="t-punctuation">,</span> <span class="t-number">4</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+    <span class="t-name">total</span> <span class="t-operator">=</span> <span class="t-type">Int</span><span class="t-punctuation">.</span><span class="t-function">saturatingAdd</span><span class="t-punctuation">(</span><span class="t-name">total</span><span class="t-punctuation">,</span> <span class="t-name">part</span><span class="t-punctuation">)</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">expect</span> <span class="t-name">total</span> <span class="t-operator">==</span> <span class="t-number">10</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="03-lexical.html#source-text">Source text</a>, <a href="04-modules.html#modules">Modules</a>, <a class="cite" href="../reference/language.html#31-source-text">LR 3.1</a>. The limits for a manifest and a lockfile are <a class="code" href="#E-LIM-003"><code class="w">E-LIM-003</code></a> and <a class="code" href="#E-LIM-004"><code class="w">E-LIM-004</code></a> (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>).</p>
+<h2 id="E-LIM-003"><span id="e-lim-003-the-manifest-is-too-large-lr-41"></span>E-LIM-003: the manifest is too large (LR 4.1)<a class="anchor" href="#E-LIM-003" aria-label="link">#</a></h2>
+<p>A <code>project.yaml</code> may be 1 MiB long and have 10,000 lines. It is the first file that every command reads, and a package past the limit is not loaded at all. This manifest had 10,000 lines of comments added to it:</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">check</span> big
+<span class="t-place">big/project.yaml:1:1</span><span class="t-quiet">: </span><span class="t-reject">error</span> <span class="t-code">E-LIM-003</span><span class="t-quiet"> [PROG-SEC-01] (Resource limit, violated):</span> big/project.yaml: a manifest of 70099 bytes and 10007 lines exceeds the budget of 1048576 bytes and 10000 lines
+    <span class="t-field">budget</span><span class="t-quiet">:</span><span class="t-string"> "1048576 bytes and 10000 lines"</span>
+    <span class="t-field">operation</span><span class="t-quiet">:</span><span class="t-string"> "big/project.yaml: a manifest of 70099 bytes and 10007 lines"</span></code></pre></div>
+<p>A manifest that large nearly always has something in it that belongs elsewhere, or was written by a script that ran too often. Restore it from version control and look at what was added. Where the length is real, the <code>features:</code> section is the part to shorten: a module prefix such as <code>orders</code>, written without the package's name, covers every module below it, so a feature needs few names.</p>
+<p><em>Read more:</em> <a href="04-modules.html#packages-and-their-manifest">Packages and their manifest</a>, <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>. A manifest of ordinary size that cannot be understood is <a class="code" href="errors-names.html#E-NAM-001"><code class="w">E-NAM-001</code></a>.</p>
+<h2 id="E-LIM-004"><span id="e-lim-004-the-lockfile-is-too-large-lr-41"></span>E-LIM-004: the lockfile is too large (LR 4.1)<a class="anchor" href="#E-LIM-004" aria-label="link">#</a></h2>
+<p>A <code>fortis.lock</code> may be 8 MiB long and have 100,000 lines. It has one line for each package of the build, so a real one stays far below that, and a larger file has most likely been damaged or is not a lockfile.</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">check</span> lk
+<span class="t-place">lk/fortis.lock:1:1</span><span class="t-quiet">: </span><span class="t-reject">error</span> <span class="t-code">E-LIM-004</span><span class="t-quiet"> [PROG-SEC-01] (Resource limit, violated):</span> a lockfile of 700030 bytes and 100002 lines exceeds the budget of 8388608 bytes and 100000 lines
+    <span class="t-field">budget</span><span class="t-quiet">:</span><span class="t-string"> "8388608 bytes and 100000 lines"</span>
+    <span class="t-field">operation</span><span class="t-quiet">:</span><span class="t-string"> "a lockfile of 700030 bytes and 100002 lines"</span></code></pre></div>
+<p>Restore the last good lockfile from version control. If there is none, delete the file and write it again with <code><span class="t-command">fortis</span> <span class="t-subcommand">lock</span></code>, then compare the packages it lists with the ones you expect.</p>
+<p><em>Read more:</em> <a href="04-modules.html#packages-and-their-manifest">Packages and their manifest</a>, <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>. A lockfile of ordinary size that cannot be read, or that disagrees with the manifests, is <a class="code" href="errors-names.html#E-NAM-020"><code class="w">E-NAM-020</code></a>.</p>
+<h2 id="E-LIM-005"><span id="e-lim-005-a-json-file-for-the-toolchain-is-too-large-lr-41"></span>E-LIM-005: a JSON file for the toolchain is too large (LR 4.1)<a class="anchor" href="#E-LIM-005" aria-label="link">#</a></h2>
+<p>The toolchain reads some JSON of its own: its caches, and the inputs that a failing property saves so that the failure can be played again. Such a file may be 256 MiB long (a saved input 1 MiB) and nest 128 levels deep. This is about files that the <em>toolchain</em> reads, not JSON that your program reads while it runs.</p>
+<p>You can meet it when you replay a saved input that has been changed by hand or that came from somewhere else. The code then stands in the test runner's answer, and the property is not run:</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">test</span> <span class="t-option">--format</span> text <span class="t-option">--replay</span> <span class="t-path">saved.json</span> <span class="t-path">small.ft</span>
+<span class="t-reject">ERROR</span> runner / selection: expected a valid property input, actual E-LIM-005: saved input exceeds reader budget (1048576 bytes, 128 nesting levels) (line 0)
+<span class="t-output">0 passed, 1 failed</span></code></pre></div>
+<p>Run the property again without <code class="w">--replay</code>, and it saves a new input if it still fails. If the file is one of the toolchain's caches, delete it: the next command makes another.</p>
+<p><em>Read more:</em> <a href="14-tests.html#properties">Properties</a>, <a href="14-tests.html#running-tests">Running tests</a>, <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>, <a class="cite" href="../reference/language.html#14-test-declarations">LR 14</a>.</p>
+<h2 id="E-INT-001"><span id="e-int-001-the-toolchain-met-a-defect-of-its-own-lr-41"></span>E-INT-001: the toolchain met a defect of its own (LR 4.1)<a class="anchor" href="#E-INT-001" aria-label="link">#</a></h2>
+<p>Something went wrong inside Fortis, and it says so instead of crashing. Your program may be perfectly good. There are two forms, and the message tells them apart.</p>
+<p>In the first, the checker failed while it was checking. The record's <code>reproduction</code> names a directory with a copy of your file cut down to the few lines that still cause the failure, and the command that shows it again.</p>
+<p>In the second, the program checks, and a native build has no way yet to express one of its parts. The message names the function, the part and usually a way round it. The list of these shapes is short, and is in <a class="cite" href="../reference/language.html#c2-unsupported-shapes">LR C.2</a>. Here a closure is kept inside an enum's variant:</p>
+<div class="code" data-lang="text"><p class="code-bar"><span>Text</span><button class="take" type="button">Copy</button></p><pre><code>enum Step {
+  Run(work: fn(Int) Int)
+  Skip
+}
+
+func apply(step: Step, n: Int) Int {
+  return match step {
+    Run(work: work) =&gt; work(n)
+    Skip =&gt; n
+  }
+}
+
+func main() {
+  discard apply(Run(work: fn(n: Int) Int =&gt; Int.saturatingAdd(n, 1)), 4)
+}</code></pre></div>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortisc</span> <span class="t-subcommand">build</span> <span class="t-option">--format</span> text <span class="t-path">steps.ft</span>
+<span class="t-place">steps.ft:6:1</span><span class="t-quiet">: </span><span class="t-reject">error</span> <span class="t-code">E-INT-001</span><span class="t-quiet"> [PROG-CMP-05] (Internal defect, violated):</span> internal compiler defect: the lowering has no shape for main::function apply (<span class="t-quoted">`function apply`</span> uses <span class="t-quoted">`Step`</span>, whose variant <span class="t-quoted">`Run`</span> has a payload <span class="t-quoted">`work`</span> that holds a closure: native code has no type for a closure there without boxing it (D-1608); hold the closure in a class field of its own)</code></pre></div>
+<p>The interpreter and the VM run this program as it stands. For native code, do as the message says, and give the closure a class of its own:</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">class</span> <span class="t-type">Step</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">work</span><span class="t-punctuation">:</span> <span class="t-keyword">fn</span><span class="t-punctuation">(</span><span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">apply</span><span class="t-punctuation">(</span><span class="t-label">step</span><span class="t-punctuation">:</span> <span class="t-type">Step</span><span class="t-punctuation">,</span> <span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">work</span> <span class="t-operator">=</span> <span class="t-own">alias</span> <span class="t-name">step</span><span class="t-punctuation">.</span><span class="t-name">work</span>
+  <span class="t-keyword">return</span> <span class="t-function">work</span><span class="t-punctuation">(</span><span class="t-name">n</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"a closure in a class field"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">apply</span><span class="t-punctuation">(</span><span class="t-type">Step</span><span class="t-punctuation">(</span><span class="t-label">work</span><span class="t-punctuation">:</span> <span class="t-keyword">fn</span><span class="t-punctuation">(</span><span class="t-label">n</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-type">Int</span><span class="t-punctuation">.</span><span class="t-function">saturatingAdd</span><span class="t-punctuation">(</span><span class="t-name">n</span><span class="t-punctuation">,</span> <span class="t-number">1</span><span class="t-punctuation">)),</span> <span class="t-number">4</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">5</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>If the message offers no way round, or it was the checker that failed, please report it: open an issue with the whole record and, for a checker failure, the two files in the directory it names. Read them first, because they hold part of your source.</p>
+<p><em>Read more:</em> <a href="known-limitations.html">Known limitations</a>, <a href="appendix-c-lowering.html">Lowering to Rust</a>, <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>, <a class="cite" href="../reference/language.html#c2-unsupported-shapes">LR C.2</a>. A shape that the language itself rules out, on every backend, is <a class="code" href="errors-ownership.html#E-OWN-090"><code class="w">E-OWN-090</code></a> (<a class="cite" href="../reference/language.html#710-the-rust-expressible-subset">LR 7.10</a>). Generated code that does not compile is <a class="code" href="#E-INT-002"><code class="w">E-INT-002</code></a>.</p>
+<h2 id="E-INT-002"><span id="e-int-002-the-generated-rust-does-not-compile-lr-41"></span>E-INT-002: the generated Rust does not compile (LR 4.1)<a class="anchor" href="#E-INT-002" aria-label="link">#</a></h2>
+<p>A native build turns a checked program into Rust and compiles that. This code means that the Rust compiler refused what Fortis wrote. It is a defect of Fortis, not a mistake in your program, whatever Rust's message seems to say about types or borrowing. There is one exception: if the message says <code>linking with … failed</code> and the <code>rustc</code> field says <code>cannot run linker</code>, the C linker is missing. Install it, as <a class="code" href="#E-INT-003"><code class="w">E-INT-003</code></a> describes. The record stands at the Fortis function that the code came from, and its <code>rustc</code> field holds the whole of Rust's first error.</p>
+<p>There is no program to show for this, since one that gave it would have been mended. The record below was made with a fault that the toolchain's own tests can switch on, in a program that prints one line:</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortisc</span> <span class="t-subcommand">build</span> <span class="t-option">--format</span> text <span class="t-path">hello.ft</span>
+<span class="t-place">hello.ft:3:1</span><span class="t-quiet">: </span><span class="t-reject">error</span> <span class="t-code">E-INT-002</span><span class="t-quiet"> [PROG-CMP-05] (Internal defect, violated):</span> internal compiler defect: the Rust generated for main::function main does not compile (error[E0308]: mismatched types)</code></pre></div>
+<p>Please report it, with the record and the function that it names. Until it is mended, the program runs on the interpreter (<code><span class="t-command">fortis</span> <span class="t-subcommand">run</span></code>) and on the VM (<code><span class="t-command">fortisc</span> <span class="t-subcommand">vm</span></code>), which use no generated Rust. Often a small change to the named function avoids the fault as well: give a long expression's parts names of their own, and build again.</p>
+<p><em>Read more:</em> <a href="known-limitations.html">Known limitations</a>, <a href="appendix-c-lowering.html">Lowering to Rust</a>, <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>. If the compiler could not be started at all, the code is <a class="code" href="#E-INT-003"><code class="w">E-INT-003</code></a>.</p>
+<h2 id="E-INT-003"><span id="e-int-003-the-native-build-cannot-find-a-tool-lr-41"></span>E-INT-003: the native build cannot find a tool (LR 4.1)<a class="anchor" href="#E-INT-003" aria-label="link">#</a></h2>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">build</span></code> uses Rust's <code>cargo</code> and <code>rustc</code>, and the system's C linker. One of them is not installed, is not on the <code>PATH</code>, or failed before it had compiled anything. Your program has already passed the checker, and is not the cause.</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortisc</span> <span class="t-subcommand">build</span> <span class="t-option">--format</span> text <span class="t-path">hello.ft</span>
+<span class="t-place">hello.ft:1:1</span><span class="t-quiet">: </span><span class="t-reject">error</span> <span class="t-code">E-INT-003</span><span class="t-quiet"> [PROG-CMP-05] (Internal defect, violated):</span> the native toolchain could not run (cargo metadata: No such file or directory (os error 2)): <span class="t-quoted">`fortisc build`</span> needs cargo and rustc of the supported Rust release, and the C linker driver, on PATH
+    <span class="t-field">reproduction</span><span class="t-quiet">:</span><span class="t-string"> "cargo metadata: No such file or directory (os error 2)"</span></code></pre></div>
+<p>The brackets in the message name the tool. Ask each one for its version, in the same terminal or build job that failed, and install the one that does not answer:</p>
+<div class="code" data-lang="sh"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-command">cargo</span> <span class="t-option">--version</span>
+<span class="t-command">rustc</span> <span class="t-option">--version</span>
+<span class="t-command">cc</span> <span class="t-option">--version</span></code></pre></div>
+<p>A build that works in your terminal and fails in an editor or on a build server nearly always has a different <code>PATH</code> there. You need none of these tools to check a program, or to run it on the interpreter or the VM.</p>
+<p>A missing C linker can also appear as <a class="code" href="#E-INT-002"><code class="w">E-INT-002</code></a>, with <code>linking with … failed</code> in its message. The answer is the same: install it.</p>
+<p><em>Read more:</em> <a href="04-modules.html#packages-and-their-manifest">Packages and their manifest</a>, <a href="tour.html">A tour of Fortis</a>, <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>. If the tools run but the code does not compile, the code is <a class="code" href="#E-INT-002"><code class="w">E-INT-002</code></a>.</p>
+</article>
+<nav class="turn" aria-label="Next and previous page"><a class="prev" href="errors-kits.html"><small>Previous</small>Kits</a><a class="next" href="library.html"><small>Next</small>The core library</a></nav>
+<p class="built">Built from the repository at 3343d075001b by <code>conformance/tools/site.py</code>; every example on this page is checked by <code>conformance/tools/docset_check.py</code>.</p>
+</main>
+<aside class="toc"><nav aria-labelledby="on-this-page"><p id="on-this-page">On this page</p><ol><li><a href="#E-TRC-001"><code>E-TRC-001</code> a link names an item that does not exist (LR 4.1)</a></li><li><a href="#E-TRC-002"><code>E-TRC-002</code> nothing implements this item (LR 4.1)</a></li><li><a href="#E-TRC-003"><code>E-TRC-003</code> this exported declaration implements nothing (LR 4.1)</a></li><li><a href="#E-TRC-004"><code>E-TRC-004</code> a link or a feature is in the wrong place (LR 4.1)</a></li><li><a href="#E-LIM-001"><code>E-LIM-001</code> a generic function never stops growing (LR 6.10)</a></li><li><a href="#E-LIM-002"><code>E-LIM-002</code> a source file is too large or too deeply nested (LR 3.1)</a></li><li><a href="#E-LIM-003"><code>E-LIM-003</code> the manifest is too large (LR 4.1)</a></li><li><a href="#E-LIM-004"><code>E-LIM-004</code> the lockfile is too large (LR 4.1)</a></li><li><a href="#E-LIM-005"><code>E-LIM-005</code> a JSON file for the toolchain is too large (LR 4.1)</a></li><li><a href="#E-INT-001"><code>E-INT-001</code> the toolchain met a defect of its own (LR 4.1)</a></li><li><a href="#E-INT-002"><code>E-INT-002</code> the generated Rust does not compile (LR 4.1)</a></li><li><a href="#E-INT-003"><code>E-INT-003</code> the native build cannot find a tool (LR 4.1)</a></li></ol></nav></aside>
+</div>
+<footer class="foot"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.0.1.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
+<p>Developed by Pickering Technologies Ltd. Released under the MIT License.</p></div></footer>
+<p class="sr-only" id="said" role="status" aria-live="polite"></p>
+<script src="/assets/site-532e9a1a.js"></script>
+<script src="../site-111be416.js"></script>
+</body>
+</html>

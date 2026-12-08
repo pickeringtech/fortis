@@ -9,6 +9,15 @@ Reference package: [v0.5.0-shop](../../examples/showcase/v0.5.0-shop/). Its pack
 VM and native; `conformance/tools/showcase_check.py` also checks sign-in trace export with the shared loopback
 OTLP receiver. Keep its v0.4 accounts, forms, sessions, CSRF, passwords, orders and migrations.
 
+## Containers
+
+| Rule | Source |
+|---|---|
+| Images per release from v1.0.1, Alpine, x86-64 only, no `latest`: `ghcr.io/pickeringtech/fortis:1.0.1` (build stage: `fortis test /app && fortis build /app --out /server`; a static executable) and `ghcr.io/pickeringtech/fortis-runtime:1.0.1` (final stage: `COPY --from=build /server /server`, `CMD ["/server"]`). | Platform 10.1 |
+| Pass `run` an `address:` of `"0.0.0.0"` from configuration: the default is loopback, unreachable from outside the container. | Platform 2.3 |
+| `FileSystem` reaches `/data` only: mount a volume. User 10001, `FORTIS_STAGE=production`, no `.env`. Secrets at start, never `ENV`. | Platform 10.1 |
+| `docker stop` waits 10 s: set `-t` above `shutdownDeadline` (default 30 s). Whole example: `docker/example`. | Platform 2.3 |
+
 ## Tracing and metrics
 
 | Rule | Source |
@@ -97,10 +106,9 @@ test "a bounded route answers" (network: Network) {
 
 The shipped subset follows LR 11.8 and Platform 4.1, 6.6 and 10.1.
 
-[Known limitations](known-limitations.md): D-1315 (default resource name), D-1325 (transaction catch/return in
-MIR), D-1326 (native unary negative Duration), D-1335 and D-1337 (method aspects). For negative durations use
-`Duration.sub(0s, duration) or fail`; a request timeout or period must still be positive.
+[Known limitations](known-limitations.md): D-1315 (default resource name), D-1335 and D-1337 (method aspects). A
+request timeout or period must be positive.
 
-Moves: SQLite pools/custom histograms v1.3; HTTP keep-alive pools, egress allowHosts and resolver v1.2;
+Moves: SQLite pools/custom histograms v1.3; HTTP keep-alive pools and resolver v1.2; egress `allowHosts` shipped in v1.0.1;
 container builds v1.5; uploads/static files v1.8; NFC request paths v0.8 (shipped: each segment in NFC before matching, Platform 4.1, X-1169). After v1.0: OTLP metrics/logs,
 protobuf/gRPC, resource attributes, events/links/retries, distributed rates and other rate keys.

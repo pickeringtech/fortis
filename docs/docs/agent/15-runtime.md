@@ -30,7 +30,7 @@ the returned `Capabilities` are `fileSystem`, `network`, `clock`, `random`, `env
 | Capability | Operations (LR 15) | Notes |
 |---|---|---|
 | `FileSystem` | `readText(path) String`, `writeAll(path, text)`, `readAll(path) Bytes`, `open(path) File`, `create(path) File`, `subtree(path) FileSystem` | all but `subtree` are `try`; `File`: `readAll`, `writeAll`, `close` |
-| `Network` | `resolve(host) String` | `try` |
+| `Network` | `resolve(host) String`, `allowHosts(hosts: List[String]) Network` | both `try`; `allowHosts` only narrows (Platform 2.2) |
 | `Clock` | `now() Timestamp` (`nondet`), `frozen(instant) Clock`, `sleep(d)` (`async`), `elapsedSince(t) Duration` (`try`) | a `pure` function takes time as a parameter |
 | `Random` | `below(bound: Int<1..>) Int<0..>` (`nondet`), `seeded(seed) Random` | |
 | `Environment` | `get(name) Secret[String]?` | |

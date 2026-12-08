@@ -132,6 +132,18 @@ test "the async service starts with an empty counter" (network: Network) {
 }
 ```
 
+## The client and the hosts it reaches
+
+| Fact | Source |
+|---|---|
+| `Client.create(network)`: 30 s a call, 8 MiB a body, 5 redirects, certificates verified; each call is `try` and blocks. `withTimeout`, `withMaxBody`, `withMaxRedirects`, `trusting(pem)` give a client with the same reach. | Platform 4.6, 8.3 |
+| `let payments = network.allowHosts(List.of("api.example.com")) or fail`, then `Client.create(payments)`: reaches the listed hosts and nothing else. `try`; the parameter is a `List[String]`. Narrow once, in `main`, and pass on only the result. | Platform 2.2 |
+| An entry is a whole name or an IP address, any port, case and a final dot ignored: no wildcard, subdomain, URL, port or path. A bad entry fails `network.bad_host` with its `index`. A name never permits an address, nor an address a name. | Platform 2.2 |
+| A host outside the list, a redirect's included, fails `network.not_allowed` before any lookup. `network.resolve` obeys the list. Serving does not read it; `server.client()` keeps the list of the `Network` the server was started with. | Platform 2.2, 2.3 |
+| Narrowing twice keeps the hosts in both lists; `List.of()` reaches none; nothing widens. A test's `Network` stays on loopback, so a listed outside host fails `network.unreachable` there. | Platform 2.2; LR 14 |
+| Not covered: over plain `http` a false DNS answer can send a listed name elsewhere (use `https`); it is no operating-system sandbox; a narrowed `Network` has the same type as a full one. | Platform 2.2 |
+| A program cannot make a `Network`: `Network()` is `E-EFF-010`, its own `class Network` is another type, and no request supplies one. | LR 11.6; Platform 4.1 |
+
 ## Configuration, secrets and authentication
 
 | Fact | Source |

@@ -785,8 +785,10 @@ hello
 ```
 
 Capabilities are attenuated by their own methods, never widened: `fs.subtree(path)` gives a `FileSystem`
-confined below `path` (LR 11.6). The static rule is only that the authority's type is in the signature; which
-directory or host a value reaches is decided by the value and enforced by the runtime adapter (LR 11.6).
+confined below `path` (LR 11.6), and `network.allowHosts(hosts)` a `Network` that reaches only the hosts it names
+([Reach only the hosts you name](web-service.md#reach-only-the-hosts-you-name)). The static rule is only that the
+authority's type is in the signature; which directory or host a value reaches is decided by the value and enforced by
+the runtime adapter (LR 11.6).
 
 ### Authority cannot be hidden in a callback
 

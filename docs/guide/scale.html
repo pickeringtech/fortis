@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Work at scale | Fortis docs</title>
+<meta name="description" content="A program that lives for years changes many times a week, often in more than one place at once, and some of the changes are written by agents.">
+<link rel="canonical" href="https://fortis.picktech.co.uk/docs/guide/scale.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fortis">
+<meta property="og:title" content="Work at scale | Fortis docs">
+<meta property="og:description" content="A program that lives for years changes many times a week, often in more than one place at once, and some of the changes are written by agents.">
+<meta property="og:url" content="https://fortis.picktech.co.uk/docs/guide/scale.html">
+<meta property="og:image" content="https://fortis.picktech.co.uk/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Work at scale | Fortis docs">
+<meta name="twitter:description" content="A program that lives for years changes many times a week, often in more than one place at once, and some of the changes are written by agents.">
+<meta name="twitter:image" content="https://fortis.picktech.co.uk/assets/og.png">
+<link rel="icon" href="/assets/favicon.ico" sizes="16x16 32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="alternate" type="text/markdown" href="/docs/guide/scale.md">
+<script>document.documentElement.classList.add('js');try{const kept=localStorage.getItem('fortis-theme');if(kept==='light'||kept==='dark')document.documentElement.dataset.theme=kept}catch{}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="/assets/site-39322811.css">
+<link rel="stylesheet" href="../style-9f22aea4.css">
+<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/docs/*"},"eagerness":"moderate"}]}</script>
+</head>
+<body class="docs mode-human" data-root=".." data-search="search-e9bb231a.js">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar" id="top"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Main"><a class="docs-link keep" href="/docs/" aria-current="page">Docs</a><a class="keep" href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a></nav><button class="find" type="button" aria-label="Search the documentation" aria-keyshortcuts="/"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+<label class="theme"><span>Theme</span><select id="theme" aria-label="Colour theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<button class="menu-toggle" type="button" aria-expanded="false" aria-controls="menu" aria-label="Open the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></header>
+<div class="menu" id="menu" role="dialog" aria-modal="true" aria-label="Menu" inert><div class="wrap">
+<div class="menu-top"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a><button class="menu-toggle menu-close" type="button" aria-label="Close the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<nav class="menu-links" aria-label="Menu"><a href="/docs/" aria-current="page">Docs<small>The guide, the tour and the reference</small></a><a href="/examples/">Examples<small>Programs with a reviewer’s notes</small></a><a href="/why/">Why Fortis<small>What you can see without running it</small></a><a href="/versions/">Versions<small>What each one changed, line by line</small></a><a href="/start/">Get started<small>Build the tools, run a program, ship it</small></a><a href="/docs/agent/">For agents<small>The same documentation, written for coding agents</small></a></nav>
+<fieldset class="menu-themes"><legend>Theme</legend><div><label><input class="sr-only" type="radio" name="menu-theme" value="system" checked><span>System</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="light"><span>Light</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="dark"><span>Dark</span></label></div></fieldset></div></div>
+<div class="place"><div class="wrap"><a class="step" href="production.html" aria-label="Previous: Run in production"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></a><a class="where" href="#docs-chapters"><span><small>Build something</small><b>Work at scale</b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></a><a class="step" href="worked-examples.html" aria-label="Next: Worked examples"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div></div>
+<div class="wrap layout">
+<nav class="side" id="docs-chapters" aria-label="Documentation"><div class="sets"><a href="index.html" aria-current=true>Guide</a><a href="../agent/index.html">For agents</a><a href="../reference/specification.html">Reference</a><a href="../releases/v1.0.1.html">Releases</a></div><details class="group" open><summary>Start here<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="index.html">About the guide</a></li><li><a href="tour.html">A tour of Fortis</a></li><li><a href="from-rust.html">Coming from Rust</a></li><li><a href="from-typescript.html">Coming from TypeScript</a></li><li><a href="from-python.html">Coming from Python</a></li></ul></details><details class="group" open><summary>The language<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="03-lexical.html">Lexical structure</a></li><li><a href="04-modules.html">Modules and packages</a></li><li><a href="05-statements.html">Statements and expressions</a></li><li><a href="06-types.html">Types</a></li><li><a href="06-proofs.html">Proving arithmetic and indexing</a></li><li><a href="07-ownership.html">Ownership</a></li><li><a href="08-functions.html">Functions and closures</a></li><li><a href="09-classes.html">Classes, interfaces, mixins and enums</a></li><li><a href="10-outcomes.html">Outcomes and failures</a></li><li><a href="11-effects.html">Effects and contracts</a></li><li><a href="12-async.html">Cleanup, async and concurrency</a></li><li><a href="13-observation.html">Observation</a></li><li><a href="14-tests.html">Tests</a></li><li><a href="15-runtime.html">The core runtime</a></li><li><a href="16-kits.html">Kits and declaration heads</a></li><li><a href="embedded-languages.html">Embedded languages</a></li></ul></details><details class="group" open><summary>Build something<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="worked-example.html">Model a domain</a></li><li><a href="web-service.html">Build a web service</a></li><li><a href="data.html">Keep a service&#x27;s data</a></li><li><a href="web-apps.html">Build web apps</a></li><li><a href="production.html">Run in production</a></li><li><a href="scale.html" aria-current=page>Work at scale</a></li><li><a href="worked-examples.html">Worked examples</a></li></ul></details><details class="group"><summary>Error codes<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="errors.html">Every code</a></li><li><a href="errors-ownership.html">Ownership and closures</a></li><li><a href="errors-types.html">Types</a></li><li><a href="errors-refinements.html">Ranges and patterns</a></li><li><a href="errors-outcomes.html">Outcomes and obligations</a></li><li><a href="errors-names.html">Names, modules and packages</a></li><li><a href="errors-effects.html">Effects and capabilities</a></li><li><a href="errors-async.html">defer, async and tasks</a></li><li><a href="errors-syntax.html">Syntax and embedded HTML</a></li><li><a href="errors-testing.html">Observation and tests</a></li><li><a href="errors-kits.html">Kits</a></li><li><a href="errors-tools.html">Limits, tracing and the toolchain</a></li></ul></details><details class="group" open><summary>Look it up<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="library.html">The core library</a></li><li><a href="glossary.html">Glossary</a></li><li><a href="appendix-a-keywords.html">Keywords</a></li><li><a href="appendix-b-decisions.html">Closed decisions</a></li><li><a href="appendix-c-lowering.html">Lowering to Rust</a></li><li><a href="appendix-d-rules.html">Rule index</a></li><li><a href="known-limitations.html">Known limitations of v1.0.1</a></li></ul></details></nav>
+<main id="main" tabindex="-1">
+<div class="above"><nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="../index.html">Docs</a></li><li><a href="index.html">Guide</a></li><li><span aria-current="page">Work at scale</span></li></ol></nav></div>
+<article class="text">
+<h1 id="work-at-scale">Work at scale<a class="anchor" href="#work-at-scale" aria-label="link">#</a></h1><details class="fold"><summary>On this page<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#the-example">The example</a></li><li><a href="#review-a-change">Review a change</a><ol><li><a href="#the-guarantee-records-fortis-diff">The guarantee records: fortis diff</a></li><li><a href="#the-review-view-fortis-review">The review view: fortis review</a></li><li><a href="#against-a-git-revision-fortis-review-base">Against a git revision: fortis review BASE</a></li><li><a href="#one-files-markers-fortis-view---review">One file's markers: fortis view --review</a></li></ol></li><li><a href="#trace-features-to-their-specs">Trace features to their specs</a><ol><li><a href="#fortis-trace">fortis trace</a></li><li><a href="#from-an-item-to-its-code-and-back">From an item to its code, and back</a></li></ol></li><li><a href="#editors-fortis-lsp">Editors: fortis lsp</a><ol><li><a href="#neovim">Neovim</a></li><li><a href="#helix">Helix</a></li><li><a href="#visual-studio-code">Visual Studio Code</a></li></ol></li><li><a href="#agents-fortis-mcp">Agents: fortis mcp</a></li><li><a href="#where-to-go-next">Where to go next</a></li></ol></details>
+<p class="modes"><em>Human mode. Agent mode: <a href="../agent/scale.html">Working at scale, by rule</a>. Source of truth: <a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>, <a class="cite" href="../reference/language.html#108-defects">LR 10.8</a> and <a class="cite" href="../reference/language.html#11-effects-and-contracts">LR 11</a>, and the <a href="../reference/platform.html">Platform Specification</a>, section 11.4.</em></p>
+<p>A program that lives for years changes many times a week, often in more than one place at once, and some of the changes are written by agents. Reading every changed line is slow, and it still leaves the important questions open: does this function now need more authority, can it now fail, has it stopped promising to be <code><span class="t-effect">pure</span></code>? This chapter shows the tools that answer those questions from the checker's own facts, and the ones that keep a program and its specification in step:</p>
+<ul><li><code><span class="t-command">fortis</span> <span class="t-subcommand">diff</span></code> and <code><span class="t-command">fortis</span> <span class="t-subcommand">review</span></code> say what a change does to the program's guarantees before you read its lines.</li><li><code><span class="t-command">fortis</span> <span class="t-subcommand">lsp</span></code> gives your editor the checker's records as you type, with their corrections as quick fixes.</li><li><code><span class="t-command">fortis</span> <span class="t-subcommand">mcp</span></code> gives an agent the same check, view and explanations, over the Model Context Protocol.</li><li>Feature tracing links the items of a specification to the code that implements them and the tests that verify them, and <code><span class="t-command">fortis</span> <span class="t-subcommand">trace</span></code> lists what is missing.</li></ul>
+<p>None of them writes to your files: an editor applies a quick fix or a formatting only when you ask it to. The <a href="../examples/showcase/v0.9.0-checkout/index.html">checkout example</a> is used throughout: <code>checkout/</code> is a small package, and <code>before/</code> is the same package before its last change. The commands below run in the example's directory, <code>examples/showcase/v0.9.0-checkout</code>, with <code>fortis</code> on your <code>PATH</code> (from the repository root it is <code>bin/fortis</code>). The example's <code>check.py</code> runs each of them and compares what it prints with this page.</p>
+<h2 id="the-example">The example<a class="anchor" href="#the-example" aria-label="link">#</a></h2>
+<p>The package prices a cart, takes a discount off and prints a receipt. Its manifest is an ordinary one (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>), with two more keys:</p>
+<div class="code" data-lang="yaml"><p class="code-bar"><b>showcase.checkout/project.yaml</b><button class="take" type="button">Copy</button></p><pre><code><span class="t-comment"># file: showcase.checkout/project.yaml</span>
+<span class="t-label">schema</span><span class="t-punctuation">:</span> <span class="t-string">fortis.project/v1</span>
+<span class="t-label">name</span><span class="t-punctuation">:</span> <span class="t-string">showcase.checkout</span>
+<span class="t-label">version</span><span class="t-punctuation">:</span> <span class="t-string">0.9.0</span>
+<span class="t-label">entry</span><span class="t-punctuation">:</span> <span class="t-string">main</span>
+<span class="t-label">exports</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">orders</span><span class="t-punctuation">]</span>
+<span class="t-label">dependencies</span><span class="t-punctuation">:</span>
+  <span class="t-label">fortis</span><span class="t-punctuation">:</span> <span class="t-string">"1.0"</span>
+<span class="t-label">specs</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">specs</span><span class="t-punctuation">]</span>
+<span class="t-label">features</span><span class="t-punctuation">:</span>
+  <span class="t-label">checkout</span><span class="t-punctuation">:</span> <span class="t-punctuation">{</span> <span class="t-label">spec</span><span class="t-punctuation">:</span> <span class="t-string">specs/checkout.md</span><span class="t-punctuation">,</span> <span class="t-label">modules</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">orders</span><span class="t-punctuation">]</span> <span class="t-punctuation">}</span></code></pre></div>
+<p><code>specs: [specs]</code> names the directory whose Markdown files are the package's specifications. <code>features:</code> has one line per feature: its name, its spec and the modules that implement it, by module name or prefix. <code><span class="t-command">fortis</span> <span class="t-subcommand">check</span></code> reads only the shape of these lines and refuses a malformed one as it refuses any malformed manifest; it never reads the spec files (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>).</p>
+<p>The spec is ordinary Markdown. A heading whose first word is an ID, such as <code class="w">CHK-03</code>, is an <strong>item</strong>: something the program must do, with a name that does not change when its wording does. Its text runs to the next heading of the same level or higher (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>).</p>
+<div class="code" data-lang="markdown"><p class="code-bar"><b>showcase.checkout/specs/checkout.md</b><button class="take" type="button">Copy</button></p><pre><code>&lt;!-- file: showcase.checkout/specs/checkout.md --&gt;
+# Checkout
+
+The checkout turns the lines of a cart into an order.
+
+## CHK-01 Pricing a cart
+
+A line costs its unit price, in pence, times its quantity. A cart costs the sum of its lines.
+
+## CHK-02 Discount codes
+
+A discount code takes a percentage of the total off, from none of it to all of it. The result is rounded down
+to a whole penny.
+
+## CHK-03 An empty cart
+
+Placing an order from an empty cart fails with `checkout.empty-cart`.
+
+## CHK-04 The receipt
+
+Placing an order prints a receipt line with the amount due.</code></pre></div>
+<p>The code says which items it implements, in a line of its documentation comment that starts with <code><span class="t-keyword">implements</span></code>. One declaration may implement several items, and one item may need several declarations (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>):</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><b>showcase.checkout/src/orders.ft</b><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-comment">// file: showcase.checkout/src/orders.ft</span>
+<span class="t-keyword">import</span> <span class="t-name">fortis</span><span class="t-punctuation">.</span><span class="t-name">host</span> <span class="t-punctuation">{</span> <span class="t-type">Console</span> <span class="t-punctuation">}</span>
+
+<span class="t-comment">// A line of a cart: a unit price in pence, and a quantity.</span>
+<span class="t-comment">// implements CHK-01</span>
+<span class="t-keyword">export</span> <span class="t-keyword">class</span> <span class="t-type">Line</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">pence</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100000</span><span class="t-punctuation">&gt;</span>
+  <span class="t-keyword">export</span> <span class="t-label">quantity</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">1</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-comment">// A line's price, in pence.</span>
+<span class="t-comment">// implements CHK-01</span>
+<span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">linePrice</span><span class="t-punctuation">(</span><span class="t-label">line</span><span class="t-punctuation">:</span> <span class="t-type">Line</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">line</span><span class="t-punctuation">.</span><span class="t-name">pence</span> <span class="t-operator">*</span> <span class="t-name">line</span><span class="t-punctuation">.</span><span class="t-name">quantity</span>
+
+<span class="t-comment">// The total of a cart's lines, in pence.</span>
+<span class="t-comment">// implements CHK-01, CHK-03</span>
+<span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">total</span><span class="t-punctuation">(</span><span class="t-label">lines</span><span class="t-punctuation">:</span> <span class="t-type">List</span><span class="t-punctuation">[</span><span class="t-type">Line</span><span class="t-punctuation">])</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">lines</span><span class="t-punctuation">.</span><span class="t-function">count</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-number">0</span> <span class="t-punctuation">{</span>
+    <span class="t-effect">fail</span> <span class="t-type">EmptyCart</span><span class="t-punctuation">()</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">let</span> <span class="t-own">mut</span> <span class="t-name">sum</span> <span class="t-operator">=</span> <span class="t-number">0</span>
+  <span class="t-keyword">for</span> <span class="t-name">line</span> <span class="t-keyword">in</span> <span class="t-name">lines</span> <span class="t-punctuation">{</span>
+    <span class="t-name">sum</span> <span class="t-operator">=</span> <span class="t-name">sum</span> <span class="t-operator">+</span> <span class="t-function">linePrice</span><span class="t-punctuation">(</span><span class="t-name">line</span><span class="t-punctuation">)</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-name">sum</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-comment">// A cart with no lines.</span>
+<span class="t-comment">// implements CHK-03</span>
+<span class="t-keyword">export</span> <span class="t-keyword">error</span> <span class="t-type">EmptyCart</span> <span class="t-punctuation">{</span>
+  <span class="t-label">code</span><span class="t-punctuation">:</span> <span class="t-string">"checkout.empty-cart"</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-comment">// The amount due on a total after a discount of `percent` percent, rounded down to a whole penny.</span>
+<span class="t-comment">// implements CHK-02</span>
+<span class="t-keyword">export</span> <span class="t-effect">pure</span> <span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">discounted</span><span class="t-punctuation">(</span><span class="t-label">total</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">,</span> <span class="t-label">percent</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">return</span> <span class="t-name">total</span> <span class="t-operator">*</span> <span class="t-punctuation">(</span><span class="t-number">100</span> <span class="t-operator">-</span> <span class="t-name">percent</span><span class="t-punctuation">)</span> <span class="t-operator">/</span> <span class="t-number">100</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-comment">// Places an order: prints its receipt, and returns the amount due.</span>
+<span class="t-comment">// implements CHK-01, CHK-02, CHK-04</span>
+<span class="t-keyword">export</span> <span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">place</span><span class="t-punctuation">(</span><span class="t-label">console</span><span class="t-punctuation">:</span> <span class="t-type">Console</span><span class="t-punctuation">,</span> <span class="t-label">lines</span><span class="t-punctuation">:</span> <span class="t-type">List</span><span class="t-punctuation">[</span><span class="t-type">Line</span><span class="t-punctuation">],</span> <span class="t-label">percent</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">sum</span> <span class="t-operator">=</span> <span class="t-function">total</span><span class="t-punctuation">(</span><span class="t-name">lines</span><span class="t-punctuation">)</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+  <span class="t-keyword">let</span> <span class="t-name">due</span> <span class="t-operator">=</span> <span class="t-function">discounted</span><span class="t-punctuation">(</span><span class="t-name">sum</span><span class="t-punctuation">,</span> <span class="t-name">percent</span><span class="t-punctuation">)</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+  <span class="t-name">console</span><span class="t-punctuation">.</span><span class="t-function">print</span><span class="t-punctuation">(</span><span class="t-string">"receipt: </span><span class="t-punctuation">${</span><span class="t-name">due</span><span class="t-punctuation">}</span><span class="t-string"> pence due"</span><span class="t-punctuation">)</span>
+  <span class="t-keyword">return</span> <span class="t-name">due</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>A test says which items it verifies, with a <code>verifies</code> line:</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><b>showcase.checkout/tests/orders.ft</b><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-comment">// file: showcase.checkout/tests/orders.ft</span>
+<span class="t-keyword">import</span> <span class="t-name">showcase</span><span class="t-punctuation">.</span><span class="t-name">checkout</span><span class="t-punctuation">.</span><span class="t-name">orders</span> <span class="t-punctuation">{</span> <span class="t-type">Line</span><span class="t-punctuation">,</span> <span class="t-name">linePrice</span><span class="t-punctuation">,</span> <span class="t-name">total</span><span class="t-punctuation">,</span> <span class="t-name">discounted</span><span class="t-punctuation">,</span> <span class="t-type">EmptyCart</span> <span class="t-punctuation">}</span>
+
+<span class="t-comment">// verifies CHK-01</span>
+<span class="t-keyword">test</span> <span class="t-string">"a line costs its price times its quantity"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">linePrice</span><span class="t-punctuation">(</span><span class="t-type">Line</span><span class="t-punctuation">(</span><span class="t-label">pence</span><span class="t-punctuation">:</span> <span class="t-number">250</span><span class="t-punctuation">,</span> <span class="t-label">quantity</span><span class="t-punctuation">:</span> <span class="t-number">2</span><span class="t-punctuation">))</span> <span class="t-operator">==</span> <span class="t-number">500</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-comment">// verifies CHK-01</span>
+<span class="t-keyword">test</span> <span class="t-string">"a cart costs the sum of its lines"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">total</span><span class="t-punctuation">(</span><span class="t-type">List</span><span class="t-punctuation">.</span><span class="t-function">of</span><span class="t-punctuation">(</span><span class="t-type">Line</span><span class="t-punctuation">(</span><span class="t-label">pence</span><span class="t-punctuation">:</span> <span class="t-number">250</span><span class="t-punctuation">,</span> <span class="t-label">quantity</span><span class="t-punctuation">:</span> <span class="t-number">2</span><span class="t-punctuation">),</span> <span class="t-type">Line</span><span class="t-punctuation">(</span><span class="t-label">pence</span><span class="t-punctuation">:</span> <span class="t-number">120</span><span class="t-punctuation">,</span> <span class="t-label">quantity</span><span class="t-punctuation">:</span> <span class="t-number">3</span><span class="t-punctuation">)))</span> <span class="t-operator">==</span> <span class="t-number">860</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-comment">// verifies CHK-02</span>
+<span class="t-keyword">test</span> <span class="t-string">"a discount is rounded down, and can take everything"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">discounted</span><span class="t-punctuation">(</span><span class="t-number">860</span><span class="t-punctuation">,</span> <span class="t-number">10</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">774</span>
+  <span class="t-keyword">expect</span> <span class="t-function">discounted</span><span class="t-punctuation">(</span><span class="t-number">999</span><span class="t-punctuation">,</span> <span class="t-number">50</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">499</span>
+  <span class="t-keyword">expect</span> <span class="t-function">discounted</span><span class="t-punctuation">(</span><span class="t-number">860</span><span class="t-punctuation">,</span> <span class="t-number">100</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">0</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-comment">// verifies CHK-03</span>
+<span class="t-keyword">test</span> <span class="t-string">"an empty cart cannot be totalled"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">total</span><span class="t-punctuation">(</span><span class="t-type">List</span><span class="t-punctuation">.</span><span class="t-function">of</span><span class="t-punctuation">())</span> <span class="t-effect">fails</span> <span class="t-type">EmptyCart</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>The entry module places one order:</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><b>showcase.checkout/src/main.ft</b><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-comment">// file: showcase.checkout/src/main.ft</span>
+<span class="t-keyword">import</span> <span class="t-name">fortis</span><span class="t-punctuation">.</span><span class="t-name">host</span> <span class="t-punctuation">{</span> <span class="t-type">Console</span> <span class="t-punctuation">}</span>
+<span class="t-keyword">import</span> <span class="t-name">showcase</span><span class="t-punctuation">.</span><span class="t-name">checkout</span><span class="t-punctuation">.</span><span class="t-name">orders</span> <span class="t-punctuation">{</span> <span class="t-type">Line</span><span class="t-punctuation">,</span> <span class="t-name">place</span> <span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">(</span><span class="t-label">console</span><span class="t-punctuation">:</span> <span class="t-type">Console</span><span class="t-punctuation">)</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">cart</span> <span class="t-operator">=</span> <span class="t-type">List</span><span class="t-punctuation">.</span><span class="t-function">of</span><span class="t-punctuation">(</span><span class="t-type">Line</span><span class="t-punctuation">(</span><span class="t-label">pence</span><span class="t-punctuation">:</span> <span class="t-number">250</span><span class="t-punctuation">,</span> <span class="t-label">quantity</span><span class="t-punctuation">:</span> <span class="t-number">2</span><span class="t-punctuation">),</span> <span class="t-type">Line</span><span class="t-punctuation">(</span><span class="t-label">pence</span><span class="t-punctuation">:</span> <span class="t-number">120</span><span class="t-punctuation">,</span> <span class="t-label">quantity</span><span class="t-punctuation">:</span> <span class="t-number">3</span><span class="t-punctuation">))</span>
+  <span class="t-keyword">let</span> <span class="t-name">due</span> <span class="t-operator">=</span> <span class="t-function">place</span><span class="t-punctuation">(</span><span class="t-name">console</span><span class="t-punctuation">,</span> <span class="t-name">cart</span><span class="t-punctuation">,</span> <span class="t-number">10</span><span class="t-punctuation">)</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+  <span class="t-name">console</span><span class="t-punctuation">.</span><span class="t-function">print</span><span class="t-punctuation">(</span><span class="t-string">"paid </span><span class="t-punctuation">${</span><span class="t-name">due</span><span class="t-punctuation">}</span><span class="t-string">"</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<div class="code result" data-lang="output"><p class="code-bar"><span>Output</span><button class="take" type="button">Copy</button></p><pre><code>receipt: 774 pence due
+paid 774</code></pre></div>
+<p>The links are comments, so they change nothing the checker or the program does. Check, test and run the package as any other:</p>
+<div class="code" data-lang="sh"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-command">fortis</span> <span class="t-subcommand">check</span> checkout
+<span class="t-command">fortis</span> <span class="t-subcommand">test</span> checkout
+<span class="t-command">fortis</span> <span class="t-subcommand">run</span> checkout
+<span class="t-command">fortis</span> <span class="t-subcommand">run</span> <span class="t-option">--vm</span> checkout
+<span class="t-command">fortis</span> <span class="t-subcommand">build</span> checkout <span class="t-option">--out</span> checkout-native
+<span class="t-command">./checkout-native</span></code></pre></div>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">run</span></code> runs <code>main</code> on the definitional interpreter, <code><span class="t-command">fortis</span> <span class="t-subcommand">run</span> <span class="t-option">--vm</span></code> on the development VM, and the executable <code><span class="t-command">fortis</span> <span class="t-subcommand">build</span></code> makes is native code. Each prints only the program's own output on standard output, with any records on standard error, and each ends with the program's own exit status: 0 when <code>main</code> returns, 1 when a failure escapes it, 2 when the implementation stops it at a dynamic check the static checks should have excluded, and 3 when a defect ends it (<a class="cite" href="../reference/language.html#108-defects">LR 10.8</a>). The toolchain's commands have statuses of their own, given below with each one.</p>
+<h2 id="review-a-change">Review a change<a class="anchor" href="#review-a-change" aria-label="link">#</a></h2>
+<p>A line diff tells you which text changed. It does not tell you that a function now needs the console, can now fail, or no longer promises to be <code><span class="t-effect">pure</span></code>, nor what that means for its callers: you work that out yourself, for every declaration the change touches. <code><span class="t-command">fortis</span> <span class="t-subcommand">diff</span></code> and <code><span class="t-command">fortis</span> <span class="t-subcommand">review</span></code> work it out from the checker's facts. Both check the two versions first, and match declarations by their qualified names, so a renamed function is a removal and an addition.</p>
+<p>The change from <code>before/</code> to <code>checkout/</code> builds two items of the spec: an empty cart is now refused (<code class="w">CHK-03</code>), and placing an order prints a receipt (<code class="w">CHK-04</code>). It also lets a discount take the whole price, as <code class="w">CHK-02</code> asks.</p>
+<h3 id="the-guarantee-records-fortis-diff">The guarantee records: <code><span class="t-command">fortis</span> <span class="t-subcommand">diff</span></code><a class="anchor" href="#the-guarantee-records-fortis-diff" aria-label="link">#</a></h3>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">diff</span> <span class="t-label">OLD</span> <span class="t-label">NEW</span></code> takes two module files or two package directories, and prints one line per change, then a summary:</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">diff</span> before checkout
+<span class="t-output">checkout/src/orders.ft:41:17: authority added: orders.place: {} -&gt; {Console} (breaking, exported)</span>
+<span class="t-output">checkout/src/main.ft:4:10: effects added: main.main: {alloc, io, fail} -&gt; {alloc, io, mutate, nondet, block, fail} (none)</span>
+<span class="t-output">checkout/src/orders.ft:41:17: effects added: orders.place: {alloc, fail} -&gt; {alloc, io, fail} (breaking, exported)</span>
+<span class="t-output">checkout/src/orders.ft:16:22: failures added: orders.total: {...} -&gt; {EmptyCart, ...} (breaking, exported)</span>
+<span class="t-output">checkout/src/orders.ft:41:17: failures added: orders.place: {...} -&gt; {EmptyCart, ...} (breaking, exported)</span>
+<span class="t-output">checkout/src/orders.ft:41:17: claims removed: orders.place: {pure, try} -&gt; {try} (breaking, exported)</span>
+<span class="t-output">checkout/src/orders.ft:35:22: refinements widened: orders.discounted: {percent: Int&lt;0..50&gt;} -&gt; {percent: Int&lt;0..100&gt;} (breaking, exported)</span>
+<span class="t-output">checkout/src/orders.ft:41:17: refinements widened: orders.place: {percent: Int&lt;0..50&gt;} -&gt; {percent: Int&lt;0..100&gt;} (breaking, exported)</span>
+<span class="t-output">checkout/src/orders.ft:29:14: api added: orders.EmptyCart: {} -&gt; {error EmptyCart { code: "checkout.empty-cart" }} (compatible, exported)</span>
+<span class="t-output">checkout/src/orders.ft:41:17: api changed: orders.place: {func place(lines: List[Line], percent: Int) Int} -&gt; {func place(console: Console, lines: List[Line], percent: Int) Int} (breaking, exported)</span>
+<span class="t-output">diff before checkout: 5 declarations changed, 3 breaking; authority 1, effects 2, failures 2, claims 1, refinements 2, api 2</span></code></pre></div>
+<p>Each line is a <strong>guarantee</strong> record: what changed (the group), how (<code>added</code>, <code>removed</code>, <code>widened</code>, <code>narrowed</code> or <code>changed</code>), the declaration, its facts before and after, and what the change means for code that uses it. The groups come in this order (<a class="cite" href="../reference/language.html#11-effects-and-contracts">LR 11</a>):</p>
+<div class="table"><table><thead><tr><th>Group</th><th>What it compares</th></tr></thead><tbody><tr><td><code>authority</code></td><td>the capabilities a declaration needs: its parameters and fields of a capability type, such as <code>Console</code> (<a class="cite" href="../reference/language.html#116-capabilities">LR 11.6</a>)</td></tr><tr><td><code>effects</code></td><td>its inferred effects, <code>alloc</code> included (<a class="cite" href="../reference/language.html#111-the-effect-set">LR 11.1</a>)</td></tr><tr><td><code>failures</code></td><td>the failures that can leave it (<a class="cite" href="../reference/language.html#101-fallible-functions">LR 10.1</a>), ending in <code>...</code> when no <code>fails</code> bound is written, since a caller in another module then sees the set open (<a class="cite" href="../reference/language.html#84-function-types">LR 8.4</a>)</td></tr><tr><td><code>architecture</code></td><td>a module's layer, and its ports and adapters, in a package that declares an architecture (<a class="cite" href="../reference/language.html#47-checked-architecture">LR 4.7</a>)</td></tr><tr><td><code>claims</code></td><td>the modifiers and contracts a head writes: <code><span class="t-effect">pure</span></code> and <code><span class="t-effect">noalloc</span></code>, <code><span class="t-effect">async</span></code>, <code><span class="t-effect">try</span></code> and <code><span class="t-effect">recovers</span></code> (<a class="cite" href="../reference/language.html#112-modifiers-as-claims">LR 11.2</a>)</td></tr><tr><td><code>refinements</code></td><td>the range a parameter, result or field accepts, or a type inside one (a list's element, a tuple's, a function's parameter or result) accepts, widened or narrowed (<a class="cite" href="../reference/language.html#63-refinements">LR 6.3</a>)</td></tr><tr><td><code>visibility</code></td><td>a declaration exported or made internal (<a class="cite" href="../reference/language.html#44-visibility">LR 4.4</a>)</td></tr><tr><td><code>api</code></td><td>a declaration added or removed, or a new head: a parameter's default, a field's initialiser and the aspects applied to it (<code>@ignorable</code>) are part of it</td></tr></tbody></table></div>
+<p>A declaration is a module's function, type, error, constant or other declaration, or a member of a type: a method (one a mixin gives the type included), a field, an associated constant, a conversion or the cleanup. A change to the exported surface is <code>compatible</code> only when no code that uses the old version can notice it, and <a class="cite" href="../reference/language.html#44-visibility">LR 4.4</a> lists exactly those changes:</p>
+<ul><li>a declaration added at a module's top level and exported, or a declaration or member made exported, or a module added to the manifest's <code>exports:</code>;</li><li>for a function, or a method of a class or an enum: effects, failures or authority its body uses removed; a default given to a parameter that had none;</li><li>for an instance method: a parameter accepting a wider range, its result's range narrowed, and <code><span class="t-effect">pure</span></code> or <code><span class="t-effect">noalloc</span></code> added;</li><li>a default given to a field that had none, and authority a type reaches removed.</li></ul>
+<p>Everything else is <code>breaking</code>, even where it looks harmless. Any change to an interface's member is breaking, because every class that implements it must follow. A function whose parameter accepts a wider range is breaking, because a caller may hold it as a value of the old function type, whose parameter must match; so is <code><span class="t-effect">pure</span></code> or <code><span class="t-effect">noalloc</span></code> added to a function or an associated function, because <code><span class="t-keyword">let</span> <span class="t-own">mut</span> <span class="t-name">f</span> <span class="t-operator">=</span> <span class="t-name">plain</span></code> gives <code>f</code> that function's type, and a later <code>f = move g</code> with a <code>g</code> that is not <code><span class="t-effect">pure</span></code> no longer checks. A function whose result's range narrows breaks the same way: <code>f</code> keeps the narrower result in its type, so <code>f = move wide</code> no longer checks. Only an instance method, which no caller can take as a value, is compatible in all three. Removing <code><span class="t-effect">try</span></code> or <code><span class="t-effect">async</span></code> breaks every call written <code><span class="t-effect">or</span> <span class="t-effect">fail</span></code> or <code><span class="t-effect">await</span></code>. A member added to an exported type breaks its users even when it is private or has a default: a class that implements an interface lacks the new member, a destructure names every field, and another package's <code><span class="t-keyword">implement</span></code> block may already declare a method of that name. A change to a declaration that is exported in neither version, and an architecture change, have no compatibility (<code>none</code>): nothing outside its module can use them. Each record places its declaration at its name, as <code><span class="t-command">fortis</span> <span class="t-subcommand">view</span></code> does, and a type is the type it names: two types of one name in two modules are two. Comparing two files of one package gives what comparing the two packages gives for that module.</p>
+<p>Through a pipe, <code><span class="t-command">fortis</span> <span class="t-subcommand">diff</span></code> prints the same records as JSON lines, followed by one <code class="w">diff-summary</code> record; the <a href="../agent/records.html#fortis-diff-records">records page</a> gives their fields. Its exit status is 0 when both versions check, whether or not anything changed, so a script reads the records, not the status, to decide. When either version does not check, it prints that version's check records instead and exits 1; a malformed command line is 2.</p>
+<h3 id="the-review-view-fortis-review">The review view: <code><span class="t-command">fortis</span> <span class="t-subcommand">review</span></code><a class="anchor" href="#the-review-view-fortis-review" aria-label="link">#</a></h3>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">review</span> <span class="t-label">OLD</span> <span class="t-label">NEW</span></code> shows the same records for a person to read: one block per declaration, in the order of the first group each one changes, so a change of authority comes before everything else. <code class="w">--explain</code> adds the checker's reason for each change, with the line and column it comes from. After the summary come the changed lines of each file:</p>
+<div class="code columns" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">review</span> before checkout <span class="t-option">--explain</span>
+<span class="t-output">orders.place        src/orders.ft:41   exported, breaking</span>
+<span class="t-output">  authority    + Console                 the parameter `console: Console`                                                      41:23</span>
+<span class="t-output">  effects      + io                      `console.print("receipt: ${due} pence due")`                                          44:11</span>
+<span class="t-output">  failures     + EmptyCart               `let sum = total(lines) or fail`                                                      42:13</span>
+<span class="t-output">  claims       - pure                    the head no longer says `pure`                                                        41:17</span>
+<span class="t-output">  refinements  ~ widened percent: Int&lt;0..50&gt; → percent: Int&lt;0..100&gt;</span>
+<span class="t-output">                                         the parameter `percent: Int&lt;0..100&gt;`, before `percent: Int&lt;0..50&gt;`                    41:60</span>
+<span class="t-output">  api          ~ func place(lines: List[Line], percent: Int) Int → func place(console: Console, lines: List[Line], percent: Int) Int</span>
+<span class="t-output">                                         the head is now `func place(console: Console, lines: List[Line], percent: Int) Int`   41:17</span>
+<span class="t-output">main.main           src/main.ft:4</span>
+<span class="t-output">  effects      + mutate, nondet, block   `let due = place(console, cart, 10) or fail`                                          6:13</span>
+<span class="t-output">                                         `let due = place(console, cart, 10) or fail`                                          6:13</span>
+<span class="t-output">                                         `let due = place(console, cart, 10) or fail`                                          6:13</span>
+<span class="t-output">orders.total        src/orders.ft:16   exported, breaking</span>
+<span class="t-output">  failures     + EmptyCart               `fail EmptyCart()`                                                                    18:5</span>
+<span class="t-output">orders.discounted   src/orders.ft:35   exported, breaking</span>
+<span class="t-output">  refinements  ~ widened percent: Int&lt;0..50&gt; → percent: Int&lt;0..100&gt;</span>
+<span class="t-output">                                         the parameter `percent: Int&lt;0..100&gt;`, before `percent: Int&lt;0..50&gt;`                    35:45</span>
+<span class="t-output">orders.EmptyCart    src/orders.ft:29   exported, compatible</span>
+<span class="t-output">  api          + error EmptyCart { code: "checkout.empty-cart" }</span>
+<span class="t-output">                                         the declaration `error EmptyCart { code: "checkout.empty-cart" }`                     29:14</span>
+
+<span class="t-output">5 changed, 3 breaking: authority 1, effects 2, failures 2, claims 1, refinements 2, api 2</span>
+
+<span class="t-output">src/main.ft</span>
+<span class="t-output">@@ -3,6 +3,6 @@</span>
+ 
+<span class="t-output"> try func main(console: Console) {</span>
+<span class="t-output">   let cart = List.of(Line(pence: 250, quantity: 2), Line(pence: 120, quantity: 3))</span>
+<span class="t-reject">-  let due = place(cart, 10) or fail</span>
+<span class="t-accept">+  let due = place(console, cart, 10) or fail</span>
+<span class="t-output">   console.print("paid ${due}")</span>
+<span class="t-output"> }</span>
+
+<span class="t-output">src/orders.ft</span>
+<span class="t-output">@@ -1,3 +1,5 @@</span>
+<span class="t-accept">+import fortis.host { Console }</span>
+<span class="t-accept">+</span>
+<span class="t-output"> // A line of a cart: a unit price in pence, and a quantity.</span>
+<span class="t-output"> // implements CHK-01</span>
+<span class="t-output"> export class Line {</span>
+<span class="t-output">@@ -10,8 +12,11 @@</span>
+<span class="t-output"> export pure func linePrice(line: Line) Int =&gt; line.pence * line.quantity</span>
+ 
+<span class="t-output"> // The total of a cart's lines, in pence.</span>
+<span class="t-reject">-// implements CHK-01</span>
+<span class="t-accept">+// implements CHK-01, CHK-03</span>
+<span class="t-output"> export pure try func total(lines: List[Line]) Int {</span>
+<span class="t-accept">+  if lines.count() == 0 {</span>
+<span class="t-accept">+    fail EmptyCart()</span>
+<span class="t-accept">+  }</span>
+<span class="t-output">   let mut sum = 0</span>
+<span class="t-output">   for line in lines {</span>
+<span class="t-output">     sum = sum + linePrice(line) or fail</span>
+<span class="t-output">@@ -19,15 +24,23 @@</span>
+<span class="t-output">   return sum</span>
+<span class="t-output"> }</span>
+ 
+<span class="t-accept">+// A cart with no lines.</span>
+<span class="t-accept">+// implements CHK-03</span>
+<span class="t-accept">+export error EmptyCart {</span>
+<span class="t-accept">+  code: "checkout.empty-cart"</span>
+<span class="t-accept">+}</span>
+<span class="t-accept">+</span>
+<span class="t-output"> // The amount due on a total after a discount of `percent` percent, rounded down to a whole penny.</span>
+<span class="t-output"> // implements CHK-02</span>
+<span class="t-reject">-export pure try func discounted(total: Int, percent: Int&lt;0..50&gt;) Int {</span>
+<span class="t-accept">+export pure try func discounted(total: Int, percent: Int&lt;0..100&gt;) Int {</span>
+<span class="t-output">   return total * (100 - percent) / 100 or fail</span>
+<span class="t-output"> }</span>
+ 
+<span class="t-reject">-// Places an order, and returns the amount due.</span>
+<span class="t-reject">-// implements CHK-01, CHK-02</span>
+<span class="t-reject">-export pure try func place(lines: List[Line], percent: Int&lt;0..50&gt;) Int {</span>
+<span class="t-accept">+// Places an order: prints its receipt, and returns the amount due.</span>
+<span class="t-accept">+// implements CHK-01, CHK-02, CHK-04</span>
+<span class="t-accept">+export try func place(console: Console, lines: List[Line], percent: Int&lt;0..100&gt;) Int {</span>
+<span class="t-output">   let sum = total(lines) or fail</span>
+<span class="t-reject">-  return discounted(sum, percent) or fail</span>
+<span class="t-accept">+  let due = discounted(sum, percent) or fail</span>
+<span class="t-accept">+  console.print("receipt: ${due} pence due")</span>
+<span class="t-accept">+  return due</span>
+<span class="t-output"> }</span>
+
+<span class="t-output">tests/orders.ft</span>
+<span class="t-output">@@ -1,4 +1,4 @@</span>
+<span class="t-reject">-import showcase.checkout.orders { Line, linePrice, total, discounted }</span>
+<span class="t-accept">+import showcase.checkout.orders { Line, linePrice, total, discounted, EmptyCart }</span>
+ 
+<span class="t-output"> // verifies CHK-01</span>
+<span class="t-output"> test "a line costs its price times its quantity" {</span>
+<span class="t-output">@@ -11,7 +11,13 @@</span>
+<span class="t-output"> }</span>
+ 
+<span class="t-output"> // verifies CHK-02</span>
+<span class="t-reject">-test "a discount is rounded down" {</span>
+<span class="t-accept">+test "a discount is rounded down, and can take everything" {</span>
+<span class="t-output">   expect discounted(860, 10) == 774</span>
+<span class="t-output">   expect discounted(999, 50) == 499</span>
+<span class="t-accept">+  expect discounted(860, 100) == 0</span>
+<span class="t-accept">+}</span>
+<span class="t-accept">+</span>
+<span class="t-accept">+// verifies CHK-03</span>
+<span class="t-accept">+test "an empty cart cannot be totalled" {</span>
+<span class="t-accept">+  expect total(List.of()) fails EmptyCart</span>
+<span class="t-output"> }</span></code></pre></div>
+<p>Read from the top, the review says what to look at:</p>
+<ul><li><code>orders.place</code> now takes the <code>Console</code>. That is new authority: it can write to standard output, which no caller could have expected from its old head (<a class="cite" href="../reference/language.html#116-capabilities">LR 11.6</a>). With it come the <code>io</code> effect, the <code>EmptyCart</code> failure from <code>total</code>, and the loss of <code><span class="t-effect">pure</span></code>. Every one of these is breaking, and the reason column says which line brings each.</li><li><code>main.main</code> gains <code>mutate</code>, <code>nondet</code> and <code>block</code>, although its own change is one argument. Across a module boundary, a caller relies only on the claims a function writes in its head (<a class="cite" href="../reference/language.html#113-transitive-analysis">LR 11.3</a>). <code>place</code> no longer says <code><span class="t-effect">pure</span></code>, so <code>main</code> must allow for anything an unclaimed function may do. A change that loses a claim shows up in every caller in another module, and the review shows you where.</li><li><code>orders.total</code> can now fail with <code>EmptyCart</code>, which is what <code class="w">CHK-03</code> asks for, and breaking for its callers.</li><li><code>orders.discounted</code> accepts a wider range. Every call that was valid still is, but a caller that keeps the function as a value of type <code><span class="t-effect">pure</span> <span class="t-effect">try</span> <span class="t-keyword">fn</span><span class="t-punctuation">(</span><span class="t-type">Int</span><span class="t-punctuation">,</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">50</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span></code> no longer type-checks, so this is breaking too. <code>orders.EmptyCart</code> is a new export, which is compatible.</li></ul>
+<p>Without <code class="w">--explain</code>, the reason column is left out. On a terminal, the changed lines show their ownership markers as the <a href="#one-files-markers-fortis-view---review">marker view</a> does. Through a pipe, or with <code>--format json</code>, <code><span class="t-command">fortis</span> <span class="t-subcommand">review</span></code> prints the diff's records unchanged, for an agent or a script. It exits 0 when both versions check and 1 when one does not, as <code><span class="t-command">fortis</span> <span class="t-subcommand">diff</span></code> does.</p>
+<h3 id="against-a-git-revision-fortis-review-base">Against a git revision: <code><span class="t-command">fortis</span> <span class="t-subcommand">review</span> <span class="t-label">BASE</span></code><a class="anchor" href="#against-a-git-revision-fortis-review-base" aria-label="link">#</a></h3>
+<p>The earlier version is usually a commit rather than a directory. Given one argument, <code><span class="t-command">fortis</span> <span class="t-subcommand">review</span></code> reads the package holding the current directory as your working tree has it, and compares it with the same package at that revision, which git reads into a temporary directory that the command removes when it ends:</p>
+<div class="code" data-lang="sh"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-command">cd</span> checkout
+<span class="t-command">fortis</span> <span class="t-subcommand">review</span> <span class="t-label">HEAD</span> <span class="t-option">--explain</span>
+<span class="t-command">fortis</span> <span class="t-subcommand">review</span> main</code></pre></div>
+<p>Any revision git understands will do: a branch, a tag or a commit. In a repository whose last commit holds the <code>before/</code> version and whose working tree holds <code>checkout/</code>, <code><span class="t-command">fortis</span> <span class="t-subcommand">review</span> <span class="t-label">HEAD</span></code> gives exactly the records above.</p>
+<h3 id="one-files-markers-fortis-view---review">One file's markers: <code><span class="t-command">fortis</span> <span class="t-subcommand">view</span> <span class="t-option">--review</span></code><a class="anchor" href="#one-files-markers-fortis-view---review" aria-label="link">#</a></h3>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">view</span> <span class="t-option">--review</span> <span class="t-label">FILE</span></code> shows one file with its ownership markers classified, with no base to compare against. Routine markers, <code><span class="t-own">copy</span></code>, <code><span class="t-own">alias</span></code> and <code><span class="t-own">move</span></code>, are dimmed; exceptional ones, <code><span class="t-own">editable</span></code> and <code><span class="t-effect">trusted</span></code>, are highlighted. In plain text a line with an exceptional marker starts with <code>!</code>. The text of the file is unchanged, byte for byte (<a href="07-ownership.html">Ownership</a> explains the markers, <a class="cite" href="../reference/language.html#7-ownership">LR 7</a>).</p>
+<h2 id="trace-features-to-their-specs">Trace features to their specs<a class="anchor" href="#trace-features-to-their-specs" aria-label="link">#</a></h2>
+<p>A specification and the code that implements it drift apart over time: an item nobody built, a function nobody remembers the reason for, a test that checks something the spec no longer asks. Feature tracing makes the links explicit, so a tool can list what is missing. It is tooling only: <code><span class="t-command">fortis</span> <span class="t-subcommand">check</span></code> never reads a spec or a link, and a broken link never stops a build (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>).</p>
+<h3 id="fortis-trace"><code><span class="t-command">fortis</span> <span class="t-subcommand">trace</span></code><a class="anchor" href="#fortis-trace" aria-label="link">#</a></h3>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">trace</span> <span class="t-label">DIR</span></code> prints, for each feature, every item of its spec with the declarations that implement it and the tests that verify it. <code>DIR</code> is written with a <code>/</code> or a <code>.</code> (<code>checkout/</code>, <code>.</code>), so that it is not read as the name of a feature. Other words name the features to trace; with none, it traces them all. Before the change, two items had no code (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>):</p>
+<div class="code columns" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">trace</span> <span class="t-path">before/</span>
+<span class="t-output">checkout  (before/specs/checkout.md)</span>
+<span class="t-output">  CHK-01  Pricing a cart  implemented by orders.Line, orders.linePrice, orders.total, orders.place  verified by 2 tests</span>
+<span class="t-output">  CHK-02  Discount codes  implemented by orders.discounted, orders.place                            verified by 1 test</span>
+<span class="t-output">  CHK-03  An empty cart   not implemented                                                           not verified</span>
+<span class="t-output">  CHK-04  The receipt     not implemented                                                           not verified</span>
+
+<span class="t-place">before/specs/checkout.md:14:1</span><span class="t-quiet">: </span><span class="t-warning">warning</span> <span class="t-code">E-TRC-002</span><span class="t-quiet"> [PROG-PRD-45] (Tracing, violated):</span> item CHK-03 has no <span class="t-quoted">`implements`</span> line naming it
+    <span class="t-field">features</span><span class="t-quiet">:</span><span class="t-string"> ["checkout"]</span>
+    <span class="t-field">item</span><span class="t-quiet">:</span><span class="t-string"> "CHK-03"</span>
+    <span class="t-field">subject</span><span class="t-quiet">:</span><span class="t-string"> "before/specs/checkout.md"</span>
+<span class="t-place">before/specs/checkout.md:18:1</span><span class="t-quiet">: </span><span class="t-warning">warning</span> <span class="t-code">E-TRC-002</span><span class="t-quiet"> [PROG-PRD-45] (Tracing, violated):</span> item CHK-04 has no <span class="t-quoted">`implements`</span> line naming it
+    <span class="t-field">features</span><span class="t-quiet">:</span><span class="t-string"> ["checkout"]</span>
+    <span class="t-field">item</span><span class="t-quiet">:</span><span class="t-string"> "CHK-04"</span>
+    <span class="t-field">subject</span><span class="t-quiet">:</span><span class="t-string"> "before/specs/checkout.md"</span></code></pre></div>
+<p>An item that nothing implements is an <a class="code" href="errors-tools.html#E-TRC-002"><code class="w">E-TRC-002</code></a> warning (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>). After the change, every item has code:</p>
+<div class="code columns" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">trace</span> <span class="t-path">checkout/</span>
+<span class="t-output">checkout  (checkout/specs/checkout.md)</span>
+<span class="t-output">  CHK-01  Pricing a cart  implemented by orders.Line, orders.linePrice, orders.total, orders.place  verified by 2 tests</span>
+<span class="t-output">  CHK-02  Discount codes  implemented by orders.discounted, orders.place                            verified by 1 test</span>
+<span class="t-output">  CHK-03  An empty cart   implemented by orders.total, orders.EmptyCart                             verified by 1 test</span>
+<span class="t-output">  CHK-04  The receipt     implemented by orders.place                                               not verified</span></code></pre></div>
+<p><code class="w">CHK-04</code>, the receipt, is implemented but not verified: no test reads what <code>place</code> prints. The table shows the gap, and leaves it to you to decide whether it matters; it is not a warning.</p>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">trace</span></code> reports four codes, and its exit status is 1 when it reports an error (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>):</p>
+<div class="table stacks"><table><thead><tr><th>Code</th><th>Severity</th><th>When</th><th>LR</th></tr></thead><tbody><tr id="E-TRC-001"><td data-th="Code"><a class="code" href="errors-tools.html#E-TRC-001"><code class="w">E-TRC-001</code></a></td><td data-th="Severity">error</td><td data-th="When">an <code><span class="t-keyword">implements</span></code> or <code>verifies</code> line names an ID that no item of the package's specs has</td><td data-th="LR"><a class="cite" href="../reference/language.html#41-packages">LR 4.1</a></td></tr><tr id="E-TRC-002"><td data-th="Code"><a class="code" href="errors-tools.html#E-TRC-002"><code class="w">E-TRC-002</code></a></td><td data-th="Severity">warning</td><td data-th="When">an item of a traced feature's spec that no <code><span class="t-keyword">implements</span></code> line names</td><td data-th="LR"><a class="cite" href="../reference/language.html#41-packages">LR 4.1</a></td></tr><tr id="E-TRC-003"><td data-th="Code"><a class="code" href="errors-tools.html#E-TRC-003"><code class="w">E-TRC-003</code></a></td><td data-th="Severity">warning</td><td data-th="When">an exported top-level declaration of a feature's modules that neither it nor one of its members names in an <code><span class="t-keyword">implements</span></code> line</td><td data-th="LR"><a class="cite" href="../reference/language.html#41-packages">LR 4.1</a></td></tr><tr id="E-TRC-004"><td data-th="Code"><a class="code" href="errors-tools.html#E-TRC-004"><code class="w">E-TRC-004</code></a></td><td data-th="Severity">error</td><td data-th="When">a missing spec file or <code>specs:</code> directory, a module prefix that matches no module, an ID two items share, <code>verifies</code> on a declaration that is not a test, <code><span class="t-keyword">implements</span></code> on a test, or a link line no declaration's documentation holds (above a conversion, an <code>examples</code> test or an enum's variant, in an error's or a function's body, or apart from every declaration)</td><td data-th="LR"><a class="cite" href="../reference/language.html#41-packages">LR 4.1</a></td></tr></tbody></table></div>
+<p>A line that starts with <code><span class="t-keyword">implements</span></code> or <code>verifies</code> is a link only when the word after it looks like an ID: an upper-case letter, and at least one <code class="w">-</code>. So prose such as "implements Display for money" in a comment is not read as a link (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>). To make a broken link fail a build, run <code><span class="t-command">fortis</span> <span class="t-subcommand">trace</span></code> in the build's script.</p>
+<h3 id="from-an-item-to-its-code-and-back">From an item to its code, and back<a class="anchor" href="#from-an-item-to-its-code-and-back" aria-label="link">#</a></h3>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">view</span> <span class="t-option">--spec</span> <span class="t-label">ID</span> <span class="t-label">DIR</span></code> shows an item, then the code that implements it and the tests that verify it:</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">view</span> <span class="t-option">--spec</span> CHK-03 <span class="t-path">checkout/</span>
+<span class="t-output">checkout/specs/checkout.md:14: CHK-03 An empty cart</span>
+<span class="t-output">  feature checkout</span>
+
+<span class="t-output">## CHK-03 An empty cart</span>
+
+<span class="t-output">Placing an order from an empty cart fails with `checkout.empty-cart`.</span>
+
+<span class="t-output">implemented by</span>
+<span class="t-output">  checkout/src/orders.ft:16:22: orders.total  pure try func total(lines: List[Line]) Int</span>
+<span class="t-output">  checkout/src/orders.ft:29:14: orders.EmptyCart  error EmptyCart</span>
+<span class="t-output">verified by</span>
+<span class="t-output">  checkout/tests/orders.ft:21:6: test "an empty cart cannot be totalled"  (in tests.orders)</span></code></pre></div>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">view</span> <span class="t-option">--why</span> <span class="t-label">FILE:LINE</span></code> goes the other way: the declaration that holds a line, the feature its module belongs to and the items it implements. A member with no links of its own shows its owner's (<a class="cite" href="../reference/language.html#41-packages">LR 4.1</a>):</p>
+<div class="code" data-lang="console"><p class="code-bar"><span>Terminal</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-prompt">$</span> <span class="t-command">fortis</span> <span class="t-subcommand">view</span> <span class="t-option">--why</span> <span class="t-path">checkout/src/orders.ft:44</span>
+<span class="t-output">checkout/src/orders.ft:41:17: func orders.place  try func place(console: Console, lines: List[Line], percent: Int&lt;0..100&gt;) Int</span>
+<span class="t-output">  feature checkout  (checkout/specs/checkout.md)</span>
+<span class="t-output">  implements CHK-01 Pricing a cart  (checkout/specs/checkout.md:5)</span>
+<span class="t-output">  implements CHK-02 Discount codes  (checkout/specs/checkout.md:9)</span>
+<span class="t-output">  implements CHK-04 The receipt  (checkout/specs/checkout.md:18)</span></code></pre></div>
+<h2 id="editors-fortis-lsp">Editors: <code><span class="t-command">fortis</span> <span class="t-subcommand">lsp</span></code><a class="anchor" href="#editors-fortis-lsp" aria-label="link">#</a></h2>
+<p><code><span class="t-command">fortis</span> <span class="t-subcommand">lsp</span></code> is a language server: it speaks the Language Server Protocol over standard input and output, so any editor with a built-in or generic LSP client can show the checker's records while you type, without a Fortis extension (<a class="cite" href="../reference/platform.html#114-agent-protocol">Platform 11.4</a>). It gives:</p>
+<ul><li><strong>diagnostics</strong>: every record of the check, at the token it names, for the file it names;</li><li><strong>quick fixes</strong>: each record's correction, offered as a code action, never applied without you;</li><li><strong>formatting</strong>: what <code><span class="t-command">fortis</span> <span class="t-subcommand">fmt</span></code> prints for the whole file, or an error and no edit where <code><span class="t-command">fortis</span> <span class="t-subcommand">fmt</span></code> would refuse;</li><li><strong>an outline</strong>: the file's declarations, with members under their class.</li></ul>
+<p>It does not yet offer hover or go-to-definition. It checks each file as part of its package, the directory of the nearest <code>project.yaml</code> that holds it, with the text of your unsaved buffers; a file outside every package is checked on its own. The answers are the batch check's: the records your editor shows are the ones <code><span class="t-command">fortis</span> <span class="t-subcommand">check</span></code> prints for the same text (<a class="cite" href="../reference/platform.html#114-agent-protocol">Platform 11.4</a>).</p>
+<h3 id="neovim">Neovim<a class="anchor" href="#neovim" aria-label="link">#</a></h3>
+<p>Neovim 0.11 and later configure a server in Lua. Put this in your configuration, for example <code>init.lua</code>:</p>
+<div class="code" data-lang="lua"><p class="code-bar"><span>Lua</span><button class="take" type="button">Copy</button></p><pre><code>vim.filetype.add({ extension = { ft = "fortis" } })
+vim.lsp.config("fortis", { cmd = { "fortis", "lsp" }, filetypes = { "fortis" }, root_markers = { "project.yaml" } })
+vim.lsp.enable("fortis")</code></pre></div>
+<p>Open <code>checkout/src/orders.ft</code> and delete <code><span class="t-effect">try</span></code> from the head of <code>total</code>. Four records appear at once: two <a class="code" href="errors-outcomes.html#E-ERR-001"><code class="w">E-ERR-001</code></a>, at the <code><span class="t-effect">fail</span></code> and the <code><span class="t-effect">or</span> <span class="t-effect">fail</span></code> that now sit outside a <code><span class="t-effect">try</span></code> function (<a class="cite" href="../reference/language.html#54-function-exits">LR 5.4</a>); one <a class="code" href="errors-types.html#E-TYP-040"><code class="w">E-TYP-040</code></a> in <code>place</code>, whose <code><span class="t-effect">or</span> <span class="t-effect">fail</span></code> now has no outcome to pass on (<a class="cite" href="../reference/language.html#61-overview">LR 6.1</a>); and one <a class="code" href="errors-types.html#E-TYP-040"><code class="w">E-TYP-040</code></a> in <code>tests/orders.ft</code>, whose <code>expect total(List.of()) fails EmptyCart</code> now has no outcome to expect (<a class="cite" href="../reference/language.html#14-test-declarations">LR 14</a>). The server checks the whole package, so the test file shows its record although it is not open. The code action at the first offers "make the function <code><span class="t-effect">try</span></code> (<a class="code" href="errors-outcomes.html#E-ERR-001">E-ERR-001</a>)", the record's own correction; apply it and all four go (<a class="cite" href="../reference/language.html#54-function-exits">LR 5.4</a>).</p>
+<h3 id="helix">Helix<a class="anchor" href="#helix" aria-label="link">#</a></h3>
+<p>Helix reads servers and languages from <code>languages.toml</code>, in its configuration directory or in a project's <code>.helix/</code> directory:</p>
+<div class="code" data-lang="toml"><p class="code-bar"><span>TOML</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-type">[language-server.fortis]</span>
+<span class="t-label">command</span> <span class="t-operator">=</span> <span class="t-string">"fortis"</span>
+<span class="t-label">args</span> <span class="t-operator">=</span> <span class="t-punctuation">[</span><span class="t-string">"lsp"</span><span class="t-punctuation">]</span>
+
+<span class="t-type">[[language]]</span>
+<span class="t-label">name</span> <span class="t-operator">=</span> <span class="t-string">"fortis"</span>
+<span class="t-label">scope</span> <span class="t-operator">=</span> <span class="t-string">"source.fortis"</span>
+<span class="t-label">file-types</span> <span class="t-operator">=</span> <span class="t-punctuation">[</span><span class="t-string">"ft"</span><span class="t-punctuation">]</span>
+<span class="t-label">roots</span> <span class="t-operator">=</span> <span class="t-punctuation">[</span><span class="t-string">"project.yaml"</span><span class="t-punctuation">]</span>
+<span class="t-label">comment-token</span> <span class="t-operator">=</span> <span class="t-string">"//"</span>
+<span class="t-label">language-servers</span> <span class="t-operator">=</span> <span class="t-punctuation">[</span><span class="t-string">"fortis"</span><span class="t-punctuation">]</span></code></pre></div>
+<h3 id="visual-studio-code">Visual Studio Code<a class="anchor" href="#visual-studio-code" aria-label="link">#</a></h3>
+<p>Visual Studio Code starts a language server only through an extension. Fortis has none of its own: install a generic language-client extension and give it the command <code>fortis</code> with the one argument <code>lsp</code>, for the language <code>fortis</code>. Tell the editor which files are Fortis in your settings:</p>
+<div class="code" data-lang="json"><p class="code-bar"><span>JSON</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-punctuation">{</span>
+  <span class="t-label">"files.associations"</span><span class="t-punctuation">:</span> <span class="t-punctuation">{</span> <span class="t-label">"*.ft"</span><span class="t-punctuation">:</span> <span class="t-string">"fortis"</span> <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<h2 id="agents-fortis-mcp">Agents: <code><span class="t-command">fortis</span> <span class="t-subcommand">mcp</span></code><a class="anchor" href="#agents-fortis-mcp" aria-label="link">#</a></h2>
+<p>An agent can run <code><span class="t-command">fortis</span> <span class="t-subcommand">check</span></code> in a shell and read its JSON lines, and the <a href="../skills/fortis-code/SKILL.html">agent skill</a> teaches it to. Many agent hosts would rather call tools through the Model Context Protocol. <code><span class="t-command">fortis</span> <span class="t-subcommand">mcp</span> <span class="t-label">DIR</span></code> is an MCP server over one package: it speaks newline-delimited JSON-RPC over standard input and output, and offers three tools, all read-only (<a class="cite" href="../reference/platform.html#114-agent-protocol">Platform 11.4</a>):</p>
+<div class="table"><table><thead><tr><th>Tool</th><th>What it answers</th></tr></thead><tbody><tr><td><code>check</code></td><td>the package's records, exactly as <code><span class="t-command">fortis</span> <span class="t-subcommand">check</span> <span class="t-option">--format</span> json</code> prints them; with <code>path</code>, one file's</td></tr><tr><td><code>view</code></td><td>source as <code><span class="t-command">fortis</span> <span class="t-subcommand">view</span> <span class="t-option">--json</span></code> reads it: a file's lines, its declarations (<code>decls</code>), one declaration (<code>symbol</code>) or a structural query (<code>query</code>)</td></tr><tr><td><code>explain</code></td><td>a diagnostic code's rule and correction, from the agent mode's <a href="../agent/codes.html">code table</a>, or a function's effects, as <code><span class="t-command">fortis</span> <span class="t-subcommand">effects</span></code> reports them</td></tr></tbody></table></div>
+<p>Every result carries a <code>snapshot</code>: the SHA-256 of the files it describes, so an agent can tell whether two answers describe the same text. The server reads the files from disk at each request, so it sees the agent's edits at the next call, and it never writes: an agent edits files through its host, as it would without the server.</p>
+<p>Most hosts read the servers they start from a JSON file of this shape; where the file lives depends on the host:</p>
+<div class="code" data-lang="json"><p class="code-bar"><span>JSON</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-punctuation">{</span>
+  <span class="t-label">"mcpServers"</span><span class="t-punctuation">:</span> <span class="t-punctuation">{</span>
+    <span class="t-label">"fortis"</span><span class="t-punctuation">:</span> <span class="t-punctuation">{</span> <span class="t-label">"command"</span><span class="t-punctuation">:</span> <span class="t-string">"fortis"</span><span class="t-punctuation">,</span> <span class="t-label">"args"</span><span class="t-punctuation">:</span> <span class="t-punctuation">[</span><span class="t-string">"mcp"</span><span class="t-punctuation">,</span> <span class="t-string">"checkout"</span><span class="t-punctuation">]</span> <span class="t-punctuation">}</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>A host then calls a tool with a request such as this one, which asks for the effects of <code>place</code>:</p>
+<div class="code" data-lang="json"><p class="code-bar"><span>JSON</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-punctuation">{</span><span class="t-label">"jsonrpc"</span><span class="t-punctuation">:</span> <span class="t-string">"2.0"</span><span class="t-punctuation">,</span> <span class="t-label">"id"</span><span class="t-punctuation">:</span> <span class="t-number">3</span><span class="t-punctuation">,</span> <span class="t-label">"method"</span><span class="t-punctuation">:</span> <span class="t-string">"tools/call"</span><span class="t-punctuation">,</span> <span class="t-label">"params"</span><span class="t-punctuation">:</span> <span class="t-punctuation">{</span><span class="t-label">"name"</span><span class="t-punctuation">:</span> <span class="t-string">"explain"</span><span class="t-punctuation">,</span> <span class="t-label">"arguments"</span><span class="t-punctuation">:</span> <span class="t-punctuation">{</span><span class="t-label">"function"</span><span class="t-punctuation">:</span> <span class="t-string">"place"</span><span class="t-punctuation">}}}</span></code></pre></div>
+<p>Its answer holds <code>place</code>'s row of the effect report: the effects the checker inferred, <code>alloc</code>, <code>io</code> and <code><span class="t-effect">fail</span></code>, the claim it writes, <code><span class="t-effect">try</span></code>, and the snapshot. The server speaks the protocol's revisions of 2025-06-18, 2025-03-26 and 2024-11-05 (<a class="cite" href="../reference/platform.html#114-agent-protocol">Platform 11.4</a>).</p>
+<h2 id="where-to-go-next">Where to go next<a class="anchor" href="#where-to-go-next" aria-label="link">#</a></h2>
+<p>The agent-mode twin of this chapter, <a href="../agent/scale.html">Working at scale, by rule</a>, lists every command, record and exit status in tables. The <a href="../agent/records.html">records page</a> gives the fields of the guarantee and tracing records, and the <a href="../agent/codes.html">code table</a> the correction for each <code class="w">E-TRC</code> code.</p>
+</article>
+<nav class="turn" aria-label="Next and previous page"><a class="prev" href="production.html"><small>Previous</small>Run in production</a><a class="next" href="worked-examples.html"><small>Next</small>Worked examples</a></nav>
+<p class="built">Built from the repository at 3343d075001b by <code>conformance/tools/site.py</code>; every example on this page is checked by <code>conformance/tools/docset_check.py</code>.</p>
+</main>
+<aside class="toc"><nav aria-labelledby="on-this-page"><p id="on-this-page">On this page</p><ol><li><a href="#the-example">The example</a></li><li><a href="#review-a-change">Review a change</a><ol><li><a href="#the-guarantee-records-fortis-diff">The guarantee records: fortis diff</a></li><li><a href="#the-review-view-fortis-review">The review view: fortis review</a></li><li><a href="#against-a-git-revision-fortis-review-base">Against a git revision: fortis review BASE</a></li><li><a href="#one-files-markers-fortis-view---review">One file's markers: fortis view --review</a></li></ol></li><li><a href="#trace-features-to-their-specs">Trace features to their specs</a><ol><li><a href="#fortis-trace">fortis trace</a></li><li><a href="#from-an-item-to-its-code-and-back">From an item to its code, and back</a></li></ol></li><li><a href="#editors-fortis-lsp">Editors: fortis lsp</a><ol><li><a href="#neovim">Neovim</a></li><li><a href="#helix">Helix</a></li><li><a href="#visual-studio-code">Visual Studio Code</a></li></ol></li><li><a href="#agents-fortis-mcp">Agents: fortis mcp</a></li><li><a href="#where-to-go-next">Where to go next</a></li></ol></nav></aside>
+</div>
+<footer class="foot"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.0.1.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
+<p>Developed by Pickering Technologies Ltd. Released under the MIT License.</p></div></footer>
+<p class="sr-only" id="said" role="status" aria-live="polite"></p>
+<script src="/assets/site-532e9a1a.js"></script>
+<script src="../site-111be416.js"></script>
+</body>
+</html>

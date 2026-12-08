@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Errors: ranges and patterns | Fortis docs</title>
+<meta name="description" content="Two kinds of question are settled here before a program runs.">
+<link rel="canonical" href="https://fortis.picktech.co.uk/docs/guide/errors-refinements.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fortis">
+<meta property="og:title" content="Errors: ranges and patterns | Fortis docs">
+<meta property="og:description" content="Two kinds of question are settled here before a program runs.">
+<meta property="og:url" content="https://fortis.picktech.co.uk/docs/guide/errors-refinements.html">
+<meta property="og:image" content="https://fortis.picktech.co.uk/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Errors: ranges and patterns | Fortis docs">
+<meta name="twitter:description" content="Two kinds of question are settled here before a program runs.">
+<meta name="twitter:image" content="https://fortis.picktech.co.uk/assets/og.png">
+<link rel="icon" href="/assets/favicon.ico" sizes="16x16 32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="alternate" type="text/markdown" href="/docs/guide/errors-refinements.md">
+<script>document.documentElement.classList.add('js');try{const kept=localStorage.getItem('fortis-theme');if(kept==='light'||kept==='dark')document.documentElement.dataset.theme=kept}catch{}</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="/assets/site-39322811.css">
+<link rel="stylesheet" href="../style-9f22aea4.css">
+<script type="speculationrules">{"prefetch":[{"where":{"href_matches":"/docs/*"},"eagerness":"moderate"}]}</script>
+</head>
+<body class="docs mode-human" data-root=".." data-search="search-e9bb231a.js">
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar" id="top"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Main"><a class="docs-link keep" href="/docs/" aria-current="page">Docs</a><a class="keep" href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a></nav><button class="find" type="button" aria-label="Search the documentation" aria-keyshortcuts="/"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Search the docs</span><kbd>/</kbd></button>
+<label class="theme"><span>Theme</span><select id="theme" aria-label="Colour theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<button class="menu-toggle" type="button" aria-expanded="false" aria-controls="menu" aria-label="Open the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></div></header>
+<div class="menu" id="menu" role="dialog" aria-modal="true" aria-label="Menu" inert><div class="wrap">
+<div class="menu-top"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a><button class="menu-toggle menu-close" type="button" aria-label="Close the menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<nav class="menu-links" aria-label="Menu"><a href="/docs/" aria-current="page">Docs<small>The guide, the tour and the reference</small></a><a href="/examples/">Examples<small>Programs with a reviewer’s notes</small></a><a href="/why/">Why Fortis<small>What you can see without running it</small></a><a href="/versions/">Versions<small>What each one changed, line by line</small></a><a href="/start/">Get started<small>Build the tools, run a program, ship it</small></a><a href="/docs/agent/">For agents<small>The same documentation, written for coding agents</small></a></nav>
+<fieldset class="menu-themes"><legend>Theme</legend><div><label><input class="sr-only" type="radio" name="menu-theme" value="system" checked><span>System</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="light"><span>Light</span></label><label><input class="sr-only" type="radio" name="menu-theme" value="dark"><span>Dark</span></label></div></fieldset></div></div>
+<div class="place"><div class="wrap"><a class="step" href="errors-types.html" aria-label="Previous: Types"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></a><a class="where" href="#docs-chapters"><span><small>Error codes</small><b>Ranges and patterns</b></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></a><a class="step" href="errors-outcomes.html" aria-label="Next: Outcomes and obligations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div></div>
+<div class="wrap layout">
+<nav class="side" id="docs-chapters" aria-label="Documentation"><div class="sets"><a href="index.html" aria-current=true>Guide</a><a href="../agent/index.html">For agents</a><a href="../reference/specification.html">Reference</a><a href="../releases/v1.0.1.html">Releases</a></div><details class="group" open><summary>Start here<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="index.html">About the guide</a></li><li><a href="tour.html">A tour of Fortis</a></li><li><a href="from-rust.html">Coming from Rust</a></li><li><a href="from-typescript.html">Coming from TypeScript</a></li><li><a href="from-python.html">Coming from Python</a></li></ul></details><details class="group" open><summary>The language<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="03-lexical.html">Lexical structure</a></li><li><a href="04-modules.html">Modules and packages</a></li><li><a href="05-statements.html">Statements and expressions</a></li><li><a href="06-types.html">Types</a></li><li><a href="06-proofs.html">Proving arithmetic and indexing</a></li><li><a href="07-ownership.html">Ownership</a></li><li><a href="08-functions.html">Functions and closures</a></li><li><a href="09-classes.html">Classes, interfaces, mixins and enums</a></li><li><a href="10-outcomes.html">Outcomes and failures</a></li><li><a href="11-effects.html">Effects and contracts</a></li><li><a href="12-async.html">Cleanup, async and concurrency</a></li><li><a href="13-observation.html">Observation</a></li><li><a href="14-tests.html">Tests</a></li><li><a href="15-runtime.html">The core runtime</a></li><li><a href="16-kits.html">Kits and declaration heads</a></li><li><a href="embedded-languages.html">Embedded languages</a></li></ul></details><details class="group" open><summary>Build something<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="worked-example.html">Model a domain</a></li><li><a href="web-service.html">Build a web service</a></li><li><a href="data.html">Keep a service&#x27;s data</a></li><li><a href="web-apps.html">Build web apps</a></li><li><a href="production.html">Run in production</a></li><li><a href="scale.html">Work at scale</a></li><li><a href="worked-examples.html">Worked examples</a></li></ul></details><details class="group" open><summary>Error codes<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="errors.html">Every code</a></li><li><a href="errors-ownership.html">Ownership and closures</a></li><li><a href="errors-types.html">Types</a></li><li><a href="errors-refinements.html" aria-current=page>Ranges and patterns</a></li><li><a href="errors-outcomes.html">Outcomes and obligations</a></li><li><a href="errors-names.html">Names, modules and packages</a></li><li><a href="errors-effects.html">Effects and capabilities</a></li><li><a href="errors-async.html">defer, async and tasks</a></li><li><a href="errors-syntax.html">Syntax and embedded HTML</a></li><li><a href="errors-testing.html">Observation and tests</a></li><li><a href="errors-kits.html">Kits</a></li><li><a href="errors-tools.html">Limits, tracing and the toolchain</a></li></ul></details><details class="group" open><summary>Look it up<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ul><li><a href="library.html">The core library</a></li><li><a href="glossary.html">Glossary</a></li><li><a href="appendix-a-keywords.html">Keywords</a></li><li><a href="appendix-b-decisions.html">Closed decisions</a></li><li><a href="appendix-c-lowering.html">Lowering to Rust</a></li><li><a href="appendix-d-rules.html">Rule index</a></li><li><a href="known-limitations.html">Known limitations of v1.0.1</a></li></ul></details></nav>
+<main id="main" tabindex="-1">
+<div class="above"><nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="../index.html">Docs</a></li><li><a href="index.html">Guide</a></li><li><span aria-current="page">Ranges and patterns</span></li></ol></nav></div>
+<article class="text">
+<h1 id="errors-ranges-and-patterns">Errors: ranges and patterns<a class="anchor" href="#errors-ranges-and-patterns" aria-label="link">#</a></h1><details class="fold"><summary>On this page<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></summary><ol><li><a href="#E-REF-001"><code>E-REF-001</code> the value may be outside the allowed range (LR 6.3)</a></li><li><a href="#E-REF-002"><code>E-REF-002</code> the checker cannot show that this is safe (LR 6.4)</a></li><li><a href="#E-REF-003"><code>E-REF-003</code> a list with a promised length cannot be changed (LR 6.3)</a></li><li><a href="#E-MAT-001"><code>E-MAT-001</code> the match does not cover every case (LR 9.8)</a></li><li><a href="#E-MAT-002"><code>E-MAT-002</code> a catch-all hides cases that can be listed (LR 9.8)</a></li><li><a href="#E-MAT-003"><code>E-MAT-003</code> alternatives in one arm bind a name or have a guard (LR 9.8)</a></li><li><a href="#E-MAT-004"><code>E-MAT-004</code> a let pattern might not match (LR 5.1)</a></li><li><a href="#E-MAT-005"><code>E-MAT-005</code> a range pattern has no valid range (LR 9.8)</a></li></ol></details>
+<p class="modes"><em>Human mode. Agent mode: <a href="../agent/codes.html">Diagnostic codes</a>. Source of truth: <a class="cite" href="../reference/language.html#63-refinements">LR 6.3</a>, <a class="cite" href="../reference/language.html#64-integer-arithmetic">LR 6.4</a>, <a class="cite" href="../reference/language.html#98-patterns-and-match">LR 9.8</a>.</em></p>
+<p>Two kinds of question are settled here before a program runs. The first is whether a number stays where it should: no overflow, no division by zero, no index past the end. The second is whether a <code><span class="t-keyword">match</span></code> has an answer for every value. When the checker cannot say yes, it reports one of these codes and the program does not run. The chapters behind them are <a href="06-proofs.html">Proving arithmetic and indexing</a> and <a href="09-classes.html#patterns-and-match">Patterns and <code><span class="t-keyword">match</span></code></a> (<a class="cite" href="../reference/language.html#63-refinements">LR 6.3</a>, <a class="cite" href="../reference/language.html#98-patterns-and-match">LR 9.8</a>). The other classes are in <a href="errors.html">the index of codes</a>.</p>
+<h2 id="E-REF-001"><span id="e-ref-001-the-value-may-be-outside-the-allowed-range-lr-63"></span>E-REF-001: the value may be outside the allowed range (LR 6.3)<a class="anchor" href="#E-REF-001" aria-label="link">#</a></h2>
+<p>The target has a refined type, such as <code>Int&lt;0..100&gt;</code>, and the checker cannot show that the value fits. Either the value is plainly outside, or it might be.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-REF-001">E-REF-001</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-REF-001</span>
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-keyword">let</span> <span class="t-name">score</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;</span> <span class="t-operator">=</span> <span class="t-number">140</span>    <span class="t-reject">// reject: E-REF-001</span></span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>A literal that does not fit is a mistake to correct. The other case is more usual: a plain <code>Int</code> goes to a place that wants a smaller range.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-REF-001">E-REF-001</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-REF-001</span>
+<span class="t-keyword">class</span> <span class="t-type">Result</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">score</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;</span>
+<span class="t-punctuation">}</span>
+
+<span class="hit"><span class="t-keyword">func</span> <span class="t-function">graded</span><span class="t-punctuation">(</span><span class="t-label">points</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Result</span> <span class="t-operator">=&gt;</span> <span class="t-type">Result</span><span class="t-punctuation">(</span><span class="t-label">score</span><span class="t-punctuation">:</span> <span class="t-name">points</span><span class="t-punctuation">)</span>   <span class="t-reject">// reject: E-REF-001</span></span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Convert with <code>as</code>, which checks the value while the program runs and fails if it is outside. Or test it first: inside <code>if points &gt;= 0 &amp;&amp; points &lt;= 100</code> the checker knows the range, and no conversion is needed.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">class</span> <span class="t-type">Result</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">export</span> <span class="t-label">score</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">graded</span><span class="t-punctuation">(</span><span class="t-label">points</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Result</span> <span class="t-operator">=&gt;</span> <span class="t-type">Result</span><span class="t-punctuation">(</span><span class="t-label">score</span><span class="t-punctuation">:</span> <span class="t-name">points</span> <span class="t-keyword">as</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;</span> <span class="t-effect">or</span> <span class="t-effect">fail</span><span class="t-punctuation">)</span>
+
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">clamped</span><span class="t-punctuation">(</span><span class="t-label">points</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">100</span><span class="t-punctuation">&gt;</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-name">points</span> <span class="t-operator">&gt;=</span> <span class="t-number">0</span> <span class="t-operator">&amp;&amp;</span> <span class="t-name">points</span> <span class="t-operator">&lt;=</span> <span class="t-number">100</span> <span class="t-punctuation">{</span>
+    <span class="t-keyword">return</span> <span class="t-name">points</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-number">0</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"checked once, then always true"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">result</span> <span class="t-operator">=</span> <span class="t-function">graded</span><span class="t-punctuation">(</span><span class="t-number">85</span><span class="t-punctuation">)</span>
+  <span class="t-keyword">expect</span> <span class="t-name">result</span><span class="t-punctuation">.</span><span class="t-name">score</span> <span class="t-operator">==</span> <span class="t-number">85</span>
+  <span class="t-keyword">expect</span> <span class="t-function">clamped</span><span class="t-punctuation">(</span><span class="t-number">140</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">0</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>The check belongs where the value enters the program. After it the type carries the fact, and nothing needs to check again.</p>
+<p><em>Read more:</em> <a href="06-types.html#refinements">Refinements</a>, <a href="06-proofs.html#where-the-checker-learns-a-range">Where the checker learns a range</a>, <a class="cite" href="../reference/language.html#63-refinements">LR 6.3</a>. If the operator itself is refused, that is <a class="code" href="#E-REF-002"><code class="w">E-REF-002</code></a> (<a class="cite" href="../reference/language.html#64-integer-arithmetic">LR 6.4</a>). If the type cannot have a range at all, it is <a class="code" href="errors-types.html#E-TYP-020"><code class="w">E-TYP-020</code></a>.</p>
+<h2 id="E-REF-002"><span id="e-ref-002-the-checker-cannot-show-that-this-is-safe-lr-64"></span>E-REF-002: the checker cannot show that this is safe (LR 6.4)<a class="anchor" href="#E-REF-002" aria-label="link">#</a></h2>
+<p>Integer arithmetic in Fortis never wraps round and never divides by zero by accident. The checker follows the range of every integer, and accepts an operator only where the ranges show that it cannot go wrong. Here two plain <code>Int</code> values could be as large as an <code>Int</code> can be, and their sum would not fit.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-REF-002">E-REF-002</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-REF-002</span>
+<span class="hit"><span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">total</span><span class="t-punctuation">(</span><span class="t-label">a</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">,</span> <span class="t-label">b</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">a</span> <span class="t-operator">+</span> <span class="t-name">b</span>   <span class="t-reject">// reject: E-REF-002</span></span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>There are three good answers. Give the parameters the ranges they really have, and the sum is proved. Or keep them wide and let the operation fail, with <code><span class="t-effect">or</span> <span class="t-effect">fail</span></code>. Or name the behaviour you want at the edge, such as <code>Int.saturatingAdd</code>.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">proved</span><span class="t-punctuation">(</span><span class="t-label">a</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">1000000</span><span class="t-punctuation">&gt;,</span> <span class="t-label">b</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">1000000</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">a</span> <span class="t-operator">+</span> <span class="t-name">b</span>
+
+<span class="t-effect">pure</span> <span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">checked</span><span class="t-punctuation">(</span><span class="t-label">a</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">,</span> <span class="t-label">b</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">a</span> <span class="t-operator">+</span> <span class="t-name">b</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">saturating</span><span class="t-punctuation">(</span><span class="t-label">a</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">,</span> <span class="t-label">b</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-type">Int</span><span class="t-punctuation">.</span><span class="t-function">saturatingAdd</span><span class="t-punctuation">(</span><span class="t-name">a</span><span class="t-punctuation">,</span> <span class="t-name">b</span><span class="t-punctuation">)</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"three ways to add"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">proved</span><span class="t-punctuation">(</span><span class="t-number">2</span><span class="t-punctuation">,</span> <span class="t-number">3</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">5</span>
+  <span class="t-keyword">expect</span> <span class="t-function">checked</span><span class="t-punctuation">(</span><span class="t-number">2</span><span class="t-punctuation">,</span> <span class="t-number">3</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">5</span>
+  <span class="t-keyword">expect</span> <span class="t-function">saturating</span><span class="t-punctuation">(</span><span class="t-number">2</span><span class="t-punctuation">,</span> <span class="t-number">3</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">5</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>An index is judged the same way: <code>items[i]</code> needs a proof that <code>i</code> is not negative and is below the count.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-REF-002">E-REF-002</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-REF-002</span>
+<span class="hit"><span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">first</span><span class="t-punctuation">(</span><span class="t-label">items</span><span class="t-punctuation">:</span> <span class="t-type">List</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">])</span> <span class="t-type">Int</span> <span class="t-operator">=&gt;</span> <span class="t-name">items</span><span class="t-punctuation">[</span><span class="t-number">0</span><span class="t-punctuation">]</span>   <span class="t-reject">// reject: E-REF-002</span></span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>The list may be empty. Test its count, or use <code>get</code>, which gives an optional.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">first</span><span class="t-punctuation">(</span><span class="t-label">items</span><span class="t-punctuation">:</span> <span class="t-type">List</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">])</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">if</span> <span class="t-number">0</span> <span class="t-operator">&lt;</span> <span class="t-name">items</span><span class="t-punctuation">.</span><span class="t-function">count</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+    <span class="t-keyword">return</span> <span class="t-name">items</span><span class="t-punctuation">[</span><span class="t-number">0</span><span class="t-punctuation">]</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-number">0</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"an empty list has no first item"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">first</span><span class="t-punctuation">(</span><span class="t-type">List</span><span class="t-punctuation">.</span><span class="t-function">of</span><span class="t-punctuation">(</span><span class="t-number">7</span><span class="t-punctuation">,</span> <span class="t-number">8</span><span class="t-punctuation">))</span> <span class="t-operator">==</span> <span class="t-number">7</span>
+  <span class="t-keyword">expect</span> <span class="t-function">first</span><span class="t-punctuation">(</span><span class="t-type">List</span><span class="t-punctuation">.</span><span class="t-function">default</span><span class="t-punctuation">())</span> <span class="t-operator">==</span> <span class="t-number">0</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="06-proofs.html#why-integer-operators-need-a-proof">Why integer operators need a proof</a>, <a href="06-proofs.html#indexing">Indexing</a>, <a class="cite" href="../reference/language.html#64-integer-arithmetic">LR 6.4</a>, <a class="cite" href="../reference/language.html#67-collections">LR 6.7</a>. <a class="code" href="#E-REF-002"><code class="w">E-REF-002</code></a> is about the operation. <a class="code" href="#E-REF-001"><code class="w">E-REF-001</code></a> is about where its result goes.</p>
+<h2 id="E-REF-003"><span id="e-ref-003-a-list-with-a-promised-length-cannot-be-changed-lr-63"></span>E-REF-003: a list with a promised length cannot be changed (LR 6.3)<a class="anchor" href="#E-REF-003" aria-label="link">#</a></h2>
+<p><code>List[Int]&lt;length: 0..3&gt;</code> promises that the list never has more than three items. Adding one could break the promise while other code still relies on it, so a list of such a type cannot be edited at all.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-REF-003">E-REF-003</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-REF-003</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">grow</span><span class="t-punctuation">(</span><span class="t-label">start</span><span class="t-punctuation">:</span> <span class="t-type">List</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">]&lt;</span><span class="t-label">length</span><span class="t-punctuation">:</span> <span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">3</span><span class="t-punctuation">&gt;)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-own">mut</span> <span class="t-name">items</span> <span class="t-operator">=</span> <span class="t-own">copy</span> <span class="t-name">start</span>
+<span class="hit">  <span class="t-name">items</span><span class="t-punctuation">.</span><span class="t-function">push</span><span class="t-punctuation">(</span><span class="t-number">1</span><span class="t-punctuation">)</span>                   <span class="t-reject">// reject: E-REF-003</span></span>
+  <span class="t-keyword">return</span> <span class="t-name">items</span><span class="t-punctuation">.</span><span class="t-function">count</span><span class="t-punctuation">()</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Build the list without the refinement, then convert it once, when it is finished.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">pure</span> <span class="t-effect">try</span> <span class="t-keyword">func</span> <span class="t-function">upToThree</span><span class="t-punctuation">(</span><span class="t-label">count</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">&lt;</span><span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">10</span><span class="t-punctuation">&gt;)</span> <span class="t-type">List</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">]&lt;</span><span class="t-label">length</span><span class="t-punctuation">:</span> <span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">3</span><span class="t-punctuation">&gt;</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-own">mut</span> <span class="t-name">items</span><span class="t-punctuation">:</span> <span class="t-type">List</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">]</span> <span class="t-operator">=</span> <span class="t-type">List</span><span class="t-punctuation">.</span><span class="t-function">default</span><span class="t-punctuation">()</span>
+  <span class="t-keyword">for</span> <span class="t-name">n</span> <span class="t-keyword">in</span> <span class="t-number">0</span><span class="t-operator">..&lt;</span><span class="t-name">count</span> <span class="t-punctuation">{</span>
+    <span class="t-name">items</span><span class="t-punctuation">.</span><span class="t-function">push</span><span class="t-punctuation">(</span><span class="t-name">n</span><span class="t-punctuation">)</span>
+  <span class="t-punctuation">}</span>
+  <span class="t-keyword">return</span> <span class="t-own">move</span> <span class="t-name">items</span> <span class="t-keyword">as</span> <span class="t-type">List</span><span class="t-punctuation">[</span><span class="t-type">Int</span><span class="t-punctuation">]&lt;</span><span class="t-label">length</span><span class="t-punctuation">:</span> <span class="t-number">0</span><span class="t-operator">..</span><span class="t-number">3</span><span class="t-punctuation">&gt;</span> <span class="t-effect">or</span> <span class="t-effect">fail</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"checked when it is complete"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">let</span> <span class="t-name">items</span> <span class="t-operator">=</span> <span class="t-function">upToThree</span><span class="t-punctuation">(</span><span class="t-number">2</span><span class="t-punctuation">)</span>
+  <span class="t-keyword">expect</span> <span class="t-name">items</span><span class="t-punctuation">.</span><span class="t-function">count</span><span class="t-punctuation">()</span> <span class="t-operator">==</span> <span class="t-number">2</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="06-types.html#refinements">Refinements</a>, <a class="cite" href="../reference/language.html#63-refinements">LR 6.3</a>, <a class="cite" href="../reference/language.html#67-collections">LR 6.7</a>.</p>
+<h2 id="E-MAT-001"><span id="e-mat-001-the-match-does-not-cover-every-case-lr-98"></span>E-MAT-001: the <code><span class="t-keyword">match</span></code> does not cover every case (LR 9.8)<a class="anchor" href="#E-MAT-001" aria-label="link">#</a></h2>
+<p>A <code><span class="t-keyword">match</span></code> over an enum must say what happens for every variant, and the record names the ones that are missing. A <code><span class="t-keyword">match</span></code> over an optional must handle <code>null</code>, and one over a closed set of failures must name each error or end with <code><span class="t-keyword">otherwise</span></code>.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-MAT-001">E-MAT-001</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-MAT-001</span>
+<span class="t-keyword">enum</span> <span class="t-type">Light</span> <span class="t-punctuation">{</span>
+  <span class="t-constant">Red</span>
+  <span class="t-constant">Amber</span>
+  <span class="t-constant">Green</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">wait</span><span class="t-punctuation">(</span><span class="t-label">light</span><span class="t-punctuation">:</span> <span class="t-type">Light</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-keyword">return</span> <span class="t-keyword">match</span> <span class="t-name">light</span> <span class="t-punctuation">{</span>            <span class="t-reject">// reject: E-MAT-001</span></span>
+    <span class="t-constant">Red</span> <span class="t-operator">=&gt;</span> <span class="t-number">30</span>
+    <span class="t-constant">Amber</span> <span class="t-operator">=&gt;</span> <span class="t-number">5</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>This is the error you want when an enum grows: each place that must learn about the new variant is listed for you. Add the arms.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">enum</span> <span class="t-type">Light</span> <span class="t-punctuation">{</span>
+  <span class="t-constant">Red</span>
+  <span class="t-constant">Amber</span>
+  <span class="t-constant">Green</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">wait</span><span class="t-punctuation">(</span><span class="t-label">light</span><span class="t-punctuation">:</span> <span class="t-type">Light</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">return</span> <span class="t-keyword">match</span> <span class="t-name">light</span> <span class="t-punctuation">{</span>
+    <span class="t-constant">Red</span> <span class="t-operator">=&gt;</span> <span class="t-number">30</span>
+    <span class="t-constant">Amber</span> <span class="t-operator">=&gt;</span> <span class="t-number">5</span>
+    <span class="t-constant">Green</span> <span class="t-operator">=&gt;</span> <span class="t-number">0</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"every light has a wait"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">wait</span><span class="t-punctuation">(</span><span class="t-constant">Green</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">0</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Variants with the same answer can share an arm: <code>Amber | Green =&gt; 0</code>.</p>
+<p><em>Read more:</em> <a href="09-classes.html#exhaustiveness">Exhaustiveness</a>, <a class="cite" href="../reference/language.html#98-patterns-and-match">LR 9.8</a>, <a class="cite" href="../reference/language.html#105-matching-on-failures">LR 10.5</a>. Using <code>_</code> to silence this code gives <a class="code" href="#E-MAT-002"><code class="w">E-MAT-002</code></a>.</p>
+<h2 id="E-MAT-002"><span id="e-mat-002-a-catch-all-hides-cases-that-can-be-listed-lr-98"></span>E-MAT-002: a catch-all hides cases that can be listed (LR 9.8)<a class="anchor" href="#E-MAT-002" aria-label="link">#</a></h2>
+<p><code><span class="t-keyword">otherwise</span></code>, <code>_</code> or a bare name as the last arm would match every variant that is not written out, including ones added next year. Over a closed type, where all the cases are known, that is refused.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-MAT-002">E-MAT-002</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-MAT-002</span>
+<span class="t-keyword">enum</span> <span class="t-type">Light</span> <span class="t-punctuation">{</span>
+  <span class="t-constant">Red</span>
+  <span class="t-constant">Amber</span>
+  <span class="t-constant">Green</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">mustStop</span><span class="t-punctuation">(</span><span class="t-label">light</span><span class="t-punctuation">:</span> <span class="t-type">Light</span><span class="t-punctuation">)</span> <span class="t-type">Bool</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">return</span> <span class="t-keyword">match</span> <span class="t-name">light</span> <span class="t-punctuation">{</span>
+    <span class="t-constant">Red</span> <span class="t-operator">=&gt;</span> <span class="t-constant">true</span>
+<span class="hit">    <span class="t-name">_</span> <span class="t-operator">=&gt;</span> <span class="t-constant">false</span>                    <span class="t-reject">// reject: E-MAT-002</span></span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Imagine a fourth variant, <code>FlashingRed</code>. With the catch-all the function would compile and answer <code>false</code>. Without it, the checker points at this <code><span class="t-keyword">match</span></code>. List the variants, joined with <code>|</code> where they share an answer.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">enum</span> <span class="t-type">Light</span> <span class="t-punctuation">{</span>
+  <span class="t-constant">Red</span>
+  <span class="t-constant">Amber</span>
+  <span class="t-constant">Green</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">mustStop</span><span class="t-punctuation">(</span><span class="t-label">light</span><span class="t-punctuation">:</span> <span class="t-type">Light</span><span class="t-punctuation">)</span> <span class="t-type">Bool</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">return</span> <span class="t-keyword">match</span> <span class="t-name">light</span> <span class="t-punctuation">{</span>
+    <span class="t-constant">Red</span> <span class="t-operator">=&gt;</span> <span class="t-constant">true</span>
+    <span class="t-constant">Amber</span> <span class="t-operator">|</span> <span class="t-constant">Green</span> <span class="t-operator">=&gt;</span> <span class="t-constant">false</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"only red stops"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">mustStop</span><span class="t-punctuation">(</span><span class="t-constant">Red</span><span class="t-punctuation">)</span>
+  <span class="t-keyword">expect</span> <span class="t-operator">!</span><span class="t-function">mustStop</span><span class="t-punctuation">(</span><span class="t-constant">Amber</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Integers and text cannot be listed, so <code><span class="t-keyword">otherwise</span></code> is right there. It is also allowed for failures, even where the set is closed.</p>
+<p><em>Read more:</em> <a href="09-classes.html#exhaustiveness">Exhaustiveness</a>, <a class="cite" href="../reference/language.html#98-patterns-and-match">LR 9.8</a>. A missing case is <a class="code" href="#E-MAT-001"><code class="w">E-MAT-001</code></a>.</p>
+<h2 id="E-MAT-003"><span id="e-mat-003-alternatives-in-one-arm-bind-a-name-or-have-a-guard-lr-98"></span>E-MAT-003: alternatives in one arm bind a name or have a guard (LR 9.8)<a class="anchor" href="#E-MAT-003" aria-label="link">#</a></h2>
+<p><code>A | B =&gt; …</code> runs the same code for either case. The code must therefore mean the same thing whichever one matched, so the alternatives bind no names, the arm has no <code><span class="t-keyword">when</span></code>, and <code><span class="t-keyword">otherwise</span></code> is not one of them.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-MAT-003">E-MAT-003</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-MAT-003</span>
+<span class="t-keyword">enum</span> <span class="t-type">Shape</span> <span class="t-punctuation">{</span>
+  <span class="t-constant">Circle</span><span class="t-punctuation">(</span><span class="t-label">radius</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span>
+  <span class="t-constant">Square</span><span class="t-punctuation">(</span><span class="t-label">side</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">size</span><span class="t-punctuation">(</span><span class="t-label">shape</span><span class="t-punctuation">:</span> <span class="t-type">Shape</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">return</span> <span class="t-keyword">match</span> <span class="t-name">shape</span> <span class="t-punctuation">{</span>
+<span class="hit">    <span class="t-constant">Circle</span><span class="t-punctuation">(</span><span class="t-label">radius</span><span class="t-punctuation">:</span> <span class="t-name">r</span><span class="t-punctuation">)</span> <span class="t-operator">|</span> <span class="t-constant">Square</span><span class="t-punctuation">(</span><span class="t-label">side</span><span class="t-punctuation">:</span> <span class="t-name">r</span><span class="t-punctuation">)</span> <span class="t-operator">=&gt;</span> <span class="t-name">r</span>   <span class="t-reject">// reject: E-MAT-003</span></span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Give each case that needs its payload an arm of its own.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">enum</span> <span class="t-type">Shape</span> <span class="t-punctuation">{</span>
+  <span class="t-constant">Circle</span><span class="t-punctuation">(</span><span class="t-label">radius</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span>
+  <span class="t-constant">Square</span><span class="t-punctuation">(</span><span class="t-label">side</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">size</span><span class="t-punctuation">(</span><span class="t-label">shape</span><span class="t-punctuation">:</span> <span class="t-type">Shape</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">return</span> <span class="t-keyword">match</span> <span class="t-name">shape</span> <span class="t-punctuation">{</span>
+    <span class="t-constant">Circle</span><span class="t-punctuation">(</span><span class="t-label">radius</span><span class="t-punctuation">:</span> <span class="t-name">r</span><span class="t-punctuation">)</span> <span class="t-operator">=&gt;</span> <span class="t-name">r</span>
+    <span class="t-constant">Square</span><span class="t-punctuation">(</span><span class="t-label">side</span><span class="t-punctuation">:</span> <span class="t-name">s</span><span class="t-punctuation">)</span> <span class="t-operator">=&gt;</span> <span class="t-name">s</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"each case names its own payload"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">size</span><span class="t-punctuation">(</span><span class="t-constant">Circle</span><span class="t-punctuation">(</span><span class="t-label">radius</span><span class="t-punctuation">:</span> <span class="t-number">2</span><span class="t-punctuation">))</span> <span class="t-operator">==</span> <span class="t-number">2</span>
+  <span class="t-keyword">expect</span> <span class="t-function">size</span><span class="t-punctuation">(</span><span class="t-constant">Square</span><span class="t-punctuation">(</span><span class="t-label">side</span><span class="t-punctuation">:</span> <span class="t-number">3</span><span class="t-punctuation">))</span> <span class="t-operator">==</span> <span class="t-number">3</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>When the payload does not matter, write <code>_</code> for it: <code>Circle(radius: _) | Square(side: _) =&gt; true</code>.</p>
+<p><em>Read more:</em> <a href="09-classes.html#patterns-and-match">Patterns and <code><span class="t-keyword">match</span></code></a>, <a class="cite" href="../reference/language.html#98-patterns-and-match">LR 9.8</a>.</p>
+<h2 id="E-MAT-004"><span id="e-mat-004-a-let-pattern-might-not-match-lr-51"></span>E-MAT-004: a <code><span class="t-keyword">let</span></code> pattern might not match (LR 5.1)<a class="anchor" href="#E-MAT-004" aria-label="link">#</a></h2>
+<p>A <code><span class="t-keyword">let</span></code> can take apart a class, a tuple or a record, because those always have the same parts. A pattern that some values do not fit, such as one variant of an enum, a literal, <code>null</code> or a range, leaves nothing to do for the other values.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-MAT-004">E-MAT-004</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-MAT-004</span>
+<span class="t-keyword">enum</span> <span class="t-type">Payment</span> <span class="t-punctuation">{</span>
+  <span class="t-constant">Card</span><span class="t-punctuation">(</span><span class="t-label">last4</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span>
+  <span class="t-constant">Cash</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">digits</span><span class="t-punctuation">(</span><span class="t-label">payment</span><span class="t-punctuation">:</span> <span class="t-own">owned</span> <span class="t-type">Payment</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+<span class="hit">  <span class="t-keyword">let</span> <span class="t-type">Card</span><span class="t-punctuation">(</span><span class="t-label">last4</span><span class="t-punctuation">:</span> <span class="t-name">last4</span><span class="t-punctuation">)</span> <span class="t-operator">=</span> <span class="t-own">move</span> <span class="t-name">payment</span>   <span class="t-reject">// reject: E-MAT-004</span></span>
+  <span class="t-keyword">return</span> <span class="t-name">last4</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Use <code><span class="t-keyword">match</span></code>, which has a place for the other cases.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-keyword">enum</span> <span class="t-type">Payment</span> <span class="t-punctuation">{</span>
+  <span class="t-constant">Card</span><span class="t-punctuation">(</span><span class="t-label">last4</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span>
+  <span class="t-constant">Cash</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">digits</span><span class="t-punctuation">(</span><span class="t-label">payment</span><span class="t-punctuation">:</span> <span class="t-type">Payment</span><span class="t-punctuation">)</span> <span class="t-type">Int</span><span class="t-operator">?</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">return</span> <span class="t-keyword">match</span> <span class="t-name">payment</span> <span class="t-punctuation">{</span>
+    <span class="t-constant">Card</span><span class="t-punctuation">(</span><span class="t-label">last4</span><span class="t-punctuation">:</span> <span class="t-name">last4</span><span class="t-punctuation">)</span> <span class="t-operator">=&gt;</span> <span class="t-name">last4</span>
+    <span class="t-constant">Cash</span> <span class="t-operator">=&gt;</span> <span class="t-constant">null</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"cash has no digits"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">digits</span><span class="t-punctuation">(</span><span class="t-constant">Card</span><span class="t-punctuation">(</span><span class="t-label">last4</span><span class="t-punctuation">:</span> <span class="t-number">4242</span><span class="t-punctuation">))</span> <span class="t-operator">==</span> <span class="t-number">4242</span>
+  <span class="t-keyword">expect</span> <span class="t-function">digits</span><span class="t-punctuation">(</span><span class="t-constant">Cash</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-constant">null</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><em>Read more:</em> <a href="05-statements.html#bindings-and-assignment">Bindings and assignment</a>, <a class="cite" href="../reference/language.html#51-blocks-and-bindings">LR 5.1</a>, <a class="cite" href="../reference/language.html#98-patterns-and-match">LR 9.8</a>.</p>
+<h2 id="E-MAT-005"><span id="e-mat-005-a-range-pattern-has-no-valid-range-lr-98"></span>E-MAT-005: a range pattern has no valid range (LR 9.8)<a class="anchor" href="#E-MAT-005" aria-label="link">#</a></h2>
+<p>A pattern such as <code>70..100</code> matches the integers from 70 to 100. This one matches nothing, because it runs backwards or is empty, or its bound is not known when the program is checked, or the type being matched cannot hold it.</p>
+<div class="code reject" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Refused: <a class="code" href="#E-MAT-005">E-MAT-005</a></span><button class="take" type="button">Copy</button></p><pre><code><span class="t-reject">// reject: E-MAT-005</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">band</span><span class="t-punctuation">(</span><span class="t-label">mark</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">return</span> <span class="t-keyword">match</span> <span class="t-name">mark</span> <span class="t-punctuation">{</span>
+<span class="hit">    <span class="t-number">100</span><span class="t-operator">..</span><span class="t-number">70</span> <span class="t-operator">=&gt;</span> <span class="t-number">1</span>                  <span class="t-reject">// reject: E-MAT-005</span></span>
+    <span class="t-keyword">otherwise</span> <span class="t-operator">=&gt;</span> <span class="t-number">0</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">func</span> <span class="t-function">main</span><span class="t-punctuation">()</span> <span class="t-punctuation">{</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p>Write the smaller bound first. Bounds are literals or <code><span class="t-keyword">const</span></code> names: for a bound that is only known while the program runs, use <code><span class="t-keyword">if</span></code>.</p>
+<div class="code accept" data-lang="fortis"><p class="code-bar"><span>Fortis</span><span class="verdict">Accepted</span><button class="take" type="button">Copy</button></p><pre><code><span class="t-accept">// accept</span>
+<span class="t-effect">pure</span> <span class="t-keyword">func</span> <span class="t-function">band</span><span class="t-punctuation">(</span><span class="t-label">mark</span><span class="t-punctuation">:</span> <span class="t-type">Int</span><span class="t-punctuation">)</span> <span class="t-type">Int</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">return</span> <span class="t-keyword">match</span> <span class="t-name">mark</span> <span class="t-punctuation">{</span>
+    <span class="t-number">70</span><span class="t-operator">..</span><span class="t-number">100</span> <span class="t-operator">=&gt;</span> <span class="t-number">1</span>
+    <span class="t-keyword">otherwise</span> <span class="t-operator">=&gt;</span> <span class="t-number">0</span>
+  <span class="t-punctuation">}</span>
+<span class="t-punctuation">}</span>
+
+<span class="t-keyword">test</span> <span class="t-string">"both ends count"</span> <span class="t-punctuation">{</span>
+  <span class="t-keyword">expect</span> <span class="t-function">band</span><span class="t-punctuation">(</span><span class="t-number">70</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">1</span>
+  <span class="t-keyword">expect</span> <span class="t-function">band</span><span class="t-punctuation">(</span><span class="t-number">100</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">1</span>
+  <span class="t-keyword">expect</span> <span class="t-function">band</span><span class="t-punctuation">(</span><span class="t-number">69</span><span class="t-punctuation">)</span> <span class="t-operator">==</span> <span class="t-number">0</span>
+<span class="t-punctuation">}</span></code></pre></div>
+<p><code>70..&lt;100</code> leaves the upper bound out.</p>
+<p><em>Read more:</em> <a href="09-classes.html#range-patterns">Range patterns</a>, <a class="cite" href="../reference/language.html#98-patterns-and-match">LR 9.8</a>. An empty range in a type is <a class="code" href="errors-types.html#E-TYP-020"><code class="w">E-TYP-020</code></a> (<a class="cite" href="../reference/language.html#63-refinements">LR 6.3</a>).</p>
+</article>
+<nav class="turn" aria-label="Next and previous page"><a class="prev" href="errors-types.html"><small>Previous</small>Types</a><a class="next" href="errors-outcomes.html"><small>Next</small>Outcomes and obligations</a></nav>
+<p class="built">Built from the repository at 3343d075001b by <code>conformance/tools/site.py</code>; every example on this page is checked by <code>conformance/tools/docset_check.py</code>.</p>
+</main>
+<aside class="toc"><nav aria-labelledby="on-this-page"><p id="on-this-page">On this page</p><ol><li><a href="#E-REF-001"><code>E-REF-001</code> the value may be outside the allowed range (LR 6.3)</a></li><li><a href="#E-REF-002"><code>E-REF-002</code> the checker cannot show that this is safe (LR 6.4)</a></li><li><a href="#E-REF-003"><code>E-REF-003</code> a list with a promised length cannot be changed (LR 6.3)</a></li><li><a href="#E-MAT-001"><code>E-MAT-001</code> the match does not cover every case (LR 9.8)</a></li><li><a href="#E-MAT-002"><code>E-MAT-002</code> a catch-all hides cases that can be listed (LR 9.8)</a></li><li><a href="#E-MAT-003"><code>E-MAT-003</code> alternatives in one arm bind a name or have a guard (LR 9.8)</a></li><li><a href="#E-MAT-004"><code>E-MAT-004</code> a let pattern might not match (LR 5.1)</a></li><li><a href="#E-MAT-005"><code>E-MAT-005</code> a range pattern has no valid range (LR 9.8)</a></li></ol></nav></aside>
+</div>
+<footer class="foot"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
+<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.0.1.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
+<p>Developed by Pickering Technologies Ltd. Released under the MIT License.</p></div></footer>
+<p class="sr-only" id="said" role="status" aria-live="polite"></p>
+<script src="/assets/site-532e9a1a.js"></script>
+<script src="../site-111be416.js"></script>
+</body>
+</html>
