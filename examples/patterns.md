@@ -2,7 +2,7 @@
 
 A value can be taken apart in one step. Whoever takes it apart owns the pieces, and the old name is gone.
 
-`parcel.ft`, from `docs/guide/09-classes.md#28`:
+`parcel.ft`, from `docs/guide/09-classes.md#32`:
 
 ```fortis
 import fortis.host { Console }

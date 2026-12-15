@@ -1,6 +1,6 @@
 # Keep a service's data
 
-<!-- covers: LR 6.12, LR 7.1, LR 10.1, LR 11.1, LR 11.6, LR 12.4, LR 12.7, LR 16 -->
+<!-- covers: LR 6.12, LR 7.1, LR 10.1, LR 11.1, LR 11.6, LR 12.4, LR 12.7, LR 14, LR 16 -->
 *Human mode. Agent mode: [Data, by rule](../agent/data.md). Source of truth: LR 16 and the
 [Platform Specification](../reference/platform.md), section 5.*
 
@@ -12,6 +12,10 @@ The [persistent orders showcase](../examples/showcase/v0.3.1-persistent-orders) 
 in SQLite and places an order in a transaction. Its tests and the examples below run on the interpreter, VM
 and native backend. Each test receives its own temporary `FileSystem`; the database files do not escape it
 (LR 14). The showcase also tests concurrent requests, a process restart on the same file and failed readiness.
+
+To start a service of your own that keeps its data, run `fortis new NAME --data`: a model, a migration, endpoints
+that read and write through the model, `/ready` that checks the database, and tests. A package that
+`fortis new NAME --cli` started grows into one with `fortis new --upgrade --data` ([the tour](tour.md)).
 
 ## From the state to a row
 
@@ -286,6 +290,150 @@ and constraints with the model and fails with a column-naming `BadRow` if they d
 test tool, not a production migration system. v0.4 supplies numbered SQLite migration files through
 `Database.migrate`; see [Build web apps](web-apps.md) (Platform 5.2, 5.3).
 
+## Use PostgreSQL
+
+> Preview: the PostgreSQL client (`fortis.data.postgres`) is a preview in 1.1.0. Until it has had real use and a
+> security review, a later 1.x release may change it, and its release notes say what changed (LR 4.8, X-1426).
+
+Since v1.1 the same models, transactions, migrations and sessions run on PostgreSQL too (Platform 5.2's
+*PostgreSQL*, X-1407). Open the database with `Postgres.open(network, url)` from `fortis.data.postgres` instead of
+`Sqlite.open(files, path)`: the engine is fixed by the call that made the `Database`, so everything after it reads the
+same, and a program can test on SQLite and run on PostgreSQL. A database across the network is reached through
+`Network`, as `Sqlite.open` reaches a file through `FileSystem`, so a function that opens one names `Network` in its
+signature, and `Network` authorises the `Db` and `Tx` made from it (LR 11.6).
+
+The URL holds the password, so it is a `Secret[String]`, here a field of the configuration class that `Config.load`
+fills from `APP__DATABASE_URL` (Platform 10.1). Nothing of it reaches a failure, a log, a trace or a display.
+
+```fortis
+// accept (exit status 1)
+import fortis.config { Config }
+import fortis.data { Database }
+import fortis.data.postgres { Postgres }
+import fortis.host { Environment, FileSystem, Network, Secret }
+
+export class OrdersConfig {
+  export databaseUrl: Secret[String]
+}
+
+export model Order {
+  table: "orders"
+  key id: Int
+  quantity: Int<1..>
+}
+
+export try func openOrders(network: Network, url: Secret[String]) Database {
+  let database = Postgres.open(network, url) or fail
+  let mut db = database.connect() or fail
+  Order.createTable(editable db) or fail
+  return database
+}
+
+try func main(network: Network, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: OrdersConfig = Config.load(environment, files, args) or fail
+  let database = openOrders(network, config.databaseUrl) or fail
+}
+```
+
+Without `APP__DATABASE_URL` the program stops at `Config.load` with status 1, as the documentation's run of it
+shows. `Postgres.open` connects once before it returns, so a wrong URL, password or server also fails at startup
+with one failure. The URL is `postgres://user:password@host:port/database`, with `?sslmode=verify-full` (the
+default: TLS, the server's certificate checked against the system's authorities and the host name) or
+`?sslmode=disable`. `poolSize:` (1 to 64, by default 10) bounds the connections the `Database` keeps; `connect()`
+borrows one, and a `Db` that leaves scope gives it back. `certificates:` is PEM text of the authorities to trust
+instead of the system's, for a server a private authority signed. Narrow the `Network` with `allowHosts` and the
+database is reached only at those hosts. To choose the engine at startup, make the URL optional and open SQLite
+without it:
+
+```fortis
+// accept (exit status 1)
+import fortis.config { Config }
+import fortis.data { Database }
+import fortis.data.postgres { Postgres }
+import fortis.data.sqlite { Sqlite }
+import fortis.host { Environment, FileSystem, Network, Path, Secret }
+
+export class PrivateConfig {
+  export databaseUrl: Secret[String]
+}
+
+export class ShopConfig {
+  export databaseUrl: Secret[String]? = null
+  export databasePath: String<scalars: 1..200> = "shop.db"
+}
+
+export try func openPrivately(network: Network, files: FileSystem, url: Secret[String]) Database {
+  let egress = network.allowHosts(List.of("db.internal.example")) or fail
+  let authority = files.readText(Path.parse("config/db-ca.pem") or fail) or fail
+  return Postgres.open(egress, url, certificates: authority) or fail
+}
+
+export try func openEither(network: Network, files: FileSystem, config: ShopConfig) Database {
+  let database: Database = match config.databaseUrl {
+    present(url) => {
+      give Postgres.open(network, url) or fail
+    }
+    null => {
+      give Sqlite.open(files, config.databasePath) or fail
+    }
+  }
+  return database
+}
+
+try func main(network: Network, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: PrivateConfig = Config.load(environment, files, args) or fail
+  let database = openPrivately(network, files, config.databaseUrl) or fail
+}
+```
+
+What differs between the engines is small, and each difference is fixed:
+
+- **Column types.** Text columns are `text COLLATE "C"`, so text compares and orders by code point on both engines.
+  Integers are `bigint`, `integer` or `smallint` by the column's base type; `Float` is `double precision` and `Bool`
+  is `boolean`. PostgreSQL text holds no U+0000, so such a `String` fails `BadRow` before it is sent.
+- **Failures.** The same four errors, with fixed messages chosen by the server's SQLSTATE; a duplicate key reads
+  `UNIQUE constraint failed` where SQLite says `PRIMARY KEY constraint failed`.
+- **Transactions are serialisable.** Two transactions that read the same row and both write it cannot both commit:
+  the second fails `Busy`, where SQLite would make it wait. Map `Busy` to 503, as the chapter's handlers do, and the
+  client retries. A failed statement inside a transaction leaves it as it was, on both engines.
+- **Names.** PostgreSQL keeps 63 bytes of a name: a model with a longer table, column or field name fails
+  `Unavailable` on PostgreSQL alone.
+
+Migrations stay in one folder (Platform 5.3). A plain `NNNN_name.sql` runs on both engines; where the SQL differs,
+write twins that share a number and a name, `NNNN_name.postgres.sql` and `NNNN_name.sqlite.sql`:
+
+```text
+migrations/0001_orders_by_owner.sql              CREATE INDEX orders_by_owner ON orders (owner);
+migrations/0002_account_verified.postgres.sql    ALTER TABLE accounts ADD COLUMN verified boolean NOT NULL DEFAULT FALSE;
+migrations/0002_account_verified.sqlite.sql      ALTER TABLE accounts ADD COLUMN verified INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1));
+```
+
+`database.migrate(files, "migrations")` is the same call on both. On PostgreSQL a file may not begin or end its own
+transaction: many tools write `BEGIN;` and `COMMIT;` around a migration, and Fortis refuses such a file before any
+of it runs, since the runtime already runs each file in a transaction of its own. It refuses a `DO` block and a
+`U&` escape too, whose SQL can name a table the check cannot read: write the block's work as plain statements. No
+migration may change the kit's own tables, `fortis_migrations`, `fortis_sessions` and `fortis_openid_flows`, on
+either engine.
+
+A test's `Environment` has no variables, so to test against a server pass its URL to the test run with `--env`
+(LR 14): `fortis test --env APP__DATABASE_URL tests/` gives every test that variable, as a secret, and a test's
+`Network` reaches the server when it runs on the test's machine (loopback). The test below is
+`conformance/programs/pg_test_env.ft`, which the gate runs against a server on all three backends:
+
+```fortis
+// illustrative
+…                  // the model Refund { table: "refunds"; key id: Int } and the error NoDatabase
+test "a new database has no refunds" (network: Network, environment: Environment) {
+  let database = Postgres.open(network, environment.get("APP__DATABASE_URL") or fail NoDatabase())
+  let mut db = database.connect()
+  Refund.createTable(editable db)
+  expect Refund.where().count(db) == 0
+}
+```
+
+Tests of model code can stay on SQLite: both engines run statements the checkers generate from the same model, and
+the gate runs the same programs on both (Platform 5.2).
+
 ## What comes later
 
 The data kit remains a narrow slice. After v0.4 adds SQLite migrations, the following work remains deferred
@@ -297,7 +445,8 @@ under X-993, revising X-967 (Platform 5.1 to 5.5):
 | v1.3 | Relations (`belongsTo`, `hasMany`, `via`, `Relation[T]`, `including`, `load`) and the loop-load warning `W-DATA-001` (Platform 5.1). |
 | v1.3 | Typed `columns` and `relations` descriptors, `filter` with ranges, membership and null tests, `orderBy`, `offset`, `paginate`, and `where` on optional columns. |
 | v1.3 | `timestamps`, `softDelete`, `scope`, `withDeleted`, `unscoped`, and dirty tracking for `save`. |
-| v1.3 | `Decimal`, `Timestamp`, `Duration` and `Bytes` columns and PostgreSQL. Migration classification, old/new compatibility checks and resumable backfills. |
+| v1.1 (shipped) | PostgreSQL, through `Postgres.open`, beside SQLite; see [Use PostgreSQL](#use-postgresql). |
+| v1.3 | `Decimal`, `Timestamp`, `Duration` and `Bytes` columns. Migration classification, old/new compatibility checks and resumable backfills. |
 | v1.3 | Savepoints, an isolation parameter and the `DatabaseOnly` contract. |
 | v0.5 (shipped) | Database operation duration histograms, alongside per-route metrics; see [Run in production](production.md). |
 | v0.9 | `fortis explain` showing a model's generated class. |

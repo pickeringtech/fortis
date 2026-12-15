@@ -2,24 +2,25 @@
 
 > !The Fortis emblem: a fortress tower set in a shield
 
-Latest: Say where it can connect (v1.0.1). Developed by Pickering Technologies Ltd. MIT licence.
+Latest: Build the whole service (v1.1.0). Developed by Pickering Technologies Ltd. MIT licence.
 Markdown of every page is published beside its HTML; the full agent-mode documentation is concatenated in /llms-full.txt.
 
 ## Agent documentation
 - [Fortis for agents](/docs/agent/README.md): Fortis is a statically checked, compiled, library-first language built so that code written mostly by agents can be reviewed and trusted by people: every ownership operation, mutation permission, fail
 - [Web apps, by rule](/docs/agent/web-apps.md): Use the complete shop.
-- [Known limitations of v1.0.1](/docs/agent/known-limitations.md): Open, non-blocking defects in v1.0.1's scope, plus loud refusals (X-343): a checked program, a non-zero exit, another backend correct.
-- [Test declarations (LR 14)](/docs/agent/14-tests.md): The shared options are --test NAME, --case NAME, --seed S, --cases N, --shrink-budget N, --fuzz [--budget N] [--corpus DIR], --replay FILE and --update-snapshots (write each snapshot assertion's value
+- [Known limitations of v1.1.0](/docs/agent/known-limitations.md): Open, non-blocking defects in v1.1.0's scope, plus loud refusals (X-343): a checked program, a non-zero exit, another backend correct.
+- [Records](/docs/agent/records.md): Every finding, runtime failure report, test result and observation the toolchain produces is a record first: a JSON object of a known kind, from which the text a person sees is rendered.
+- [Test declarations (LR 14)](/docs/agent/14-tests.md): The shared options are --test NAME, --case NAME, --seed S, --cases N, --shrink-budget N, --fuzz [--budget N] [--corpus DIR], --replay FILE, --update-snapshots (write each snapshot assertion's value to
+- [Web services, by rule](/docs/agent/web-service.md): The v0.3.0 showcase, examples/showcase/v0.3.0-orders-service, is the reference program: one package, every form below, served on all three backends by the release check.
 - [Effects and contracts (LR 11)](/docs/agent/11-effects.md): The effect and contract rules of LR 11 by rule ID: claims, capabilities and noalloc, with codes and corrections.
 - [Working at scale, by rule](/docs/agent/scale.md): Reference package: v0.9.0-checkout: checkout/ (a feature, its spec, implements and verifies lines) and before/ (the same package before one change).
-- [Records](/docs/agent/records.md): Every finding, runtime failure report, test result and observation the toolchain produces is a record first: a JSON object of a known kind, from which the text a person sees is rendered.
 - [Diagnostic codes](/docs/agent/codes.md): Every diagnostic code the Language Reference names, grouped by class.
 - [Modules and packages (LR 4)](/docs/agent/04-modules.md): Migration evidence: examples/showcase/v1.0.0-prices/ holds a v0.x package (before/) and the byte-for-byte result of fortis migrate on a copy of it (prices/, edition: 1); its check.py runs both --check
 - [Overview: design invariants and notation (LR 1, LR 2)](/docs/agent/01-overview.md): LR 1 and LR 2 state no numbered rules; they fix the invariants every later rule serves.
 - [Lexical structure (LR 3)](/docs/agent/03-lexical.md): The lexical rules of LR 3 by rule ID: names, keywords, literals, strings and comments, with codes and corrections.
 - [Statements and expressions (LR 5)](/docs/agent/05-statements.md): The statement and expression rules of LR 5 by rule ID, with codes and corrections.
 - [Types (LR 6)](/docs/agent/06-types.md): Void Never Bool; Int8 Int16 Int32 Int64 UInt8 UInt16 UInt32 UInt64 (Int = Int64, UInt = UInt64, Byte = UInt8); Float32 Float; Decimal BigInt; String StringView Bytes BytesView; Duration Instant Timest
-- [Proofs for arithmetic and indexing (LR 6.3, 6.4, 6.7)](/docs/agent/06-proofs.md): Language 1.0's interval domain is exactly the rules below; nothing else is inferred (LANG-06-02, LR 6.3).
+- [Proofs for arithmetic and indexing (LR 6.3, 6.4, 6.7)](/docs/agent/06-proofs.md): The interval domain is exactly the rules below; nothing else is inferred (LANG-06-02, LR 6.3).
 - [Ownership (LR 7)](/docs/agent/07-ownership.md): A marker takes a place, optionally followed by a call on it; a function's name is not a place, so a marker on a call of a function marks nothing (D-382).
 - [Functions and closures (LR 8)](/docs/agent/08-functions.md): Modifiers appear in exactly the order of LR 8.1; any other order, or a word written twice, is the canonicalisation error E-SYN-014, whose correction writes them in canonical order, and fortis fmt does
 - [Classes, interfaces, mixins and enums (LR 9)](/docs/agent/09-classes.md): The class, interface, mixin and enum rules of LR 9 by rule ID, with codes and corrections.
@@ -28,14 +29,13 @@ Markdown of every page is published beside its HTML; the full agent-mode documen
 - [Observation schemas and statements (LR 13)](/docs/agent/13-observation.md): Effects: observation does not change a function's effect summary; records go to the diagnostic plane, which feeds nothing back (LR 11.7).
 - [Core runtime inventory (LR 15)](/docs/agent/15-runtime.md): LR 15 has no rule table of its own; its components are bound by rules elsewhere: LANG-04-06 (LR 4.6), LANG-11-07 (LR 11.6), LANG-12-04 (LR 12.5), LANG-13-01 (LR 13).
 - [Reserved declaration heads for kits (LR 16)](/docs/agent/16-kits.md): LR 16 has no rule table; the rule that binds it is LANG-03-04 (LR 3.4): every reserved word, head words included, is rejected in declaration and binding positions and admitted as a member or method na
-- [Embedded languages (LR 3.8, LR 16.1)](/docs/agent/embedded-languages.md): v0.4 ships fenced blocks and the html binding.
-- [Keyword inventory (LR A)](/docs/agent/appendix-a-keywords.md): Tool behaviour: the checker stops parsing a module at its first E-SYN-002, so fix each one and re-check; the rule itself is LR 3.4.
+- [Embedded languages (LR 3.8, LR 16.1, LR 16.2, LR 16.3)](/docs/agent/embedded-languages.md): Installed bindings: html (fortis.web.ssr, v0.4), regex (fortis.regex, v1.1) and sqlite (fortis.data.sqlite, v1.1).
+- [Keyword inventory (LR A)](/docs/agent/appendix-a-keywords.md): Tool behaviour: one check gives an E-SYN-002 record for every keyword used as a name in a module, in source order (up to 100), then the E-SYN-000 of the first other syntax error past them, if any.
 - [Closed decisions (LR B)](/docs/agent/appendix-b-decisions.md): Decisions Language 1.0 does not reopen.
 - [Lowering reference and the Rust-expressible subset (LR C)](/docs/agent/appendix-c-lowering.md): Generated application crates carry #![forbid(unsafe_code)]; a rustc rejection of frontend-accepted code is a compiler defect only inside the Rust-checked fragment (LR 7.10, LR C.1).
 - [Rule index (LR D)](/docs/agent/appendix-d-rules.md): Every LANG- rule, its section, a condensed statement and the agent page that carries its codes and correction patterns.
 - [Glossary (agent mode)](/docs/agent/glossary.md): One meaning per term; where a word has two meanings both rows are listed.
 - [Coffee shop: checked domain model](/docs/agent/worked-example.md): The complete v0.1.0 showcase and its expected stdout are pinned.
-- [Web services, by rule](/docs/agent/web-service.md): The v0.3.0 showcase, examples/showcase/v0.3.0-orders-service, is the reference program: one package, every form below, served on all three backends by the release check.
 - [Production, by rule](/docs/agent/production.md): Reference package: v0.5.0-shop.
 - [Data, by rule](/docs/agent/data.md): The examples below check and run on all three backends.
 - [The core library](/docs/agent/library.md): The signatures of the core library package, generated from the declarations of library/fortis.
@@ -43,13 +43,14 @@ Markdown of every page is published beside its HTML; the full agent-mode documen
 - [fortis-code](/docs/skills/fortis-code/SKILL.md): Fortis source is read through the language's tools, never through text tools.
 
 ## Language Reference
-- [Fortis — Specification Overview](/docs/reference/specification.md): Document: FSPEC-0.2 • Date: 22 October 2026 • Supersedes: FSPEC-0.1 (Fortis_Full_Specification.md, now this file) • Status: normative baseline for Fortis Language 1.0 and the kits; not an implemented 
-- [Fortis Language Reference](/docs/reference/language.md): Document: FSPEC-0.2-LR • Date: 22 October 2026 • Status: normative reference for Fortis Language 1.0 (the core).
-- [Fortis Platform Specification](/docs/reference/platform.md): Document: FSPEC-0.2 / Platform • Date: 22 October 2026 • Status: normative baseline for the kits.
+- [Fortis — Specification Overview](/docs/reference/specification.md): Document: FSPEC-0.2 • Date: 10 December 2026, for Fortis 1.1.0 (first issued 22 October 2026) • Supersedes: FSPEC-0.1 (Fortis_Full_Specification.md, now this file) • Status: normative baseline for For
+- [Fortis Language Reference](/docs/reference/language.md): Document: FSPEC-0.2-LR • Date: 10 December 2026, for Fortis 1.1.0 (first issued 22 October 2026) • Status: normative reference for Fortis Language 1.0, edition 1 of the language (the core), which Fort
+- [Fortis Platform Specification](/docs/reference/platform.md): Document: FSPEC-0.2 / Platform • Date: 10 December 2026, for Fortis 1.1.0 (first issued 22 October 2026) • Status: normative baseline for the kits, which Fortis 1.1.0 implements.
 
 ## Human guide
 - [Fortis](/docs/README.md): AI agents now write a lot of the code we ship, and they write it faster than anyone can read it.
 - [The Fortis guide](/docs/guide/README.md): This guide teaches Fortis Language 1.0, the core language, from the beginning.
+- [Your first web service in ten minutes](/docs/guide/first-service.md): In ten minutes you will have a small web service of your own, which keeps notes and serves them as JSON.
 - [A tour of Fortis](/docs/guide/tour.md): This chapter says what Fortis is for, gets the tools running, and then walks through one whole program, a small to-do list, pointing to the chapter that explains each piece.
 - [Lexical structure](/docs/guide/03-lexical.md): This chapter is about the text of a program before it means anything: files, lines, names, keywords, literals, strings and comments.
 - [Modules and packages](/docs/guide/04-modules.md): A Fortis program is a set of packages; a package is a set of modules; a module is one file (LR 1).
@@ -66,11 +67,12 @@ Markdown of every page is published beside its HTML; the full agent-mode documen
 - [Tests](/docs/guide/14-tests.md): Tests in Fortis are declarations, part of the core grammar, written in the same module as the code they test.
 - [The core runtime](/docs/guide/15-runtime.md): Fortis is not only a compiler.
 - [Kits and declaration heads](/docs/guide/16-kits.md): The core language has no HTTP server, no database layer, no web components and no dependency injection.
-- [Embedded languages](/docs/guide/embedded-languages.md): v0.4 ships fenced blocks and the html binding from fortis.web.ssr.
+- [Embedded languages](/docs/guide/embedded-languages.md): Fenced blocks put another language in Fortis code, checked with the module.
 - [Appendix A: Keywords](/docs/guide/appendix-a-keywords.md): Fortis reserves its keywords: a keyword can never be the name of a variable, a parameter, a field, a type or any other declaration (LR 3.4).
 - [Appendix B: Closed decisions](/docs/guide/appendix-b-decisions.md): Some questions come up whenever someone meets Fortis: why no semicolons, why give and not yield, why there is no ? operator.
 - [Appendix C: Lowering to Rust](/docs/guide/appendix-c-lowering.md): Fortis has two execution paths that share one semantics: the development VM runs the checked intermediate representation directly, and the production backend turns it into safe Rust, a crate marked #!
 - [Appendix D: Rule index](/docs/guide/appendix-d-rules.md): Every normative rule of the core has an ID of the form LANG-<section>-<nn>, and each LR section ends with a table of its rules and the evidence that tests them (LR 0).
+- [Fortis in your editor](/docs/guide/editors.md): Fortis tells you what is wrong with a program in records, each with its place and often with its correction.
 - [Error codes, explained](/docs/guide/errors.md): When Fortis refuses a program, it says why with a code such as E-OWN-020 (LR 7.4).
 - [Errors: ownership and closures](/docs/guide/errors-ownership.md): Every value in Fortis has one owner, and every other use of it is a loan or a transfer that the line says out loud.
 - [Errors: types](/docs/guide/errors-types.md): Fortis works out the type of every expression before a program runs, and never converts one type into another unless the line says so.
@@ -89,16 +91,18 @@ Markdown of every page is published beside its HTML; the full agent-mode documen
 - [Build web apps](/docs/guide/web-apps.md): This chapter builds a small shop.
 - [Run in production](/docs/guide/production.md): The v0.5 shop keeps the accounts, orders, checked forms, cookie sessions and migrations of Build web apps.
 - [Work at scale](/docs/guide/scale.md): A program that lives for years changes many times a week, often in more than one place at once, and some of the changes are written by agents.
+- [Document a package](/docs/guide/documenting.md): A package's documentation is written where its code is: the // lines above each declaration, and the examples blocks after it.
+- [Briefing AI agents](/docs/guide/agents.md): An AI agent that starts work in a package reads its AGENTS.md first, whoever made the agent.
 - [Worked examples](/docs/guide/worked-examples.md): The chapters each show one construct at a time.
 - [Notes for readers coming from Rust](/docs/guide/from-rust.md): Fortis will feel familiar to a Rust programmer: values have one owner, moves are real, shared mutation is not allowed, failures are values, and the native backend emits safe Rust (LR 1).
 - [Notes for readers coming from TypeScript](/docs/guide/from-typescript.md): TypeScript adds static types to a dynamic language and leaves the runtime alone.
 - [Notes for readers coming from Python](/docs/guide/from-python.md): Python checks a program while it runs; Fortis checks it before anything runs.
 - [Glossary](/docs/guide/glossary.md): The words this guide uses with a precise meaning, each with the section that defines it.
-- [Known limitations of v1.0.1](/docs/guide/known-limitations.md): v1.0.1 is a subset of the language (the ladder in the delivery plan).
+- [Known limitations of v1.1.0](/docs/guide/known-limitations.md): v1.1.0 is a subset of the language (the ladder in the delivery plan).
 - [The core library](/docs/guide/library.md): This is the reference for the standard library that ships with the compiler: every type and function of the core package fortis, with its signature, what it promises and the effects it has.
 
 ## Release
-- [Latest: Say where it can connect (v1.0.1)](/docs/releases/v1.0.1.md): The v1.0.1 release: a program limited to the hosts you name, container images, more programs that check and build natively, and every error code explained.
+- [Latest: Build the whole service (v1.1.0)](/docs/releases/v1.1.0.md): The v1.1.0 release: install without compiling and start from fortis new; a service's jobs, monitoring, OpenAPI document and uploads; fortis doc; list literals, regex blocks and parameter coercions.
 - [v1.0.0 release notes](/docs/releases/v1.0.0.md): The v1.0.0 release: edition 1 and the stability promise, fortis migrate, blocking work on OS threads natively, and v0.3 to v0.9 summarised.
 - [v0.9.0 release notes](/docs/releases/v0.9.0.md): Fortis v0.9 adds the tools for a program that many people and agents change.
 - [v0.8.0 release notes](/docs/releases/v0.8.0.md): Fortis v0.8 completes the core library that the Language Reference names.
@@ -111,8 +115,8 @@ Markdown of every page is published beside its HTML; the full agent-mode documen
 - [v0.2.0 release notes](/docs/releases/v0.2.0.md): The v0.2.0 release: checked effects and capabilities, property, snapshot and mutation tests.
 - [v0.0.2 release notes](/docs/releases/v0.0.2.md): The v0.0.2 release notes: the reading release's seventeen changes, the decisions for review, the defects fixed and how to migrate with fortis fmt.
 - [v0.0.1 release notes](/docs/releases/v0.0.1.md): The v0.0.1 release notes: what the release ships, how it was checked and reviewed, and what happens next.
-- [Known limitations (human guide)](/docs/guide/known-limitations.md): v1.0.1 is a subset of the language (the ladder in the delivery plan).
-- [Known limitations (agent mode)](/docs/agent/known-limitations.md): Open, non-blocking defects in v1.0.1's scope, plus loud refusals (X-343): a checked program, a non-zero exit, another backend correct.
+- [Known limitations (human guide)](/docs/guide/known-limitations.md): v1.1.0 is a subset of the language (the ladder in the delivery plan).
+- [Known limitations (agent mode)](/docs/agent/known-limitations.md): Open, non-blocking defects in v1.1.0's scope, plus loud refusals (X-343): a checked program, a non-zero exit, another backend correct.
 
 ## Examples
 - [Examples (JSON)](/examples.json): every example program of the landing page, with its review notes, line mappings and expected output.

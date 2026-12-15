@@ -368,21 +368,23 @@ failure payment.declined in charge at pay.ft:8 (order: 42, reason: over the limi
 `fortis run --format json pay.ft` writes the same two records as JSON, one to a line:
 
 ```json
-{"fields": {"order": "41", "pence": "1250"}, "function": "charge", "kind": "log", "level": "info", "message": "charged", "rule": "LANG-13-04"}
-{"annotations": [], "cause": [], "code": "payment.declined", "kind": "runtime-failure", "message": "", "origin": {"file": "pay.ft", "function": "charge", "line": 8, "module": "main"}, "payload": {"order": "42", "reason": "over the limit"}, "reported_by": "main", "rule": "LANG-10-07"}
+{"fields":{"order":"41","pence":"1250"},"function":"charge","kind":"log","level":"info","message":"charged","rule":"LANG-13-04"}
+{"annotations":[],"cause":[],"code":"payment.declined","kind":"runtime-failure","message":"","origin":{"file":"pay.ft","function":"charge","line":8,"module":"main"},"payload":{"order":"42","reason":"over the limit"},"reported_by":"main","rule":"LANG-10-07"}
 ```
 
 The log has its level, its message, the function that wrote it and each field by name. The failure has its code, where it
 began, its payload and who reported it; nobody has to pick `42` out of a sentence. `--format` chooses the form. Without
-it, `fortis check` and `fortis run` write text on a terminal and JSON on a pipe. On a terminal the parts of a record have
-colours, which follow the terminal's theme. `NO_COLOR=1` turns them off, and a file or a pipe never has them.
+it, `fortis check` and `fortis run` write text on a terminal and JSON on a pipe. An executable from `fortis build` does the
+same. It has no `--format`, because its arguments are the program's: send standard error to a file or a pipe for its JSON
+lines (X-1365). On a terminal the parts of a record have colours, which follow the terminal's theme. `NO_COLOR=1` turns
+them off, and a file or a pipe never has them.
 
 ## What the compiler adds
 
-Source never writes an activation's start, end, duration or outcome class: the compiler generates them, so they
-cannot be forged (LR 13). An activation that is cancelled before it starts produces a frame marked `not_started`
-with no captured fields (LR 13). Two backends do not yet do all of this, and both gaps are recorded as defects:
-no backend supplies the duration yet (D-28), and native code writes no `not_started` frame (D-27).
+Source never writes an activation's start, duration or outcome class: the compiler and the runtime supply them, so
+they cannot be forged (LR 13). An activation that is cancelled before it starts produces a frame marked `not_started`
+with no captured fields (LR 13). Every backend does both: each frame carries its `start` and `duration`, and a
+`not_started` frame has zero for both.
 
 Optimisation must keep every record that a schema declares required, so the trace you get from an optimised
 build is the trace the source promises; instrumentation that is not required may be merged or elided (LR 11.7).

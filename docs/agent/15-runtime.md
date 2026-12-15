@@ -16,7 +16,7 @@ program importing no kit runs; kits add adapters and policy and never replace th
 | Authorities | `Authority`; the ten capabilities, supplied to the entry `main`'s parameters by type; `Host.capabilities()` in `fortis.host`; the rule for per-activation authorities | minting adapters, attenuation helpers, sandboxing | LR 15, LR 11.6 |
 | Observation schemas | the `observation` head | registry and pipelines (Telemetry kit) | LR 15, LR 13 |
 | Entry | `main` in four forms, its parameters supplied by type; one report and exit status 1 on failure | the `application` head and lifecycle (Runtime host kit) | LR 15, LR 4.6 |
-| Standard modules | `fortis.prelude`, `fortis.text`, `fortis.collections`, `fortis.numeric`, `fortis.numeric.math`, `fortis.time`, `fortis.money`, `fortis.host` | everything else under `fortis.*` | LR 15 |
+| Standard modules | `fortis.prelude`, `fortis.text`, `fortis.regex`, `fortis.collections`, `fortis.numeric`, `fortis.numeric.math`, `fortis.time`, `fortis.money`, `fortis.host` | everything else under `fortis.*` | LR 15 |
 | Secrets | `Secret[T]` (no codec, no capture, fingerprint display), `reveal(secret, cap: SecretAccess)` | `declassify`, `Sanitiser`, authentication adapters (Security kit) | LR 15 |
 
 ## Capabilities and their core operations
@@ -55,9 +55,10 @@ fails `sql.unavailable`.
 | Module | Contents | LR |
 |---|---|---|
 | `fortis.money` | `Decimal` amount with run-time `Currency`; `Money.of`, `zero`, `add`, `subtract`, `multiply(money, factor: Int)`, `divide(money, divisor: Int<1..>)`, `greaterThan`; arithmetic fails on currency mismatch | LR 15 |
-| `fortis.time` | `Duration.days/hours/minutes/seconds/milliseconds`, fallible `Duration.add/sub/multiply`, `d.nanoseconds()`, comparisons on `Duration`, display in the largest exact unit (`150s`, `1h`, `250ms`, `0s`); `Timestamp.epoch()`, fallible `Timestamp.add(t, d)`, `Timestamp.after`, `Timestamp.before` | LR 15 |
+| `fortis.time` | `Duration.days/hours/minutes/seconds/milliseconds`, saturating at the largest `Duration` (2^63 − 1 ns) past what it holds, fallible `Duration.add/sub/multiply`, `d.nanoseconds()`, comparisons on `Duration`, display in the largest exact unit (`150s`, `1h`, `250ms`, `0s`); `Timestamp.epoch()`, fallible `Timestamp.add(t, d)`, `Timestamp.after`, `Timestamp.before` | LR 15 |
 | `fortis.host` | capabilities, `Path`, `Secret[T]`, `reveal` | LR 15 |
-| `fortis.text` | `Builder`, `Scalar`, `graphemes`, `Text.words`; `Text.upper`, `Text.lower`, `Text.nfc`, `Text.nfd` (`StringView` → `String`, allocating, Unicode 15.1, no locale; X-1167) | LR 6.6 |
+| `fortis.regex` | `Regex[C]`, the value of a `regex` block (installed by importing the module): `matches`, `groups`, `find`, `findAll`, `split`, `replace`; `Found[C]` (`start`, `end`, `text`, `groups`) | LR 16.2 |
+| `fortis.text` | `Builder`, `Scalar`, `graphemes`, `Text.words`; `Text.upper`, `Text.lower`, `Text.nfc`, `Text.nfd` (`StringView` → `String`, allocating, Unicode 15.1, no locale; X-1167), each a coercion (LR 8.5); `Text.trim` (`StringView` → `StringView from text`, `noalloc`, a coercion; X-1413) | LR 6.6 |
 | `fortis.numeric.math` | `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)`, `sinh`, `cosh`, `tanh`, `exp`, `ln`, `log2`, `log10`, `pow(x, y)`, `hypot(x, y)`, `cbrt`: `Float` → `Float`, pure, total (NaN outside the domain, signed infinity on overflow; X-1171), radians; not bit-exact: within 4 ULP of the correctly rounded value, 8 ULP between backends (X-1170), so round before comparing or printing; no `Float32` versions, no constants | LR 6.5 |
 
 ## Text and collections

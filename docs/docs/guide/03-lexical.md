@@ -75,7 +75,7 @@ pure try func half(n: Int) Int {
 }
 
 recovers func main(console: Console) {
-  let words: List[String] = List.of("alpha", "beta", "gamma")
+  let words: List[String] = ["alpha", "beta", "gamma"]
   let count = words
     .reversed()
     .count()
@@ -118,6 +118,10 @@ func main() {
 
 The `<` and `>` that open and close a refinement such as `Int<0..100>` are not comparison operators and do not
 continue a line, so `type Score = Int<0..100>` ends where it looks like it ends (LR 3.2).
+
+A `[` at the start of a line does not continue the line before it either. `[2, 3]` there begins a new statement, a
+list literal, and never indexes whatever the previous line ended with; to index across a line break, keep the `[`
+on the same line as what it indexes (LR 3.2, LR 6.2).
 
 A brace either opens a body (after a function head, `if`, `else`, a loop, `defer`, `catch e`, a declaration and
 so on) or is part of an expression (a record literal or record type). A body may be empty, span many lines, or sit
@@ -266,6 +270,12 @@ func main() {
 }
 ```
 
+A string has seven escapes: `\n`, `\t`, `\r` and `\0` (a line feed, a tab, a carriage return and the NUL character),
+and `\\`, `\"` and `\$` (a backslash, a quote and a dollar sign, so `\${` is just text). A backslash before any other
+character is not an escape: the character stands for itself, so `"\u{1b}"` is the text `u{1b}`, and `fortis check` warns
+of it ([E-NAM-014](errors-names.md#e-nam-014-a-backslash-that-is-not-an-escape-lr-36), LR 3.6). Write the character
+itself, which may be any character of UTF-8, or `\\` for a backslash.
+
 A raw string, `"""…"""`, has no interpolation and no escapes, so `${` inside it is just text (LR 3.5).
 
 Each interpolated expression is evaluated exactly once, left to right with the rest of the string, and must have a
@@ -352,6 +362,8 @@ func main(console: Console) {
 1
 ```
 
-A fenced `fortis` block inside documentation is compiled as an example and must start with one of the markers
-this guide uses (`// accept`, `// reject: …`, `// execute: …` or `// illustrative`); a marker directly above a
-declaration never becomes its documentation (LR 3.7).
+A marker line (`// accept`, `// reject: …`, `// execute: …` or `// illustrative`) directly above a declaration never
+becomes its documentation (LR 3.7). The text is Markdown, and `fortis doc` makes a package's reference pages from it,
+checking that each name in backticks names something ([Document a package](documenting.md)). A fenced block in
+documentation is shown and never run; an example that must stay true is an `examples` block, which the tests run
+([chapter 14](14-tests.md)).

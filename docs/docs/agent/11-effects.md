@@ -36,7 +36,8 @@ Both checker commands offer the same optional warnings (X-807):
 - `check --api-baseline OLD PATH`: E-EFF-040 for removing written `pure`/`noalloc` or adding
   `async`/`try`/`recovers`; each version resolves its own named contracts (LR 11.3).
 - `check --lint-level strict PATH`: E-EFF-070 for each supported but unwritten exported `pure` or `noalloc`
-  claim. Bodyless, unknown and possible contributions are not inferred proof (LR 11.3).
+  claim. Bodyless, unknown and possible contributions are not inferred proof, and the class an `application`
+  head generates is not linted (LR 11.3).
 - `check --lint no-local-mutation PATH`: E-EFF-080 at every selected source `let mut`, including nested
   bodies and tests. A package selection excludes its dependencies (LR 11.2).
 
@@ -216,7 +217,7 @@ function's non-linear result without `discard` (LR 5.5).
 | E-EFF-040 (warning) | `--api-baseline OLD`: an exported function lost a written `pure`/`noalloc` or gained `async`/`try`/`recovers` | intended: bump the API; otherwise restore the modifier | LR 11.3 |
 | E-EFF-070 (warning) | strict mode: exported body supports an unwritten claim | write it as an API guarantee, or keep it private | LR 11.3 |
 | E-EFF-080 (warning) | opted-in no-local-mutation: a let mut binding | use an immutable binding or disable this lint for the module | LR 11.2 |
-| E-TYP-150 | unknown aspect, arguments not matching the declaration, unmet or ambiguous `needs`, `...rest` outside an aspect's parameter list | fix the application or the target's parameters | LR 11.8 |
+| E-TYP-150 | unknown aspect, arguments not matching the declaration, unmet or ambiguous `needs`, `...rest` outside an aspect's parameter list; an aspect written above a class, an enum, a constant, a field or another declaration that is not a function or a method (D-3028) | fix the application or the target's parameters; apply the aspect to the methods it is meant for | LR 11.8 |
 | E-OBL-008 | an `after` hook that may fail on a linear result type | do not fail in `after`, or apply it to a non-linear result | LR 11.8 |
 | E-OBL-001 | elaborated path leaves a linear `owned` parameter unconsumed (a failing `before`) | consume it on that path, or take it by loan | LR 11.8 |
 
@@ -704,6 +705,61 @@ func main(console: Console) {
 before count
 ```
 
+### E-TYP-150: an aspect above a class (LR 11.8)
+
+An aspect applies to a function or a method. Written above a class, an enum, a constant or a field, it would apply to
+nothing (D-3028):
+
+```fortis
+// reject: E-TYP-150
+import fortis.host { Console }
+
+export aspect traced(label: StringView) {
+  needs console: Console
+  before {
+    console.print("enter ${label}")
+  }
+}
+
+@traced("box")                        // reject: E-TYP-150
+class Box {
+  n: Int
+
+  func size(self) Int => self.n
+}
+
+func main() {
+  discard Box(n: 3).size()
+}
+```
+
+```fortis
+// accept
+import fortis.host { Console }
+
+export aspect traced(label: StringView) {
+  needs console: Console
+  before {
+    console.print("enter ${label}")
+  }
+}
+
+class Box {
+  n: Int
+
+  @traced("box")
+  func size(self, console: Console) Int => self.n
+}
+
+func main(console: Console) {
+  discard Box(n: 3).size(console)
+}
+```
+
+```output
+enter box
+```
+
 ### E-OBL-008: failing `after` on a linear result (LR 11.8)
 
 ```fortis
@@ -758,6 +814,8 @@ test "produce" {
   success exit for observation (LR 11.8).
 - The hooks' effects join the summary; a hook that allocates under `noalloc`, reports under `pure` or calls
   `Host.capabilities()` is rejected by the ordinary rules (LR 11.8).
+- A hook reaches its target only through `needs` and `self`; every other name it writes is its aspect module's,
+  even where the target has a parameter of that name, on a function and on a method alike (LR 11.8; D-2368).
 - `pure` and `noalloc` are independent (LR 11.2). There is no `nostate`; `no-local-mutation` is an opt-in lint
   (LR 11.2).
 - `noalloc` on an `async` function covers construction, every poll, completion and destruction; the VM's own

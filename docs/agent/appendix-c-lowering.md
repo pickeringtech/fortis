@@ -26,16 +26,16 @@ compiler defect only inside the Rust-checked fragment (LR 7.10, LR C.1).
 | `move p` | move | use after move | | LR C.1 |
 | `from` return | `fn f<'a>(x: &'a T) -> &'a U` | lifetime | single origin | LR C.1 |
 | standard view / cursor | `&'a str`, `&'a [T]`, `Cursor<'a, T>` owned by its holder | lifetime | standard types only (X-137) | LR C.1 |
-| `Shared[T]` / `Weak[T]` | `Rc<RefCell<T>>` / `Weak<RefCell<T>>`, one thread's (D-1809) | not `Send`: work holding one is not pooled | `retain` visibility | LR C.1 |
-| `Mutex[T]` | an `Rc`-shared cell and a held flag, one thread's (D-1809) | not `Send`: work holding one is not pooled | guard across `await` | LR C.1 |
+| `Shared[T]` / `Weak[T]` | `Arc<T>` / `std::sync::Weak<T>`, read through `&T`, no run-time loan check (D-1809) | `Send` and `Sync` when `T` is | `retain` visibility | LR C.1 |
+| `Mutex[T]` | an `Arc`-shared state: the value in a `std::sync::Mutex` taken for one `get`, `set` or `replace`, and the Fortis lock with its holder; pooled work never holds one (D-1809, D-3049) | `Send` and `Sync` when `T` is `Send` | guard across `await` | LR C.1 |
 | interface / `dynamic I` | trait + generics / `Box<dyn I>`, `&dyn I`, `Arc<dyn I>` | trait bounds; object safety | substitutability, coherence; dynamic eligibility, allocation | LR C.1 |
 | mixin | generated inherent methods | | conflicts, required methods | LR C.1 |
 | lambda | closure, concrete environment | `Fn`/`FnMut`/`FnOnce` | declared kind ≥ needed kind; capture list | LR C.1 |
 | `try func` / `catch` | `Result<T, Failure>` / `match` | | linearity; recover/return semantics | LR C.1 |
 | `T?` / `match` | `Option<T>` / `match` | exhaustiveness (both) | binding ownership | LR C.1 |
 | `async func` / `scope` | `async fn` state machine / join set polled by the parent | | linear futures, cancellation at `await`; join on exit | LR C.1 |
-| `launchParallel` | `'static` future on the scheduler's thread (D-1810) | `'static` | `Shareable` | LR C.1 |
-| `launchBlocking` | owned plain work: a `Send + 'static` closure making its future on a pool thread, a segment at a time; other work: a future on the scheduler's thread | `Send`, `'static` | `Shareable`; which work is pooled (LR 12.5) | LR C.1, LR 12.5 |
+| `launchParallel` | pooled work: a `Send + 'static` closure, holding no `Shared`, `Weak` or `Mutex` handle, making its future on a CPU worker pool thread, a segment at a time; other work: a `'static` future on the scheduler's thread, with the build's warning `E-INT-004` (D-1810) | `Send`, `'static` | `Shareable`; which work is pooled (LR 12.5) | LR C.1, LR 12.5 |
+| `launchBlocking` | owned work that may cross threads and holds no `Shared`, `Weak` or `Mutex` handle: a `Send + 'static` closure making its future on a pool thread, a segment at a time, from its turn when it captures a failure or a `cleanup` value; other work: a future on the scheduler's thread, with the build's warning `E-INT-004` | `Send`, `'static` | `Shareable`; which work is pooled (LR 12.5) | LR C.1, LR 12.5 |
 | `defer` | body inlined at every exit (not `Drop`) | each inlined copy's borrows | places initialised at every exit | LR C.1 |
 | `cleanup` | `impl Drop` calling the method | drop order | effects contributed | LR C.1 |
 | `noalloc`, effects | no representation | | whitelist (C.3); summaries | LR C.1 |
@@ -73,7 +73,7 @@ workaround in [known limitations](known-limitations.md); never add a `copy` only
 
 | Allocation-free | Allocating | LR |
 |---|---|---|
-| arithmetic, comparison; field and array access; trivial and inline values (`Array`, `FixedList`, `FixedMap`, bounded `Failure`); a class or record built from trivial, moved, fresh, call-returned or retained (`retain()`, `downgrade()`) values; read/exclusive loans; calls of non-`alloc` functions; `match`; `defer`; `join(a, b)`; `capture` into a bounded frame | `List`/`String`/`Map` growth; `Shared.create`; `dynamic` creation; `copy` of a heap-owning value; boxed futures of `dynamic` async calls; extended failure payloads; `launchParallel`/`launchBlocking`; every cooperative `launch` in v1 (no inline task storage, X-125) | LR C.3 |
+| arithmetic, comparison; field and array access; trivial and inline values (`Array`, `FixedList`, `FixedMap`, bounded `Failure`); a class or record built from trivial, moved, fresh, call-returned or retained (`retain()`, `downgrade()`) values; read/exclusive loans; calls of non-`alloc` functions; an empty `List`, `Map` or `Set` (`default()`); `match`; `defer`; `join(a, b)`; `capture` into a bounded frame | `List`/`String`/`Map` growth; `Shared.create` and `Mutex.create` (D-3010); `dynamic` creation; `copy` of a heap-owning value; boxed futures of `dynamic` async calls; extended failure payloads; `launchParallel`/`launchBlocking`; every cooperative `launch` in v1 (no inline task storage, X-125) | LR C.3 |
 
 ## Diagnostics
 

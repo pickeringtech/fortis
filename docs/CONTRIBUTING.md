@@ -21,7 +21,9 @@ make
 ```
 
 That is `cargo build --release --manifest-path compiler/Cargo.toml`, after a look at what it needs. It builds `fortisc`, the production toolchain, into `compiler/target/release/`. The reference toolchain needs no
-build: `bin/fortis` runs the reference checker and the definitional interpreter.
+build: `bin/fortis` runs the reference checker and the definitional interpreter. When a command of `bin/fortis` runs
+`fortisc` (`view`, `fmt`, `build` and the others) and one of the sources it was built from has changed since, it says
+so once on standard error and names `make`: an old `fortisc` answers for other sources.
 
 Every build is offline. The toolchain vendors the HTTP stack (Tokio, hyper and rustls on ring) under
 `fortis-runtime`'s `http` feature and bundled SQLite 3.54.1 (rusqlite 0.41.1 over libsqlite3-sys 0.39.1) under its
@@ -70,8 +72,9 @@ python3 -I conformance/tools/gate.py --tier quick
 ```
 
 The quick tier runs every program on the interpreter, the VM and natively and compares them, and runs every
-documentation example, both acceptance applications and the tests of `examples/apps/ledger` (the `pilot` step); it
-leaves out a few compile-side checks, and lists them. The full tier (no `--tier`) runs everything, and runs at every release tag. The first run
+documentation example, both acceptance applications and the tests of `examples/apps/ledger` (the `pilot` step, which
+in the full tier also builds the ledger natively and compares it with the VM); it leaves out a few compile-side checks,
+and lists them. The full tier (no `--tier`) runs everything, and runs at every release tag. The first run
 builds the compiler and takes a while; later runs are quicker, and the gate runs independent steps at once when
 your machine has the cores. Add `--json build/gate.json` for a report, `--only STEP,STEP` to rerun the steps you
 are working on, and `--from STEP` to resume. The unit step runs first and stops the gate if it fails; after that, every selected step runs so one run shows

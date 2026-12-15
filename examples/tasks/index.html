@@ -25,7 +25,7 @@
 <script>document.documentElement.classList.add('js');try{const kept=localStorage.getItem('fortis-theme');if(kept==='light'||kept==='dark')document.documentElement.dataset.theme=kept}catch{}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
 <link rel="stylesheet" href="/assets/site-39322811.css">
-<link rel="stylesheet" href="/assets/pages-81d66fc1.css">
+<link rel="stylesheet" href="/assets/pages-4d9e66a2.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -99,10 +99,10 @@ could not sum: stats.empty
 after the failure: 0
 finished</code></pre><p class="result-note">The same output from the interpreter, the VM and native code.</p></div></div><div class="ex-notes" id="notes-tasks"><ol aria-label="Notes on batches.ft"><li data-n="1"><a href="#tasks-L30"><b>A block that owns its tasks</b> <small>lines 30–32</small></a><p><code>scope</code> starts two sums, and neither task can leave it.</p></li><li data-n="2"><a href="#tasks-L31"><b>Each task has its own data</b> <small>lines 31–32</small></a><p><code><span class="t-own">move</span> <span class="t-name">a</span></code> gives the batch to its task, so no two tasks share one.</p></li><li data-n="3"><a href="#tasks-L33"><b>Waiting and failing show</b> <small>lines 33–34</small></a><p><code><span class="t-effect">await</span> <span class="t-name">first</span> <span class="t-effect">or</span> <span class="t-effect">fail</span></code> takes the result or leaves, and leaving cancels what is still running.</p></li><li data-n="4"><a href="#tasks-L47"><b>Two futures, no scope</b> <small>line 47</small></a><p><code>join</code> waits for both and gives both results.</p></li><li data-n="5"><a href="#tasks-L50"><b>A batch with nothing in it</b> <small>lines 50–54</small></a><p>The failure from inside the scope arrives here. It is reported, and the program goes on.</p></li><li data-n="6"><a href="#tasks-L41"><b>Always last</b> <small>lines 41–43</small></a><p><code><span class="t-keyword">defer</span></code> prints <code>finished</code> whichever way <code>main</code> ends.</p></li></ol></div></div><p class="ex-links"><a href="/docs/guide/12-async.html#structured-scopes-and-launch">Read the chapter: Cleanup, async and concurrency</a><a href="/examples/tasks.md">This example as Markdown</a><a href="/docs/guide/worked-examples.html">Where it comes from</a></p><nav class="ex-turn" aria-label="Next and previous example"><a class="prev" href="/examples/properties/"><small>Previous</small>Tests beside the code</a><a class="next" href="/examples/prices/"><small>Next</small>Ask three suppliers at once</a></nav></article></div></div></main>
 <footer class="foot"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
-<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.0.1.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
+<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.1.0.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
 <p>Developed by Pickering Technologies Ltd. Released under the MIT License.</p></div></footer>
 <p class="sr-only" id="said" role="status" aria-live="polite"></p>
 <script src="/assets/site-532e9a1a.js"></script>
-<script src="/assets/pages-192ad5d6.js"></script>
+<script src="/assets/pages-26ee32be.js"></script>
 </body>
 </html>

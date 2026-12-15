@@ -219,6 +219,7 @@
     input.addEventListener("keydown", event => {
       const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
       if (step) { event.preventDefault(); choose(at + step); }
+      if (event.key === "Escape" && !event.isComposing) { event.preventDefault(); box.close(); }     // at the first press: a browser may only empty the box with it
     });
     form.addEventListener("submit", event => { event.preventDefault(); const link = $$(".hits a", box)[at]; if (link) link.click(); });
     hits.addEventListener("pointermove", event => { const link = event.target.closest("a"); if (link && link.getAttribute("aria-selected") !== "true") choose($$("a", hits).indexOf(link), false); });

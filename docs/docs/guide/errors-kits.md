@@ -7,7 +7,8 @@
 A kit is a set of libraries that adds its own checked declarations: an HTTP route, an `application`, a `model`, a
 dependency-injection `context`, a telemetry plan. Each kit checks what you wrote in it and reports with codes of its
 own. The codes here are for web services (`E-HTTP`, `E-APP`, `E-FORM`), stored data (`E-DATA`), dependency injection
-(`E-DI`) and telemetry plans (`E-TEL`), as Platform 2.3, 3.5, 4.1, 5.1 and 6.4 state them. The chapters behind them
+(`E-DI`), telemetry plans and the dashboards and alerts `fortis metrics` checks (`E-TEL`), as Platform 2.3, 3.5,
+4.1, 5.1, 6.4 and 6.8 state them. The chapters behind them
 are [Build a web service](web-service.md), [Build web apps](web-apps.md), [Keep a service's data](data.md) and
 [Run in production](production.md). The other classes are in [the index of codes](errors.md).
 
@@ -112,9 +113,68 @@ test "the body is decoded into the parameter" (network: Network) {
 }
 ```
 
-Give a request a class of its own rather than taking a `model` as the parameter, so that a caller cannot send columns
-you did not mean to accept. A `Form[T]` gives this code too, when it is not the only body of a `POST`, `PUT` or
-`PATCH`, or when a field of `T` has a type a form cannot carry, such as a `Float`.
+A `model` is never a request parameter, nor inside one (a field of a request class, a `List[Item]`), so that a caller
+cannot send columns you did not mean to accept: here a request could set `id`, the row's key.
+
+```fortis
+// reject: E-HTTP-002
+import fortis.http.server { PublicApi, post }
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+
+@post("/items")                   // reject: E-HTTP-002
+export PublicApi func add(item: Item) Int => item.stock
+```
+
+Give the request a class of its own fields, and make the model from it. A coercion that the parameter names does
+that before the handler runs, and a body naming a field the class does not have, the key included, is refused.
+
+```fortis
+// accept
+import fortis.host { Network }
+import fortis.http.server { PublicApi, post }
+
+export model Item {
+  table: "items"
+  key id: Int
+  stock: Int
+}
+
+export class NewItem derive Codec {
+  export stock: Int<0..1000>
+}
+
+export coercion func newItem(n: NewItem) Item => Item(id: 0, stock: n.stock)
+
+@post("/items")
+export PublicApi func add(item: Item coerced by newItem) Int => item.stock
+
+export class State {}
+
+application Shop {
+  state: State
+  routes: [add]
+}
+
+test "a request names only its own fields" (network: Network) {
+  let server = Shop.start(network, state: State())
+  expect server.client().post("/items", json: "{\"stock\":5}").text() == "5"
+  expect server.client().post("/items", json: "{\"id\":1,\"stock\":5}").status == 422
+}
+```
+
+Fortis 1.0 accepted a model there and decoded every column from the request; refusing it is a soundness fix
+(LR 4.8, D-2326). An endpoint never takes a capability either (`network: Network`, `clock: Clock`): a capability
+enters a program only through `main` (LR 11.6), so keep it, or what `main` makes from it, such as a `Client` from the
+`Network`, in the application's state, and reach it through `self` (D-2332). A `Form[T]` gives this code too, when it is not the only body of a `POST`, `PUT` or
+`PATCH`, or when a field of `T` has a type a form cannot carry, such as a `Float`. A coerced parameter is read as its
+coercion's parameter type, so that type is the one that needs a codec; a coercion over a `StringView`, such as
+`Text.lower`, or over the caller cannot coerce a parameter a request supplies (LR 8.5,
+[From the wire to the domain](web-service.md#from-the-wire-to-the-domain)).
 
 *Read more:* [Encoding values](06-types.md#encoding-values-the-canonical-codec),
 [Pages, forms and accounts](web-apps.md#pages-forms-and-accounts), Platform 4.1, Platform 4.5.
@@ -163,8 +223,8 @@ server supplies, such as the `RequestContext`, the code is `E-HTTP-004`. Two val
 
 ## E-HTTP-004: the path names a value that only the server supplies (Platform 4.1)
 
-Some handler parameters never come from the request: the `RequestContext`, the caller's identity and the other types
-that implement `ServerContext` are made by the server. A template that names one would let whoever writes the URL
+Some handler parameters never come from the request: the `RequestContext`, the caller's identity and the kits' other
+types that implement `ServerContext` are made by the server. A template that names one would let whoever writes the URL
 choose it.
 
 ```fortis
@@ -215,7 +275,9 @@ import fortis.http.server { PublicApi, get }
 export PublicApi func ping() Int => 1
 ```
 
-Write a positive duration. For no timeout, leave the entry out.
+Write a positive duration. For no timeout, leave the entry out. `fileBytes` bounds the files of an upload form
+([Accept a file](web-apps.md#accept-a-file)); on an endpoint that binds none it could never apply, so it is refused
+too: remove it.
 
 ```fortis
 // accept
@@ -240,11 +302,87 @@ test "a bounded route answers" (network: Network) {
 
 *Read more:* [Bound a request](production.md#bound-a-request), Platform 4.1, LR 11.8.
 
+## E-HTTP-006: the OpenAPI document cannot describe a route (Platform 4.4)
+
+`fortis openapi` writes every route of the service into its OpenAPI document, or none: what OpenAPI 3.1.1 cannot say is
+refused, never left out. OpenAPI counts two paths that differ only in a parameter's name as one path, so `GET
+/orders/{id}` beside `DELETE /orders/{orderId}` cannot be written, and the header of an `ApiKeys.header` must be known
+before the program runs. Only `fortis openapi` reports the code: `fortis check`, `build`, `run` and `test` accept this
+program as they always have.
+
+```fortis
+// accept
+import fortis.host { Network }
+import fortis.http.server { PublicApi, delete, get }
+
+export class Book {
+  limit: Int
+
+  @get("/orders/{id}")
+  export PublicApi func getOrder(self, id: Int<1..>) Int => id
+
+  @delete("/orders/{orderId}")
+  export PublicApi func cancel(self, orderId: Int<1..>) Int => orderId
+}
+
+application Shop {
+  state: Book
+  routes: [Book.getOrder, Book.cancel]
+}
+
+test "an order's id comes back" (network: Network) {
+  let server = Shop.start(network, state: Book(limit: 1))
+  expect server.client().get("/orders/7").text() == "7"
+}
+```
+
+```console
+$ fortis openapi shop.ft
+shop.ft:11:3: error E-HTTP-006 [PLAT-04-11] (HTTP, violated): OpenAPI cannot describe DELETE /orders/{orderId} beside GET /orders/{id}: their paths differ only in the parameters' names, which OpenAPI 3.1.1 counts as one path; name the parameters as GET /orders/{id} does (`id`) (Platform 4.4)
+    endpoint: "Book.cancel"
+    route: "DELETE /orders/{orderId}"
+    subject: "GET /orders/{id}"
+```
+
+Name the parameters alike. Two routes of one method whose parameters' types do not overlap (`{a: Int<1..9>}` beside
+`{b: Int<10..20>}`) are one path and one operation to OpenAPI: give one of them a literal segment instead. Write an
+`ApiKeys.header` name as a string literal or a `const`.
+
+```fortis
+// accept
+import fortis.host { Network }
+import fortis.http.server { PublicApi, delete, get }
+
+export class Book {
+  limit: Int
+
+  @get("/orders/{id}")
+  export PublicApi func getOrder(self, id: Int<1..>) Int => id
+
+  @delete("/orders/{id}")
+  export PublicApi func cancel(self, id: Int<1..>) Int => id
+}
+
+application Shop {
+  state: Book
+  routes: [Book.getOrder, Book.cancel]
+}
+
+test "an order's id comes back" (network: Network) {
+  let server = Shop.start(network, state: Book(limit: 1))
+  expect server.client().get("/orders/7").text() == "7"
+}
+```
+
+*Read more:* [Publish the API](web-service.md#publish-the-api), Platform 4.4.
+
 ## E-APP-001: the `application` block is not well formed (Platform 2.3)
 
 An `application` describes a service with a fixed set of entries. `state:` and `routes:` are required, and `caller:`,
-`readiness:`, `metrics:` and `shutdownDeadline:` are optional. One is missing, repeated, unknown or has the wrong
-form, a list names something twice, or the module already has an application.
+`readiness:`, `metrics:`, `shutdownDeadline:` and `files:` are optional. One is missing, repeated, unknown or has the wrong
+form, a list names something twice, or the module already has an application. When you build, run or test the program, the
+record may also say why the folder of [`files:`](web-apps.md#serve-a-folder-of-files) cannot be served, and which path
+is at fault.
 
 ```fortis
 // reject: E-APP-001
@@ -473,6 +611,173 @@ host.
 
 *Read more:* [Read the metrics](production.md#read-the-metrics), [Record events](13-observation.md#record-events),
 Platform 2.3, LR 13.
+
+## E-APP-005: a queue names no job the application runs (Platform 2.3)
+
+A route or a job enqueues work through a `Queue[T]`, and the host gives it the queue of the one job the head lists
+whose payload is `T`. So no two listed jobs may take one payload, every queue a route or listed job takes must name a
+listed job's payload, and a route takes no `TaskContext`, which only a run of a job is given.
+
+```fortis
+// reject: E-APP-005
+import fortis.http.server { PublicApi, get }
+import fortis.jobs { job }
+
+export class Receipt derive Codec {
+  export order: Int
+}
+
+export class Book {
+  export orders: Int
+
+  @get("/orders")
+  export PublicApi func count(self) Int => self.orders
+
+  @job
+  export func sendReceipt(self, receipt: Receipt) {
+  }
+
+  @job
+  export func fileReceipt(self, receipt: Receipt) {
+  }
+}
+
+application Shop {
+  state: Book
+  routes: [Book.count]
+  jobs: [Book.sendReceipt, Book.fileReceipt]   // reject: E-APP-005
+}
+```
+
+Give each job a payload class of its own, so a queue names one job.
+
+```fortis
+// accept
+import fortis.http.server { PublicApi, get }
+import fortis.jobs { job }
+
+export class Receipt derive Codec {
+  export order: Int
+}
+
+export class Filing derive Codec {
+  export order: Int
+}
+
+export class Book {
+  export orders: Int
+
+  @get("/orders")
+  export PublicApi func count(self) Int => self.orders
+
+  @job
+  export func sendReceipt(self, receipt: Receipt) {
+  }
+
+  @job
+  export func fileReceipt(self, filing: Filing) {
+  }
+}
+
+application Shop {
+  state: Book
+  routes: [Book.count]
+  jobs: [Book.sendReceipt, Book.fileReceipt]
+}
+
+test "a job is a method a test may call" {
+  let book = Book(orders: 2)
+  book.fileReceipt(Filing(order: 1))
+  expect book.count() == 2
+}
+```
+
+*Read more:* [Build a web service](web-service.md), Platform 2.3, 5.5.
+
+## E-JOB-001: a job's or schedule's value is not usable (Platform 5.5)
+
+A schedule names exactly one of `every:` and `cron:`, both in UTC. `every:` is whole seconds, at least one. `cron:` is
+five fields, checked when the program is checked: a text that is out of range, restricts both the day of the month and
+the day of the week, or never fires is refused, and the record names the field. A retry's `backoff` is at most its
+`maxBackoff`, and every duration is a positive constant.
+
+```fortis
+// reject: E-JOB-001
+import fortis.jobs { schedule }
+
+export class Archive {
+  export kept: Int
+
+  @schedule(cron: "0 0 30 2 *")   // reject: E-JOB-001
+  export func purge(self) {
+  }
+}
+```
+
+The thirtieth of February never comes. Name a day every month has, or the last run you mean.
+
+```fortis
+// accept
+import fortis.jobs { schedule }
+
+export class Archive {
+  export kept: Int
+
+  @schedule(cron: "0 0 28 2 *")
+  export func purge(self) {
+  }
+}
+
+test "a schedule is a method a test may call" {
+  let archive = Archive(kept: 3)
+  archive.purge()
+  expect archive.kept == 3
+}
+```
+
+*Read more:* [Build a web service](web-service.md), Platform 5.5.
+
+## E-JOB-002: a job takes or returns the wrong things (Platform 5.5)
+
+A `@job` takes exactly one payload, a class or enum of the program that derives `Codec`, because the queue copies it
+as JSON; a `@schedule` takes none. Besides it, a job takes only `self`, one `TaskContext` and the queues it enqueues
+into, and returns nothing: no one waits for a run, and no caller or request stands behind it. A job is not a route.
+
+```fortis
+// reject: E-JOB-002
+import fortis.jobs { job }
+
+export class Receipt {
+  export order: Int
+}
+
+@job                              // reject: E-JOB-002
+func sendReceipt(receipt: Receipt) {
+}
+```
+
+Derive the codec, so the payload has a wire form.
+
+```fortis
+// accept
+import fortis.jobs { job }
+
+export class Receipt derive Codec {
+  export order: Int
+}
+
+@job
+func sendReceipt(receipt: Receipt) {
+}
+
+test "a job is a function a test may call" {
+  let receipt = Receipt(order: 1)
+  sendReceipt(copy receipt)
+  expect receipt.order == 1
+}
+```
+
+*Read more:* [Build a web service](web-service.md), Platform 5.5.
 
 ## E-FORM-001: a form field must be named by a literal (Platform 4.1)
 
@@ -1639,3 +1944,188 @@ A rejected plan changes nothing: the state stays as it was, and the earlier plan
 
 *Read more:* [Declaring a schema](13-observation.md#declaring-a-schema), Platform 6.4. The schemas are those of the
 program shown under `E-TEL-001`.
+
+## E-TEL-008: a query names a metric the program does not have (Platform 6.8)
+
+`fortis metrics --check` reads a dashboard or an alert rules file, whoever wrote it, and holds every query to the
+program's telemetry definition (`fortis metrics --definitions`). A query that names a metric the program never
+serves shows an empty panel, or an alert that never fires, and says nothing about why. This rule, for the v0.5 shop,
+uses another framework's name:
+
+```yaml
+# illustrative, refused: E-TEL-008 at the expr line
+groups:
+  - name: shop
+    rules:
+      - alert: ShopBusy
+        expr: sum(rate(http_server_requests_seconds_count{job="Shop"}[5m])) > 50
+```
+
+```console
+$ fortis metrics examples/showcase/v0.5.0-shop --check shop-alerts.yml
+shop-alerts.yml:5:15: error E-TEL-008 [PLAT-06-14] (Telemetry, violated): `http_server_requests_seconds_count` is not a metric of showcase.shop
+```
+
+Take the name from the definition, or from the record's `candidates`. A histogram is read through `_bucket`, `_sum`
+or `_count`: its bare name selects nothing in Prometheus, so the check refuses it with this code too.
+
+```yaml
+# illustrative, the corrected rule
+groups:
+  - name: shop
+    rules:
+      - alert: ShopBusy
+        expr: sum(rate(http_requests_total{job="Shop"}[5m])) > 50
+```
+
+Prometheus's own `up` and `scrape_*` series, `ALERTS`, and the names that recording rules in the checked files define
+need nothing; another exporter's metrics are admitted by `--foreign REGEX` (`--foreign 'node_.*'`).
+
+*Read more:* [Check dashboards and alerts](production.md#check-dashboards-and-alerts), Platform 6.8.
+
+## E-TEL-009: a query names a label its metric does not have (Platform 6.8)
+
+A label in a selector, in `by`, `without`, `on`, `ignoring` or `group_left`, or a label that `label_replace` reads,
+must be one that the metrics the query reads at that point carry; `job` and `instance`, which Prometheus adds, are
+always there. A request's label is its route template, `route`, never its path:
+
+```yaml
+# illustrative, refused: E-TEL-009 at the expr line
+groups:
+  - name: shop
+    rules:
+      - alert: ShopSlowPage
+        expr: histogram_quantile(0.95, sum by (le, path) (rate(http_request_duration_seconds_bucket{job="Shop"}[5m]))) > 1
+```
+
+```text
+shop-alerts.yml:5:15: error E-TEL-009 [PLAT-06-14] (Telemetry, violated): `http_request_duration_seconds_bucket` has no label `path`
+    candidates: ["le", "method", "route"]
+```
+
+```yaml
+# illustrative, the corrected rule
+groups:
+  - name: shop
+    rules:
+      - alert: ShopSlowPage
+        expr: histogram_quantile(0.95, sum by (le, route) (rate(http_request_duration_seconds_bucket{job="Shop"}[5m]))) > 1
+```
+
+An aggregation keeps only the labels it names, so `sum by (route)` of something summed `by (status)` has no `route`
+to group by: the check follows the labels through each step of the query.
+
+*Read more:* [Check dashboards and alerts](production.md#check-dashboards-and-alerts), Platform 6.8.
+
+## E-TEL-010: a query names a value its label never takes (Platform 6.8)
+
+Where the definition lists every value a label can take (a route template, a counted schema's field, a model's
+table, the statuses the host can answer), an equality value must be one of them, and a regular expression must match
+at least one, whole. A route is a template, and the shop never answers 502:
+
+```yaml
+# illustrative, refused: E-TEL-010 twice at the expr line
+groups:
+  - name: shop
+    rules:
+      - alert: ShopOrdersFailing
+        expr: sum(rate(http_requests_total{job="Shop", route="/orders/42", status="502"}[5m])) > 0
+```
+
+```text
+shop-alerts.yml:5:15: error E-TEL-010 [PLAT-06-14] (Telemetry, violated): `route` is never "/orders/42": a route label is a template
+    candidates: ["/", "/signup", "/login", "/logout", "/orders", "/health", "/ready", "/metrics", "unmatched"]
+shop-alerts.yml:5:15: error E-TEL-010 [PLAT-06-14] (Telemetry, violated): showcase.shop never answers status "502"
+    candidates: ["500", "503"]
+```
+
+```yaml
+# illustrative, the corrected rule
+groups:
+  - name: shop
+    rules:
+      - alert: ShopOrdersFailing
+        expr: sum(rate(http_requests_total{job="Shop", route="/orders", status=~"5.."}[5m])) > 0
+```
+
+A label the definition marks open, such as an outgoing request's `status`, is checked only against its pattern, so
+`status="error"` passes and `status="timeout"` does not. `!=` and `!~` exclude, so their values are not checked. A
+dashboard's custom variable is checked through each of its options.
+
+*Read more:* [Check dashboards and alerts](production.md#check-dashboards-and-alerts), Platform 6.8.
+
+## E-TEL-011: the query or the file cannot be read (Platform 6.8)
+
+The check reads the PromQL that dashboards and rules use, with Grafana's variables, and refuses what it cannot read
+rather than pass it. A parenthesis is missing here:
+
+```yaml
+# illustrative, refused: E-TEL-011 at the expr line
+groups:
+  - name: shop
+    rules:
+      - alert: ShopNoTraffic
+        expr: sum(rate(http_requests_total{job="Shop"}[5m]) == 0
+```
+
+```text
+shop-alerts.yml:5:15: error E-TEL-011 [PLAT-06-14] (Telemetry, violated): the query cannot be read: expected `)` to close `sum(…)` before the end
+```
+
+```yaml
+# illustrative, the corrected rule
+groups:
+  - name: shop
+    rules:
+      - alert: ShopNoTraffic
+        expr: sum(rate(http_requests_total{job="Shop"}[5m])) == 0
+```
+
+The same code refuses a file that is not a Grafana dashboard, a rules file, a Prometheus configuration, a `promtool`
+test file or a collector configuration, and YAML it does not follow (anchors, aliases, tags). A target on a Loki or
+Tempo datasource is not refused: it is not read, and the summary counts it.
+
+*Read more:* [Check dashboards and alerts](production.md#check-dashboards-and-alerts), Platform 6.8.
+
+## E-TEL-012: a generated file is out of date (Platform 6.8)
+
+A file that `fortis metrics --out` wrote starts with the generated header. The check generates it again from the
+program as it is now and compares the two, the header apart, so a dashboard or a rule made for an older version of
+the service, or edited by hand, is refused whatever its queries:
+
+```console
+$ fortis metrics examples/showcase/v0.5.0-shop --check monitoring
+monitoring/shop.rules.yml:1:1: error E-TEL-012 [PLAT-06-15] (Telemetry, violated): generated from showcase.shop 0.5.0, and the generator now writes a different file
+    correction: "fortis metrics --out monitoring"
+```
+
+```console
+$ fortis metrics examples/showcase/v0.5.0-shop --out monitoring
+fortis metrics: wrote shop.telemetry.json, shop.dashboard.json, prometheus.yml, shop.rules.yml, shop.rules.test.yml, collector.yml to monitoring
+```
+
+To change a generated file, copy it, delete the header line (or the dashboard's description) in the copy, and edit
+the copy: the check then reads its queries as it reads any other file.
+
+*Read more:* [Build its dashboards and alerts](production.md#build-its-dashboards-and-alerts), Platform 6.8.
+
+## E-TEL-013: the program serves nothing to watch (Platform 6.8)
+
+The dashboard, the scrape configuration, the alerts, the query check and the live view all read `/metrics`. The v0.4
+shop does not list `operations` in its head's `routes:`, so it serves no `/metrics`, and a dashboard for it would show
+no data:
+
+```console
+$ fortis metrics examples/showcase/v0.4.0-shop --grafana
+examples/showcase/v0.4.0-shop/src/main.ft:217:1: error E-TEL-013 [PLAT-06-15] (Telemetry, violated): `Shop` serves no /metrics: its routes: do not list operations, so there is nothing to scrape
+    application: "Shop"
+    correction: "add operations to routes: (import it from fortis.http.server)"
+```
+
+Add `operations` to the head's `routes:`, which is the step the v0.5 shop took, and the same command writes the
+dashboard. A program without an `application` head runs and ends; it is watched by its exit status and its records,
+which `fortis metrics --definitions` lists, and the command says so with this code. `fortis metrics` with no switch,
+the live view, refuses both before it opens any connection.
+
+*Read more:* [Build its dashboards and alerts](production.md#build-its-dashboards-and-alerts),
+[Watch it while it runs](production.md#watch-it-while-it-runs), Platform 6.8.

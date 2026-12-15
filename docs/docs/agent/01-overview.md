@@ -18,7 +18,7 @@ these is visible on the line.
 | Linear failures: an outcome is consumed exactly once (`or fail`, `or recover`, `catch`, `match`, `report`); dropping one is a compile error. | Every call to a `try` function is followed by a disposition; in a `test` or `property` body `or fail` is implied (LR 14). | LR 1 |
 | Closed effect set: `pure`, `noalloc`, `async`, `try` are checked claims over eight effects; contracts are conjunctions of them. | See [effects](11-effects.md). | LR 1 |
 | Lexical loans; synchronous `defer`; one cancellation point (`await`); structured `scope`. | End a loan early by closing a block. | LR 1 |
-| Two backends, one semantics: development VM and safe-Rust native code run the same checked IR. | Never depend on backend behaviour. | LR 1 |
+| Three executions, one meaning: the definitional interpreter, the development VM and safe-Rust native code run the same checked program and must agree; the VM and native code run the same checked IR. | Never depend on backend behaviour. | LR 1 |
 | Absent by design: scripting semantics, runtime reflection, inheritance, macros, exceptions, implicit conversions. | Do not emulate them. | LR 1 |
 
 ## Notation
@@ -31,6 +31,7 @@ Every non-alphabetic symbol and what it answers (LR 1.1):
 | `( )` | call, parameter list, tuple, grouping | |
 | `Name[ ]` | generic arguments after an uppercase name | |
 | `place[ ]` | index after a lowercase place | slices |
+| `[ ]` where an expression begins | list literal: `[a, b]` is `List.of(a, b)` (X-1379); map literal: `[k: v]` is `Map.of((k, v))`, `[:]` the empty map (X-1415) | set literals, list or map patterns |
 | `fn[ ]` | a lambda's capture list, only when non-empty | `fn[]` |
 | `+ - * / %` `<< >>` `& \| ^` | arithmetic and bitwise; proof-required on integers | overloading |
 | `== !=` `< <= > >=` | `Equatable`, `Comparable`; IEEE comparison on floats | chained comparisons |
@@ -46,7 +47,7 @@ Every non-alphabetic symbol and what it answers (LR 1.1):
 | `??` | absent-value fallback | |
 | `@name(args)` | apply an aspect, on the lines above a function head | contracts |
 | `${ }` | string interpolation | |
-| `//` | comment; documentation directly above a declaration | `///`, `/* */` |
+| `//` | comment; documentation directly above a declaration | `/* */`; a `///` line is only a `//` comment |
 | `,` | list separator | |
 | `...` | spread a place into a constructor; forward remaining aspect arguments | |
 
@@ -60,7 +61,7 @@ assignment is a fresh or trivial value. The unmarked receiver of an `editable se
 called, is the exclusive loan its root's declaration shows (`let mut`, `editable`), and `return local` moves the
 local (LR 7.5).
 
-Removed, never write (LR 1.1): semicolons; `///`, `/* */`; `yield`; `or die`; `nostate`; `self: editable Self`
+Removed, never write (LR 1.1): semicolons; `/* */` and a separate `///` form; `yield`; `or die`; `nostate`; `self: editable Self`
 (write `editable self`); `alias editable` (write `editable`); `alias type` (a `type` is always nominal); `within`;
 `give` in a single-expression arm; `fn[]`; `::`; operator overloading; implicit `it`; postfix `?` for errors; `new`
 (name constructors `create`, `of`, `from`); `return` in an expression-bodied function.

@@ -4,7 +4,8 @@
 *Human mode. Agent mode: [Diagnostic codes](../agent/codes.md). Source of truth: LR 4.1, LR 3.1, LR 6.10.*
 
 Most codes say that a program breaks a rule of the language. The ones on this page say something else. `E-TRC` codes
-come from `fortis trace`, which compares a package with its written specification (LR 4.1). `E-LIM` codes say that an
+come from `fortis trace`, which compares a package with its written specification (LR 4.1). `E-DOC` codes come from
+`fortis doc`, which compares a package's documentation with its code; they are warnings (LR 3.7). `E-LIM` codes say that an
 input is larger than the toolchain agrees to read or build (LR 3.1, LR 4.1, LR 6.10). `E-INT` codes say that the
 toolchain itself could not do its work (LR 4.1). The other classes are in [the index of codes](errors.md).
 
@@ -237,6 +238,184 @@ starts with an upper-case letter and has a `-` in it.
 shape is wrong is refused earlier, by every command, as `E-NAM-001`. A link that is in the right place but names no
 item is `E-TRC-001`.
 
+## E-DOC-001: a name in the documentation names nothing (LR 3.7)
+
+In a comment, a name in backticks is a reference, and `fortis doc` looks it up as the checker would look up the same
+name in the code. This warning means that a span which can only be meant as a name, because it starts with a capital
+letter, or because it goes through a type or a parameter to a member, names nothing. A rename is the usual cause: here
+`Name.parse` became `Name.from`, and the comment above `Name` still says `` `Name.parse` ``.
+
+```console
+$ fortis doc shop/
+shop/src/names.ft:1:37: warning E-DOC-001 [PROG-PRD-24] (Documentation, violated): `Name.parse` in the documentation of `names.Name` names no member of `Name`; its members are `text` and `from`
+    candidates: ["text", "from"]
+    reference: "Name.parse"
+    subject: "names.Name"
+fortis doc: 3 pages and agent.md for shop, 1 warning; open shop/build/doc/index.html
+```
+
+The pages are still written, and the status is 0: a stale comment is a warning, never an error. When one candidate is
+close to the old name, the record's correction replaces the span with it. Name what exists:
+
+```yaml
+# file: err_doc/project.yaml
+schema: fortis.project/v1
+name: err_doc
+version: 1.0.0
+exports: [names, lines, offers, receipt]
+dependencies:
+  fortis: "1.0"
+```
+
+```fortis
+// accept
+// file: err_doc/src/names.ft
+// A validated name. Built only by `Name.from`, so every value is well formed.
+export class Name derive Equatable {
+  text: String
+
+  // A name from its text: one or more lower-case letters.
+  export pure try func from(text: StringView) Name {
+    if text.scalarCount() == 0 {
+      fail BadName()
+    }
+    return Name(text: text as String)
+  }
+}
+
+// A name is malformed.
+export error BadName {
+  code: "err_doc.bad_name"
+}
+```
+
+A span that is not plainly a name, such as `` `assets:bank:current` `` or a lower-case word, is code text and is never
+reported at the baseline level.
+
+*Read more:* [Names in backticks](documenting.md#names-in-backticks), LR 3.7. A lower-case word that names nothing is
+`E-DOC-004`, at `--lint-level strict` only.
+
+## E-DOC-002: the documentation claims a failure the function cannot have (LR 3.7)
+
+A code span after the word `fails` is a failure claim, the form the standard library's comments use (`` fails
+`fs.not_found` ``). `fortis doc` holds it to the failures the checker inferred for the function. This warning means
+that the function is not `try`, so it cannot fail at all, or that the claim names an error that its failure set,
+being closed, does not hold. Here `linePrice`'s comment still says it fails `EmptyCart`, which it never did:
+
+```console
+$ fortis doc shop/
+shop/src/orders.ft:27:37: warning E-DOC-002 [PROG-PRD-24] (Documentation, violated): `orders.linePrice` cannot fail, but its documentation says it fails `EmptyCart`
+    candidates: []
+    reference: "EmptyCart"
+    subject: "orders.linePrice"
+```
+
+Remove the claim, or name a failure the function has (`candidates`). A comment never has to list failures: the
+entry's summary card shows the set.
+
+```fortis
+// accept
+// file: err_doc/src/lines.ft
+// A line of a cart: a unit price in pence, and a quantity.
+export class Line {
+  export pence: Int<0..100000>
+  export quantity: Int<1..100>
+}
+
+// A line's price, in pence.
+export pure func linePrice(line: Line) Int => line.pence * line.quantity
+examples {
+  test "a line costs its price times its quantity" {
+    expect linePrice(Line(pence: 120, quantity: 2)) == 240
+  }
+}
+```
+
+*Read more:* [Failures](documenting.md#failures), LR 3.7 and LR 8.1. A claim that names nothing at all is `E-DOC-001`.
+
+## E-DOC-003: a `fortis` block in the documentation does not parse (LR 3.7)
+
+A fenced block in a comment is shown on the page and never run. A block tagged `fortis` must still be Fortis: a module
+or statements that parse. This one has an outline in it, `…`, which is no token:
+
+```console
+$ fortis doc shop/
+shop/src/orders.ft:37:4: warning E-DOC-003 [PROG-PRD-24] (Documentation, violated): the `fortis` block in the documentation of `orders.cheapestLine` does not parse (line 3: `…` starts no token); tag it `text`, or write the example as an `examples` test
+    candidates: []
+    reference: "```fortis"
+    subject: "orders.cheapestLine"
+    correction: tag the block `text`
+      shop/src/orders.ft:37:7-37:13 -> "text"
+```
+
+The correction tags the block `text`, which is right for an outline. An example that must stay true is better as an
+`examples` test, which `fortis test` runs on every backend and the page shows under the function:
+
+```fortis
+// accept
+// file: err_doc/src/offers.ft
+// An offer, at a price in pence.
+export class Offer {
+  export pence: Int<0..100000>
+}
+
+// The cheapest offer; fails `NoOffers` when there is none.
+export pure try func cheapest(offers: ListView[Offer]) Offer {
+  let first = offers.get(0) ?? fail NoOffers()
+  let mut best = copy first
+  for offer in offers {
+    if offer.pence < best.pence {
+      best = copy offer
+    }
+  }
+  return best
+}
+examples {
+  test "the cheaper of two offers" {
+    let mut offers: List[Offer] = List.of()
+    offers.push(Offer(pence: 300))
+    offers.push(Offer(pence: 120))
+    expect cheapest(offers).pence == 120
+  }
+}
+
+// There are no offers to choose from.
+export error NoOffers {
+  code: "err_doc.no_offers"
+}
+```
+
+*Read more:* [Examples](documenting.md#examples), LR 3.7 and LR 14.
+
+## E-DOC-004: a word in backticks names nothing (LR 3.7)
+
+With `--lint-level strict`, `fortis doc` also looks up a single lower-case word in backticks in a function's comment.
+Most such words are just words, which is why the baseline level never reports them, but one that names nothing in
+the function's scope is often a parameter that was renamed. Here `out` became `console`:
+
+```console
+$ fortis doc --lint-level strict shop/
+shop/src/orders.ft:53:32: warning E-DOC-004 [PROG-PRD-24] (Documentation, violated): `out` in the documentation of `orders.receipt` names nothing in its scope; its parameters are `console` and `due`
+    candidates: ["console", "due"]
+    reference: "out"
+    subject: "orders.receipt"
+```
+
+Name the parameter, or write a word that is only a word without backticks:
+
+```fortis
+// accept
+// file: err_doc/src/receipt.ft
+import fortis.host { Console }
+
+// Prints the receipt through `console`.
+export func receipt(console: Console, due: Int) {
+  console.print("receipt: ${due} pence due")
+}
+```
+
+*Read more:* [Names in backticks](documenting.md#names-in-backticks), LR 3.7.
+
 ## E-LIM-001: a generic function never stops growing (LR 6.10)
 
 A native build makes one copy of a generic function for each type it is used with. This function calls itself with a
@@ -460,8 +639,9 @@ compile is `E-INT-002`.
 A native build turns a checked program into Rust and compiles that. This code means that the Rust compiler refused what
 Fortis wrote. It is a defect of Fortis, not a mistake in your program, whatever Rust's message seems to say about types
 or borrowing. There is one exception: if the message says `linking with … failed` and the `rustc` field says `cannot run
-linker`, the C linker is missing. Install it, as `E-INT-003` describes. The record stands at the Fortis function that
-the code came from, and its `rustc` field holds the whole of Rust's first error.
+linker`, the C linker is missing. Install it, as `E-INT-003` describes. The record stands at the Fortis statement that
+the code came from (at its function's first line when the fault is in the function's head), its message names the
+function, and its `rustc` field holds the whole of Rust's first error.
 
 There is no program to show for this, since one that gave it would have been mended. The record below was made with a
 fault that the toolchain's own tests can switch on, in a program that prints one line:
@@ -485,7 +665,7 @@ compiler could not be started at all, the code is `E-INT-003`.
 
 ```console
 $ fortisc build --format text hello.ft
-hello.ft:1:1: error E-INT-003 [PROG-CMP-05] (Internal defect, violated): the native toolchain could not run (cargo metadata: No such file or directory (os error 2)): `fortisc build` needs cargo and rustc of the supported Rust release, and the C linker driver, on PATH
+hello.ft:1:1: error E-INT-003 [PROG-CMP-05] (Internal defect, violated): the native toolchain could not run (cargo metadata: No such file or directory (os error 2)): `fortisc build` needs cargo and rustc of the supported Rust release, and the C linker driver, on PATH (https://rustup.rs installs the first two)
     reproduction: "cargo metadata: No such file or directory (os error 2)"
 ```
 
@@ -506,3 +686,32 @@ install it.
 
 *Read more:* [Packages and their manifest](04-modules.md#packages-and-their-manifest), [A tour of Fortis](tour.md),
 LR 4.1. If the tools run but the code does not compile, the code is `E-INT-002`.
+
+## E-INT-004: pool work runs on the scheduler's thread (LR 4.1, 12.5)
+
+A warning, never an error: the program builds and runs correctly. In native code, `launchParallel` work runs on the
+CPU worker pool and `launchBlocking` work on the blocking pool, at the same time as their sibling tasks (LR 12.5). Some
+work cannot leave the thread that runs the scheduler, and runs there instead, one task at a time with the others, as it
+does on the interpreter and the VM. `fortis check` names each such launch and says why, so that nothing runs one at a
+time without your knowing, and a native build names any the check could not see (an awaited function of another
+module). Here the parallel task is given a `Clock`, so that it can sleep: a host authority, whose effects tasks running
+at once would make out of the interpreter's order, so the check names it before the sleep:
+
+```console
+$ fortis check --format text nap.ft
+nap.ft:10:19: warning E-INT-004 [LANG-12-05] (Internal defect, violated): `launchParallel` runs this future on the scheduler's thread natively, not on the CPU worker pool: its argument `clock` holds a host authority other than a `Console` (a `FileSystem`, a `Network`, a `Clock`, a `Database`, an `Outbox` and the like), whose effects tasks running at once would make out of the interpreter's order; it runs correctly, one task at a time with the scheduler's other tasks
+    pool: "parallel"
+    reproduction: "`launchParallel` runs this future on the scheduler's thread natively, not on the CPU worker pool: its argument `clock` holds a host authority other than a `Console` (a `FileSystem`, a `Network`, a `Clock`, a `Database`, an `Outbox` and the like), whose effects tasks running at once would make out of the interpreter's order"
+```
+
+The `reproduction` says what keeps the work there: for `launchParallel`, a future that sleeps, awaits a lock, opens a
+`scope`, joins futures or awaits a future the build does not follow to its function, or arguments that hold a function
+value, a `dynamic` value, a `Shared`, `Weak` or `Mutex` handle, whose shared value tasks running at once would change
+in another order than the interpreter's, or a host authority other than a `Console`, whose effects they would make out
+of order; for `launchBlocking`, work that is not a lambda written at the launch, or
+captures of those kinds. When the work must run at the same time as its siblings, give the pool what it can take: a
+call of a declared `async` function that does its work on owned data and passes `checkpoint()`, returning its result
+rather than writing it to a shared value, or a lambda whose captures are owned data. Otherwise there is nothing to
+change.
+
+*Read more:* [Async and concurrency](12-async.md), [Lowering to Rust](appendix-c-lowering.md), LR 4.1, LR 12.5 (X-1451).

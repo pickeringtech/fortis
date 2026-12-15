@@ -61,6 +61,11 @@ on `check`, `run` and `test`: a package locked by an earlier toolchain of the se
 checking, and the warning says to run `fortis lock`. `fortis lock --check` and a release build (`fortis build`) still
 refuse it, so a reproducible build names the toolchain that made it (LR 4.1, 4.8).
 
+The Rust that the lockfile pins is the one that `fortis build` runs: your default one. From v1.1.0 a `rust-toolchain.toml` in
+your project has no effect on either command, nor has a `.cargo/config.toml`, because such a file can name a program to run and a
+project that you have just cloned must not run one (LR 4.1). To choose another Rust, set rustup's own variable for both
+commands, `RUSTUP_TOOLCHAIN=1.100.1 fortis lock`, and the same for `fortis build`. If you had such a file, run `fortis lock` once.
+
 Both `fortis lock [DIR] [--check] [--search DIR]` and `fortisc lock` write the same file. `DIR` defaults to the current directory; dependencies are found at exact versions in sibling directories, or in `--search DIR`. Add `--check` to verify without writing. The reference command reads the built production compiler to compute its compiler pin.
 
 After changing a dependency, review its source and manifest before refreshing the lock. The corrections are:
@@ -86,6 +91,7 @@ A few more checks guard the edges of a build (LR 4.1):
 | `E-NAM-032` | a native build meets a package that ships a Cargo build script | LR 4.1 |
 | `E-LIM-003`, `E-LIM-004`, `E-LIM-005` | a manifest over 1 MiB or 10,000 lines, a lockfile over 8 MiB or 100,000 lines, or JSON the toolchain reads over 256 MiB or nested more than 128 deep | LR 4.1 |
 | `E-INT-001`, `E-INT-002`, `E-INT-003` | the toolchain itself failed: a checker defect (its record names a minimised reproduction), generated Rust that does not compile, or a native tool that is missing or fails | LR 4.1 |
+| `E-INT-004` | a warning from `fortis check` and the native build: native code runs a pool launch's work on the scheduler's thread, not on the pool's threads, and the record says why | LR 4.1, LR 12.5 |
 
 None of these is a crash: a failure inside the toolchain is always a record (LR 4.1).
 
@@ -224,6 +230,14 @@ one cake 360
 ```
 
 Run it with `fortis run guide.shop` (the package's directory), or build it with `fortis build guide.shop`.
+
+The production checker, `fortisc check guide.shop`, checks a package's modules at the same time, on up to eight
+threads: never more than the cores it may use, nor than the number in the environment variable `FORTIS_JOBS` when
+you set one. Its records, their order and its exit status are exactly those of checking the modules one after
+another, which `FORTIS_JOBS=1` does. `fortisc test` and `fortisc build` check a package the same way; the daemon
+(`fortisc daemon`) and `fortis check` use one thread. A package whose modules hand each other something while they
+are checked, a lambda that a closure field of another module's class holds (LR 8.4) or an exported mixin that
+another module applies, is checked one module after another.
 
 ## Imports
 
@@ -938,16 +952,17 @@ states `edition: 1`. Run again, on a package that states edition 1, the command 
 
 Fortis 1.0 makes this promise, in the words of LR 4.8:
 
-> A package that states edition 1 and checks with Fortis 1.0 keeps checking, and keeps computing the same results
-> on the interpreter, the VM and native code, with every later 1.x toolchain. There are three exceptions. A
-> soundness fix may refuse a program the Language Reference always rejected, with a diagnostic and a correction.
-> What the Language Reference leaves unspecified may change: the timing of interleavings (LR 12.7), performance and
-> the wording of messages. Anything marked as a preview may change. Incompatible changes come only in a new
-> edition, which `fortis migrate` reaches mechanically, and every 1.x and 2.x toolchain builds edition 1 packages
-> together with packages of later editions. Diagnostic codes, the record schemas and `fortis.project/v1` keep their
-> meaning: fields may be added, never removed or changed. The core modules (LR 15) only grow within 1.x. Kits
-> (`fortis.http`, `fortis.data`, `fortis.security` and the rest) follow semantic versioning within published
-> compatibility sets (Platform Specification 1.3).
+> A package that states edition 1 and checks with Fortis 1.0 keeps checking, and keeps computing the same results on
+> the interpreter, the VM and native code, with every later 1.x toolchain. There are four exceptions. A soundness
+> fix may refuse a program the Language Reference always rejected, with a diagnostic and a correction. A method that
+> a later 1.x toolchain adds to a core type refuses an extension method of that name (LR 9.9), with a correction
+> that renames it, and each release lists the core members it adds. What the Language Reference leaves unspecified
+> may change: the timing of interleavings (LR 12.7), performance and the wording of messages. Anything marked as a
+> preview may change. Incompatible changes come only in a new edition, which `fortis migrate` reaches mechanically,
+> and every 1.x and 2.x toolchain builds edition 1 packages together with packages of later editions. Diagnostic
+> codes, the record schemas and `fortis.project/v1` keep their meaning: fields may be added, never removed or
+> changed. The core modules (LR 15) only grow within 1.x. Kits (`fortis.http`, `fortis.data`, `fortis.security` and
+> the rest) follow semantic versioning within published compatibility sets (Platform Specification 1.3).
 
 Each promise is kept by a check that exists (LR 4.8):
 
@@ -957,6 +972,11 @@ Each promise is kept by a check that exists (LR 4.8):
 | A module's exported interface only grows | `fortis diff OLD NEW` says which changes to a package's exported surface are `breaking` (LR 4.4). For the core modules, the gate's stability check compares each one's exported surface with the release's baseline (`conformance/stability/`) and refuses any removal or change (LR 4.8). `fortis check --api-baseline OLD` reports only an effect claim an exported function gives up (LR 11.3). |
 | Kits follow semantic versioning | `library/fortis/compatibility.yaml` names the published set of kits, and a dependency outside it is `E-NAM-031` (LR 4.1). The stability check refuses a change to a kit's exported surface unless the kit's major version moved. |
 | Codes, records and the manifest keep their meaning | The stability check refuses a code removed or moved to another class, and a schema's field removed, retyped or made optional; the schema checks hold every record to `reference/schemas/`, and both manifest readers hold `fortis.project/v1`'s keys, none of which may be removed. |
+
+**Previews in 1.1.0.** The mail kit (`fortis.mail`), OIDC sign-in and bearer tokens (`fortis.security.issuers`) and the PostgreSQL client (`fortis.data.postgres`) are previews until they
+have had real use and a security review, and anything marked as a preview may change (LR 4.8): a later 1.x release may
+change them without waiting for a new edition, the stability check accepts each such change only as an exception that
+names X-1426, and the release notes say what changed. Every language form that 1.1.0 adds is stable.
 
 The [agent mode](../agent/04-modules.md) states the same rules by ID, and the
 [v1.0.0 release notes](../releases/v1.0.0.md) say what the promise covers in this release.

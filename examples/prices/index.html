@@ -25,7 +25,7 @@
 <script>document.documentElement.classList.add('js');try{const kept=localStorage.getItem('fortis-theme');if(kept==='light'||kept==='dark')document.documentElement.dataset.theme=kept}catch{}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
 <link rel="stylesheet" href="/assets/site-39322811.css">
-<link rel="stylesheet" href="/assets/pages-81d66fc1.css">
+<link rel="stylesheet" href="/assets/pages-4d9e66a2.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -114,10 +114,10 @@ south: 19 pence
 east: 15 pence
 cheapest: east at 15 pence</code></pre><p class="result-note">The same output from the interpreter, the VM and native code.</p></div></div><div class="ex-notes" id="notes-prices"><ol aria-label="Notes on quotes.ft"><li data-n="1"><a href="#prices-L39"><b>Three calls, side by side</b> <small>lines 39–47</small></a><p><code>launchBlocking</code> runs each call on a thread of its own in native code. The interpreter and the VM run them in turn, with the same result.</p></li><li data-n="2"><a href="#prices-L39"><b>A closure lists what it takes</b> <small>lines 39, 42, 45</small></a><p><code>fn once[copy client, copy north]</code> runs once, with copies of its own.</p></li><li data-n="3"><a href="#prices-L48"><b>One failure ends the rest</b> <small>lines 48–50</small></a><p><code><span class="t-effect">await</span> <span class="t-name">a</span> <span class="t-effect">or</span> <span class="t-effect">fail</span></code> leaves the scope, which cancels the others and waits for them.</p></li><li data-n="4"><a href="#prices-L16"><b>An answer becomes a price</b> <small>lines 16–22</small></a><p>The body has to be a number from 0 to 1,000,000. Anything else is a failure.</p></li><li data-n="5"><a href="#prices-L25"><b>No quotes is a failure too</b> <small>line 25</small></a><p><code>?? fail NoQuotes()</code> answers for an empty list on the line that reads it.</p></li><li data-n="6"><a href="#prices-main-L5"><b>The network is handed in</b> <small>main.ft, lines 5, 10</small></a><p><code>main</code> is given <code>Network</code> and makes a client from it. Code with neither cannot send a request.</p></li></ol></div></div><p class="ex-links"><a href="/docs/guide/12-async.html#three-ways-to-launch">Read the chapter: Cleanup, async and concurrency</a><a href="/examples/prices.md">This example as Markdown</a></p><nav class="ex-turn" aria-label="Next and previous example"><a class="prev" href="/examples/tasks/"><small>Previous</small>Tasks that end with their scope</a><a class="next" href="/examples/service/"><small>Next</small>A JSON web service</a></nav></article></div></div></main>
 <footer class="foot"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
-<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.0.1.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
+<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.1.0.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
 <p>Developed by Pickering Technologies Ltd. Released under the MIT License.</p></div></footer>
 <p class="sr-only" id="said" role="status" aria-live="polite"></p>
 <script src="/assets/site-532e9a1a.js"></script>
-<script src="/assets/pages-192ad5d6.js"></script>
+<script src="/assets/pages-26ee32be.js"></script>
 </body>
 </html>

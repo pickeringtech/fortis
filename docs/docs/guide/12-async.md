@@ -483,12 +483,43 @@ async func main() {
 }
 ```
 
+A task can be kept by key in a `Map` declared in the scope. Since a task is linear, it goes in with `replace`, which
+hands back the task it displaces (LR 6.7, 10.7): relaunching a job abandons the older task before it runs.
+
+```fortis
+// accept
+import fortis.host { Console }
+
+async func measure(job: Int) Int => job
+
+async func main(console: Console) {
+  scope tasks {
+    let mut running: Map[Int, Task[Int]] = Map.default()
+    for job in List.of(1, 2, 1) {
+      match running.replace(job, tasks.launch(measure(job))) {
+        present(older) => move older.abandon()
+        null => {}
+      }
+    }
+    console.print("${running.count()} jobs running")
+    for entry in move running {
+      let (job, task) = move entry
+      move task.abandon()
+    }
+  }
+}
+```
+
+```output
+2 jobs running
+```
+
 ### Three ways to launch
 
 | Form | Runs on | Requirements (LR 12.5) |
 |---|---|---|
 | `s.launch(f)` | the same cooperative executor and thread | the future may borrow any binding declared in or before the scope |
-| `s.launchParallel(f)` | the CPU worker pool | the future's environment is `Shareable` and holds no loans |
+| `s.launchParallel(f)` | the CPU worker pool: OS threads in native code, one per core; the scheduler's thread on the interpreter and the VM | the future's environment is `Shareable` and holds no loans |
 | `s.launchBlocking(work)` | the bounded blocking pool: OS threads in native code, the scheduler's thread on the interpreter and the VM | `work` is a synchronous `fn once() T` whose environment is `Shareable`; the only place `block` is allowed inside async code |
 
 ```fortis
@@ -547,15 +578,59 @@ The v1 executor runs every cooperative task of one scope tree on one thread, whi
 `Shareable` (LR 12.5).
 
 In native code, `launchBlocking` work runs on a pool of up to 64 OS threads when its captures are owned (`copy` or
-`move`) and they and its result hold plain data, so blocking calls in sibling tasks overlap. The program still
-keeps its order: each piece of work runs from one `checkpoint()` to the next when the scheduler reaches its task,
-and what it prints is released then, so the output and the trace are what the interpreter and the VM give. They
-run blocking work on the scheduler's thread, one task at a time. Work that holds a `Shared`, a `Mutex`, a
-`dynamic` value or a function value, or captures a failure or a value with a `cleanup`, runs on the scheduler's
-thread natively too. Work can run ahead while the
-scheduler waits on its sibling. If the program then cancels that work where it was waiting, or before it starts,
-what it printed and how it ended are dropped, and it ends as it does on the interpreter; only the calls it made,
-and any file it wrote, stay made (LR 12.4, LR 12.5).
+`move`) and they and its result hold plain data, so blocking calls in sibling tasks overlap. The program still keeps its order: each piece of work runs from one `checkpoint()` to the
+next when the scheduler reaches its task, and what it prints is released then, so the output and the trace are what
+the interpreter and the VM give. They run blocking work on the scheduler's thread, one task at a time. Work that
+captures a failure or a value with a `cleanup` starts on the pool only when the scheduler reaches its task, so a
+task that never starts reports or cleans up what it captured, as on the interpreter. Work that holds a `Shared`,
+`Weak` or `Mutex` handle, a `dynamic` value or a function value runs on the scheduler's thread natively, and the
+build says so: tasks running at once would change a shared value, or take a lock, in another order than the
+interpreter's. Work can run ahead while the scheduler waits on its sibling. If the program then cancels that work
+where it was waiting, or before it starts, what it printed and how it ended are dropped, and it ends as it does on
+the interpreter; only the calls it made, and any file it wrote, stay made. Work with a `defer`, or holding a value
+that is cleaned up or abandoned, never runs past a `checkpoint()` ahead of its turn, so a cancellation there unwinds
+it as the interpreter does (LR 12.4, LR 12.5).
+
+In native code, `launchParallel` work runs on the CPU worker pool, one OS thread for each core, when its future is a
+call of a declared `async` function, written at the launch, whose arguments and result hold plain data (no `Shared`,
+`Weak` or `Mutex` handle) and whose body passes `checkpoint()` but does not sleep, wait for a lock or open a scope of
+its own. Each
+task then runs on a core of its own, at the same time as its siblings, and the program still prints what the
+interpreter and the VM print, as pooled blocking work does. Here the two sums run at once:
+
+```fortis
+// accept
+import fortis.host { Console }
+
+async func squares(items: owned List[Int]) Int {
+  let mut total = 0
+  for n in items {
+    total = Int.wrappingAdd(total, Int.wrappingMul(n, n))
+    checkpoint()
+  }
+  return total
+}
+
+async func main(console: Console) {
+  scope tasks {
+    let low = tasks.launchParallel(squares(List.of(1, 2, 3, 4)))
+    let high = tasks.launchParallel(squares(List.of(5, 6, 7, 8)))
+    let sum = Int.wrappingAdd(await low, await high)
+    console.print("sum of squares ${sum}")
+  }
+}
+```
+
+```output
+sum of squares 204
+```
+
+Parallel work that holds a shared handle or a host authority such as a `FileSystem` or a `Clock`, sleeps, waits for a
+lock or opens a scope runs on the scheduler's thread,
+and so does blocking work that the pool cannot take; `fortis check` and the native build name each such launch with the warning
+[`E-INT-004`](errors-tools.md#e-int-004-pool-work-runs-on-the-schedulers-thread-lr-41-125), and its reason (LR 12.5).
+The environment variable `FORTIS_PARALLEL_WORKERS` sets the CPU pool's size. Pooled tasks share no value that
+changes, so the size never changes what a program prints.
 
 The [prices showcase](../../examples/showcase/v1.0.0-prices/) launches three blocking client calls this way, one
 per supplier, and its check holds native code to the overlap: each scripted supplier answers only once all three

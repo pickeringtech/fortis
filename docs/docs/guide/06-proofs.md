@@ -89,8 +89,10 @@ fails at whichever operation overflows first (LR 6.4). The checked operations ar
 `Int.sub`, `Int.mul`, `Int.div`, `Int.rem` and `Int.shiftLeft`, each returning an outcome; older code calls them,
 `Int.add(a, b) or fail`, and `fortis fmt` rewrites such a call into the operator. Without a handler an unproved
 operator is still `E-REF-002`, and so is one inside a call's argument or under a comparison, where the handler
-would not cover it. An operator the checker proves stays a plain value, and `or fail` on arithmetic that cannot
-fail is an error. The wrapping (`Int.wrappingAdd`) and saturating (`Int.saturatingAdd`) families are the other
+would not cover it. An operator the checker proves stays a plain value. `or fail` on arithmetic the checker proves
+cannot fail is the warning `E-REF-004`: the program checks and runs, the handler never runs, and `fortis fmt` removes
+it. It is a warning and not an error so that a checker that proves more in a later release never turns a program that
+checks today into one that does not (LR 6.4, X-1402). The wrapping (`Int.wrappingAdd`) and saturating (`Int.saturatingAdd`) families are the other
 choices, for code that wants two's-complement wrapping or clamping on purpose (LR 6.4). Integer behaviour never depends on the build mode:
 there is no "overflow check in debug only" (LR 6.4).
 
@@ -107,6 +109,9 @@ For every integer place in a function, the checker tracks an interval, a lowest 
 - a **call's result** has the range of the callee's declared return type (LR 6.3);
 - the success value of a **checked operation**, `n + 1 or fail` (or `Int.add(n, 1) or fail`), has the range of the
   operation on its operands, because the operation fails instead of overflowing (LR 6.3, LR 6.4, X-93);
+- a **length**, `xs.count()`, `text.scalarCount()` or `bytes.byteCount()` of the built-in collections, text and
+  bytes, is never negative and at most `Int.MAX`, so `xs.count() - 1` needs no proof, though `xs.count() + 1` does;
+  an `Array[T, N]`'s count is exactly `N` (LR 6.3, X-1402);
 - `+`, `-` and `*` combine ranges by interval arithmetic, and `/` and `%` give the range of the quotient or
   remainder (LR 6.3).
 
@@ -170,8 +175,12 @@ func main(console: Console) {
 ```
 
 After `if value < low { return low }`, the checker knows `value >= low` for the rest of the function, and after
-the second guard it knows `value <= high` (LR 6.3). Two forms do **not** narrow: `||`, and a function call such
-as `isSmall(value)`, whatever the function does (LR 6.3). Write the comparison itself in the condition.
+the second guard it knows `value <= high` (LR 6.3). One guard can say both with `||`: after
+`if value < low || value > high { return low }`, `value` is between the two, because the rest of the block runs only
+where both comparisons were false (LR 6.3, X-1402). A comparison narrows by whatever stands on its other side, so
+`i < xs.count()` also tells the checker that `i + 1` cannot overflow. A function call such as `isSmall(value)` does
+**not** narrow, whatever the function does, and neither does a null test inside `||` (LR 6.3, LR 6.8). Write the
+comparison itself in the condition.
 
 ## Where paths meet, and loops
 

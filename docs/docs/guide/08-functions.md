@@ -11,13 +11,13 @@ covers named functions, lambdas and their three kinds, capture lists and functio
 ## Named functions
 
 A function head lists, in this order: the aspects applied to it (one per line above the head), `export`, any
-named contracts, then the modifiers `pure`, `noalloc`, `async`, `try` and `recovers`, then `func`, the name, type
-parameters, parameters, the success type and an optional `from` or `where` clause (LR 8.1):
+named contracts, then the modifiers `pure`, `noalloc`, `async`, `try`, `recovers` and `coercion`, then `func`, the
+name, type parameters, parameters, the success type and an optional `from` or `where` clause (LR 8.1):
 
 ```fortis
 // illustrative
 [@aspect(args) …]
-[export] [Contract …] [pure] [noalloc] [async] [try] [recovers] func name[TypeParams](params) ReturnType [from …] [where …] { body }
+[export] [Contract …] [pure] [noalloc] [async] [try] [recovers] [coercion] func name[TypeParams](params) ReturnType [from …] [where …] { body }
 ```
 
 The modifiers always appear in that order (LR 8.1). Every parameter has a type, and the success type is written
@@ -29,6 +29,8 @@ a lambda whose block returns a non-`Void` value; a `Void` block may omit it (LR 
 - `async`: the function may suspend; a caller receives a `Future` (LR 8.1, LR 12.3).
 - `recovers`: the function discharges a failure without reporting it (LR 8.1, LR 10.4).
 - `pure` and `noalloc`: claims the checker verifies (LR 8.1, LR 11.2).
+- `coercion`: a parameter may name the function to turn its arguments into what the body sees; it implies `pure`
+  ([Parameter coercions](#parameter-coercions), LR 8.5).
 
 `try`, `async` and `recovers` change what a caller gets, so a function must write them whenever its body has the
 effect. `pure` and `noalloc` are promises a function may choose to make, and callers can rely on them only when
@@ -336,6 +338,104 @@ func main() {
 The repair is `fn once`, called exactly once with `move later()`, with a body that consumes what it captured
 (LR 8.3).
 
+## Parameter coercions
+
+A parameter can name the function that turns each argument into the value the body needs. The function is marked
+`coercion`, and the parameter writes `coerced by` and its name after the type the body sees (LR 8.5):
+
+```fortis
+// accept
+import fortis.host { Console }
+
+// A width as the report helpers take it: any number, clamped.
+coercion func clampWidth(n: Int) Int<0..1000> => Int.clamp(n, 0, 1000)
+
+pure func rule(width: Int<0..1000> coerced by clampWidth) String => "+${"-".repeat(width)}+"
+
+pure func indent(depth: Int<0..1000> coerced by clampWidth) String => " ".repeat(depth)
+
+func main(console: Console) {
+  console.print(rule(3))
+  console.print("${indent(-2).scalarCount()}")
+}
+```
+
+```output
++---+
+0
+```
+
+Callers pass what the coercion takes, here any `Int`, and the body sees what it gives, an `Int<0..1000>`, so its
+arithmetic is proved. Nothing is coerced by type: the head names the function that runs, so a reader, and an
+editor's "go to definition", follows the name to its code. A coercion is an ordinary function, which tests call
+directly, and it is `pure`: it computes from its one argument alone.
+
+A coercion may turn a value into a different type altogether, and it may fail. One marked `try` makes the
+function that names it `try`, and its failure is the call's, before the body runs:
+
+```fortis
+// accept
+error UnknownItem {
+  code: "orders.unknown_item"
+}
+
+// An order as partners send it.
+class OrderForm {
+  export sku: String
+  export quantity: Int<1..100>
+}
+
+// An order as the shop works with it.
+class OrderRequest {
+  export item: String
+  export quantity: Int<1..100>
+}
+
+// An order request from the form: the SKU must name an item the shop sells.
+try coercion func orderRequest(form: OrderForm) OrderRequest {
+  if form.sku != "TEA-01" {
+    fail UnknownItem()
+  }
+  return OrderRequest(item: "tea", quantity: form.quantity)
+}
+
+pure try func summary(order: OrderRequest coerced by orderRequest) String => "${order.quantity} x ${order.item}"
+
+test "a known SKU becomes an order" {
+  expect summary(OrderForm(sku: "TEA-01", quantity: 2)) == "2 x tea"
+}
+
+test "an unknown SKU is refused before the body runs" {
+  expect summary(OrderForm(sku: "XYZ-99", quantity: 2)) fails UnknownItem
+}
+```
+
+The coercions run when the function is entered, in parameter order, before the hooks of its aspects, which see the
+coerced values (LR 11.8). A function value, a call through an interface and a default all go through them: a
+default has the type callers pass and is coerced like any argument.
+
+Name a coercion where it says something the body should not have to: at a boundary, where a wire model becomes a
+domain value (an HTTP handler's body, [From the wire to the domain](web-service.md#from-the-wire-to-the-domain)), or
+where several functions share it, as `rule` and `indent` share `clampWidth`. A clamp or a default that one function
+needs reads better in that function's body:
+
+```fortis
+// accept
+pure func search(name: String<scalars: 1..20>, limit: Int<1..10>?) String {
+  let n = limit ?? 1
+  return "${n} of ${name}"
+}
+
+test "one result unless the caller asks for more" {
+  expect search("tea", null) == "1 of tea"
+  expect search("tea", 3) == "3 of tea"
+}
+```
+
+The standard library marks `Text.lower`, `Text.upper`, `Text.nfc` and `Text.nfd` as coercions, so a parameter can
+normalise text: `name: String coerced by Text.lower`. `Text.trim` is one too: it lends the body the argument without
+its leading and trailing white space, allocating nothing, so a `noalloc` function may name it.
+
 ## Function types
 
 A function type names the kind, the parameter types with their modes, the return type and the modifiers
@@ -383,8 +483,10 @@ choice of environments. Write `dynamic fn` where an owned boxed callable is inte
 X-790, X-791). This representation rule does not make a function value copyable.
 
 Each lambda has its own concrete type, which is what lets the backend compile it without boxing (LR 8.4). A list
-of different closures therefore needs one common type: `dynamic fn(…) …`, a boxed, owned closure that allocates
-when it is created (LR 8.4). Nothing is ever boxed unless you write `dynamic` (LR 8.4).
+or map whose element type is a declared function type, `List[fn(Int) Int]`, holds different lambdas, given together
+(`let steps: List[fn(Int) Int] = [inc, double]`) or one `push` or `set` at a time, with no box. With no such type
+written, a list of different closures needs one common type: `dynamic fn(…) …`, a boxed, owned closure that
+allocates when it is created (LR 8.4). Nothing is ever boxed unless you write `dynamic` (LR 8.4).
 
 ```fortis
 // accept

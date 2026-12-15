@@ -1,7 +1,7 @@
 /* The website's own pages, over site.css. */
-/* The typefaces' stand-ins, of the same width, so that no line moves when the real ones arrive. */
-@font-face { font-family: "Near Instrument Sans"; src: local("Arial"), local("Liberation Sans"), local("Helvetica"); size-adjust: 101.2%; }
-@font-face { font-family: "Near Zilla Slab"; src: local("Times New Roman Bold"), local("Times New Roman"), local("Liberation Serif Bold"), local("Liberation Serif"); font-weight: 600; size-adjust: 100.4%; }
+/* The typefaces' stand-ins, of the same width and standing at the same height, so that no line moves when the real ones arrive. */
+@font-face { font-family: "Near Instrument Sans"; src: local("Arial"), local("Liberation Sans"), local("Helvetica"); size-adjust: 101.2%; ascent-override: 95.8%; descent-override: 24.7%; line-gap-override: 0%; }
+@font-face { font-family: "Near Zilla Slab"; src: local("Times New Roman Bold"), local("Times New Roman"), local("Liberation Serif Bold"), local("Liberation Serif"); font-weight: 600; size-adjust: 100.4%; ascent-override: 94%; descent-override: 25.5%; line-gap-override: 0%; }
 body { --display: "Zilla Slab", "Near Zilla Slab", Georgia, serif; --body: "Instrument Sans", "Near Instrument Sans", system-ui, sans-serif; font-family: var(--body); }
 h1, h2, h3, p, ul, ol, pre { margin: 0; }
 ul, ol { padding: 0; list-style: none; }

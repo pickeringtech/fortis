@@ -21,6 +21,16 @@
 - An optional `fails A, B` after the signature result bounds the escaping error identities by subset
   (`E-EFF-060`). Without a clause the checker infers them; `fortis view --decls` shows the set. Unknown
   `Failure` values, foreign boundaries and unconstrained callbacks remain open (LR 8.1, 10.1, 11.3; X-805).
+- Core operations list their kinds with `fails`, so their sets are closed (LR 8.1; X-1401): `Int.add`
+  `fails NumericOverflow`, `Int.div` `fails NumericDivideByZero, NumericOverflow`, `Int.rem` and an unsigned `div`
+  `fails NumericDivideByZero`, `List.at` `fails CollectionIndex`, a map's `add` `fails CollectionDuplicateKey`, `FileSystem.readText` `fails FsOutsideRoot,
+  FsNotFound, FsNotAFile, FsInvalidText`, `Money.add` `fails CurrencyMismatch, NumericOverflow`. `fortis view` shows
+  each. A checked operator fails as its checked operation (`/` on `Int`: `NumericDivideByZero`, `NumericOverflow`; LR
+  6.4), a built-in conversion with its row's kinds (`text as Int`: `ConversionParse`, `ConversionOutOfRange`; text to a
+  refined integer adds `RefinementOutOfRange`; LR 6.13), `Failures.aggregate` returns a `FailureAggregate`. Still
+  open: decoders (`fromText`, `fromJson`, `decode`), `tryEach`, `tryMap`, `tryFold`, `Outcome.collect`, a kit's
+  operation without a bound, a conversion a type declares. A narrowed set keeps old code valid: a catch-all, an `is`
+  arm or a `fails` entry for a kind no longer listed stays accepted (LR 4.8).
 - Consuming operations, the complete list (LR 10.2):
 
   | Operation | Effect | Where |
@@ -50,8 +60,26 @@
   line: constructor `Name(…)` producing a `Failure`,
   pattern `is Name(…)`, display template over payload fields only (not rendered in records yet, and `Failure` is
   not `Displayable`: read `e.code` and payloads, X-154, D-57). Constructor calls are accepted wherever `Failure`
-  is expected (D-52.1, X-806); library failures without a declared error kind are tested by `e.code` (D-58.10; kinds in v1.1, X-1179); codes unique per package and stable; payload
+  is expected (D-52.1, X-806); payload
   fields trivial or length-bounded `String`/`Bytes` (LR 10.3).
+- The library's failures have declared kinds, named from the code in UpperCamel case without the dot: `NumericOverflow`
+  (`numeric.overflow`), `CollectionIndex`, `ConversionParse`, `RefinementOutOfRange`, ... in the prelude (no import);
+  `FsNotFound`, `NetworkUnreachable`, `PathInvalid`, ... in `fortis.host` (imported). Use them as any error: `is K`,
+  `expect e fails K`, a `failures:` key, `fail K()`. A kind binds only the fields every raising operation gives
+  (`is CollectionIndex(index: i)`; `NumericOverflow` binds none): another field is `E-NAM-001`. Matched by code with
+  the standard package's identity: a program's error with the same code is another identity; a program's own
+  declaration of the name shadows the prelude's, `prelude.NumericOverflow` still names it (LR 10.3, 4.3; X-1401).
+- `code` is required, first in the braces and stable across versions: logs, HTTP answers and callers match on it. Write
+  `module.error_name` in snake case, `orders.too_many` for `TooMany` in module `orders`; the record of a missing code
+  (`E-SYN-000`) suggests that one and carries the edit, with `_2` after it where the package declares it already (LR
+  10.3, X-1364).
+- Convention, not checked: a package keeps the errors it exports in `src/errors.ft` (a large one, one `errors.ft` per
+  folder), and a module that fails with one imports it (`import shop.errors { TooMany }`). In a package module whose
+  name ends in `errors`, the suggested code leaves that part out and starts with the package's name where nothing is
+  left: `shop.too_many` in `src/errors.ft` of package `shop`, `billing.too_many` in `src/billing/errors.ft` (LR 10.3;
+  X-1401). Worked example: `examples/apps/ledger/src/errors.ft`.
+- Codes are unique per package, `tests/` modules included: a second error with a code is the warning `E-NAM-012`, an empty
+  code the warning `E-NAM-013`; neither changes an exit status. Packages may share a code (LR 10.3, X-1364).
 - `catch`: `return`/`fail` leave the function; `recover v` is the expression's value; `give` not allowed; covers
   only its left operand; `recover` after the failure was consumed (`report`, `fail`, `move`, `match`) adds
   nothing, otherwise it consumes and adds `recovers` (LR 10.4).
@@ -60,12 +88,21 @@
   A closed set needs only its named identities; guards do not cover an identity, and imported kinds can be qualified
   (`is store.Missing`). Existing catch-alls remain accepted (X-806);
   `match f` without `move` inspects only and `f` must still be consumed (LR 10.5).
+- `recovers` means a failure was discarded without a report, however completely it was matched: a `match` that
+  names every identity of a closed `fails` set, with no catch-all, still adds `recovers` when an arm discharges
+  (`is A =>` without `as`). Report the failure instead when anyone needs it (LR 10.5, LR 11.3; X-1430).
+- A `pure` function that keeps going past bad input collects its failures, annotated, in a parameter
+  `sink: editable List[Failure]`, and the caller reports each once: the one idiom for a pure parser's failures. Plain
+  data in their place discharges each failure, so it adds `recovers` up to `main`; use it only where no caller needs
+  the failure (LR 10.6, LR 11.3; X-1431).
 - `report` is a statement; with the `log` statements, the `io` needing no capability (diagnostic plane only); a
   `pure` function cannot report (LR 10.6, LR 11.6). A failure is recorded with `report e` alone, never logged as
   well; `log.warn(…)` is for what is not a failure, such as a fallback taken (LR 13).
   `annotate(f: owned Failure, note: StringView) Failure`; `Failures.aggregate(list: owned List[Failure]) Failure`
   (LR 10.6).
 - A failing `try main`: one report on standard error, exit status 1 (LR 4.6).
+- A null test written alone (`x != null`, `x == null`) of a local linear optional consumes it on the path where it is
+  null, so `if older != null { move older.abandon() }` consumes `older` on both paths (Q58; LR 6.12).
 - Linear containers: `push(move x)` in, `pop()` out as a linear `T?`, `consumeEach(owned self, fn mut(owned T) Void)`
   (in order, no early exit), `clear()` on a linear element type and dropping a collection of that linear element type are
   rejected (`E-OBL-001`, X-522), `count()`/`isEmpty()` borrow;
@@ -136,6 +173,9 @@ test "closed identities" {
 | E-TYP-040 | an `Outcome[T]` used where `T` is expected | consume it first: `let v = f() or fail` | LR 10.1 |
 | E-OBL-002 | a path through a `catch` block ends without `recover`, `return`, `fail` or a `Never` call | end every path | LR 10.4 |
 | E-ERR-001 | `fail` outside a `try` function | declare the function `try` | LR 5.4 |
+| E-SYN-000 | an `error` without its `code`, or with the `code` after the payload or the message | apply the record's correction: the suggested `code` first in the braces | LR 10.3 |
+| E-NAM-012 | warning: two errors of the package have one `code` | give one of them another | LR 10.3 |
+| E-NAM-013 | warning: an empty `code` | apply the record's correction, the suggested code | LR 10.3 |
 | E-EFF-060 | escaping identities exceed a written `fails` bound, or remain open | handle the extra failures or widen the bound; remove it if the set must remain open | LR 8.1 |
 | E-EFF-001 | a discharged, unreported failure in a function without `recovers` (the record carries a `correction` inserting `recovers `) | write `recovers`, or `report` the failure before `recover` | LR 11.1 |
 | E-OWN-020 | a failure used after `report`, `fail` or `move` consumed it | consume it once | LR 7.4 |

@@ -1,0 +1,1210 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fortis-lang.org/schemas/telemetry.schema.json",
+  "title": "Fortis telemetry definition and metrics snapshot",
+  "description": "Two documents (Platform 6.8; X-1412). A telemetry definition, `schema` `fortis.telemetry/v1`, is what `fortis metrics --definitions` writes: everything a program emits on every backend (the families `/metrics` serves, the spans it exports, the records it writes), its endpoints, its resource and settings, and what an operator sets up to collect each signal, derived from the checked program without running it. It is one JSON document with two-space indentation, keys in this schema's order and a final newline, byte-identical for the same source and toolchain. A metrics snapshot, `kind` `metrics-snapshot`, is one line of `fortis metrics --once --format json` (PROG-PRD-67). A reader ignores keys it does not know; within `v1` a key's meaning never changes and keys are only added.",
+  "type": "object",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/definition"
+    },
+    {
+      "$ref": "#/$defs/snapshot"
+    }
+  ],
+  "$defs": {
+    "definition": {
+      "type": "object",
+      "description": "The telemetry definition of one program (`fortis metrics --definitions [DIR|FILE.ft]`).",
+      "required": [
+        "schema",
+        "toolchain",
+        "package",
+        "service",
+        "endpoints",
+        "metrics",
+        "traces",
+        "records",
+        "exit",
+        "settings",
+        "collect"
+      ],
+      "properties": {
+        "schema": {
+          "const": "fortis.telemetry/v1"
+        },
+        "toolchain": {
+          "type": "string",
+          "description": "The version of the toolchain that derived the definition, as `fortis --version` prints it."
+        },
+        "package": {
+          "$ref": "#/$defs/package"
+        },
+        "service": {
+          "description": "`null` for a program without an `application` head.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/service"
+            }
+          ]
+        },
+        "endpoints": {
+          "$ref": "#/$defs/endpoints"
+        },
+        "metrics": {
+          "type": "array",
+          "description": "The families `/metrics` serves, in exposition order; empty when nothing is served.",
+          "items": {
+            "$ref": "#/$defs/family"
+          }
+        },
+        "traces": {
+          "description": "`null` without an `application` head: a program that runs and ends exports no spans.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/traces"
+            }
+          ]
+        },
+        "records": {
+          "type": "array",
+          "description": "Each record kind the program can write on standard error, in the order the definition's text lists them.",
+          "items": {
+            "$ref": "#/$defs/record"
+          }
+        },
+        "exit": {
+          "type": "array",
+          "description": "The exit statuses and what each means, by status.",
+          "items": {
+            "$ref": "#/$defs/exit"
+          }
+        },
+        "settings": {
+          "type": "array",
+          "description": "Each environment variable the host reads for telemetry; the `OTEL_` variables it ignores are listed with `ignored` true. Empty without an `application` head.",
+          "items": {
+            "$ref": "#/$defs/setting"
+          }
+        },
+        "collect": {
+          "type": "array",
+          "description": "What must be set up to collect each signal.",
+          "items": {
+            "$ref": "#/$defs/collect"
+          }
+        }
+      }
+    },
+    "package": {
+      "type": "object",
+      "description": "The package, from `project.yaml`; for a single file, `name` is the file's stem, `entry` its module and there is no `version`.",
+      "required": [
+        "name",
+        "entry"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        }
+      }
+    },
+    "service": {
+      "type": "object",
+      "description": "The `application` head and how it is served.",
+      "required": [
+        "head",
+        "module",
+        "name",
+        "listens",
+        "routes",
+        "operations",
+        "files"
+      ],
+      "properties": {
+        "head": {
+          "type": "string",
+          "description": "The head's name."
+        },
+        "module": {
+          "type": "string",
+          "description": "The module that declares the head."
+        },
+        "name": {
+          "type": "object",
+          "description": "The service's name in the trace resource: `default` unless `setting` is set.",
+          "required": [
+            "default",
+            "setting"
+          ],
+          "properties": {
+            "default": {
+              "type": "string"
+            },
+            "setting": {
+              "const": "OTEL_SERVICE_NAME"
+            }
+          }
+        },
+        "listens": {
+          "type": "object",
+          "required": [
+            "address",
+            "port",
+            "https"
+          ],
+          "properties": {
+            "address": {
+              "$ref": "#/$defs/source"
+            },
+            "port": {
+              "$ref": "#/$defs/source"
+            },
+            "https": {
+              "type": "string",
+              "description": "`never` when `main` passes no `tls:`, else `when main passes tls:`."
+            }
+          }
+        },
+        "routes": {
+          "type": "array",
+          "description": "The head's routes in head order, then `/health`, `/ready` and `/metrics` when `operations` is listed.",
+          "items": {
+            "$ref": "#/$defs/route"
+          }
+        },
+        "operations": {
+          "type": "boolean",
+          "description": "Whether the head's `routes:` list `operations`, which serves `/metrics`, `/health` and `/ready`."
+        },
+        "files": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The folder the head's `files:` serves, whose every file is counted under the route `files`; `null` without one."
+        }
+      }
+    },
+    "source": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Where a listening address or port comes from; `null` when it cannot be known without running the program. `from` is `literal` (the value is written in `main`), `default` (none is given; `value` is the host's), or `configuration` (a field of the class `main` loads with `Config.load`: `class`, `field`, its `setting`, its `flag` and its initialiser as `value`, when it has one).",
+      "required": [
+        "from"
+      ],
+      "properties": {
+        "from": {
+          "enum": [
+            "literal",
+            "default",
+            "configuration"
+          ]
+        },
+        "value": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "class": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "setting": {
+          "type": "string"
+        },
+        "flag": {
+          "type": "string"
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "required": [
+        "method",
+        "route",
+        "handler",
+        "page",
+        "auth",
+        "status"
+      ],
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string",
+          "description": "The route template, as the `route` label and the `http.route` attribute write it."
+        },
+        "handler": {
+          "type": "string",
+          "description": "The module-qualified method, or `host` for an operational route."
+        },
+        "page": {
+          "type": "boolean"
+        },
+        "auth": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "integer",
+          "description": "The status it answers on success."
+        },
+        "failures": {
+          "type": "array",
+          "description": "The statuses its `failures:` map failures to.",
+          "items": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "endpoints": {
+      "type": "object",
+      "required": [
+        "metrics",
+        "health",
+        "ready"
+      ],
+      "properties": {
+        "metrics": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "path",
+                "format",
+                "content_type"
+              ],
+              "properties": {
+                "path": {
+                  "const": "/metrics"
+                },
+                "format": {
+                  "const": "prometheus-text-0.0.4"
+                },
+                "content_type": {
+                  "const": "text/plain; version=0.0.4"
+                }
+              }
+            }
+          ]
+        },
+        "health": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "path",
+                "ok"
+              ],
+              "properties": {
+                "path": {
+                  "const": "/health"
+                },
+                "ok": {
+                  "const": 200
+                }
+              }
+            }
+          ]
+        },
+        "ready": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "path",
+                "ok",
+                "not_ready",
+                "code",
+                "checks"
+              ],
+              "properties": {
+                "path": {
+                  "const": "/ready"
+                },
+                "ok": {
+                  "const": 200
+                },
+                "not_ready": {
+                  "const": 503
+                },
+                "code": {
+                  "const": "http.not_ready"
+                },
+                "checks": {
+                  "type": "array",
+                  "description": "The readiness checks in the order the host runs them: each `Database` field of the state (`main.Store.database.reachable()`), then the head's `readiness:` entries.",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "absent_because": {
+          "type": "string",
+          "description": "Present when any endpoint is `null`: why it is not served."
+        }
+      }
+    },
+    "family": {
+      "type": "object",
+      "description": "A metric family as `/metrics` serves it.",
+      "required": [
+        "name",
+        "type",
+        "unit",
+        "help",
+        "present",
+        "source",
+        "labels"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z_:][a-zA-Z0-9_:]*$"
+        },
+        "type": {
+          "enum": [
+            "counter",
+            "gauge",
+            "histogram"
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "description": "UCUM, as OpenTelemetry writes it: `s`, `{request}`, `{event}`, `{span}`, `1`."
+        },
+        "help": {
+          "type": "string",
+          "description": "The exact `# HELP` text."
+        },
+        "present": {
+          "enum": [
+            "always",
+            "once it has a series",
+            "when tracing is enabled"
+          ],
+          "description": "When the family is in the exposition: `always` on every scrape, `once it has a series` from its first sample, `when tracing is enabled` while the host exports spans."
+        },
+        "source": {
+          "type": "string",
+          "description": "`host`, `fortis.data`, `fortis.http.client`, or `metrics: Name.vN` for a counted schema."
+        },
+        "labels": {
+          "type": "array",
+          "description": "The labels of each series, in the order the exposition writes them; a histogram's `le` is not listed.",
+          "items": {
+            "$ref": "#/$defs/label"
+          }
+        },
+        "buckets": {
+          "type": "array",
+          "description": "A histogram's bucket bounds in seconds, as its `le` label writes them, in order, `+Inf` last: the closed domain of `le`.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "series": {
+          "type": "array",
+          "description": "A histogram's sample suffixes: `_bucket` (with the extra label `le`), `_sum` and `_count`.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "schema": {
+          "type": "string",
+          "description": "A counted schema's name."
+        },
+        "recorded_in": {
+          "type": "array",
+          "description": "A counted schema's family: the module-qualified functions whose `record` statements count it.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "doc": {
+          "type": "string",
+          "description": "A counted schema's documentation comment, when it has one."
+        }
+      }
+    },
+    "label": {
+      "type": "object",
+      "description": "A label has `values` (every value it can take, with `exact`) or `open`.",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$"
+        },
+        "values": {
+          "type": "array",
+          "description": "The closed list of every value the label can take, as the exposition writes it.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exact": {
+          "type": "boolean",
+          "description": "`true` when every listed value can occur, `false` when the list is a superset."
+        },
+        "open": {
+          "$ref": "#/$defs/open"
+        },
+        "field": {
+          "type": "string",
+          "description": "A counted schema's label: its field's name."
+        },
+        "type": {
+          "type": "string",
+          "description": "A counted schema's label: its field's type, as written."
+        },
+        "doc": {
+          "type": "string",
+          "description": "A counted schema's label: its field's documentation comment."
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "values",
+            "exact"
+          ],
+          "not": {
+            "required": [
+              "open"
+            ]
+          }
+        },
+        {
+          "required": [
+            "open"
+          ],
+          "not": {
+            "required": [
+              "values"
+            ]
+          }
+        }
+      ]
+    },
+    "open": {
+      "type": "object",
+      "description": "An open domain: `bound`, its most distinct values, with `overflow`, the value past the bound; `pattern`, an RE2 every value matches whole; `known`, values the program states as constants.",
+      "properties": {
+        "bound": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "overflow": {
+          "type": "string"
+        },
+        "pattern": {
+          "type": "string"
+        },
+        "known": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        }
+      }
+    },
+    "traces": {
+      "type": "object",
+      "required": [
+        "protocol",
+        "path",
+        "scope",
+        "conventions",
+        "resource",
+        "spans"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "http/json"
+        },
+        "path": {
+          "const": "/v1/traces"
+        },
+        "scope": {
+          "const": "fortis"
+        },
+        "conventions": {
+          "type": "object",
+          "description": "The compatibility set's telemetry versions (library/fortis/compatibility.yaml).",
+          "required": [
+            "otlp",
+            "semantic_conventions",
+            "trace_context"
+          ],
+          "properties": {
+            "otlp": {
+              "type": "string"
+            },
+            "semantic_conventions": {
+              "type": "string"
+            },
+            "trace_context": {
+              "type": "string"
+            }
+          }
+        },
+        "resource": {
+          "type": "array",
+          "description": "The resource's attributes: each `key` with its `value`, or `default` and the `setting` that overrides it, or `open`.",
+          "items": {
+            "type": "object",
+            "required": [
+              "key"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "default": {
+                "type": "string"
+              },
+              "setting": {
+                "type": "string"
+              },
+              "open": {
+                "$ref": "#/$defs/open"
+              }
+            }
+          }
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/span"
+          }
+        }
+      }
+    },
+    "span": {
+      "type": "object",
+      "required": [
+        "kind",
+        "name",
+        "parent",
+        "attributes"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "INTERNAL",
+            "SERVER",
+            "CLIENT"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "description": "A literal, or a template over the span's attributes, `{key}` for each; a placeholder whose attribute is absent is left out with the space before it."
+        },
+        "parent": {
+          "type": "array",
+          "description": "The span kinds it may be a child of; `remote` for a parent taken from an incoming `traceparent`, `none` for a root.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "status": {
+          "type": "string",
+          "description": "When the span's status is ERROR; absent when it is never set."
+        },
+        "attributes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/attribute"
+          }
+        }
+      }
+    },
+    "attribute": {
+      "type": "object",
+      "description": "A span attribute: `values` (with `exact`) or `open`, as a label has; `when`, the condition under which it is present, absent when it always is.",
+      "required": [
+        "key",
+        "type"
+      ],
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "string",
+            "int"
+          ]
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        },
+        "exact": {
+          "type": "boolean"
+        },
+        "open": {
+          "$ref": "#/$defs/open"
+        },
+        "when": {
+          "type": "string"
+        }
+      }
+    },
+    "record": {
+      "type": "object",
+      "description": "A record kind the program can write: its `fields` in record order (a trailing `?` marks one that may be absent), and what is known of their values.",
+      "required": [
+        "kind",
+        "fields"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_]+\\??$"
+          }
+        },
+        "every": {
+          "type": "string",
+          "description": "What writes one, when it is regular: `request` for the access record."
+        },
+        "values": {
+          "type": "object",
+          "description": "By field: the list of its values, or a sentence naming the label or attribute whose values it shares (`as http.route`)."
+        },
+        "statements": {
+          "type": "array",
+          "description": "The `log` kind: every statement that can write one.",
+          "items": {
+            "$ref": "#/$defs/statement"
+          }
+        },
+        "observations": {
+          "type": "array",
+          "description": "The `observation-frame` and `observation-event` kinds: each observed schema, the functions that write it, and its fields.",
+          "items": {
+            "type": "object",
+            "required": [
+              "schema",
+              "functions",
+              "fields"
+            ],
+            "properties": {
+              "schema": {
+                "type": "string",
+                "description": "`Name.vN`."
+              },
+              "functions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "reported_by": {
+          "type": "array",
+          "description": "The `runtime-failure` kind: the functions whose `report` or failure writes one.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "codes": {
+          "type": "array",
+          "description": "The `runtime-failure` kind: the failure codes its `code` can be.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exact": {
+          "type": "boolean"
+        }
+      }
+    },
+    "statement": {
+      "type": "object",
+      "required": [
+        "function",
+        "level",
+        "message",
+        "fields",
+        "request",
+        "at"
+      ],
+      "properties": {
+        "function": {
+          "type": "string",
+          "description": "The `function` the record names: the function's or method's own name, or `host` and `http` for the host's own statements."
+        },
+        "declaration": {
+          "type": "string",
+          "description": "The program's statement: the module-qualified declaration that holds it."
+        },
+        "level": {
+          "enum": [
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "description": "The literal text, `{}` for each interpolated hole."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "request": {
+          "type": "boolean",
+          "description": "Whether it is written through a request's `Logger`, so the record has `request` and `route`."
+        },
+        "job": {
+          "type": "boolean",
+          "description": "Whether it names a job (Platform 5.5): written through a run's `Logger` (`run.log`), so the record has `job` and `run`, or the host's own about a job, with `job`."
+        },
+        "at": {
+          "type": "string",
+          "description": "`file:line`, or `host` for the host's own statements."
+        }
+      }
+    },
+    "exit": {
+      "type": "object",
+      "required": [
+        "status",
+        "meaning"
+      ],
+      "properties": {
+        "status": {
+          "type": "integer"
+        },
+        "meaning": {
+          "type": "string"
+        }
+      }
+    },
+    "setting": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "meaning": {
+          "type": "string"
+        },
+        "turns_on": {
+          "type": "string"
+        },
+        "appends": {
+          "type": "string"
+        },
+        "used_as_given": {
+          "type": "boolean"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "default": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "unit": {
+          "type": "string"
+        },
+        "range": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "ignored": {
+          "type": "boolean"
+        }
+      }
+    },
+    "collect": {
+      "type": "object",
+      "required": [
+        "signal",
+        "how"
+      ],
+      "properties": {
+        "signal": {
+          "type": "string",
+          "description": "`metrics`, `traces`, `records`, `probes`, or `exit status`."
+        },
+        "how": {
+          "type": "string",
+          "description": "What collects it, or `none`."
+        },
+        "why": {
+          "type": "string",
+          "description": "With `how` `none`: why, and the fix."
+        },
+        "target": {
+          "type": "string",
+          "description": "The `metrics` signal: the scrape target's URL, when its port is known."
+        },
+        "set": {
+          "type": "array",
+          "description": "The settings to give the service.",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "description": "One reading of a running service (`fortis metrics`, a line per refresh on a pipe, or `--once`; PROG-PRD-67). Counts are integers; durations are decimal seconds as text, rounded half to even to the microsecond (`>` and the last finite bound for one beyond it); rates (per second) and shares are decimal text rounded half to even to three places; trailing zeros removed, so the bytes are fixed. Every row has `since_start`, and `now` when there is a window. With `up` false, nothing usable answered: `reason` says why, and the lists are empty.",
+      "required": [
+        "kind",
+        "rule",
+        "package",
+        "head",
+        "url",
+        "port_from",
+        "at",
+        "up",
+        "ready",
+        "restarted",
+        "window",
+        "routes",
+        "operations",
+        "failures",
+        "database",
+        "outgoing",
+        "counters",
+        "tracing",
+        "drift"
+      ],
+      "properties": {
+        "kind": {
+          "const": "metrics-snapshot"
+        },
+        "rule": {
+          "const": "PROG-PRD-67"
+        },
+        "package": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The package in the folder; null with `--url` outside a package."
+        },
+        "version": {
+          "type": "string"
+        },
+        "head": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The application head; null with `--url` outside a package."
+        },
+        "url": {
+          "type": "string",
+          "description": "What the view reads: the service's /metrics."
+        },
+        "port_from": {
+          "type": "string",
+          "description": "The layer that set the port, or `--url`."
+        },
+        "at": {
+          "type": "string",
+          "description": "The newest scrape's time, UTC, to the second."
+        },
+        "interval": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Seconds between refreshes; null with `--once`."
+        },
+        "started": {
+          "type": "string",
+          "description": "When the process started (`process_start_time_seconds`), UTC, to the second."
+        },
+        "up": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "description": "With `up` false: why nothing answered."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What the screen says under its first line: where the port came from, a slow read, a stale definition."
+        },
+        "stale": {
+          "const": true,
+          "description": "The folder's source no longer checks: drift is judged against the last source that did."
+        },
+        "all": {
+          "const": true,
+          "description": "`--all`: the operational routes and failures among the rows."
+        },
+        "start_command": {
+          "type": "string",
+          "description": "How to start the service in the package's folder (`fortis run .`)."
+        },
+        "ready": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "restarted": {
+          "type": "boolean"
+        },
+        "window": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "seconds",
+                "scrapes"
+              ],
+              "properties": {
+                "seconds": {
+                  "type": "string"
+                },
+                "scrapes": {
+                  "type": "integer"
+                }
+              }
+            }
+          ]
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "method",
+              "route",
+              "since_start"
+            ]
+          }
+        },
+        "operations": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "since_start"
+              ],
+              "properties": {
+                "since_start": {
+                  "type": "integer"
+                }
+              }
+            }
+          ],
+          "description": "The requests to /health, /ready and /metrics, summed; null when nothing answered."
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "route",
+              "code",
+              "since_start"
+            ]
+          }
+        },
+        "database": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "operation",
+              "collection",
+              "since_start"
+            ]
+          }
+        },
+        "outgoing": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "since_start"
+            ]
+          }
+        },
+        "mail": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "server_address",
+              "since_start"
+            ]
+          },
+          "description": "Present with the `mail` group: each mail server's sends, `refused` and `refused_share` counting the rejected and deferred ones (X-1419)."
+        },
+        "counters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "schema",
+              "family",
+              "labels",
+              "since_start"
+            ]
+          }
+        },
+        "not_recorded": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The counted schemas with no event yet."
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "database",
+              "outgoing",
+              "mail"
+            ]
+          },
+          "description": "The groups beyond the requests that the definition or the service has."
+        },
+        "tracing": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "required": [
+                "enabled"
+              ],
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "spans_dropped": {
+                  "type": "integer"
+                }
+              }
+            }
+          ],
+          "description": "Whether the service exports spans, and the spans it dropped; null when nothing answered."
+        },
+        "drift": {
+          "type": "object",
+          "required": [
+            "unlisted",
+            "missing"
+          ],
+          "properties": {
+            "checked": {
+              "type": "boolean",
+              "description": "False without a package's definition (`--url` outside a package)."
+            },
+            "unlisted": {
+              "type": "array",
+              "description": "Each series, as the exposition writes its name and labels, that the definition does not list.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "missing": {
+              "type": "array",
+              "description": "Each family the definition marks `always` that the scrape does not have.",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

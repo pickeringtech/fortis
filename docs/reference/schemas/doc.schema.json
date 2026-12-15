@@ -1,0 +1,984 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fortis-lang.org/schemas/doc.schema.json",
+  "title": "Fortis documentation model",
+  "description": "The records of `fortisc doc --model [DIR|FILE] [--private] [--lint-level baseline|strict]` (P16, X-1411): the facts `fortis doc` renders its pages from, as compact JSON lines. One `doc-package` record; then, for each module documented, in the package's module order, one `doc-module` record followed by one `doc-entry` record per entry in source order (a member directly after its type, in source order); then the `E-DOC` diagnostic records (reference/schemas/diagnostic.schema.json, class Documentation), sorted by file, line and column. A diagnostic record has no `kind`. The command writes nothing else; its exit status is 0 when the package checks, whatever the warnings, 1 when it does not (then it prints `fortisc check`'s records instead) and 2 for an invalid invocation. `fortisc view --card NAME --json` prints `card` records. Every object below may gain fields (LR 4.8): a reader ignores a field it does not know. A field that may be null states no type.",
+  "type": "object",
+  "required": [
+    "kind"
+  ],
+  "properties": {
+    "kind": {
+      "enum": [
+        "doc-package",
+        "doc-module",
+        "doc-entry",
+        "card"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "doc-package"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "kind",
+          "name",
+          "version",
+          "edition",
+          "form",
+          "path",
+          "readme",
+          "modules",
+          "private",
+          "lint_level"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The package's name (`pilot.ledger`); for a file in no package, the file's name without `.ft`."
+          },
+          "version": {
+            "description": "The manifest's `version`, a string; null for a file in no package. May be null."
+          },
+          "edition": {
+            "description": "The package's edition (LR 4.8), an integer; null for a file in no package. May be null."
+          },
+          "form": {
+            "enum": [
+              "library",
+              "application",
+              "file"
+            ],
+            "description": "`library` when the manifest's `exports:` lists a module: its API is the exported declarations of those modules; `application` otherwise: the exported declarations of all its modules; `file` for one file in no package, documented as one module."
+          },
+          "path": {
+            "type": "string",
+            "description": "The package directory, or the file, as the command was given it."
+          },
+          "readme": {
+            "description": "The package's `README.md` beside `project.yaml`, as shown, when there is one: shown as written on the package page, never checked; null otherwise. May be null."
+          },
+          "modules": {
+            "type": "array",
+            "description": "The modules documented, as `doc-module` names them, in order.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "private": {
+            "type": "boolean",
+            "description": "Whether `--private` was given: every declaration and module is then an entry."
+          },
+          "lint_level": {
+            "enum": [
+              "baseline",
+              "strict"
+            ],
+            "description": "The lint level: `strict` adds `E-DOC-004`."
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "doc-module"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "kind",
+          "module",
+          "qualified",
+          "file",
+          "exported",
+          "layer",
+          "doc"
+        ],
+        "properties": {
+          "module": {
+            "type": "string",
+            "description": "The module as `fortis diff` names it: its path in the package (`account`), or the file's name for a file in no package."
+          },
+          "qualified": {
+            "type": "string",
+            "description": "The module's full path, the package's name and its path (`pilot.ledger.account`): its page is named by it."
+          },
+          "file": {
+            "type": "string",
+            "description": "Its file, as shown."
+          },
+          "exported": {
+            "type": "boolean",
+            "description": "Whether the manifest's `exports:` lists it."
+          },
+          "layer": {
+            "description": "Its architecture layer (`domain`, `application`, `adapters`, `root`) when the manifest declares an architecture. May be null."
+          },
+          "doc": {
+            "description": "The module's documentation (LR 3.7), a `doc` object, or null when it has none. May be null.",
+            "required": [
+              "text",
+              "lines",
+              "summary",
+              "references",
+              "stated"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The run's text: each line's text after `//`, less one space when one follows, joined with `\\n`; example markers and tracing link lines left out. It is Markdown (LR 3.7)."
+              },
+              "lines": {
+                "type": "array",
+                "description": "The source line of each line of `text`, in order.",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "summary": {
+                "type": "string",
+                "description": "The first sentence: the text up to the first `. ` followed by an upper-case letter, or the end of the first paragraph, on one line."
+              },
+              "references": {
+                "type": "array",
+                "description": "Every code span that is a reference, in order (`reference`).",
+                "items": {
+                  "type": "object",
+                  "description": "One code span of a documentation text that is read as a reference (LR 3.7): a name path, optionally followed by an argument list.",
+                  "required": [
+                    "text",
+                    "span",
+                    "line",
+                    "column",
+                    "name",
+                    "claim",
+                    "target"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "description": "The span's text as written, between its backticks."
+                    },
+                    "span": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The span's index among the code spans of the documentation text, from 0, in order, fenced blocks left out: the renderer finds the span it links by this index."
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "The source line of the span's first character after its backticks."
+                    },
+                    "column": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "The column of that character, in Unicode scalars from 1."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "The name path read from the span: its names joined by `.`, the argument list left out (`Config.load` for `Config.load(environment)`)."
+                    },
+                    "claim": {
+                      "type": "boolean",
+                      "description": "Whether the span is a failure claim (it follows `fails`, LR 3.7)."
+                    },
+                    "target": {
+                      "description": "What the reference names, a `target` object, or null when it names nothing: then it is code text, or it is reported as `E-DOC-001` or `E-DOC-004`. May be null.",
+                      "required": [
+                        "kind"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "declaration",
+                            "parameter",
+                            "type-parameter",
+                            "self",
+                            "module",
+                            "library"
+                          ],
+                          "description": "`declaration`: a declaration of this package (a type, function, member, variant, error, constant...), `declaration` naming it; `parameter`, `type-parameter`, `self`: the documented function's own, `name` naming it; `module`: a module of the package or a module alias, `module` naming it; `library`: a declaration or module of the standard library or of a dependency, `name` giving its path as written out (shown as code, not linked, in 1.1)."
+                        },
+                        "declaration": {
+                          "type": "string",
+                          "description": "For `declaration`: the declaration as `fortis diff` names it (`account.AccountName.parse`), the `declaration` of its `doc-entry` when it has one."
+                        },
+                        "entry": {
+                          "type": "boolean",
+                          "description": "For `declaration`: whether it is an entry of this run (a link target); false for a declaration this run does not document (a private one without `--private`)."
+                        },
+                        "module": {
+                          "type": "string",
+                          "description": "For `declaration` and `module`: the module, as `doc-module` names it."
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "For `parameter`, `type-parameter`, `self` and `library`: the name."
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "stated": {
+                "description": "The stated complexity: the first `O(...)` of the text outside code spans and fenced blocks, with balanced parentheses on one line, as written (`O(n log n)`). May be null."
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "doc-entry"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "kind",
+          "declaration",
+          "module",
+          "name",
+          "member_of",
+          "declaration_kind",
+          "file",
+          "line",
+          "column",
+          "start_line",
+          "end_line",
+          "exported",
+          "public",
+          "generated",
+          "head",
+          "aspects",
+          "doc",
+          "examples",
+          "implements",
+          "card"
+        ],
+        "properties": {
+          "declaration": {
+            "type": "string",
+            "description": "The declaration as `fortis diff` names it (`account.AccountName.parse`): unique in the package, and what a reference's target names."
+          },
+          "module": {
+            "type": "string",
+            "description": "Its module, as `doc-module` names it."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its own name (`parse`); a conversion's is its head up to its parameter (`convert to Text`)."
+          },
+          "member_of": {
+            "description": "For a member or a variant, the name of its type (`AccountName`); null for a module-level declaration. May be null."
+          },
+          "declaration_kind": {
+            "enum": [
+              "func",
+              "method",
+              "class",
+              "enum",
+              "variant",
+              "error",
+              "interface",
+              "mixin",
+              "type",
+              "const",
+              "field",
+              "conversion",
+              "cleanup",
+              "aspect",
+              "contract",
+              "observation",
+              "implement"
+            ],
+            "description": "What it is. `method` is any function member, an associated function included."
+          },
+          "file": {
+            "type": "string",
+            "description": "Its file, as shown."
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The line of its name."
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The column of its name."
+          },
+          "start_line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Its first line, its aspects included."
+          },
+          "end_line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Its last line, its attached examples included."
+          },
+          "exported": {
+            "type": "boolean",
+            "description": "Whether it is exported (LR 4.4): written `export`, and for a member, of an exported type."
+          },
+          "public": {
+            "type": "boolean",
+            "description": "Whether it is in the documented API, so that it is an entry without `--private`: an exported declaration of a module the package documents (a library's `exports:` modules; every module of an application), an exported member of such a type, a variant of such an enum, or a member of such an interface."
+          },
+          "generated": {
+            "type": "boolean",
+            "description": "Whether the toolchain generates it (a data model's `find`, `create`, `save`, `delete`); generated members for the toolchain's own use (named `fortis...`) are never entries."
+          },
+          "head": {
+            "type": "string",
+            "description": "The head as written on one line, `export` and modifiers included, its body left out (`export pure try func parse(text: StringView) AccountName`)."
+          },
+          "aspects": {
+            "type": "array",
+            "description": "The aspect applications written on it, each as written (`@get(\"/orders\")`).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "doc": {
+            "description": "Its documentation (LR 3.7), a `doc` object, or null when it has none. May be null.",
+            "required": [
+              "text",
+              "lines",
+              "summary",
+              "references",
+              "stated"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "The run's text: each line's text after `//`, less one space when one follows, joined with `\\n`; example markers and tracing link lines left out. It is Markdown (LR 3.7)."
+              },
+              "lines": {
+                "type": "array",
+                "description": "The source line of each line of `text`, in order.",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "summary": {
+                "type": "string",
+                "description": "The first sentence: the text up to the first `. ` followed by an upper-case letter, or the end of the first paragraph, on one line."
+              },
+              "references": {
+                "type": "array",
+                "description": "Every code span that is a reference, in order (`reference`).",
+                "items": {
+                  "type": "object",
+                  "description": "One code span of a documentation text that is read as a reference (LR 3.7): a name path, optionally followed by an argument list.",
+                  "required": [
+                    "text",
+                    "span",
+                    "line",
+                    "column",
+                    "name",
+                    "claim",
+                    "target"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "description": "The span's text as written, between its backticks."
+                    },
+                    "span": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The span's index among the code spans of the documentation text, from 0, in order, fenced blocks left out: the renderer finds the span it links by this index."
+                    },
+                    "line": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "The source line of the span's first character after its backticks."
+                    },
+                    "column": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "The column of that character, in Unicode scalars from 1."
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "The name path read from the span: its names joined by `.`, the argument list left out (`Config.load` for `Config.load(environment)`)."
+                    },
+                    "claim": {
+                      "type": "boolean",
+                      "description": "Whether the span is a failure claim (it follows `fails`, LR 3.7)."
+                    },
+                    "target": {
+                      "description": "What the reference names, a `target` object, or null when it names nothing: then it is code text, or it is reported as `E-DOC-001` or `E-DOC-004`. May be null.",
+                      "required": [
+                        "kind"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "enum": [
+                            "declaration",
+                            "parameter",
+                            "type-parameter",
+                            "self",
+                            "module",
+                            "library"
+                          ],
+                          "description": "`declaration`: a declaration of this package (a type, function, member, variant, error, constant...), `declaration` naming it; `parameter`, `type-parameter`, `self`: the documented function's own, `name` naming it; `module`: a module of the package or a module alias, `module` naming it; `library`: a declaration or module of the standard library or of a dependency, `name` giving its path as written out (shown as code, not linked, in 1.1)."
+                        },
+                        "declaration": {
+                          "type": "string",
+                          "description": "For `declaration`: the declaration as `fortis diff` names it (`account.AccountName.parse`), the `declaration` of its `doc-entry` when it has one."
+                        },
+                        "entry": {
+                          "type": "boolean",
+                          "description": "For `declaration`: whether it is an entry of this run (a link target); false for a declaration this run does not document (a private one without `--private`)."
+                        },
+                        "module": {
+                          "type": "string",
+                          "description": "For `declaration` and `module`: the module, as `doc-module` names it."
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "For `parameter`, `type-parameter`, `self` and `library`: the name."
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "stated": {
+                "description": "The stated complexity: the first `O(...)` of the text outside code spans and fenced blocks, with balanced parentheses on one line, as written (`O(n log n)`). May be null."
+              }
+            }
+          },
+          "examples": {
+            "type": "array",
+            "description": "Its attached examples (LR 14), each an `example` object, in order.",
+            "items": {
+              "type": "object",
+              "required": [
+                "title",
+                "line",
+                "end_line",
+                "text"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "The test's title, without quotes."
+                },
+                "line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Its first line."
+                },
+                "end_line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Its last line."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Its text as written, the indentation its first line has removed from every line."
+                }
+              }
+            }
+          },
+          "implements": {
+            "type": "array",
+            "description": "The spec item IDs its tracing link lines name (LR 4.1), in order; the lines are not in `doc.text`.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "card": {
+            "description": "Its summary card, a `card` object (without `kind` checks of its own), for a function, method, class, enum, error, interface, mixin or type; null for any other declaration. May be null.",
+            "required": [
+              "declaration",
+              "declaration_kind",
+              "file",
+              "line",
+              "column",
+              "head",
+              "authority",
+              "effects",
+              "claims",
+              "fails",
+              "error",
+              "cleanup",
+              "cost",
+              "examples",
+              "implements"
+            ],
+            "properties": {
+              "declaration": {
+                "type": "string",
+                "description": "The declaration as `fortis diff` names it (`account.AccountName.parse`)."
+              },
+              "declaration_kind": {
+                "type": "string",
+                "description": "Its kind, as `doc-entry` gives it."
+              },
+              "file": {
+                "type": "string",
+                "description": "Its file, as shown."
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The line of its name."
+              },
+              "column": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The column of its name."
+              },
+              "head": {
+                "type": "string",
+                "description": "Its head as written, on one line."
+              },
+              "authority": {
+                "type": "array",
+                "description": "For a function or method, the authorities it takes by parameter or through `self`'s fields and those its body uses (LR 11.6); for a type, those it holds in its fields and variants. Each an `authority` object; empty for none.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "via",
+                    "evidence"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "The authority's type, by name (`Console`)."
+                    },
+                    "via": {
+                      "description": "The parameter, or `self.field`, that brings it (`console`, `self.database`); null when the body uses it through a call. May be null."
+                    },
+                    "evidence": {
+                      "enum": [
+                        "proved"
+                      ],
+                      "description": "Where the fact comes from: the checker proved it."
+                    }
+                  }
+                }
+              },
+              "effects": {
+                "type": "array",
+                "description": "For a function or method, its inferred `io`, `mutate`, `nondet` and `recovers`, in that order; empty for none and for a type.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "evidence"
+                  ],
+                  "properties": {
+                    "name": {
+                      "enum": [
+                        "io",
+                        "mutate",
+                        "nondet",
+                        "recovers"
+                      ],
+                      "description": "An inferred effect (LR 11.1); `alloc`, `block` and `suspend` are the cost, `fail` the failures."
+                    },
+                    "evidence": {
+                      "enum": [
+                        "proved",
+                        "trusted"
+                      ],
+                      "description": "`proved` by the checker, or `trusted`: a trusted declaration's effect data (LR 11.3)."
+                    }
+                  }
+                }
+              },
+              "claims": {
+                "type": "array",
+                "description": "The contracts and modifiers its head writes, contracts first (`PublicApi`, `pure`, `try`), as `fortis diff`'s claims group gives them.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "fails": {
+                "required": [
+                  "can_fail",
+                  "identities",
+                  "open",
+                  "written",
+                  "callers_see_open"
+                ],
+                "properties": {
+                  "can_fail": {
+                    "type": "boolean",
+                    "description": "Whether the function is `try`."
+                  },
+                  "identities": {
+                    "type": "array",
+                    "description": "The failure identities of the module-internal inferred set (what `fortis view` shows; LR 8.1, X-805), or of the written `fails` clause; each by its name, or `Name@package/module` when two of one name are among them.",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "open": {
+                    "type": "boolean",
+                    "description": "Whether the set is open: it may fail with an identity not listed."
+                  },
+                  "written": {
+                    "type": "boolean",
+                    "description": "Whether the head writes a `fails` clause, which the set then is."
+                  },
+                  "callers_see_open": {
+                    "type": "boolean",
+                    "description": "Whether a caller in another module sees the set open: true when no `fails` clause is written (LR 8.4, X-805)."
+                  },
+                  "evidence": {
+                    "enum": [
+                      "proved",
+                      "written"
+                    ],
+                    "description": "`proved`: the checker's inferred set; `written`: the head's `fails` clause, which the checker holds the body to."
+                  }
+                },
+                "description": "For a function or method, a `fails` object; null for any other declaration. May be null."
+              },
+              "error": {
+                "description": "For an error type, `{\"code\": CODE, \"payload\": TEXT}` (the payload's fields as written, or null when it has none); null otherwise. May be null.",
+                "required": [
+                  "code",
+                  "payload"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                }
+              },
+              "cleanup": {
+                "description": "For a class or enum, whether destroying a value runs a `cleanup`, its own or a field type's (LR 7.9); null otherwise. May be null."
+              },
+              "cost": {
+                "required": [
+                  "alloc",
+                  "block",
+                  "suspend",
+                  "noalloc",
+                  "stated"
+                ],
+                "properties": {
+                  "alloc": {
+                    "type": "boolean",
+                    "description": "It allocates (the checker's `alloc` effect)."
+                  },
+                  "block": {
+                    "type": "boolean",
+                    "description": "It blocks the thread (`block`)."
+                  },
+                  "suspend": {
+                    "type": "boolean",
+                    "description": "It suspends (`suspend`: it is `async`)."
+                  },
+                  "noalloc": {
+                    "type": "boolean",
+                    "description": "The head writes `noalloc`."
+                  },
+                  "stated": {
+                    "description": "The complexity its documentation states (`doc.stated`), shown labelled \"stated\", never as proved. May be null."
+                  }
+                },
+                "description": "For a function or method, a `cost` object; null otherwise. May be null."
+              },
+              "examples": {
+                "type": "array",
+                "description": "The titles of its attached examples (LR 14), in order.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "implements": {
+                "type": "array",
+                "description": "The spec item IDs its tracing link lines name (LR 4.1), in order.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "explain": {
+                "type": "array",
+                "description": "With `--explain` only: each fact with the site that brings it and the checker's reason, as `fortis diff --explain` gives them: `{\"row\", \"fact\", \"file\", \"line\", \"column\", \"reason\"}`.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "row",
+                    "fact",
+                    "file",
+                    "line",
+                    "column",
+                    "reason"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "card"
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "description": "A summary card (P15; LR 11.3): one declaration's guarantee facts in one version, the facts `fortis diff` compares between two. Printed by `fortisc view --card NAME --json`, and the `card` of a `doc-entry`.",
+        "required": [
+          "kind",
+          "declaration",
+          "declaration_kind",
+          "file",
+          "line",
+          "column",
+          "head",
+          "authority",
+          "effects",
+          "claims",
+          "fails",
+          "error",
+          "cleanup",
+          "cost",
+          "examples",
+          "implements"
+        ],
+        "properties": {
+          "kind": {
+            "const": "card"
+          },
+          "declaration": {
+            "type": "string",
+            "description": "The declaration as `fortis diff` names it (`account.AccountName.parse`)."
+          },
+          "declaration_kind": {
+            "type": "string",
+            "description": "Its kind, as `doc-entry` gives it."
+          },
+          "file": {
+            "type": "string",
+            "description": "Its file, as shown."
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The line of its name."
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The column of its name."
+          },
+          "head": {
+            "type": "string",
+            "description": "Its head as written, on one line."
+          },
+          "authority": {
+            "type": "array",
+            "description": "For a function or method, the authorities it takes by parameter or through `self`'s fields and those its body uses (LR 11.6); for a type, those it holds in its fields and variants. Each an `authority` object; empty for none.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "via",
+                "evidence"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "The authority's type, by name (`Console`)."
+                },
+                "via": {
+                  "description": "The parameter, or `self.field`, that brings it (`console`, `self.database`); null when the body uses it through a call. May be null."
+                },
+                "evidence": {
+                  "enum": [
+                    "proved"
+                  ],
+                  "description": "Where the fact comes from: the checker proved it."
+                }
+              }
+            }
+          },
+          "effects": {
+            "type": "array",
+            "description": "For a function or method, its inferred `io`, `mutate`, `nondet` and `recovers`, in that order; empty for none and for a type.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "evidence"
+              ],
+              "properties": {
+                "name": {
+                  "enum": [
+                    "io",
+                    "mutate",
+                    "nondet",
+                    "recovers"
+                  ],
+                  "description": "An inferred effect (LR 11.1); `alloc`, `block` and `suspend` are the cost, `fail` the failures."
+                },
+                "evidence": {
+                  "enum": [
+                    "proved",
+                    "trusted"
+                  ],
+                  "description": "`proved` by the checker, or `trusted`: a trusted declaration's effect data (LR 11.3)."
+                }
+              }
+            }
+          },
+          "claims": {
+            "type": "array",
+            "description": "The contracts and modifiers its head writes, contracts first (`PublicApi`, `pure`, `try`), as `fortis diff`'s claims group gives them.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fails": {
+            "required": [
+              "can_fail",
+              "identities",
+              "open",
+              "written",
+              "callers_see_open"
+            ],
+            "properties": {
+              "can_fail": {
+                "type": "boolean",
+                "description": "Whether the function is `try`."
+              },
+              "identities": {
+                "type": "array",
+                "description": "The failure identities of the module-internal inferred set (what `fortis view` shows; LR 8.1, X-805), or of the written `fails` clause; each by its name, or `Name@package/module` when two of one name are among them.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "open": {
+                "type": "boolean",
+                "description": "Whether the set is open: it may fail with an identity not listed."
+              },
+              "written": {
+                "type": "boolean",
+                "description": "Whether the head writes a `fails` clause, which the set then is."
+              },
+              "callers_see_open": {
+                "type": "boolean",
+                "description": "Whether a caller in another module sees the set open: true when no `fails` clause is written (LR 8.4, X-805)."
+              },
+              "evidence": {
+                "enum": [
+                  "proved",
+                  "written"
+                ],
+                "description": "`proved`: the checker's inferred set; `written`: the head's `fails` clause, which the checker holds the body to."
+              }
+            },
+            "description": "For a function or method, a `fails` object; null for any other declaration. May be null."
+          },
+          "error": {
+            "description": "For an error type, `{\"code\": CODE, \"payload\": TEXT}` (the payload's fields as written, or null when it has none); null otherwise. May be null.",
+            "required": [
+              "code",
+              "payload"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              }
+            }
+          },
+          "cleanup": {
+            "description": "For a class or enum, whether destroying a value runs a `cleanup`, its own or a field type's (LR 7.9); null otherwise. May be null."
+          },
+          "cost": {
+            "required": [
+              "alloc",
+              "block",
+              "suspend",
+              "noalloc",
+              "stated"
+            ],
+            "properties": {
+              "alloc": {
+                "type": "boolean",
+                "description": "It allocates (the checker's `alloc` effect)."
+              },
+              "block": {
+                "type": "boolean",
+                "description": "It blocks the thread (`block`)."
+              },
+              "suspend": {
+                "type": "boolean",
+                "description": "It suspends (`suspend`: it is `async`)."
+              },
+              "noalloc": {
+                "type": "boolean",
+                "description": "The head writes `noalloc`."
+              },
+              "stated": {
+                "description": "The complexity its documentation states (`doc.stated`), shown labelled \"stated\", never as proved. May be null."
+              }
+            },
+            "description": "For a function or method, a `cost` object; null otherwise. May be null."
+          },
+          "examples": {
+            "type": "array",
+            "description": "The titles of its attached examples (LR 14), in order.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "implements": {
+            "type": "array",
+            "description": "The spec item IDs its tracing link lines name (LR 4.1), in order.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "explain": {
+            "type": "array",
+            "description": "With `--explain` only: each fact with the site that brings it and the checker's reason, as `fortis diff --explain` gives them: `{\"row\", \"fact\", \"file\", \"line\", \"column\", \"reason\"}`.",
+            "items": {
+              "type": "object",
+              "required": [
+                "row",
+                "fact",
+                "file",
+                "line",
+                "column",
+                "reason"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

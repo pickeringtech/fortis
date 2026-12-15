@@ -25,7 +25,7 @@
 <script>document.documentElement.classList.add('js');try{const kept=localStorage.getItem('fortis-theme');if(kept==='light'||kept==='dark')document.documentElement.dataset.theme=kept}catch{}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
 <link rel="stylesheet" href="/assets/site-39322811.css">
-<link rel="stylesheet" href="/assets/pages-81d66fc1.css">
+<link rel="stylesheet" href="/assets/pages-4d9e66a2.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -71,10 +71,10 @@
 half of 6 is 3
 3 has no half</code></pre><p class="result-note">The same output from the interpreter, the VM and native code.</p></div></div><div class="ex-notes" id="notes-outcomes"><ol aria-label="Notes on half.ft"><li data-n="1"><a href="#outcomes-L3"><b>Errors are declared</b> <small>lines 3–6</small></a><p>An error has a stable code and a typed payload.</p></li><li data-n="2"><a href="#outcomes-L8"><b>Failing is in the signature</b> <small>lines 8, 10</small></a><p><code><span class="t-effect">try</span></code> says <code>half</code> can fail, and <code><span class="t-effect">fail</span></code> is where it does.</p></li><li data-n="3"><a href="#outcomes-L15"><b>Recover in place</b> <small>line 15</small></a><p><code>or recover 0</code> handles the failure on the spot.</p></li><li data-n="4"><a href="#outcomes-L18"><b>Or match on the outcome</b> <small>lines 18–20</small></a><p><code><span class="t-keyword">match</span></code> sees success and failure as two explicit cases.</p></li><li data-n="5"><a href="#outcomes-L21"><b>Nothing is lost</b> <small>lines 21–22</small></a><p><code><span class="t-effect">report</span> <span class="t-name">f</span></code> records the failure before carrying on with a value.</p></li><li data-n="6"><a href="#outcomes-L15"><b>Recovery is visible</b> <small>lines 15, 17, 27</small></a><p><code><span class="t-effect">recovers</span></code> is transitive: a function that absorbs a failure says so, and so does every function that reaches one, up to <code>main</code>.</p></li></ol></div></div><p class="ex-links"><a href="/docs/guide/10-outcomes.html#consuming-an-outcome">Read the chapter: Outcomes and failures</a><a href="/examples/outcomes.md">This example as Markdown</a></p><nav class="ex-turn" aria-label="Next and previous example"><a class="prev" href="/examples/todo/"><small>Previous</small>A whole program on one page</a><a class="next" href="/examples/cleanup/"><small>Next</small>Cleanup without a collector</a></nav></article></div></div></main>
 <footer class="foot"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
-<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.0.1.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
+<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.1.0.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
 <p>Developed by Pickering Technologies Ltd. Released under the MIT License.</p></div></footer>
 <p class="sr-only" id="said" role="status" aria-live="polite"></p>
 <script src="/assets/site-532e9a1a.js"></script>
-<script src="/assets/pages-192ad5d6.js"></script>
+<script src="/assets/pages-26ee32be.js"></script>
 </body>
 </html>

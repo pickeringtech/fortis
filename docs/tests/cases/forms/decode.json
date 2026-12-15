@@ -876,5 +876,669 @@
         "Enter 2 to 4 characters"
       ]
     }
+  },
+  {
+    "name": "upload_valid",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "photo.png",
+          "content": "PNG data",
+          "contentType": "image/png"
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        {
+          "name": "photo.png",
+          "mediaType": "image/png",
+          "content": "PNG data"
+        }
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\" required>"
+    }
+  },
+  {
+    "name": "upload_missing",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": []
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Choose a file"
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\" required aria-invalid=\"true\" aria-describedby=\"x-error\"><span id=\"x-error\">Choose a file</span>"
+    }
+  },
+  {
+    "name": "upload_empty_input",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "",
+          "content": "",
+          "contentType": "application/octet-stream"
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Choose a file"
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\" required aria-invalid=\"true\" aria-describedby=\"x-error\"><span id=\"x-error\">Choose a file</span>"
+    }
+  },
+  {
+    "name": "upload_optional_missing",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": true
+        }
+      ],
+      "parts": []
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\">"
+    }
+  },
+  {
+    "name": "upload_optional_empty_input",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": true
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "",
+          "content": ""
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\">"
+    }
+  },
+  {
+    "name": "upload_optional_valid",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": true
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "a.txt",
+          "content": "hi",
+          "contentType": "text/plain"
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        {
+          "name": "a.txt",
+          "mediaType": "text/plain",
+          "content": "hi"
+        }
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\">"
+    }
+  },
+  {
+    "name": "upload_text_part",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "text": "photo.png"
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Choose a file"
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\" required aria-invalid=\"true\" aria-describedby=\"x-error\"><span id=\"x-error\">Choose a file</span>"
+    }
+  },
+  {
+    "name": "upload_repeated",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "a.png",
+          "content": "a"
+        },
+        {
+          "name": "x",
+          "fileName": "b.png",
+          "content": "b"
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Enter this field once"
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\" required aria-invalid=\"true\" aria-describedby=\"x-error\"><span id=\"x-error\">Enter this field once</span>"
+    }
+  },
+  {
+    "name": "upload_repeated_with_empty_input",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "a.png",
+          "content": "a"
+        },
+        {
+          "name": "x",
+          "fileName": "",
+          "content": ""
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        {
+          "name": "a.png",
+          "mediaType": "application/octet-stream",
+          "content": "a"
+        }
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\" required>"
+    }
+  },
+  {
+    "name": "upload_too_large",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "a.txt",
+          "content": "12345"
+        }
+      ],
+      "fileLimit": 4
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Choose a file of at most 4 bytes"
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\" required aria-invalid=\"true\" aria-describedby=\"x-error\"><span id=\"x-error\">Choose a file of at most 4 bytes</span>"
+    }
+  },
+  {
+    "name": "upload_at_limit",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "a.txt",
+          "content": "12345"
+        }
+      ],
+      "fileLimit": 5
+    },
+    "expect": {
+      "values": [
+        {
+          "name": "a.txt",
+          "mediaType": "application/octet-stream",
+          "content": "12345"
+        }
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\" required>"
+    }
+  },
+  {
+    "name": "upload_limit_kib",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "a.txt",
+          "content": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "fileLimit": 1024
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Choose a file of at most 1 KiB"
+      ]
+    }
+  },
+  {
+    "name": "upload_limit_zero",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": true
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "a.txt",
+          "content": "aaaaaaaaaa"
+        }
+      ],
+      "fileLimit": 0
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Choose a file of at most 0 bytes"
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\" aria-invalid=\"true\" aria-describedby=\"x-error\"><span id=\"x-error\">Choose a file of at most 0 bytes</span>"
+    }
+  },
+  {
+    "name": "upload_file_for_text",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string",
+          "lo": "1",
+          "hi": "80"
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "a.txt",
+          "content": "Ada"
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        null
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        "Enter 1 to 80 characters"
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"text\" value=\"\" required aria-invalid=\"true\" aria-describedby=\"x-error\"><span id=\"x-error\">Enter 1 to 80 characters</span>"
+    }
+  },
+  {
+    "name": "upload_text_literal",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "string",
+          "lo": "1",
+          "hi": "80"
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "text": "a+b%20c"
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        "a+b%20c"
+      ],
+      "text": [
+        "a+b%20c"
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"text\" value=\"a+b%20c\" required>"
+    }
+  },
+  {
+    "name": "upload_name_made_safe",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": [
+        {
+          "name": "x",
+          "fileName": "../x/..\\evil.png",
+          "content": "e",
+          "contentType": "IMAGE/PNG; q=1"
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        {
+          "name": "evil.png",
+          "mediaType": "image/png",
+          "content": "e"
+        }
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\" required>"
+    }
+  },
+  {
+    "name": "upload_with_fields",
+    "input": {
+      "fields": [
+        {
+          "name": "caption",
+          "kind": "string",
+          "lo": "0",
+          "hi": "200"
+        },
+        {
+          "name": "picture",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": [
+        {
+          "name": "caption",
+          "text": "A cat"
+        },
+        {
+          "name": "picture",
+          "fileName": "cat.gif",
+          "content": "GIF89a",
+          "contentType": "image/gif"
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        "A cat",
+        {
+          "name": "cat.gif",
+          "mediaType": "image/gif",
+          "content": "GIF89a"
+        }
+      ],
+      "text": [
+        "A cat",
+        ""
+      ],
+      "errors": [
+        null,
+        null
+      ]
+    }
+  },
+  {
+    "name": "upload_unknown_dropped",
+    "input": {
+      "fields": [
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": false
+        }
+      ],
+      "parts": [
+        {
+          "name": "other",
+          "text": "v"
+        },
+        {
+          "name": "unknown",
+          "fileName": "u.txt",
+          "content": "u"
+        },
+        {
+          "name": "x",
+          "fileName": "a.txt",
+          "content": "a"
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        {
+          "name": "a.txt",
+          "mediaType": "application/octet-stream",
+          "content": "a"
+        }
+      ],
+      "text": [
+        ""
+      ],
+      "errors": [
+        null
+      ],
+      "markup": "<label for=\"x\">Field</label><input id=\"x\" name=\"x\" type=\"file\" required>"
+    }
+  },
+  {
+    "name": "upload_checkbox_and_integer",
+    "input": {
+      "fields": [
+        {
+          "name": "agree",
+          "kind": "bool"
+        },
+        {
+          "name": "count",
+          "kind": "int",
+          "min": "-9223372036854775808",
+          "max": "9223372036854775807",
+          "lo": "1",
+          "hi": "9"
+        },
+        {
+          "name": "x",
+          "kind": "upload",
+          "optional": true
+        }
+      ],
+      "parts": [
+        {
+          "name": "agree",
+          "text": ""
+        },
+        {
+          "name": "count",
+          "text": "3"
+        }
+      ]
+    },
+    "expect": {
+      "values": [
+        true,
+        "3",
+        null
+      ],
+      "text": [
+        "",
+        "3",
+        ""
+      ],
+      "errors": [
+        null,
+        null,
+        null
+      ]
+    }
   }
 ]

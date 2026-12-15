@@ -78,7 +78,7 @@ try func main(console: Console) {
   let mut first = Todo.create(id: TodoId(1), name: "write the guide") or fail
   let second = Todo.create(id: TodoId(2), name: "check the examples") or fail
   first.finish("ada")
-  let todos = List.of(move first, move second)
+  let todos = [move first, move second]
   show(console, todos)
   let fallback = Todo.create(id: TodoId(3), name: "") catch e {
     report e

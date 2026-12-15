@@ -23,7 +23,7 @@ The ownership rules are chosen so that every program the checker accepts has a d
 | a read loan, an exclusive loan | `&T`, `&mut T` |
 | `copy p` | a call of a generated `Clone` implementation |
 | a `from` return | `fn f<'a>(x: &'a T) -> &'a U` |
-| `Shared[T]`, `Weak[T]` | `Rc<RefCell<T>>`, `Weak<RefCell<T>>`, which one thread uses (D-1809) |
+| `Shared[T]`, `Weak[T]` | `Arc<T>`, `std::sync::Weak<T>`, which any thread may hold (D-1809) |
 | an interface, `dynamic I` | a trait with generics; `Box<dyn I>`, `&dyn I` or `Arc<dyn I>` |
 | a lambda | a closure with a concrete environment (`Fn`, `FnMut` or `FnOnce`) |
 | a `try func` | a function returning `Result<T, Failure>` |
@@ -299,7 +299,8 @@ what the optimiser produced (LR 11.4, LR C.3). The allocation-free patterns are 
 and array access; building trivial and inline values (`Array`, `FixedList`, `FixedMap`, a bounded `Failure`) and
 any class or record from values that are trivial, moved, freshly built, returned by a call or retained; read and
 exclusive loans; calls to functions whose summary has no `alloc`; `match`; `defer`; and `capture` into a frame of
-bounded size (LR C.3). Everything else allocates: growing a `List`, `String` or `Map`, `Shared.create`, creating
+bounded size (LR C.3). An empty `List`, `Map` or `Set`, made by `default()`, allocates nothing until its first
+element. Everything else allocates: growing a `List`, `String` or `Map`, `Shared.create`, `Mutex.create`, creating
 a `dynamic` value, `copy` of a heap-owning value, boxed futures from `dynamic` async calls, extended failure
 payloads, and launches on the pools. In Language 1.0 a cooperative `launch` allocates too, because the runtime
 host declares no inline task storage; `join(a, b)` does not (LR C.3).

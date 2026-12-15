@@ -35,7 +35,7 @@ pure func average(scores: ListView[Int<0..100>]) Int {
 }
 
 func main(console: Console) {
-  let scores: List[Int<0..100>] = List.of(72, 91, 64)
+  let scores: List[Int<0..100>] = [72, 91, 64]
   console.print("average ${average(scores)}")
 }
 ```
@@ -45,7 +45,10 @@ average 75
 ```
 
 `let` declares a name and `let mut` one that may be reassigned; plain `=` only reassigns, so a typo can never
-create a new variable (LR 5.1).
+create a new variable (LR 5.1). `[72, 91, 64]` is a list, as in Python, and the same as `List.of(72, 91, 64)`; an
+empty `[]` needs a declared type to take its element type from. A dict is a map literal, `["tea": 4, "milk": 2]`,
+the same as `Map.of(("tea", 4), ("milk", 2))`, and `{}` is `[:]`; there is no set literal: a set is `Set.of(…)`
+(LR 6.2, LR 6.7).
 
 The early `return` is not only for the empty case. Integer division must be proved safe, and after
 `if n <= 0 { return 0 }` the checker knows that `n` is at least 1 for the rest of the function, so `total / n`
@@ -77,7 +80,7 @@ pure func describe(items: List[Int]) StringView from static {
 }
 
 test "describe" {
-  expect describe(List.of(1)) == "some"
+  expect describe([1]) == "some"
   expect describe(List.default()) == "none"
 }
 ```
@@ -126,7 +129,7 @@ import fortis.host { Console }
 type Percent = Int<0..100>
 
 func main(console: Console) {
-  for raw in List.of(42, 250) {
+  for raw in [42, 250] {
     let p = raw as Percent catch e {
       console.print("${raw} rejected: ${e.code}")
       report e
@@ -157,7 +160,7 @@ rejected (`E-OWN-001`, LR 7.5):
 ```fortis
 // reject: E-OWN-001
 func main() {
-  let a = List.of(1, 2, 3)
+  let a = [1, 2, 3]
   let b = a                     // reject: E-OWN-001
 }
 ```
@@ -177,7 +180,7 @@ func addDefaults(items: editable List[String]) {
 func count(items: List[String]) Int => items.count()
 
 func main(console: Console) {
-  let mut shopping: List[String] = List.of("bread")
+  let mut shopping: List[String] = ["bread"]
   addDefaults(editable shopping)
   console.print("${count(shopping)} items")
 }
@@ -256,7 +259,7 @@ and kind. A stored or returned lambda lists its captures with their markers; a t
 import fortis.host { Console }
 
 func main(console: Console) {
-  let readings: List[Int<-100..100>] = List.of(-5, 12, 0, 40)
+  let readings: List[Int<-100..100>] = [-5, 12, 0, 40]
   let floor = 0
   let positive = readings.filter(fn[floor](r: Int<-100..100>) Bool => r > floor)
   let doubled = positive.map(fn(r: Int<-100..100>) Int => r * 2)

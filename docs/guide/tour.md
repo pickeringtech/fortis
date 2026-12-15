@@ -48,9 +48,9 @@ Everything else in the language follows from a few decisions (LR 1).
 - **Lexical loans and synchronous cleanup.** A borrow lasts until the end of the block that holds it; `defer`
   runs when a block exits; asynchronous code has one place where it can be suspended or cancelled (`await`) and
   structured `scope`s that never leak a task. See [Cleanup, async and concurrency](12-async.md).
-- **Two backends, one meaning.** A development VM and a production backend that emits safe Rust run the same
-  checked intermediate representation (LR 1). The reference toolchain adds a third implementation, the
-  definitional interpreter, which every example in this guide also runs on.
+- **Three executions, one meaning.** The same checked program runs on the definitional interpreter, on a development
+  VM, and as a native executable that a production backend emits as safe Rust; the VM and native code run the same
+  checked intermediate representation, and all three must agree (LR 1). Every example in this guide runs on all three.
 
 What Fortis leaves out is as deliberate: there is no runtime reflection, no inheritance, no macros, no
 exceptions and no implicit conversions (LR 1). A reader can work out every binding's type, ownership and effects
@@ -93,22 +93,54 @@ kinds, loan modes and modifiers the checker used (LR 1.1). You will see that in 
 
 <!-- no-citation: how to build and run the tools -->
 
-The reference toolchain lives in this repository. Build the production compiler once (it needs a Rust
-toolchain, and no network once the sources are present):
+On Linux (x86-64 or ARM64) and on a Mac with Apple silicon, from v1.1.0, this installs Fortis into `~/.fortis` and prints the
+line that puts it on your `PATH`:
 
 ```sh
-make
+curl -fsSL https://fortis.picktech.co.uk/install.sh | sh
 ```
 
-Then use the `fortis` command from the repository root (`bin/fortis`, or `fortis` once it is on your `PATH`):
+It needs Python 3.12 or later. `fortis build` also needs Rust and a C compiler, because it makes the executable with them, and
+[E-INT-003](errors-tools.md#e-int-003-the-native-build-cannot-find-a-tool-lr-41) says which is missing (LR 4.1). No other
+command needs them.
+
+`fortis doctor` checks what you need, without the network, and prints one line for each check: `ok`, or the problem and the
+command that fixes it. It looks at Python, at `fortisc`, at whether `fortis` and `fortisc` on your `PATH` are one install of
+one version (and, for an install of the script, at `~/.fortis/bin` on your `PATH`), and at Rust and the C linker for
+`fortis build`, which it asks as `fortis build` does, so that `RUSTUP_TOOLCHAIN` chooses the Rust. In a package's folder it
+also reads `project.yaml`, and when `code` is on your `PATH` it says whether Visual Studio Code has the Fortis extension. It
+exits with status 1 if there is a problem; `--format json` gives one record for each check.
+
+`fortis completions bash`, `zsh` or `fish` prints a script that completes `fortis`'s commands, their flags and file names in
+that shell. The install script puts one where bash and fish find it. For zsh, or in a checkout, add this line to your shell's
+start-up file (`~/.zshrc`, after `compinit`; `~/.bashrc` with `bash` in place of `zsh`):
+
+```sh
+eval "$(fortis completions zsh)"
+```
+
+`fortis upgrade` installs the newest release, for an install made by the script: it downloads and checks it as the script
+does, puts it beside the version that you have, and switches `fortis` and `fortisc` to it. The version that you had stays,
+and the command prints how to go back to it. If anything fails, nothing changes. `fortis upgrade --check` only says whether
+there is a newer release. In a checkout, `git pull` and `make` do the same.
+
+You can also [build Fortis from its source](../README.md#build-it-from-source), with Git, Python and Rust: run `make` once
+in a clone of the repository. The command is then `bin/fortis`.
+
+With either, use the `fortis` command:
 
 | Command | What it does |
 |---|---|
+| `fortis new NAME`, with `--cli`, `--web`, `--data` or `--app` | start a package in a new folder: a program, a command-line program, a web service, one that keeps its data in SQLite, or a web app with pages and sign-in |
+| `fortis doctor` | check what Fortis needs on this computer, and say how to fix what is missing |
+| `fortis completions bash` (or `zsh`, `fish`) | the script that completes `fortis`'s commands and flags in that shell |
+| `fortis upgrade` or `fortis upgrade --check` | install the newest release beside yours, or only say whether there is one |
 | `fortis check FILE.ft` or `fortis check DIR` | every static check: syntax, names, types, ownership, obligations, effects, contracts |
 | `fortis run FILE.ft [ARGS…]` | check, then run `main` on the definitional interpreter, passing `ARGS` to it |
 | `fortis run --vm FILE.ft [ARGS…]` | the same on the development VM |
 | `fortis test FILE.ft` | check, then run the module's tests |
-| `fortis build FILE.ft --out APP` | check, then compile to a native executable through safe Rust |
+| `fortis check --watch DIR`, and `test` and `run` | the same again each time you save a change, until Ctrl+C |
+| `fortis build FILE.ft` | check, then compile to a native executable through safe Rust, written to `build/bin/NAME` in the package's folder (or beside the file), or where `--out APP` says |
 | `fortis view PATH` | read Fortis source as the compiler sees it (`--decls`, `--symbol NAME`, `--query Q`) |
 | `fortis fmt --check PATH` / `--write PATH` | the canonical layout |
 | `fortis diff`, `review`, `trace`, `lsp`, `mcp` | review a change, trace a feature to its spec, and serve editors and agents ([Work at scale](scale.md)) |
@@ -129,6 +161,20 @@ generated Rust crate where a build would compile it (under `build/native-build/`
 builds nothing, so no rustc runs and no executable appears. Use it to read exactly what the lowering produced.
 The program is checked as for a full build first, and a program the checker refuses emits no crate; each emitted
 program exits 0 and prints one `emit` record (`program`, `crate`) when the output is a pipe.
+
+**Save a file, and Fortis does it again.** Leave `fortis check --watch .` or `fortis test --watch .` open beside your
+editor. Each time you save a change to a file that the command reads (the package's manifest, lockfile, sources and
+tests, and those of the packages beside it that it depends on), it runs again and ends with one line: what changed,
+whether it passed, and how long it took. Saving a file without changing it does nothing. `fortis check --watch DIR`
+remembers what it has checked, so after its first round it is much faster than the command itself. Ctrl+C ends it, with
+status 0. `--watch` needs Linux or macOS (X-1370).
+
+`fortis run --watch .`, with `--vm` too, checks the new text first. While that has a fault, the program you had runs on.
+Once it passes, the old program is asked to stop as a service is (SIGTERM), is ended if it has not stopped in three
+seconds, and the new one starts from the beginning. What the old one held in memory is gone, so this is not hot reload,
+which is planned for a later version. A program that ends by itself starts again at your next change, never before.
+Words after `--` are its arguments each time, and its standard input is empty. Write `--watch` before the path: after
+it, `--watch` is an argument of your program. Ctrl+C ends the program too (X-1370).
 
 Every finding and every runtime report is a record: text when the output is a terminal, one JSON object per
 line when it is a pipe, and `--format json` or `--format text` chooses explicitly.
@@ -169,6 +215,53 @@ Three things already show the language's character:
   standard output, and only `main` receives it from the runtime, once (LR 11.6). A function that wants to print
   must be given a `Console`; it cannot reach for one.
 - `"${args.count()} arguments"` is string interpolation; the interpolated value must be displayable (LR 3.6).
+
+### A package of your own
+
+One file is enough to try something. For a program you mean to keep, start a package:
+
+```sh
+fortis new hello
+cd hello
+fortis test .
+fortis run .
+```
+
+`fortis new` makes the folder `hello` and writes a small program with a test (`src/main.ft`), the module that holds
+the errors it exports (`src/errors.ft`), its manifest (`project.yaml`), a README and an `AGENTS.md`, which tells an AI
+agent how to read, check and test the code. With
+`--cli` the program is a command-line program: `src/commands.ft` holds commands that read their arguments and print
+(`fortis run . hello Ada`, `fortis run . sum 2 3`), a command that fails ends the program with exit status 1 and one
+report, and tests run the commands as the command line would. With `--web` the program is a web service: two JSON
+endpoints that check what they are sent, health and metrics, tests that send it real requests, and a Dockerfile.
+[Build a web service](web-service.md) explains its parts. With `--data` it is the command-line program grown into a
+web service that keeps notes in a SQLite database: the model `Note` (`src/notes.ft`), a migration
+(`migrations/0001_notes_by_text.sql`), JSON endpoints that read and write through the model, `/ready` that answers
+503 while the database cannot be reached, and tests that each open a database of their own. It runs a command it is
+given, such as `hello Ada`, and otherwise serves. `FORTIS_DEV_ROOT=. fortis run .` serves it with the package's folder
+as its file system, so it reads `migrations/` there and keeps `notes.db` from one run to the next
+([Keep a service's data](data.md)). With `--app` it is that package with its JSON endpoints made a web app that the
+server renders: pages (`src/pages.ft`), a `Form[T]` that comes back with a message at each field that is wrong, and
+password sign-in with cookie sessions and CSRF (`src/service.ft`), with accounts keyed by email and tests that act as a
+browser ([Build web apps](web-apps.md)). It signs its cookies with a key from `.env`, which its README shows how to
+make. Each README says what to run next.
+
+It makes a new folder or stops: it never changes a file that exists, and it needs no network. The name is the
+package's, so it follows the manifest's rule (LR 3.3): `my_app`, not `my-app`. It is also one that an import can write,
+so it does not begin with a [keyword](appendix-a-keywords.md) (`test`) or `fortis.`. A name that cannot be used gives an
+`E-NAM-001` record with the nearest one that can, and exit status 1.
+
+A package that `--cli` started grows into the others, and one that `--data` started into the web app. Run
+`fortis new --upgrade --data` in its folder, or `fortis new PATH --upgrade --data` from elsewhere, and it gains the
+database and the JSON service; `--upgrade --app` then makes it the web app, or does both at once. It writes only what
+that starter adds or changes, so the package is then the starter `fortis new` writes, byte for byte, with your own
+files beside it. A module that the starters hold alike, such as `src/commands.ft`, stays as you wrote it. A file that
+the layer changes (`src/main.ft`, the README, `AGENTS.md`, and for `--app` the service and its tests) is written only
+while it is as `fortis new` wrote it: if you have changed one, nothing is written, and the command lists the files in
+the way. `src/errors.ft`, where a package keeps the errors it exports, is the exception: once you have added your
+errors to it, it is kept, and each error the layer adds that it lacks (the database's, for `--data`) is added at its
+end. An error of yours with the name of one of the layer's, declared otherwise, stops the command, which names it.
+Running it again changes nothing. (`fortis upgrade` is another command: it updates Fortis itself.)
 
 ## A whole program
 
@@ -257,7 +350,7 @@ try func main(console: Console) {
   let mut first = Todo.create(id: TodoId(1), name: "write the guide") or fail
   let second = Todo.create(id: TodoId(2), name: "check the examples") or fail
   first.finish("ada")
-  let todos = List.of(move first, move second)
+  let todos = [move first, move second]
   show(console, todos)
   let fallback = Todo.create(id: TodoId(3), name: "") catch e {
     report e
@@ -333,7 +426,8 @@ which for a `try main` means one report and exit status 1 (LR 4.6). The `catch e
 title: it reports the failure and recovers with a replacement value (LR 10.4). Nothing can be ignored: deleting
 the `or fail` would leave an outcome unconsumed, which does not compile (LR 10.1).
 
-**Ownership at the call site.** `List.of(move first, move second)` moves both values into the list; after that,
+**Ownership at the call site.** `[move first, move second]` (a list literal, the call `List.of(move first, move second)`
+written shorter) moves both values into the list; after that,
 `first` and `second` cannot be used (LR 7.4). `show(console, todos)` passes both arguments with no marker,
 which means read-only loans that end when `show` returns (LR 7.5).
 

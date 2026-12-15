@@ -4,15 +4,16 @@
 
 **Written by AI. Reviewed by people.**
 
-AI agents now write a lot of the code we ship, and they write it faster than anyone can read it. Fortis is a
-programming language built for that world. Every decision that matters, who owns a value, what can change it,
-what can fail and who handles it, what a function is allowed to do, is written in the source, so a person reading a
-file or a diff can see it at a glance and trust what they approve.
+AI agents now write a lot of the code we ship, and they write it faster than anyone can read it. Reviewing it by
+feel, skimming the diff and running the happy path once, stops working long before the code stops coming. Fortis is a
+programming language built for that world. Every decision that matters, who owns a value, what can change it, what
+can fail and who handles it, what a function is allowed to do, is written in the source and checked by the
+toolchain, so a person reading a file or a diff can see it at a glance and trust what they approve.
 
 [Website](https://fortis.picktech.co.uk) · [Tour](docs/guide/tour.md) · [Guide](docs/guide/README.md) ·
-[For agents](docs/agent/README.md) · [v1.0.1 notes](docs/releases/v1.0.1.md)
+[For agents](docs/agent/README.md) · [v1.1.0 notes](docs/releases/v1.1.0.md)
 
-**Latest: [Say where it can connect](docs/releases/v1.0.1.md)** (v1.0.1), on top of [v1.0.0: Rely on it](docs/releases/v1.0.0.md).
+**Latest: [Build the whole service](docs/releases/v1.1.0.md)** (v1.1.0), on top of [v1.0.1: Say where it can connect](docs/releases/v1.0.1.md) and [v1.0.0: Rely on it](docs/releases/v1.0.0.md).
 
 ## Why Fortis
 
@@ -44,6 +45,10 @@ skill and the website's `llms.txt` give agents the whole language in a form they
 
 **The docs can't drift.** Every example in the documentation is checked and run on all three backends whenever the
 code changes. If the docs say a program prints something, it does.
+
+**Checked, not skimmed.** Checking goes past types: property and mutation tests (`fortis test --mutants`), reviews
+that lead with authority (`fortis review`), and checks that hold the docs (`fortis doc`), the OpenAPI document
+(`fortis openapi --check`) and dashboard queries (`fortis metrics --check`) to the code.
 
 ## See it
 
@@ -94,7 +99,45 @@ That's a whole program. Reading it, you can tell without running anything:
 
 ## Try it in two minutes
 
-You need Git, Python 3.12 or later and Rust, from `rustup.rs`.
+On Linux (x86-64 or ARM64) or a Mac with Apple silicon, from v1.1.0:
+
+```sh
+curl -fsSL https://fortis.picktech.co.uk/install.sh | sh
+```
+
+That downloads Fortis into `~/.fortis`, without `sudo`, and prints the one line that puts `fortis` on your `PATH`. Fortis
+needs Python 3.12 or later. Native executables also need Rust, from `rustup.rs`, and a C compiler. [install/](install) says what
+the script does, how to do the same by hand and how to remove it.
+
+Now save the example above as `mean.ft`, then:
+
+| To | Run |
+|---|---|
+| check it | `fortis check mean.ft` |
+| run it | `fortis run mean.ft` |
+| test it | `fortis test mean.ft` |
+| build a native executable | `fortis build mean.ft --out mean` |
+| format it | `fortis fmt --write mean.ft` |
+
+### Start your own
+
+```sh
+fortis new hello
+cd hello
+fortis test .
+fortis run .
+```
+
+`fortis new` makes the folder `hello`, with a small program and its test. `fortis new tool --cli` makes a command-line
+program with commands and tests. `fortis new notes --web` makes a web service: JSON
+endpoints with checked requests, health and metrics, tests and a Dockerfile. Each new package also has an `AGENTS.md`, which
+tells an AI agent how to read, check and test the code. `fortis run --watch .` runs it again each time you save.
+
+Then take [the tour](docs/guide/tour.md), and set up [your editor](docs/guide/editors.md): Visual Studio Code, Neovim, Helix or Vim.
+
+### Build it from source
+
+You need Git, Python 3.12 or later and Rust.
 
 ```sh
 git clone https://github.com/pickeringtech/fortis
@@ -104,35 +147,25 @@ make hello
 ```
 
 `make` builds Fortis, which takes a few minutes the first time, and `make hello` runs a first program. `make help` lists the
-rest. Without `make`, on Windows for instance, the build is `cargo build --release --manifest-path compiler/Cargo.toml`.
-
-Now save the example above as `mean.ft`, then:
-
-| To | Run |
-|---|---|
-| check it | `bin/fortis check mean.ft` |
-| run it | `bin/fortis run mean.ft` |
-| test it | `bin/fortis test mean.ft` |
-| build a native executable | `bin/fortis build mean.ft --out mean` |
-| format it | `bin/fortis fmt --write mean.ft` |
-
-Then take [the tour](docs/guide/tour.md).
+rest. Without `make`, on Windows for instance, the build is `cargo build --release --manifest-path compiler/Cargo.toml`. The
+command is then `bin/fortis`; `make install` puts it on your `PATH`.
 
 ## Stability
 
 Fortis 1.0 fixes edition 1 of the language. A package states its edition in its manifest, `edition: 1`, and a
 manifest without one is edition 1 too (LR 4.8). The promise, in the Language Reference's words:
 
-> A package that states edition 1 and checks with Fortis 1.0 keeps checking, and keeps computing the same results
-> on the interpreter, the VM and native code, with every later 1.x toolchain. There are three exceptions. A
-> soundness fix may refuse a program the Language Reference always rejected, with a diagnostic and a correction.
-> What the Language Reference leaves unspecified may change: the timing of interleavings (LR 12.7), performance and
-> the wording of messages. Anything marked as a preview may change. Incompatible changes come only in a new
-> edition, which `fortis migrate` reaches mechanically, and every 1.x and 2.x toolchain builds edition 1 packages
-> together with packages of later editions. Diagnostic codes, the record schemas and `fortis.project/v1` keep their
-> meaning: fields may be added, never removed or changed. The core modules (LR 15) only grow within 1.x. Kits
-> (`fortis.http`, `fortis.data`, `fortis.security` and the rest) follow semantic versioning within published
-> compatibility sets (Platform Specification 1.3).
+> A package that states edition 1 and checks with Fortis 1.0 keeps checking, and keeps computing the same results on
+> the interpreter, the VM and native code, with every later 1.x toolchain. There are four exceptions. A soundness
+> fix may refuse a program the Language Reference always rejected, with a diagnostic and a correction. A method that
+> a later 1.x toolchain adds to a core type refuses an extension method of that name (LR 9.9), with a correction
+> that renames it, and each release lists the core members it adds. What the Language Reference leaves unspecified
+> may change: the timing of interleavings (LR 12.7), performance and the wording of messages. Anything marked as a
+> preview may change. Incompatible changes come only in a new edition, which `fortis migrate` reaches mechanically,
+> and every 1.x and 2.x toolchain builds edition 1 packages together with packages of later editions. Diagnostic
+> codes, the record schemas and `fortis.project/v1` keep their meaning: fields may be added, never removed or
+> changed. The core modules (LR 15) only grow within 1.x. Kits (`fortis.http`, `fortis.data`, `fortis.security` and
+> the rest) follow semantic versioning within published compatibility sets (Platform Specification 1.3).
 
 Each promise is kept by a check that exists: the conformance corpus is the compatibility suite, `fortis diff` says
 which changes to a package's exported surface break a caller, the gate's stability check holds the core modules,
@@ -162,9 +195,10 @@ keeps everything the releases before it gave you.
 | v0.9.0 | Work at scale: `fortis diff` and `fortis review`, an editor's language server, an MCP server for agents, and feature tracing |
 | v1.0.0 | Rely on it: edition 1 and the stability promise, `fortis migrate`, and blocking work on OS threads in native code |
 | **v1.0.1** | Say where it can connect: limit a program to the hosts it names; container images; more programs check and build natively; every error code explained |
+| **v1.1.0** | Build the whole service: install with one command and start from `fortis new`; `--watch` and your editor; jobs and schedules, monitoring with `fortis metrics`, an OpenAPI document and file uploads; `fortis doc`; list literals, `regex` blocks, newtype arithmetic, named library failures and parameter coercions |
 
 v0.3 to v0.9 were not published on their own: [the v1.0.0 notes](docs/releases/v1.0.0.md) summarise them, and each
-has its own notes in docs/releases. v1.0.1's [known limitations](docs/guide/known-limitations.md)
+has its own notes in docs/releases. v1.1.0's [known limitations](docs/guide/known-limitations.md)
 are listed in full. The tier-1 platforms are Linux x86-64, Linux ARM64 and macOS ARM64, and the release workflow
 verifies each before a release is published. Windows is not a tier-1 platform: its releases come later, on their own
 track. After v1.0, the v1.x releases only add to it:
@@ -186,9 +220,10 @@ Postgres and relations, a package registry, full dependency injection and more k
 | docs/ | the guide, the agent reference, the specifications and the release notes | the documentation |
 | [examples/](examples) | short programs to read and run, and larger ones in [examples/apps/](examples/apps) | the documentation |
 | [bin/](bin) | the `fortis` command | both toolchains |
+| [editors/](editors) | highlighting, and the checker as you type, for Visual Studio Code, Neovim, Vim and Helix | both toolchains |
 | [skills/](skills) | the `fortis-code` skill for coding agents | the documentation |
 | [library/](library) | the standard library, written in Fortis | both toolchains |
-| [reference/](reference) | the grammar, the library's and the kits' signatures, and the record schemas | both toolchains |
+| [reference/](reference) | the grammar, the library's and the kits' signatures, the record schemas, and what `fortis new` writes | both toolchains |
 | [compiler/](compiler) | `fortisc`: the checker, the VM, native builds, the formatter and the editor's server | the toolchain, in Rust |
 | [checker/](checker) | the reference checker, which the one in Rust must agree with | the reference toolchain, in Python |
 | [interpreter/](interpreter) | the interpreter that defines what a program does; the VM and native code must agree with it | the reference toolchain, in Python |
@@ -198,6 +233,7 @@ Postgres and relations, a package registry, full dependency injection and more k
 | [acceptance/](acceptance) | two whole applications, checked against their specifications on every backend | the checks |
 | [benchmarks/](benchmarks) | Fortis programs timed against the same programs in Rust | the checks |
 | [docker/](docker) | the container images: one to build a Fortis application, one to run it | both toolchains |
+| [install/](install) | the downloads of a release, and how they are installed | both toolchains |
 | [website/](website) | the website, built from this repository | the website |
 
 Each folder has a README that says more.

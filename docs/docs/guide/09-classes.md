@@ -181,6 +181,14 @@ Ada is 36
 The second call fails, `or fail` passes the failure on, and `main` ends with exit status 1 and one failure record
 on standard error (LR 4.6).
 
+`Person` is a **factory-only class**: its `years` field is not exported, so only its own module calls its
+constructor, and every other module makes a `Person` with `Person.create`. There, `Person(name: "Ada", years: 36)`
+is `E-NAM-004`, and so is `Person("Ada", 36)`, whose record's correction writes `Person.create("Ada", 36)`: the
+check names the class's factory, an exported associated function that returns it (LR 9.2). The standard library's
+library declares the handles a program may only receive or make through a factory the same way: `Client()`,
+`Sqlite()` and `Shared[Int]()` are `E-NAM-004`, with `Client.create(…)`, `Sqlite.open(…)` and `Shared.create(…)` as
+their corrections.
+
 ### Spreading one value into another
 
 A constructor call may start with a **spread**, `...copy p` or `...move p`, which fills every field of the new
@@ -678,6 +686,121 @@ class Greeter with English, French {        // reject: E-MIX-001
 func main() {
 }
 ```
+
+## Adding methods to a type you did not declare
+
+An `extend` block adds methods to a type your module did not declare: a core type such as `Int` or `StringView`, a
+refinement of one such as `Int<1..9999>`, a class, enum or newtype of another module, or a single instantiation of a
+generic type such as `ListView[Line]` (LR 9.9, X-1403). The methods are called like the type's own, subject first.
+An extension is a plain function underneath: nothing changes about the type, and every backend calls it directly.
+
+Here is a leap-year test written as a function, the way it is written without extensions:
+
+```fortis
+// accept
+import fortis.host { Console }
+
+// Whether the year is a leap year.
+pure func isLeapYear(year: Int<1..9999>) Bool {
+  if year % 400 == 0 {
+    return true
+  }
+  if year % 100 == 0 {
+    return false
+  }
+  return year % 4 == 0
+}
+
+func main(console: Console) {
+  let year = 2024
+  console.print("leap ${isLeapYear(year)}")
+}
+```
+
+```output
+leap true
+```
+
+and the same test as an extension of the refinement:
+
+```fortis
+// accept
+import fortis.host { Console }
+
+extend Int<1..9999> {
+  // Whether the year is a leap year.
+  pure func isLeapYear(self) Bool {
+    if self % 400 == 0 {
+      return true
+    }
+    if self % 100 == 0 {
+      return false
+    }
+    return self % 4 == 0
+  }
+}
+
+func main(console: Console) {
+  let year = 2024
+  console.print("leap ${year.isLeapYear()}")
+}
+```
+
+```output
+leap true
+```
+
+The declaration is two lines longer, and the call reads subject first. A refined target is a precondition on the
+receiver, proved at the call as an argument is: `year` here is known to be 2024, so the call is accepted, while an
+`Int` that nothing has narrowed is `E-REF-001` until a test narrows it (LR 6.3, LR 9.9). A refinement says which values, not what they
+mean: an `Int<1..12>` month would reach `isLeapYear` too, so to mean "a year", extend a newtype (`type Year =
+Int<1..9999>`) instead.
+
+A `String` reaches a `StringView` extension, as a `String` argument is lent to a `StringView` parameter, and a
+`List[Line]` reaches a `ListView[Line]` one:
+
+```fortis
+// accept
+import fortis.host { Console }
+import fortis.text { Text }
+
+extend StringView {
+  // The name an account is filed under: composed and in upper case.
+  pure func accountKey(self) String {
+    let composed = Text.nfc(self)
+    return Text.upper(composed)
+  }
+}
+
+func main(console: Console) {
+  let account = "Café" as String
+  console.print(account.accountKey())
+}
+```
+
+```output
+CAFÉ
+```
+
+Members are methods only, each with `self`, `editable self` or `owned self`, and each exported or private as a class
+member is; the block itself has no `export`. Another module brings an exported extension method into scope only by
+naming it in a braced import, `import shop.calendar { isLeapYear }`; a plain import brings none. So an adapter may add
+presentation to a domain module's enum (`extend AccountClass { … label(self) … }`) without the domain module
+knowing, and each module that wants the method imports it by name.
+
+A type's own member always wins: an extension method named like one of its target's members, whatever that
+member's visibility, is refused where it is declared, so `s.trim()` is always `String`'s:
+
+```fortis
+// reject: E-TYP-070
+extend String {
+  pure func trim(self) String => "trimmed"      // reject: E-TYP-070
+}
+```
+
+An extension implements no interface, meets no mixin requirement, is not reached through a type parameter or
+`dynamic`, and is never a value; `extend` is a contextual word, so a function or binding named `extend` keeps its
+meaning. Generic targets (`extend List[T]`) are not in Language 1.1 (LR 9.9).
 
 ## Enums
 

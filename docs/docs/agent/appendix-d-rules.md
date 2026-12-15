@@ -33,7 +33,7 @@ The LR rule text is authoritative; the statements here are condensed (LR 0).
 | LANG-05-04 | LR 5.3 | ranged `for` refines its index; index immutable | [05](05-statements.md) |
 | LANG-05-05 | LR 5.4 | non-`Void` function ends every path in `return`, `fail` or `Never` | [05](05-statements.md) |
 | LANG-05-06 | LR 5.6 | precedence per 5.6; mixed families without parentheses: parse error | [05](05-statements.md) |
-| LANG-05-07 | LR 5.7 | evaluation order per 5.7, identical on both backends | [05](05-statements.md) |
+| LANG-05-07 | LR 5.7 | evaluation order per 5.7, identical on every backend | [05](05-statements.md) |
 | LANG-05-08 | LR 5.5, LR 12.3 | discarding a linear value rejected, except a never-polled future holding nothing linear and no exclusive loan; other non-`Void` values need `discard`, except a call statement of an `@ignorable` function | [05](05-statements.md) |
 | LANG-05-09 | LR 5.8 | named after positional; each parameter once; names are exported signature; a pun `x` is `x: x` | [05](05-statements.md) |
 | LANG-06-01 | LR 6.1, LR 6.9 | nominal identity survives calls, storage, serialisation, FFI | [06](06-types.md) |
@@ -52,6 +52,7 @@ The LR rule text is authoritative; the statements here are condensed (LR 0).
 | LANG-06-14 | LR 6.13 | Each as resolves to one conversion; identity is rejected and a newtype unwrap stays in its declaring module. | [06](06-types.md) |
 | LANG-06-15 | LR 6.13 | Conversions are declared or explicitly derived, with one conversion per pair and the stated ownership mode. | [06](06-types.md) |
 | LANG-06-16 | LR 6.7, LR 6.8, LR 10.2 | Collection and optional/outcome callbacks obey their signature modes, effects and copying bounds on every backend. | [06](06-types.md) |
+| LANG-06-17 | LR 6.9 | A newtype has arithmetic only when it derives `Arithmetic`, only the unit table's operators, each the representation's operation then the newtype's construction, proved or checked in a region (X-1404). | [06](06-types.md) |
 
 ## LR 7-9
 
@@ -63,13 +64,14 @@ The LR rule text is authoritative; the statements here are condensed (LR 0).
 | LANG-07-04 | LR 7.3, LR 7.4 | use after move, conflicting loans, loaned-owner use, escaping loans rejected, incl. closures, `defer`, `await`, `scope` | [07](07-ownership.md) |
 | LANG-07-05 | LR 7.3 | loans lexical; aliasing invariant at every point | [07](07-ownership.md) |
 | LANG-07-06 | LR 7.6, LR 7.7 | returned loans name one origin; lifetime parameter or loan-carrying field (not `from static`) rejected | [07](07-ownership.md) |
-| LANG-07-07 | LR 7.9 | destruction order per 7.9 on both backends | [07](07-ownership.md) |
+| LANG-07-07 | LR 7.9 | destruction order per 7.9 on every backend | [07](07-ownership.md) |
 | LANG-07-08 | LR 7.8 | sharing explicit (`retain`); `copy` of `Shared` rejected | [07](07-ownership.md) |
 | LANG-07-09 | LR 7.10 | unsupported shapes rejected, never lowered with `unsafe` or erasure | [C](appendix-c-lowering.md) |
 | LANG-08-01 | LR 8.1 | parameter and success types stated (a head may leave out `Void`; a lambda's as 8.2 allows); modifiers in 8.1 order | [08](08-functions.md) |
 | LANG-08-02 | LR 8.2, LR 8.3 | Written captures and kind, except inferred captures and kind on directly loaned literals. | [08](08-functions.md) |
 | LANG-08-03 | LR 8.3 | Names outside the written or inferred capture list are inaccessible. | [08](08-functions.md) |
 | LANG-08-04 | LR 8.4 | callable assignability per 8.4; no boxing without `dynamic fn` | [08](08-functions.md) |
+| LANG-08-05 | LR 8.5 | a coercion is a pure one-parameter function marked `coercion`; a coerced parameter names one; it runs at entry, before hooks | [08](08-functions.md) |
 | LANG-09-01 | LR 9.1 | no inheritance, runtime member lookup, reflection-based construction | [09](09-classes.md) |
 | LANG-09-02 | LR 9.2 | generated constructor only where every field is visible | [09](09-classes.md) |
 | LANG-09-03 | LR 9.5 | implementations never strengthen preconditions or weaken guarantees; coherence | [09](09-classes.md) |
@@ -77,6 +79,8 @@ The LR rule text is authoritative; the statements here are condensed (LR 0).
 | LANG-09-05 | LR 9.8 | closed-type `match` exhaustive without `otherwise`; each missing variant named; or-pattern alternatives count, bind nothing, take no guard | [09](09-classes.md) |
 | LANG-09-06 | LR 9.8 | pattern binding ownership per 9.8 | [09](09-classes.md) |
 | LANG-09-07 | LR 9.5 | `dynamic I` requires dynamic eligibility and an implementing source type. | [09](09-classes.md) |
+| LANG-09-08 | LR 9.9 | An `extend` block's target and members are those 9.9 admits, named apart from its target's members and from overlapping extensions. | [09](09-classes.md) |
+| LANG-09-09 | LR 9.9 | A call reaches an extension only after the type's own members, only when imported by name, with a refined target proved of the receiver. | [09](09-classes.md) |
 
 ## LR 10-14
 

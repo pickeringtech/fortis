@@ -2,7 +2,7 @@
 
 <!-- covers: LR 4.3, LR 11.6, LR 11.8, LR 13, LR 14, LR 16 -->
 *Human mode. Agent mode: [Web services, by rule](../agent/web-service.md). Source of truth: LR 16 and the
-[Platform Specification](../reference/platform.md), sections 2.3, 4, 6, 8 and 10.1.*
+[Platform Specification](../reference/platform.md), sections 2.3, 4, 5.5, 6, 8 and 10.1.*
 
 This chapter builds a small JSON web service: an orders service that places orders and reads them back, checks who
 is asking, keeps its secrets out of every log, and reports its health and its counts. It is the v0.3.0 showcase,
@@ -12,6 +12,9 @@ real requests.
 
 Continue with [Keep a service's data](data.md) for v0.3.1's SQLite models, connection calls and transactions
 (Platform 5). That chapter marks the database execution still pending runtime integration.
+
+To start a service of your own, run `fortis new NAME --web`. It writes a smaller one, two endpoints in one module with
+tests and a Dockerfile, and this chapter explains its parts.
 
 Fortis has one rule for how the parts of a service meet: every connection is a declaration or a call you can follow
 (Platform 2.3). Nothing is registered by a naming convention, discovered by scanning, or injected behind your back.
@@ -194,8 +197,11 @@ to load, or a port that cannot be bound, stops startup with one report and exit 
 type every request shares; `caller:` names the caller type the authenticator gives; `routes:` lists the endpoints
 and route groups the service answers, here three methods of the state and the kit's `operations`, the group of
 `/health`, `/ready` and `/metrics`; `readiness:` names the checks `/ready` runs; `metrics:` names the observation
-schemas `/metrics` counts. Nothing answers a request that the head's `routes:` does not reach by following
-declarations. The head elaborates to a class, `Orders`, with `run` and `start`; `fortisc elaborate` shows it.
+schemas `/metrics` counts. A head may also name a folder of files to serve (`files:`, [Serve a folder of
+files](web-apps.md#serve-a-folder-of-files)); this one does not. Nothing answers a request that the head does not
+reach by following its declarations. The head elaborates to a class, `Orders`, with `run` and `start`; `fortisc elaborate` shows it.
+A module declares one head at most, and a package may declare several, one in each of their modules: the class whose
+`run` or `start` `main` calls serves its own head's routes and files, and no other's.
 
 **The endpoints** are methods of the state's type, so `self` is the state every request shares. Each carries an
 aspect of the HTTP kit, `@get` or `@post`, with its path, its status, its `auth:` rule and its `failures:` map, and
@@ -316,12 +322,25 @@ export APP__API_KEY=change-me
 fortis run examples/showcase/v0.3.0-orders-service
 ```
 
+While you write a service, let it start again at each change you save: `fortis run --watch DIR`, or
+`fortis run --vm --watch DIR`, whose check is faster. A mistake in the new text does not take the service down: the old
+one answers until the new text passes its checks. Then the old one stops as it does for an operator (Platform 2.3), with
+three seconds for the requests in flight instead of the head's `shutdownDeadline`, and the new one takes its port. The
+new one starts with an empty memory, so orders kept in a `Mutex` are gone. A database file is kept only where
+`FORTIS_DEV_ROOT` names the directory that holds it, as without `--watch`: each start has a fresh, empty one otherwise
+(X-1370).
+
+To see what the service is doing while you write it, run `fortis metrics` in its folder, in a second terminal: it
+reads the service's `/metrics` every 2 seconds and shows each route's requests, server errors and p50 and p95
+duration, readiness and the counted events, notes each restart `--watch` makes, and shows last any series the
+saved source does not define ([production](production.md#watch-it-while-it-runs); Platform 6.8).
+
 Every request writes one access record, a JSON line on standard error, and the order's own record carries the same
 request ID:
 
 ```text
-{"fields": {"account": "1", "id": "1", "quantity": "2"}, "function": "placeOrder", "kind": "log", "level": "info", "message": "order placed", "request": "order-7", "route": "/orders", "rule": "LANG-13-04"}
-{"duration": "0.000065", "kind": "access", "method": "POST", "request": "order-7", "route": "/orders", "rule": "PLAT-04-06", "status": 201}
+{"fields":{"account":"1","id":"1","quantity":"2"},"function":"placeOrder","kind":"log","level":"info","message":"order placed","request":"order-7","route":"/orders","rule":"LANG-13-04"}
+{"duration":"0.000065","kind":"access","method":"POST","request":"order-7","route":"/orders","rule":"PLAT-04-06","status":201}
 ```
 
 ## Tests over loopback
@@ -500,6 +519,18 @@ test "a client the network builds reaches a started server" (network: Network) {
 }
 ```
 
+A connection serves later requests to the same host (Platform 4.6.1). On the VM and natively, a service that calls one
+supplier a thousand times opens a handful of connections and pays for TLS once per connection, not once per call;
+copies of a client share them, because the connections are the runtime's, not the value's. The interpreter gives the
+same results and closes each connection after its response. `withMaxConnections(4)` bounds the connections open to one
+host at once (64 unless you say otherwise), and a request that finds them all busy waits for one within its timeout;
+`withIdleTimeout(timeout)` says how long an idle connection is kept (30 seconds), and zero keeps none, writing
+`Connection: close` on every request as Fortis 1.0 did. A server may close an idle connection just as a request is sent
+on it: the client sends a `GET`, `HEAD`, `OPTIONS`, `PUT` or `DELETE` once more on a new connection, but a `POST` it
+may have acted on fails `http.bad_response` instead. If a server does that often, set `withIdleTimeout` below its own
+idle limit. `http_client_connections_opened_total` against the request histogram's count shows how often a request
+found a connection ([production](production.md)).
+
 ### Reach only the hosts you name
 
 A function reaches the network only through a `Network`, or a client made from one, that it was handed.
@@ -547,10 +578,20 @@ request and on every redirect; a host outside the list fails `network.not_allowe
 (Platform 2.2, Platform 4.6). A program cannot make a `Network` of its own either: only the entry `main` and a test are
 given one (LR 11.6).
 
+The addresses a listed name resolves to are checked too (Platform 2.2). A listed name never reaches a link-local
+address, such as 169.254.169.254, where clouds serve instance credentials, in any spelling (a NAT64, 6to4 or Teredo
+address that carries it, say), another cloud's metadata address (`fd00:ec2::254`, `100.100.100.200`), or an address no machine
+answers on (`0.0.0.0`, multicast); and it keeps the scopes of its first usable answer in the process, so a public name
+that a later answer points at a private or loopback address is refused, and so are the private addresses that come
+beside a public one. Either way the call fails `network.not_allowed` and nothing is sent. A program that means to
+reach the metadata service lists its address, `allowHosts(List.of("169.254.169.254"))`. A `Network` that was never
+narrowed reaches every address. A PostgreSQL database is reached by the same rules (Platform 5.2).
+
 The list has limits to know about:
 
-- **Over plain `http`, nothing proves who answers.** A false DNS answer can send an allowed name to another machine.
-  Over `https` the certificate check refuses that machine, so use `https` for any host that matters.
+- **Over plain `http`, nothing proves who answers.** A false DNS answer can still send an allowed name to another
+  machine in the same scope, another public address say. Over `https` the certificate check refuses that machine, so
+  use `https` for any host that matters.
 - **The system decides what a name means.** Where the system's resolver has search domains, a listed name that it cannot
   find may be looked up inside one of them. The certificate check covers this too.
 - **The list is the program's own rule, not a sandbox.** It governs what Fortis code reaches through this `Network`.
@@ -558,6 +599,117 @@ The list has limits to know about:
   collector that the operator's `OTEL_` settings name, whatever the list says.
 - **A narrowed `Network` has the same type as a full one**, so a signature does not say which a function was given. A
   reviewer reads where it is narrowed: do it once, in `main`, and hand out only the result.
+- **A local-use NAT64 network is refused by name.** A translator of the local-use prefix `64:ff9b:1::/48` may map an
+  address under it to any IPv4 address, so the address does not say where it goes, and a listed name that resolves
+  there is refused (Platform 2.2). List the address itself, or use the well-known prefix `64:ff9b::/96`.
+- **A translator of your own is not seen through.** An operator's own translation prefix, outside `64:ff9b::/96` and
+  `64:ff9b:1::/48`, is scoped as ordinary IPv6, so narrowing judges its addresses as IPv6 addresses, not as the IPv4
+  addresses they reach.
+
+## Tokens from an identity provider
+
+> Preview: tokens from an identity provider (`fortis.security.issuers`, `scopes:` on the HTTP aspect, `Claims.texts`, `Claims.scopes`, `ApiKeys.scoped`, `Bearer.scoped`, and `fortis.security.testing`'s issuer; X-1417) are a preview in 1.1, by the owner's decision of 10 December: they may change in a 1.x release without waiting for a new edition (LR 4.8).
+
+The service above checks tokens against one public key pasted into its configuration, and is redeployed when the
+issuer rotates it. An identity provider (Entra ID, Auth0, Okta, Keycloak, Cognito, any OpenID Connect issuer)
+publishes its keys instead, and `fortis.security.issuers` follows them: `Issuer.create(client, url)` finds the
+issuer's metadata and its key set when the service starts, and `issuer.verifier(audience, identify)` checks each
+token against the set it holds, fetching it again when it expires and when a token names a key it does not hold
+(Platform 8.2). The client's `Network` is narrowed to the issuer's hosts first, so the service reaches nothing else,
+and a list that forgets the host of the key set stops the start, before any request.
+
+What a token was granted is its scopes, which an endpoint states with `scopes:` beside the rule on who the caller
+is: the credential must hold every one, compared whole, or the answer is 403 with
+`WWW-Authenticate: Bearer error="insufficient_scope", scope="orders:write"`, before the rule runs (Platform 4.1). An
+API key holds the scopes `ApiKeys.scoped` gives it. `claims.texts("roles")` reads an array claim, empty when it is
+absent, so a rule that looks for a role fails closed. A test signs its own tokens with an issuer of its own on its
+loopback network, `fortis.security.testing`, on every backend:
+
+```fortis
+// accept (exit status 1)
+// An API whose tokens come from an identity provider (X-1417): the issuer's published keys, kept fresh; the scopes
+// each endpoint needs, written on the endpoint; and a test that signs its own tokens. Run without its configuration,
+// `main` stops at `Config.load`, before any request.
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network }
+import fortis.http.client { Client, Header }
+import fortis.http.server { PublicApi, get, post }
+import fortis.security { Authorisation, Claims, Identity }
+import fortis.security.issuers { Issuer }
+import fortis.security.testing { TestClaims, TestIssuer }
+
+export error BadSubject {
+  code: "orders.bad_subject"
+}
+
+export class Caller implements Identity {
+  export account: Int<1..>
+  export admin: Bool
+
+  export try func fromClaims(claims: Claims) Caller {
+    let subject = claims.subject() or fail BadSubject()
+    return Caller(account: subject as Int<1..> or fail, admin: claims.texts("roles").contains("admin"))
+  }
+}
+
+export enum Staff implements Authorisation[Caller] {
+  Admin
+
+  export pure func grantedTo(self, who: Caller) Bool => who.admin
+}
+
+export class Ledger {
+  count: Int
+
+  @get("/orders", scopes: ["orders:read"])
+  export PublicApi func orders(self, who: Caller) Int => self.count
+
+  @post("/orders", status: 201, scopes: ["orders:write"])
+  export PublicApi func place(self, who: Caller) Int => who.account
+
+  @get("/audit", scopes: ["orders:read"], auth: Staff.Admin)
+  export PublicApi func audit(self, who: Caller) Int => self.count
+}
+
+application Orders {
+  state: Ledger
+  caller: Caller
+  routes: [Ledger.orders, Ledger.place, Ledger.audit]
+}
+
+export class LedgerConfig {
+  export port: Int<1..65535> = 8080
+  export issuer: String<scalars: 1..255>
+  export issuerHost: String<scalars: 1..255>
+}
+
+try func main(network: Network, clock: Clock, environment: Environment, files: FileSystem, args: List[String]) {
+  let config: LedgerConfig = Config.load(environment, files, args) or fail
+  let idp = network.allowHosts([copy config.issuerHost]) or fail
+  let issuer = Issuer.create(Client.create(idp), url: config.issuer) or fail
+  let tokens = issuer.verifier(audience: "orders", identify: Caller.fromClaims) or fail
+  Orders.run(network, clock, port: config.port, authenticate: move tokens, state: Ledger(count: 0)) or fail
+}
+
+test "a token without the endpoint's scope is refused, naming the scope" (network: Network, clock: Clock) {
+  let local = TestIssuer.start(network, clock)
+  let issuer = Issuer.create(Client.create(network), url: local.url)
+  let server = Orders.start(network, clock, authenticate: issuer.verifier(audience: "orders", identify: Caller.fromClaims), state: Ledger(count: 3))
+  let reader = local.token(TestClaims.of(subject: "7", audience: "orders").scopes(["orders:read"]))
+  let bearer = [Header.of("Authorization", "Bearer ${reader}")]
+  expect server.client().send("GET", "/orders", bearer, "").status == 200
+  let refused = server.client().send("POST", "/orders", bearer, "")
+  expect refused.status == 403
+  expect refused.header("www-authenticate") == "Bearer error=\"insufficient_scope\", scope=\"orders:write\""
+}
+```
+
+`audience` is required: an issuer signs tokens for every application it serves, and the API's own identifier at the
+issuer keeps the others' tokens out, ID tokens included, whose audience is a client. The test passes `clock` to both
+the issuer and the server, so the token's times and the check's agree, and `local.rotate()` between two requests shows
+a rotation needs nothing from the service. A refused token is a 401 with no reason; the reason is in the request's
+`warn` record. An issuer that cannot be reached is no reason to refuse a good token: the held set is used for a day
+past its expiry, and after that the answer is 503, `auth.keys_unavailable`.
 
 ## Async handlers and fan-out
 
@@ -651,10 +803,439 @@ and commit a transaction inside that one blocking closure. A `Tx` it returns to 
 there, since `commit` blocks and an `async` function may not (`E-EFF-020`, LR 11.1), and it cannot be moved into a
 second `launchBlocking` either, since a `Tx` is not `Shareable` (`E-ASY-003`, LR 12.7; D-1835).
 
+## From the wire to the domain
+
+A request's body is a contract with the service's clients: its fields are named as the clients name them, it changes
+only when they agree, and the OpenAPI document publishes it. The service's own types are named and shaped for its
+work instead, and they may hold what no request carries: an `Item` rather than a SKU, a quantity already within what
+one order may hold. A handler can take the domain type and name, in its head, the function that makes it from the
+wire type: a parameter coercion (LR 8.5, Platform 4.1).
+
+```fortis
+// accept
+// The body of `POST /orders` arrives as the partners' published form and is coerced into the shop's own order request,
+// which the handler works on (LR 8.5, Platform 4.1). The coercion is tested on its own, and the route over loopback.
+import fortis.host { Network }
+import fortis.http.client { Header }
+import fortis.http.server { PublicApi, operations, post }
+
+const maxQuantity = 20
+
+export error UnknownItem {
+  code: "orders.unknown_item"
+}
+
+export error TooMany {
+  code: "orders.too_many"
+}
+
+export enum Item derive Equatable {
+  Tea
+  Coffee
+}
+
+// The body of `POST /orders` as partners send it: the published contract, in the partners' words.
+export class OrderForm derive Codec {
+  export sku: String<scalars: 1..40>
+  export quantity: Int<1..1000>
+  export giftNote: String<scalars: 1..200>?
+}
+
+// An order as the shop works with it.
+export class OrderRequest {
+  export item: Item
+  export quantity: Int<1..maxQuantity>
+  export gift: Bool
+}
+
+// The item a SKU names, if any.
+pure func itemOf(sku: StringView) Item? {
+  if sku == "TEA-01" {
+    return Item.Tea
+  }
+  if sku == "COF-01" {
+    return Item.Coffee
+  }
+  return null
+}
+
+// An order request from the published form: the SKU must name an item, the quantity fit one order.
+export try coercion func orderRequest(form: OrderForm) OrderRequest {
+  let item = itemOf(form.sku) or fail UnknownItem()
+  if form.quantity > maxQuantity {
+    fail TooMany()
+  }
+  return OrderRequest(item, quantity: form.quantity, gift: form.giftNote != null)
+}
+
+export class Shop {
+  @post("/orders", status: 201)
+  export PublicApi try func placeOrder(self, order: OrderRequest coerced by orderRequest) Int => order.quantity
+}
+
+export application Orders {
+  state: Shop
+  routes: [Shop.placeOrder, operations]
+}
+
+test "a known SKU becomes an order request" {
+  let order = orderRequest(OrderForm(sku: "TEA-01", quantity: 2, giftNote: null)) or fail
+  expect order.item == Item.Tea
+  expect !order.gift
+}
+
+test "an unknown SKU is refused" {
+  expect orderRequest(OrderForm(sku: "XYZ-99", quantity: 2, giftNote: null)) fails UnknownItem
+}
+
+test "POST /orders with an unknown SKU is a 422 naming the parameter" (network: Network) {
+  let server = Orders.start(network, state: Shop())
+  let client = server.client()
+  let json = List.of(Header.of("Content-Type", "application/json"))
+  let placed = client.send("POST", "/orders", json, "{\"sku\":\"TEA-01\",\"quantity\":2}")
+  expect placed.status == 201
+  let refused = client.send("POST", "/orders", json, "{\"sku\":\"XYZ-99\",\"quantity\":2}")
+  expect refused.status == 422
+  expect refused.body.contains("\"code\":\"orders.unknown_item\"")
+  expect refused.body.contains("\"parameter\":\"order\"")
+}
+```
+
+`orderRequest` is an ordinary function marked `coercion`: the tests call it directly, other code may call it, and an
+editor's "go to definition" on its name after `coerced by` opens it. `placeOrder`'s parameter reads "`order` is an
+`OrderRequest`, coerced by `orderRequest`". For each request to `POST /orders`, the kit does three things in turn:
+
+1. It decodes the body as `OrderForm`, the coercion's parameter type, which the parameter *accepts*. A body that does
+   not decode is a 422 problem with the codec's code (`codec.invalid`, `codec.unknown_field`), as for any parameter.
+2. It calls `orderRequest` with the form. A failure is a 422 problem with the failure's code and the parameter's name,
+   `{"type":"about:blank","title":"Unprocessable Content","status":422,"code":"orders.unknown_item","requestId":"…","parameter":"order"}`,
+   and never the failure's payload. The handler does not run, and a `fallback:` never sees the failure. When the
+   route's `failures:` maps the error, its status answers instead: `failures: { TooMany: 409 }` answers too many items
+   with 409, still naming the parameter.
+3. It runs the handler, whose body sees `order: OrderRequest`. A failure of the handler's own is answered as before:
+   the status `failures:` gives it, or 500.
+
+The coercion runs once per request, after `auth:` and before the handler's aspects. `OrderRequest` needs no `Codec`,
+since no request is ever decoded into it: only the accepted type must be `Decodable`, and the type the body sees may
+even be a `model` type. A query parameter and a path parameter are coerced the same way, from the text the request carries:
+`limit: Int<1..10> coerced by searchLimit`, with `searchLimit(n: Int<1..10>?)`, reads `?limit=` as an optional
+`Int<1..10>`, so a request without it is coerced from `null`, and `?limit=50` is refused as `refinement.out_of_range`
+before the coercion runs. A coercion over a `StringView`, such as `Text.lower` or `Text.trim`, cannot coerce a
+parameter that a request supplies, since no request decodes into a view: write one that takes a `String`. `fortis
+openapi` describes the accepted type, `OrderForm`, and lists the coercion's failure codes among the route's 422
+answers.
+
+Name a coercion at a boundary like this one, where the mapping from the wire to the domain deserves a name, a head and
+tests of its own, or where several functions share it. A one-off clamp or default used by one handler stays in the
+body: `let n = limit ?? 1` is shorter than a coercion and reads as plainly.
+
+## Publish the API
+
+A client in another language, an API gateway or another team calls the service by its OpenAPI document. `fortis
+openapi` writes it (v1.1; Platform 4.4). It checks the program first, as `fortis build` does, and then reads the route
+table that the interpreter, the VM and native code serve, so the document describes the service that runs:
+
+```sh
+fortis openapi examples/showcase/v0.3.0-orders-service --out openapi.json
+```
+
+The document is OpenAPI 3.1.1, in JSON. Each route is an operation, named by its handler (`OrderBook.getOrder`), with
+its path and query parameters, its body and every answer it can give. For `GET /orders/{id}` that is 200 with an
+`Order`, 404 with the `orders.no_such_order` problem that `failures:` declares, 401 and 403 for its `auth:`, and the
+answers the host gives itself once the route is matched: 400 for a malformed query, 422 for a value that does not
+decode, 429 over a rate, 500 for an undeclared failure and 503 at a deadline. Each problem's `code` lists the codes
+answered at that status. The host's answers before any route is matched (a malformed request, 404 for a path no route
+takes, 405 for a method it does not) are listed once, under `x-fortis-host-responses`. An `auth:` endpoint names the
+schemes of the authenticators `main` builds: here a bearer JWT and the `X-Api-Key` header. An endpoint with `scopes:`
+lists its scopes under each scheme, `[{"bearer": ["orders:write"]}, {"apiKey.X-Api-Key": ["orders:write"]}]`, so a
+client learns which scope to ask its issuer for.
+
+The document is the same bytes on every computer, so commit it and let a check keep it current. `--check` writes
+nothing and fails when the committed file is not what the code describes:
+
+```sh
+fortis openapi . --check api/openapi.json
+```
+
+Two things in the source become part of the document. The `//` lines directly above the head, each handler, each class
+and each of its fields are their descriptions (LR 3.7): write them for the reader of the API, and keep a note for the
+maintainer inside the body, which is never published. And a type's range is the schema's range. An `OrderId` of
+`Int<1..>` can exceed 2^53 − 1, the largest integer a JavaScript client holds exactly, so the wire writes larger values
+as strings of digits and the document says the field is an integer or such a string. Refine an integer to the range it
+really has (`Int<1..1000000>`) and the document says `integer`, with its bounds.
+
+`fortis check` accepts a few route tables that OpenAPI cannot describe, such as two routes whose paths differ only in a
+parameter's name. `fortis openapi` refuses those with `E-HTTP-006` (Platform 4.4) rather than leave a route out; the
+[error's entry](errors-kits.md#e-http-006-the-openapi-document-cannot-describe-a-route-platform-44) shows the change.
+
+## Work in the background
+
+Some work should not hold up the answer to a request: a receipt mailed after an order, a stock check every hour.
+Write it as a job or a schedule beside the routes (Platform 5.5; X-1410). A **job** is a method marked `@job` whose one
+payload parameter is a class deriving `Codec`; a handler enqueues it through a `Queue` of that payload, and the
+request answers at once. A **schedule** is a method marked `@schedule(every: 1h)` or `@schedule(cron: "0 3 * * *")`,
+both in UTC, which the host runs on time. The head lists both under `jobs:`, and its `run` and `start` then take the
+`Clock`, since the clock decides when each run falls due.
+
+Jobs are kept in memory, in the process. A job enqueued is run until one run succeeds or its attempts are spent,
+while the process runs; a stop drops the runs still waiting and writes one record per job with how many, and a crash
+loses them. Every process runs its own schedules: three replicas run each occurrence three times. A durable queue
+shared by replicas is planned for v1.3.
+
+```fortis
+// accept
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, post }
+import fortis.jobs { JobFull, JobOutcome, JobRun, Queue, job, schedule }
+
+export error MailRefused {
+  code: "mail.refused"
+}
+
+export class SendReceipt derive Codec {
+  export order: Int<1..>
+}
+
+export class Shop {
+  @post("/orders", status: 201, failures: { JobFull: 503 })
+  export PublicApi try func placeOrder(self, receipts: Queue[SendReceipt], order: Int<1..>) Int {
+    receipts.enqueue(SendReceipt(order: order)) or fail
+    return order
+  }
+
+  @job(retry: { attempts: 3, backoff: 2s })
+  export try func sendReceipt(self, receipt: SendReceipt) {
+    if receipt.order > 5 {
+      fail MailRefused()
+    }
+  }
+
+  @schedule(every: 1h)
+  export try func restock(self) {
+  }
+}
+
+export application Orders {
+  state: Shop
+  routes: [Shop.placeOrder]
+  jobs: [Shop.sendReceipt, Shop.restock]
+}
+
+func receipt(attempt: Int<1..100>, outcome: JobOutcome, code: String?) JobRun => JobRun(job: "main.Shop.sendReceipt", attempt: attempt, outcome: outcome, code: copy code)
+
+test "a refused receipt is retried after its wait" (network: Network, clock: Clock) {
+  let server = Orders.start(network, clock, state: Shop())
+  expect server.client().post("/orders", json: "{\"order\":7}").status == 201
+  expect server.runJobs() == List.of(receipt(1, JobOutcome.Retrying, "mail.refused"))
+  expect server.advance(by: Duration.seconds(10)) == List.of(receipt(2, JobOutcome.Retrying, "mail.refused"), receipt(3, JobOutcome.Failed, "mail.refused"))
+}
+
+test "the restock runs on the hour" (network: Network, clock: Clock) {
+  let server = Orders.start(network, clock, state: Shop())
+  expect server.advance(by: Duration.minutes(59)) == List.of()
+  expect server.advance(by: Duration.minutes(1)) == List.of(JobRun(job: "main.Shop.restock", attempt: 1, outcome: JobOutcome.Succeeded, code: null))
+}
+```
+
+`main` serves it with `Orders.run(network, clock, state: Shop()) or fail`. `retry:` gives the attempts and the first
+wait, which doubles after each failure up to `maxBackoff`. A server that `start` started runs no job by itself: the
+test runs them with `runJobs()`, and moves the server's job time with `advance(by:)`, which starts at the clock's
+`now()` and never moves by itself. So the tests above give the same runs on every backend, and run instantly. Compare
+whole lists of `JobRun`, as they do: an index into a list needs a proved bound (LR 6.3).
+
+The host writes a `job` record for each attempt (`job: main.Shop.sendReceipt attempt 1 retrying in 2s after 0.001s
+failed mail.refused [run ...]`) and counts the runs in `/metrics` under `job_runs_total`, with the label `name`. A run
+that takes a `TaskContext` writes through `run.log`, and its records carry the job and the run. On a stop, runs in
+flight finish within the head's `shutdownDeadline`, as requests do.
+
+## Send mail
+
+> Preview: `fortis.mail` is a preview in 1.1.0 (the owner's decision of 10 December; X-1419). As LR 4.8 allows, it may
+> change before Edition 2; each change is recorded in the stability check's exceptions under X-1419.
+
+`fortis.mail` sends email from the service itself (Platform 4.7). `main` makes a `Mailer` once, from a `Network`, a
+`Clock` and the mail server's settings, and keeps it in the state as it keeps a client. A handler builds a `Message`
+(an `Address` for each party, a subject, a text body, and an HTML alternative or files when it has them) and hands it
+to `mailer.send`, which submits it over SMTP with STARTTLS (TLS from the first byte with `SmtpSecurity.Tls`, port 465)
+and logs in when the settings carry a login. Every header is written by the kit from these typed fields, so text a user
+wrote cannot start a header of its own: a subject or a name holding a line end is refused with `mail.bad_message`
+before anything is sent. A server that refuses for good fails `mail.rejected`, one that refuses for now
+`mail.deferred`, and a handler maps them as it maps any failure.
+
+A test gives the state an outbox's mailer instead: `Outbox.create()`, then `outbox.mailer(clock)`. It checks and
+writes each message exactly as a server's mailer does, then keeps it, and `outbox.sent()` reads back what was sent,
+with the envelope's recipients and the whole message as `data`, the same bytes on every backend.
+
+```fortis
+// accept
+import fortis.host { Clock, Network }
+import fortis.http.client { Header }
+import fortis.http.server { PublicApi, operations, post }
+import fortis.mail { Address, BadAddress, Deferred, Mailer, Message, Outbox, Rejected }
+
+export class Receipt derive Codec {
+  export email: String
+  export order: Int<1..>
+}
+
+export class Receipts {
+  mailer: Mailer
+  shop: Address
+
+  @post("/receipts", status: 202, failures: { BadAddress: 422, Rejected: 502, Deferred: 503 })
+  export PublicApi try func send(self, receipt: Receipt) Receipt {
+    let customer = Address.parse(receipt.email) or fail
+    self.mailer.send(Message(sender: copy self.shop, to: List.of(move customer), subject: "Your order ${receipt.order}", text: "Thank you for your order.\n")) or fail
+    return copy receipt
+  }
+}
+
+application Shop {
+  state: Receipts
+  routes: [Receipts.send, operations]
+}
+
+test "an order sends its receipt" (network: Network, clock: Clock) {
+  let outbox = Outbox.create()
+  let shop = Address.parse("orders@shop.example").withName("Orders")
+  let server = Shop.start(network, state: Receipts(mailer: outbox.mailer(clock), shop: move shop))
+  let json = List.of(Header.of("Content-Type", "application/json"))
+  expect server.client().send("POST", "/receipts", json, "{\"email\":\"ada@example.com\",\"order\":1}").status == 202
+  expect server.client().send("POST", "/receipts", json, "{\"email\":\"ada\",\"order\":2}").status == 422
+  let receipt = outbox.sent().at(0)
+  expect outbox.sent().count() == 1
+  expect receipt.recipients == List.of("ada@example.com")
+  expect receipt.subject == "Your order 1"
+  expect receipt.data.contains("From: Orders <orders@shop.example>\r\n")
+}
+
+test "a subject that would start a header is refused" (clock: Clock) {
+  let outbox = Outbox.create()
+  let shop = Address.parse("orders@shop.example")
+  let customer = Address.parse("ada@example.com")
+  expect outbox.mailer(clock).send(Message(sender: copy shop, to: List.of(copy customer), subject: "Hello\r\nBcc: everyone@example.com", text: "Hi")) fails
+  expect outbox.sent().count() == 0
+}
+```
+
+`main` reads the server's address and login from its configuration. The password is a `Secret`, and
+`SmtpLogin.of(user, password, secrets)` releases it for the kit's use with `SecretAccess`, writing the same audit
+record as `reveal` (Platform 8.1). The kit sends it to the server named beside it, inside TLS, and nowhere else; a
+login with `SmtpSecurity.Plain` is refused when the mailer is made. Narrow the `Network` to the mail server, so the
+service reaches it and nothing else. A test's `Network` reaches loopback only, so a test's mailer for a real server
+sends nothing (`network.unreachable`): give the state an outbox's mailer instead.
+
+```fortis
+// accept
+import fortis.config { Config }
+import fortis.host { Clock, Environment, FileSystem, Network, Secret, SecretAccess }
+import fortis.mail { Address, Mailer, Message, Smtp, SmtpLogin }
+
+export class MailConfig {
+  export smtpHost: String<scalars: 1..253> = "smtp.example.com"
+  export smtpUser: String<scalars: 1..200> = "orders"
+  export smtpPassword: Secret[String]
+}
+
+try func mailer(network: Network, clock: Clock, environment: Environment, files: FileSystem, secrets: SecretAccess) Mailer {
+  let config: MailConfig = Config.load(environment, files, List.of()) or fail
+  let outbound = network.allowHosts(List.of(copy config.smtpHost)) or fail
+  return Mailer.create(outbound, clock, Smtp(host: copy config.smtpHost, login: SmtpLogin.of(config.smtpUser, config.smtpPassword, secrets))) or fail
+}
+
+test "a test's mailer reaches no mail server" (network: Network, clock: Clock) {
+  let made = Mailer.create(network, clock, Smtp(host: "smtp.example.com"))
+  let shop = Address.parse("orders@shop.example")
+  expect made.send(Message(sender: copy shop, to: List.of(copy shop), subject: "Hello", text: "Hello.\n")) fails
+}
+```
+
+A receipt need not hold up the answer to an order: enqueue what it is about, and let a job write the message and send
+it ([Work in the background](#work-in-the-background)). The job's retries suit mail, since a server that defers asks
+for minutes, not seconds: `retry: { attempts: 5, backoff: 30s, maxBackoff: 30min }` waits 30 seconds, then 1, 2 and 4
+minutes. A refusal for good (`mail.rejected`), an address that is none (`mail.bad_address`) and a message the kit cannot
+write (`mail.bad_message`) fail the same way every time, so the job matches them, logs once and returns, rather than
+spend its attempts on them:
+
+```fortis
+// accept
+import fortis.host { Clock, Network }
+import fortis.http.server { PublicApi, post }
+import fortis.jobs { JobFull, JobOutcome, JobRun, Queue, TaskContext, job }
+import fortis.mail { Address, BadMessage, Mailer, Message, Outbox, Rejected }
+
+export class SendReceipt derive Codec {
+  export email: String
+  export order: Int<1..>
+}
+
+export class Shop {
+  mailer: Mailer
+  shop: Address
+
+  @post("/orders", status: 201, failures: { JobFull: 503 })
+  export PublicApi try func placeOrder(self, receipts: Queue[SendReceipt], receipt: SendReceipt) Int {
+    receipts.enqueue(copy receipt) or fail
+    return receipt.order
+  }
+
+  @job(retry: { attempts: 5, backoff: 30s, maxBackoff: 30min })
+  export try recovers func sendReceipt(self, receipt: SendReceipt, run: TaskContext) {
+    let customer = Address.parse(receipt.email) catch e {
+      run.log.warn("a receipt with no address", order: receipt.order)
+      return
+    }
+    self.mailer.send(Message(sender: copy self.shop, to: List.of(move customer), subject: "Your order ${receipt.order}", text: "Thank you for your order.\n")) catch e {
+      match move e {
+        is Rejected(stage: stage, reply: reply) => {
+          run.log.warn("a receipt refused", order: receipt.order, stage: stage, reply: reply)
+          return
+        }
+        is BadMessage(field: field) => {
+          run.log.warn("a receipt that cannot be written", order: receipt.order, field: field)
+          return
+        }
+        otherwise(other) => {
+          fail move other
+        }
+      }
+    }
+  }
+}
+
+export application Orders {
+  state: Shop
+  routes: [Shop.placeOrder]
+  jobs: [Shop.sendReceipt]
+}
+
+func sent(attempt: Int<1..100>) JobRun => JobRun(job: "main.Shop.sendReceipt", attempt: attempt, outcome: JobOutcome.Succeeded, code: null)
+
+test "an order's receipt is sent by its job" (network: Network, clock: Clock) {
+  let outbox = Outbox.create()
+  let shop = Address.parse("orders@shop.example").withName("Orders")
+  let server = Orders.start(network, clock, state: Shop(mailer: outbox.mailer(clock), shop: move shop))
+  expect server.client().post("/orders", json: "{\"email\":\"ada@example.com\",\"order\":1}").status == 201
+  expect server.client().post("/orders", json: "{\"email\":\"ada\",\"order\":2}").status == 201
+  expect outbox.sent().count() == 0
+  expect server.runJobs() == List.of(sent(1), sent(1))
+  expect outbox.sent().count() == 1
+  expect outbox.sent().at(0).recipients == List.of("ada@example.com")
+}
+```
+
+The order is answered before the receipt is written, and the test runs the job with `runJobs()`, on every backend.
+Delivery is at least once, as for any job: a session whose final reply is lost is sent again, with a new message ID.
+The envelope is all or nothing, so a retry never sends a second copy to a recipient the server took the first time.
+
+What this release leaves for later: DKIM signing (a submission server that signs covers it), bounces, provider HTTP
+APIs, XOAUTH2, internationalised addresses, inline images and styles, rate limits and idempotency keys, and reusing
+SMTP sessions. A link in the HTML part must be absolute to work in a mail reader.
+
 ## Where to look next
 
 - The [core library](library.md) lists every operation of `fortis.http.server`, `fortis.http.client`,
-  `fortis.runtime`, `fortis.security` and `fortis.config`, with its effects and contract (LR 15).
+  `fortis.runtime`, `fortis.jobs`, `fortis.security` and `fortis.config`, with its effects and contract (LR 15).
 - The [Platform Specification](../reference/platform.md) states the host (Platform 2.3), the HTTP kit
   (Platform 4), telemetry (Platform 6), security (Platform 8) and configuration (Platform 10.1).
 - [Known limitations](known-limitations.md) lists what this release does not do yet, each with its recorded workaround where there is one.

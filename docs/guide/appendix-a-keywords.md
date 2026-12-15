@@ -21,7 +21,7 @@ The words are grouped by what they do; each group is defined in the LR section n
 | Values | `true` `false` `null` `present` `success` `failure` `self` `Self` | LR 3.5, LR 6.8, LR 9.3, LR 9.5, LR 10.1 |
 | Observation | `capture` `record` `report` `observation` `required` `version` `encoding` | LR 10.6, LR 13 |
 | Testing | `test` `cases` `property` `forall` `fuzz` `bench` `expect` | LR 14 |
-| Kit heads (reserved by the core, defined by kits) | outer heads `application` `context` `model` `component` `view` `explore`; words inside head bodies `inject` `provide` `action` `view` `resource` | LR 16 |
+| Kit heads (reserved by the core, defined by kits) | outer heads `application` `context` `model` `component` `view` `explore`; words inside head bodies `inject` `provide` `action` `resource` | LR 16 |
 
 Some words are reserved although your own code rarely or never writes them. `lifetime` is reserved, but stored
 loans are not in Language 1.0, so no user type declares a lifetime parameter (LR 7.7). `trusted` is accepted only
@@ -31,12 +31,15 @@ use one as a name, whether or not it imports the kit that defines the head (LR 1
 ## Keywords cannot be names
 
 Using a keyword where a name is declared is `E-SYN-002`: a variable, a parameter, a field and a type all count
-(LR 3.4). The checker stops at the first such word, so each example below has exactly one.
+(LR 3.4). One check reports every such word in a file, in source order, so you can rename them all at once: the
+example below gets two records. A word inside a string's `${...}` is reported once the rest of the file is clear, and a
+statement with another mistake beside the word gets an "unexpected" record at the word instead.
 
 ```fortis
 // reject: E-SYN-002
 func main() {
   let match = 3          // reject: E-SYN-002
+  let from = 4           // reject: E-SYN-002
 }
 ```
 

@@ -60,7 +60,7 @@ import vendor_tree  # noqa: E402
 
 
 def runtime_dir(http, data=False):
-    """Where `fortisc build` prebuilds the runtime (compiler/crates/fortisc/src/build.rs, runtime_dir)."""
+    """Where `fortisc build` prebuilds the runtime (compiler/crates/fortisc/src/build.rs, runtime_dir_for)."""
     return os.path.join(ROOT, "build", "native-runtime" + ("-http" if http else "") + ("-data" if data else ""))
 
 

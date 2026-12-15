@@ -117,6 +117,45 @@ A branch can also tell the checker something. Inside `if count < 10 { … }` the
 the `else` branch it knows the opposite (LR 5.2). The chapter on [proofs](06-proofs.md) explains what the checker
 does with such facts.
 
+### Testing an optional: `if let`
+
+`if let present(name) = e` tests the optional `e` and, when it holds a value, names that value for the first block
+only. It means exactly a `match` with a `present(name)` arm and a `null` arm that runs the `else` block, so `e` is
+evaluated once, and a loan it holds ends with the statement: here the map can be changed on the next line, which a
+`let` holding the lookup would forbid until its block ends. `else if let` tests the next optional only when the first
+is absent (LR 5.2).
+
+```fortis
+// accept
+import fortis.host { Console }
+
+func main(console: Console) {
+  let mut names: Map[Int, String] = Map.default()
+  names.set(1, "ada")
+  if let present(name) = names.get(1) {
+    console.print("one is ${name}")
+  }
+  names.set(1, "grace")
+  if let present(name) = names.get(2) {
+    console.print("two is ${name}")
+  } else if let present(name) = names.get(1) {
+    console.print("one is now ${name}")
+  } else {
+    console.print("nobody")
+  }
+}
+```
+
+```output
+one is ada
+one is now grace
+```
+
+The pattern is always `present(name)`. `if let name = e`, as Swift writes it, is `E-MAT-006`, and its record carries
+the edit to `present(name)`; an enum's variant, an outcome or a failure is matched with `match`, whose arms name
+every case (LR 5.2). When the optional is already a local or a parameter, test it for null instead: `if slot != null { … }`
+is as short, and inside the block `slot` is known to hold a value (LR 6.8).
+
 ## Loops
 
 There are three loops: `while`, `for … in …` and `loop` (LR 5.3).
@@ -194,6 +233,31 @@ stopped at 3
 `n = n + 1` is accepted here because the checker can prove it cannot overflow: inside the loop `n` is below 3,
 so `n + 1` fits `Int<0..100>`. Integer arithmetic always needs such a proof, or one of the checked operations
 (LR 6.4); [Types](06-types.md) shows both.
+
+`while let present(item) = e { … }` runs its block for as long as `e`, evaluated again before each round, holds a
+value: it drains a queue or a list without a test for a `null` that cannot happen. It means a `loop` over the
+`match` of `if let`, whose `null` arm leaves the loop, and `break`, `continue` and labels work as in `while`
+(LR 5.3).
+
+```fortis
+// accept
+import fortis.host { Console }
+
+func main(console: Console) {
+  let mut queue: List[String] = ["a", "b", "c"]
+  while let present(item) = queue.pop() {
+    console.print("took ${item}")
+  }
+  console.print("${queue.count()} left")
+}
+```
+
+```output
+took c
+took b
+took a
+0 left
+```
 
 ## Leaving a block: `return`, `fail`, `give` and `recover`
 
@@ -332,7 +396,8 @@ true
 failure decision on its own line: `let v = f() or fail`, then use `v` (LR 1.1).
 
 There are no user-defined operators and no operator overloading; `==` and the comparisons work through the
-built-in interfaces `Equatable` and `Comparable` (LR 6.10).
+built-in interfaces `Equatable` and `Comparable` (LR 6.10). A newtype over a number may derive its representation's
+operators with `derive Arithmetic` (LR 6.9).
 
 ## Evaluation order
 

@@ -6,6 +6,8 @@ LR 16.*
 
 > Preview: the `application` head and the kits a web service uses (`fortis.http.server`, `fortis.http.client`, `fortis.runtime`, `fortis.security`, `fortis.config`, `fortis.codec.json`; LR 16) are in v0.3, with the kit's aspects. v0.3.1's `model` head checks and elaborates now; [Keep a service's data](data.md) states its forms and SQLite execution. v0.4 adds [HTML pages, forms and cookie sessions](web-apps.md). User-declared aspects ship, with class and enum method applications in v0.5; the `context` head in v1.2, `explore` in v1.6, and `view` and `component` in v1.8 (X-741, X-993). The other kits remain previews for later versions.
 
+> Preview in 1.1.0: the mail kit (`fortis.mail`), OIDC sign-in and bearer tokens (`fortis.security.issuers`) and the PostgreSQL client (`fortis.data.postgres`) are previews until they have had real use and a security review. A later 1.x release may change them without waiting for a new edition, and its release notes say what changed (LR 4.8, X-1426). The language forms that 1.1.0 adds are stable.
+
 The core language has no HTTP server, no database layer, no web components and no dependency injection. Those
 come in **kits**: named, versioned bundles of packages that ship with Fortis, such as the HTTP kit, the Data kit
 and the Web UI kit. A kit is a library. It extends Fortis only through ordinary packages, aspects,

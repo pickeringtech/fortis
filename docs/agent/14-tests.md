@@ -12,8 +12,8 @@
 |---|---|---|
 | LANG-14-01 | A table test binds its rows explicitly: `test "name" cases { "row": { f: v, … } … } as row { … }`; no implicit names enter scope. | LR 14 |
 | LANG-14-02 | `expect e` takes a `Bool`; `expect e fails [ErrorName]` consumes an `Outcome` with a non-linear success type. Both record actual/expected evidence and fail when the assertion is false. | LR 14 |
-| LANG-14-03 | In `test` and `property` bodies `or fail` is implied: a fallible call or `as` conversion that is not the operand of `expect … fails`, the left operand of `or` or `catch` or a `match` scrutinee has its success type, and its failure fails the test with the failure's record. `let o = f()` keeps the outcome when the body later consumes `o` with `or`, `catch`, `match` or `expect … fails`, or annotates it `Outcome[…]`. Integer arithmetic the checker cannot prove safe is a checked region with the same implied `or fail` (LR 6.4): write `expect a * b == c`. A lambda in the body keeps its own rules; outside tests nothing changes (X-345). | LR 14 |
-| LANG-14-04 | `expect` and `console.printed()` appear only in test, property and cases bodies and lambdas written there; elsewhere `E-TYP-120`. | LR 14 |
+| LANG-14-03 | In `test` and `property` bodies `or fail` is implied: a fallible call or `as` conversion that is not the operand of `expect … fails`, the left operand of `or` or `catch` or a `match` scrutinee (not an `if let` or `while let` test, which handles no failure) has its success type, and its failure fails the test with the failure's record. `let o = f()` keeps the outcome when the body later consumes `o` with `or`, `catch`, `match` or `expect … fails`, or annotates it `Outcome[…]`. Integer arithmetic the checker cannot prove safe is a checked region with the same implied `or fail` (LR 6.4): write `expect a * b == c`. A lambda in the body keeps its own rules; outside tests nothing changes (X-345). | LR 14 |
+| LANG-14-04 | `expect` and `console.printed()` appear only in test, property and cases bodies and lambdas written there; a member of `fortis.security.testing` also in a function of a package's test module (X-1417); elsewhere `E-TYP-120`. | LR 14 |
 | LANG-14-05 | Generate from resolved types and refinements through visible constructors; unsupported or bounded-uninhabited domains are `E-TST-001` before execution. The three runners share the versioned generation and replay protocol. | LR 14 |
 | LANG-14-07 | `expect value matches snapshot "name"` compares a `String`, a `List[String]` (lines joined by `\n`) or a `Displayable` value's display text with the runner's file: `snapshots/STEM.NAME.txt` beside a single file, `tests/snapshots/MODULE.NAME.txt` in a package. A missing file fails (never created implicitly); a mismatch fails with a line diff; `--update-snapshots` writes every compared value. Refused in `cases`, `property` and `examples`, and for an invalid or repeated name (`E-TST-003`); another type is `E-TYP-040` (X-858 to X-861). | LR 14 |
 | LANG-14-06 | A test names capability parameters after its title: `test "t" (clock: Clock) { … }`, also before `cases` and in `examples`. Each is a distinct core capability type from `Clock`, `Random`, `Console`, `FileSystem`, `Environment`, `Network` (loopback only, X-932), with no mode, default, optional or refinement; anything else is `E-TST-002`. Properties take none. Each test and each row gets fresh state. | LR 14 (R25, X-817, X-818) |
@@ -35,7 +35,8 @@ Further statements of LR 14:
   a program. Program code that uses a test-only import is `E-TYP-120` at the use (LR 4.2, LR 4.3, X-815, X-816).
 - The runner's capabilities in a test: `Clock` at the Unix epoch whose `sleep` advances virtual time at once; `Random`
   seeded from the test's seed (`--seed S` repeats it); `Console` that records lines, read by `console.printed()`;
-  `Environment` with no variables; `FileSystem` in an empty confined folder removed after the test; `Network` limited
+  `Environment` with no variables but those the run passes with `--env NAME` (X-1407); `FileSystem` in an empty confined
+  folder removed after the test; `Network` limited
   to loopback, so `Orders.start(network, port: 0, state: …)` listens on `127.0.0.1` and `server.client()` sends real
   requests to it (LR 14, X-817, X-932).
 - `fuzz` and `bench` are reserved words (LR A); fuzzing is `--fuzz` over every property (X-131).
@@ -51,8 +52,9 @@ Further statements of LR 14:
 | `fortisc native FILE --tests` | native | shared test options below, also accepted by the generated executable |
 
 The shared options are `--test NAME`, `--case NAME`, `--seed S`, `--cases N`, `--shrink-budget N`,
-`--fuzz [--budget N] [--corpus DIR]`, `--replay FILE` and `--update-snapshots` (write each snapshot assertion's value
-to its file and pass it). A property runs 100 generated cases by default.
+`--fuzz [--budget N] [--corpus DIR]`, `--replay FILE`, `--update-snapshots` (write each snapshot assertion's value
+to its file and pass it) and `--env NAME`, repeatable (pass the runner's variable NAME to every test's `Environment`, as
+a secret, and to `Config.load` with it; X-1407). A property runs 100 generated cases by default.
 
 Every case has one execution budget on all three runners (LR 14, X-870): 5,000,000 steps, a step being a call of a
 function, method, closure or cleanup written in the program, or a pass of one of its loops (each `while` condition

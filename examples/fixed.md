@@ -2,7 +2,7 @@
 
 `noalloc` is a promise that the compiler checks, and the capacity is part of the type. It suits code that must not touch the heap.
 
-`readings.ft`, from `docs/guide/06-types.md#22`:
+`readings.ft`, from `docs/guide/06-types.md#27`:
 
 ```fortis
 import fortis.host { Console }

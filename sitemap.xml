@@ -12,6 +12,7 @@
 <url><loc>https://fortis.picktech.co.uk/docs/reference/platform.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/reference/specification.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/bin/</loc></url>
+<url><loc>https://fortis.picktech.co.uk/docs/editors/</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/03-lexical.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/04-modules.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/05-statements.html</loc></url>
@@ -27,11 +28,14 @@
 <url><loc>https://fortis.picktech.co.uk/docs/guide/14-tests.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/15-runtime.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/16-kits.html</loc></url>
+<url><loc>https://fortis.picktech.co.uk/docs/guide/agents.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/appendix-a-keywords.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/appendix-b-decisions.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/appendix-c-lowering.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/appendix-d-rules.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/data.html</loc></url>
+<url><loc>https://fortis.picktech.co.uk/docs/guide/documenting.html</loc></url>
+<url><loc>https://fortis.picktech.co.uk/docs/guide/editors.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/embedded-languages.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/errors-async.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/errors-effects.html</loc></url>
@@ -45,6 +49,7 @@
 <url><loc>https://fortis.picktech.co.uk/docs/guide/errors-tools.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/errors-types.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/errors.html</loc></url>
+<url><loc>https://fortis.picktech.co.uk/docs/guide/first-service.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/from-python.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/from-rust.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/guide/from-typescript.html</loc></url>
@@ -73,6 +78,7 @@
 <url><loc>https://fortis.picktech.co.uk/docs/releases/v0.9.0.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/releases/v1.0.0.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/releases/v1.0.1.html</loc></url>
+<url><loc>https://fortis.picktech.co.uk/docs/releases/v1.1.0.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/conformance/</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/checker/</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/skills/</loc></url>
@@ -83,6 +89,8 @@
 <url><loc>https://fortis.picktech.co.uk/docs/library/</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/acceptance/</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/website/</loc></url>
+<url><loc>https://fortis.picktech.co.uk/docs/website/server/</loc></url>
+<url><loc>https://fortis.picktech.co.uk/docs/install/</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/agent/01-overview.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/agent/03-lexical.html</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/agent/04-modules.html</loc></url>
@@ -129,6 +137,7 @@
 <url><loc>https://fortis.picktech.co.uk/docs/examples/showcase/v0.9.0-checkout/</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/examples/showcase/v0.6.0-orders/</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/examples/apps/</loc></url>
+<url><loc>https://fortis.picktech.co.uk/docs/examples/apps/ledger/</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/docker/</loc></url>
 <url><loc>https://fortis.picktech.co.uk/docs/docker/example/</loc></url>
 <url><loc>https://fortis.picktech.co.uk/why/</loc></url>

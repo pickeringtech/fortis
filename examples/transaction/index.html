@@ -25,7 +25,7 @@
 <script>document.documentElement.classList.add('js');try{const kept=localStorage.getItem('fortis-theme');if(kept==='light'||kept==='dark')document.documentElement.dataset.theme=kept}catch{}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zilla+Slab:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
 <link rel="stylesheet" href="/assets/site-39322811.css">
-<link rel="stylesheet" href="/assets/pages-81d66fc1.css">
+<link rel="stylesheet" href="/assets/pages-4d9e66a2.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -88,10 +88,10 @@ begin
 step 1
 abandon</code></pre><p class="result-note">The same output from the interpreter, the VM and native code. It ends with status 1.</p></div></div><div class="ex-notes" id="notes-transaction"><ol aria-label="Notes on transaction.ft"><li data-n="1"><a href="#transaction-L8"><b>It cannot be dropped</b> <small>line 8</small></a><p>The <code>Must</code> field makes every <code>Tx</code> an obligation. Letting one go out of scope is an error.</p></li><li data-n="2"><a href="#transaction-L7"><b>What a failure does</b> <small>lines 7, 19–23</small></a><p><code>abandon</code> runs when the work is left by a failure, or cancelled.</p></li><li data-n="3"><a href="#transaction-L14"><b>Commit uses it up</b> <small>lines 14–18</small></a><p><code><span class="t-own">owned</span> <span class="t-keyword">self</span></code> takes the transaction, so it cannot be committed twice.</p></li><li data-n="4"><a href="#transaction-L36"><b>It may fail here</b> <small>line 36</small></a><p><code>tx</code> is open when <code>step</code> fails. The failure goes up, and <code>abandon</code> runs first.</p></li><li data-n="5"><a href="#transaction-L37"><b>It must succeed here</b> <small>line 37</small></a><p>Leave this line out, and the checker refuses <code>work</code> with <code>E-OBL-001</code>.</p></li><li data-n="6"><a href="#transaction-L44"><b>The second call fails</b> <small>line 44</small></a><p><code>main</code> passes the failure on, so the program ends with status 1, after <code>abandon</code>.</p></li></ol></div></div><p class="ex-links"><a href="/docs/guide/12-async.html#cancellation">Read the chapter: Cleanup, async and concurrency</a><a href="/examples/transaction.md">This example as Markdown</a></p><nav class="ex-turn" aria-label="Next and previous example"><a class="prev" href="/examples/patterns/"><small>Previous</small>Patterns that take ownership</a><a class="next" href="/examples/proofs/"><small>Next</small>Indexes proved before it runs</a></nav></article></div></div></main>
 <footer class="foot"><div class="wrap"><a class="brand" href="/" aria-label="Fortis home"><img src="/assets/logo-256.png" alt="" width="36" height="36">Fortis</a>
-<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.0.1.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
+<nav aria-label="Footer"><a href="/docs/">Docs</a><a href="/examples/">Examples</a><a href="/why/">Why Fortis</a><a href="/versions/">Versions</a><a href="/start/">Get started</a><a href="/docs/releases/v1.1.0.html">Release notes</a><a href="/docs/agent/">For agents</a><a href="/llms.txt">llms.txt</a><a href="https://github.com/pickeringtech/fortis">Source on GitHub</a><a href="/#makers">Who makes Fortis</a></nav>
 <p>Developed by Pickering Technologies Ltd. Released under the MIT License.</p></div></footer>
 <p class="sr-only" id="said" role="status" aria-live="polite"></p>
 <script src="/assets/site-532e9a1a.js"></script>
-<script src="/assets/pages-192ad5d6.js"></script>
+<script src="/assets/pages-26ee32be.js"></script>
 </body>
 </html>

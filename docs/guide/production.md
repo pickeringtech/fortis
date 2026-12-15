@@ -12,8 +12,8 @@ harness also runs its entry point against a loopback OTLP receiver, checking a s
 
 ## Start the shop
 
-Build the toolchain as [CONTRIBUTING.md](../CONTRIBUTING.md) describes. From the repository root, check and
-build the package:
+The shop is in the repository, so clone it and build the toolchain as [CONTRIBUTING.md](../CONTRIBUTING.md) describes. From
+the repository root, check and build the package:
 
 ```sh
 bin/fortis check examples/showcase/v0.5.0-shop
@@ -29,8 +29,9 @@ private; the carried file-system race and its workaround are on the [limitations
 
 Use `FORTIS_STAGE=production`; that stage refuses a `.env` file. `APP__PORT` selects the listener port,
 default 8080. Run the native binary under your process supervisor. SIGTERM stops intake, drains requests and
-flushes telemetry within `shutdownDeadline` (default 30 s). A handler still running at that deadline gives
-`runtime.shutdown_deadline` and exit 1 (Platform 2.3).
+flushes telemetry within `shutdownDeadline` (default 30 s). A handler still running at that deadline, or an answer
+still being sent to a client that reads it slowly, gives `runtime.shutdown_deadline` and exit 1 (Platform 2.3): give
+the deadline the time your slowest client needs for your largest answer.
 
 The example listens on loopback, behind a proxy on the same machine. Set `APP__TRUSTED_PROXY` to that proxy's
 CIDR, default `127.0.0.1/32`. For direct HTTPS, set `APP__TLS_DIRECTORY` to an authorised directory containing
@@ -40,16 +41,16 @@ older one. Building in a container avoids this.
 
 ## Run in a container
 
-Two images on Alpine Linux, for x86-64, come with each release from v1.0.1 (Platform 10.1). `fortis` holds the toolchain.
+Two images on Alpine Linux come with each release, for x86-64 from v1.0.1 and for ARM64 as well from v1.1.0, under one tag (Platform 10.1). `fortis` holds the toolchain.
 `fortis-runtime` holds what a finished program needs: Alpine, its certificate authorities and a user who is not root. A
 Dockerfile builds in the first and copies the program into the second:
 
 ```dockerfile
-FROM ghcr.io/pickeringtech/fortis:1.0.1 AS build
+FROM ghcr.io/pickeringtech/fortis:1.1.0 AS build
 COPY . /app
 RUN fortis test /app && fortis build /app --out /server
 
-FROM ghcr.io/pickeringtech/fortis-runtime:1.0.1
+FROM ghcr.io/pickeringtech/fortis-runtime:1.1.0
 COPY --from=build /server /server
 CMD ["/server"]
 ```
@@ -138,8 +139,11 @@ Schema counters follow them, then the new histograms (Platform 6.6):
 | Family | Labels |
 |---|---|
 | `sign_in_attempt_total` in this shop | `valid`: whether form binding succeeded, not whether the password matched. |
-| `db_client_operation_duration_seconds` | `system`, `operation`, `collection`; never SQL or parameters. |
+| `db_client_operation_duration_seconds` | `system` (`sqlite` or `postgresql`), `operation`, `collection`; never SQL, parameters or a database URL. |
 | `http_client_request_duration_seconds` | `method`, `server_address`, `status` (response status or `error`). |
+| `http_client_open_connections` | `server_address`, `state` (`active`, carrying a request, or `idle`): connections the client holds open. |
+| `http_client_connections_opened_total` | `server_address`: connections the client opened; against the histogram's count, how often a request found one. |
+| `mail_send_duration_seconds` | `server_address` (the mailer's host, or `outbox`), `outcome` (`sent`, `rejected`, `deferred` or `failed`). |
 | `telemetry_spans_dropped_total` | No labels; present when tracing is enabled. |
 
 The two new histograms have cumulative buckets 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5 and 10 seconds,
@@ -147,11 +151,151 @@ then `+Inf`, `_sum` and `_count`. A family appears once it has a series. Client 
 `server_address` are destination hosts, not the incoming client's address: the first 64 distinct hosts keep
 their names and later ones become `other`. HTTP methods outside the seven recognised methods become `other`.
 
+Every scrape ends with two gauges without labels. `service_ready` is 1 when the host is serving and every
+readiness check passes, as `/ready` would answer at that moment, else 0, so a dashboard or an alert can read
+readiness from the scrape alone; reading it costs what a `/ready` probe costs. `process_start_time_seconds` is the
+time the process started, in seconds since the Unix epoch, so a restart shows as a change in it (Platform 6.6).
+
 A schema listed in `metrics:` may have only finite labels: `Bool`, a payload-free enum or an integer refined
 to at most 64 values, never optional (LR 13). Do not use emails, user IDs or request paths as metric labels.
 `@observe` records an activation; **`record` increments the counter**. The shop's `@trackSignIn` method hook calls
 `Store.noteSignIn`, an observed method that captures and records `valid`. Refusals before the handler, such as
 429, count in the HTTP families, without incrementing this handler counter. Custom observation histograms move to v1.3.
+
+## Know what it emits
+
+`fortis metrics --definitions` states everything the shop emits, from its checked source and without running it:
+each metric family with its type, help text and every value of every label that Fortis knows, each span with its
+attributes, each record kind with its fields and every `log` statement, the endpoints, the trace resource, the
+settings the host reads, and what an operator sets up to collect each signal (Platform 6.8):
+
+```sh
+fortis metrics --definitions examples/showcase/v0.5.0-shop
+```
+
+```text
+showcase.shop 0.5.0: application Shop (module main)
+  listens on 127.0.0.1, port main.ShopConfig.port (default 8080), APP__PORT or --port; https when main passes tls:
+  serves /metrics (Prometheus text 0.0.4), /health, /ready (checks: main.Store.database.reachable())
+
+Metrics on /metrics
+  http_requests_total: counter, always. Requests answered, by method, route template and status.
+    method        DELETE GET HEAD OPTIONS PATCH POST PUT other
+    route         / /signup /login /logout /orders /health /ready /metrics unmatched
+    status        200 303 400 401 403 404 405 408 409 411 413 414 415 422 429 431 500 503 (at most these)
+  ...
+  sign_in_attempt_total: counter, once it has a series. Events recorded.
+    SignInAttempt.v1, recorded in main.Store.noteSignIn
+    valid         false true
+  ...
+```
+
+On a pipe, or with `--format json`, the same facts come as one JSON document, `fortis.telemetry/v1`, published as
+[`reference/schemas/telemetry.schema.json`](../reference/schemas/telemetry.schema.json): the input a dashboard,
+an alert rule or an AI tool builds from, rather than guessing at names. A label whose values are all listed is
+closed; `exact: false` marks a list that is a superset, such as the statuses the host could answer that this
+shop's routes may never reach; an open label, such as an outgoing request's host, states its bound or pattern.
+The gate serves the example services on the interpreter, the VM and native code and compares everything they emit
+with their definitions, both ways, so the definition is a fact about the program, not documentation.
+
+## Build its dashboards and alerts
+
+`fortis metrics --out` writes a standard monitoring kit for the shop, made from its definition by fixed rules, so
+the same source always gives the same files (Platform 6.8):
+
+```console
+$ fortis metrics examples/showcase/v0.5.0-shop --out monitoring
+fortis metrics: wrote shop.telemetry.json, shop.dashboard.json, prometheus.yml, shop.rules.yml, shop.rules.test.yml, collector.yml to monitoring
+```
+
+- `shop.dashboard.json` is a Grafana dashboard (Grafana 10 and 11 import it): rows for requests, readiness, the
+  database, outgoing HTTP, outgoing mail, the counted events and tracing, each only when the shop has those families. Its `job` and
+  `instance` variables select the service; `/health`, `/ready` and `/metrics` are left out of the error and latency
+  panels, never out of the request counts.
+- `prometheus.yml` scrapes the shop, in a job named `Shop` as the dashboard expects, and loads `shop.rules.yml`: the
+  alerts for the service down, not ready, answering more than 5% server errors, slow requests, slow database
+  operations, failing outgoing requests and dropped spans. Their thresholds are fixed defaults; change them in a copy.
+- `shop.rules.test.yml` holds a case for each alert in which it fires and one in which it does not:
+  `promtool test rules shop.rules.test.yml` runs them.
+- `collector.yml` configures an OpenTelemetry Collector (the contrib distribution) to receive the shop's spans and
+  scrape its metrics; its header lists the variables to set on the service and on the collector.
+- `shop.telemetry.json` is the definition the files were made from.
+
+`--grafana`, `--prometheus` or `--collector` writes one kind on standard output instead, the three Prometheus files
+each after a `# file:` line. Each file starts with a header that names the version and the package it came from, and
+`--out` overwrites only files with that header: run it again after a change to the service. A program that serves no
+`/metrics` (its head does not list `operations`) is refused with `E-TEL-013` (Platform 6.8).
+
+## Check dashboards and alerts
+
+A dashboard or an alert rule that names a metric, a label or a value the service does not have fails silently: the
+panel is empty, the alert never fires (Platform 6.8). `fortis metrics --check` reads dashboards, rules files and Prometheus
+configurations, whoever wrote them, a person, a generator or an AI tool, and refuses each query that names something
+the definition does not have (each record's fields, under its first line, are left out here):
+
+```console
+$ fortis metrics examples/showcase/v0.5.0-shop --check ai-shop.json
+ai-shop.json:22:20: error E-TEL-008 [PLAT-06-14] (Telemetry, violated): `http_server_requests_seconds_count` is not a metric of showcase.shop
+ai-shop.json:41:20: error E-TEL-009 [PLAT-06-14] (Telemetry, violated): `http_requests_total` has no label `path`
+ai-shop.json:56:20: error E-TEL-010 [PLAT-06-14] (Telemetry, violated): `route` is never "/orders/42": a route label is a template
+```
+
+Each record carries the query, where it stands in the file (`location`, a JSON Pointer or a YAML path) and the names
+it could have used (`candidates`); the exit status is 1. Run it on the `monitoring` folder in CI: a generated file the
+generator would now write differently is refused as stale (`E-TEL-012`, Platform 6.8), so a renamed route fails the
+build rather than emptying a panel. A target on a Loki or Tempo datasource is not read, and the summary line counts
+it; `--foreign 'node_.*'` admits another exporter's metrics. The check judges names and values, not what a query
+computes. The codes are in [Errors: kits](errors-kits.md#e-tel-008-a-query-names-a-metric-the-program-does-not-have-platform-68).
+## Watch it while it runs
+
+`fortis metrics`, with no switch, in the shop's folder while the shop runs, shows what it is doing (Platform 6.8):
+each route's requests per second, share of server errors and p50 and p95 duration, over the last 10 seconds and
+since the process started; readiness; the database's operations; the hosts it calls and the mail servers it sends to
+(with the share each refused); the counted events; and any series the folder's definition does not list. It reads `/metrics` every 2 seconds and redraws the screen until Ctrl+C:
+
+```sh
+fortis run --watch examples/showcase/v0.5.0-shop      # one terminal: the shop, started again at each save
+fortis metrics examples/showcase/v0.5.0-shop          # another: the view
+```
+
+```text
+Shop (showcase.shop 0.5.0) at http://127.0.0.1:8080: up, ready                              12:06:50
+  port 8080: the configuration's initialiser; APP__PORT is not set here
+  now: the last 10 s, every 2 s; since start: since 11:52:07, when this process began counting
+
+REQUESTS                         now    5xx      p50      p95 | since start    5xx      p50      p95
+  GET   /                      0.4/s     0%   2.5 ms   4.8 ms |         214     0%   2.6 ms     5 ms
+  POST  /login                 1.2/s     0%    80 ms   425 ms |         313   1.9%    77 ms   152 ms
+  GET   /orders                0.3/s     0%    18 ms    24 ms |           3     0%    18 ms    24 ms
+  any   unmatched              0.1/s     0%   2.5 ms   4.8 ms |           9     0%   2.5 ms   4.8 ms
+  /health, /ready and /metrics: 1.0/s now, 1,393 since start (--all lists them)
+
+FAILURES                                                  now | since start
+  unmatched  http.not_found                             0.1/s |           9
+  /login     data.busy                                      0 |           6
+  /login     http.rate_limited                              0 |           5
+  ...
+```
+
+It finds the shop where `fortis run` starts it: the port and address come from `ShopConfig`'s initialiser, from
+`config/` and `.env` in the directory `FORTIS_DEV_ROOT` names, and from `APP__PORT` and `APP__ADDRESS` in its own
+environment, and the second line says which one set the port. It reads those two keys and no other, so a secret in
+the same files is never read. A port given to the shop as an argument, or in another environment, is one the view
+cannot see: give the address with `--url http://HOST:PORT`, which also watches a service on another machine. When
+nothing answers, the view says how to start the service and waits, so it can be started first. When the shop starts
+again, which `--watch` does at each save, the header says so, the figures start again, and the definition is derived
+again from the saved source.
+
+A rate is the difference of two readings over the time measured between them, as a dashboard's rate is, but without
+extrapolation; p50 and p95 are estimated from the histogram's buckets as Prometheus estimates them, so the view and a
+dashboard agree. A series the definition does not list is shown last, as drift: the running service is not the source
+in the folder, or the definition is wrong.
+
+`--once` prints one reading and exits: since-start figures only, or with `--window 10` two readings ten seconds apart
+and the figures between them. On a pipe, or with `--format json`, each reading is one `metrics-snapshot` record, for a
+script or an agent ([records](../agent/records.md#the-metrics-snapshot)); its exit status is 1 when nothing answers or
+there is drift, so `fortis metrics --once --url https://shop.example.com` in the shop's folder checks a deployed
+service against the source it should be running.
 
 ## Readiness checks the database
 
@@ -159,7 +303,9 @@ to at most 64 values, never optional (LR 13). Do not use emails, user IDs or req
 (Platform 2.3). Each `Database` field directly in the state generates a `reachable()` check, in field order,
 before explicit `readiness:` checks. The shop's `Store.database` supplies this check without a hand-written
 method. A database nested elsewhere, or another critical dependency, still needs a state method listed in
-`readiness:`. `fortisc elaborate` shows the generated checks. Shutdown makes readiness false.
+`readiness:`. On PostgreSQL (v1.1) the check borrows a pooled connection and answers within five seconds; the URL comes
+from a `Secret[String]` configuration field, `APP__DATABASE_URL` in the environment, and never appears in a record,
+a trace or a metric ([Use PostgreSQL](data.md#use-postgresql)). `fortisc elaborate` shows the generated checks. Shutdown makes readiness false.
 
 ## Bound a request
 
@@ -261,8 +407,9 @@ states the order and ownership rules. Owned inputs across hooks remain restricte
 `implement` bodies have no application slot yet (D-1337).
 
 The [release notes](../releases/v0.5.0.md) list the scope and moves: SQLite pools and custom histograms to v1.3;
-HTTP keep-alive pools and the resolver to v1.2; egress `allowHosts` to v1.2 too, and v1.0.1 ships it early ([Reach
-only the hosts you name](web-service.md#reach-only-the-hosts-you-name)); container builds to v1.5; uploads and
-static files to v1.8; NFC request paths to v0.8, which ships them: each path segment is put in NFC before it is
-matched (Platform 4.1). Each database `connect()` still opens a connection, and each client request uses a new
-connection. The [known limitations](known-limitations.md) describe the remaining gaps.
+HTTP keep-alive pools and the resolver to v1.2, and v1.1 ships both early ([The client](web-service.md#the-client)); egress `allowHosts` to v1.2 too, and v1.0.1 ships it early ([Reach
+only the hosts you name](web-service.md#reach-only-the-hosts-you-name)); container builds to v1.5; uploads to
+v1.8, and v1.1 ships them early ([Accept a file](web-apps.md#accept-a-file)); static files to v1.8 too, and v1.1.0 ships them early ([Serve a folder of
+files](web-apps.md#serve-a-folder-of-files)); NFC request paths to v0.8, which ships them: each path segment is put in NFC before it is
+matched (Platform 4.1). Each database `connect()` still opens a connection; the client keeps its connections from
+v1.1 on the VM and natively (Platform 4.6.1). The [known limitations](known-limitations.md) describe the remaining gaps.

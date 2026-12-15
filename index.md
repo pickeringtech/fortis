@@ -4,11 +4,11 @@ Fortis is a statically checked, compiled language for software written mostly by
 
 AI can think for you, but it can't know for you, and it can't take responsibility for you. So Fortis makes what an agent wrote easy to know: who owns a value, what can fail, where it can connect. The responsibility stays with a person who can read it.
 
-Latest: Say where it can connect (v1.0.1).
+Latest: Build the whole service (v1.1.0).
 
 ## Stability
 
-A package that states edition 1 and checks with Fortis 1.0 keeps checking, and keeps computing the same results on the interpreter, the VM and native code, with every later 1.x toolchain. There are three exceptions. A soundness fix may refuse a program the Language Reference always rejected, with a diagnostic and a correction. What the Language Reference leaves unspecified may change: the timing of interleavings (LR 12.7), performance and the wording of messages. Anything marked as a preview may change. Incompatible changes come only in a new edition, which `fortis migrate` reaches mechanically, and every 1.x and 2.x toolchain builds edition 1 packages together with packages of later editions. Diagnostic codes, the record schemas and `fortis.project/v1` keep their meaning: fields may be added, never removed or changed. The core modules (LR 15) only grow within 1.x. Kits (`fortis.http`, `fortis.data`, `fortis.security` and the rest) follow semantic versioning within published compatibility sets (Platform Specification 1.3).
+A package that states edition 1 and checks with Fortis 1.0 keeps checking, and keeps computing the same results on the interpreter, the VM and native code, with every later 1.x toolchain. There are four exceptions. A soundness fix may refuse a program the Language Reference always rejected, with a diagnostic and a correction. A method that a later 1.x toolchain adds to a core type refuses an extension method of that name (LR 9.9), with a correction that renames it, and each release lists the core members it adds. What the Language Reference leaves unspecified may change: the timing of interleavings (LR 12.7), performance and the wording of messages. Anything marked as a preview may change. Incompatible changes come only in a new edition, which `fortis migrate` reaches mechanically, and every 1.x and 2.x toolchain builds edition 1 packages together with packages of later editions. Diagnostic codes, the record schemas and `fortis.project/v1` keep their meaning: fields may be added, never removed or changed. The core modules (LR 15) only grow within 1.x. Kits (`fortis.http`, `fortis.data`, `fortis.security` and the rest) follow semantic versioning within published compatibility sets (Platform Specification 1.3).
 
 ## Examples
 
@@ -179,7 +179,7 @@ try func main(console: Console) {
   let mut first = Todo.create(id: TodoId(1), name: "write the guide") or fail
   let second = Todo.create(id: TodoId(2), name: "check the examples") or fail
   first.finish("ada")
-  let todos = List.of(move first, move second)
+  let todos = [move first, move second]
   show(console, todos)
   let fallback = Todo.create(id: TodoId(3), name: "") catch e {
     report e
@@ -321,7 +321,7 @@ Review notes:
 
 A value can be taken apart in one step. Whoever takes it apart owns the pieces, and the old name is gone.
 
-`parcel.ft`, from `docs/guide/09-classes.md#28`:
+`parcel.ft`, from `docs/guide/09-classes.md#32`:
 
 ```fortis
 import fortis.host { Console }
@@ -688,7 +688,7 @@ Review notes:
 
 `noalloc` is a promise that the compiler checks, and the capacity is part of the type. It suits code that must not touch the heap.
 
-`readings.ft`, from `docs/guide/06-types.md#22`:
+`readings.ft`, from `docs/guide/06-types.md#27`:
 
 ```fortis
 import fortis.host { Console }
@@ -1588,15 +1588,18 @@ Review notes:
 
 ## Try it
 
-From a checkout of the repository, with Python 3 and a Rust toolchain:
+On Linux (x86-64 or ARM64) or a Mac with Apple silicon, with Python 3.12 or later:
 
 ```sh
-make
-bin/fortis check mean.ft
-bin/fortis run mean.ft
+curl -fsSL https://fortis.picktech.co.uk/install.sh | sh
+export PATH="$HOME/.fortis/bin:$PATH"
+fortis new hello
+cd hello
+fortis test .
+fortis run .
 ```
 
-The same program runs on the definitional interpreter (`bin/fortis run`), the development VM (`compiler/target/release/fortisc vm`) and native code (`bin/fortis build`), and all three must agree.
+The same program runs on the definitional interpreter (`fortis run`), the development VM (`fortis run --vm`) and native code (`fortis build`, which also needs Rust), and all three must agree.
 
 ## Roadmap
 
@@ -1611,7 +1614,8 @@ The same program runs on the definitional interpreter (`bin/fortis run`), the de
 - **v0.6.0**: organise code. Packages with dependencies and lockfiles, and checked architecture.
 - **v0.7.0 to v0.9.0**: async in your own code, a complete standard library, and the review, editor and agent tools for large code bases.
 - **v1.0.0**: rely on it. Edition 1 and the stability promise, `fortis migrate`, and blocking work on OS threads in native code.
-- **v1.0.1 (latest)**: say where it can connect. A program limited to the hosts you name, container images, more programs that check and build natively, and every error code explained.
+- **v1.0.1**: say where it can connect. A program limited to the hosts you name, container images, more programs that check and build natively, and every error code explained.
+- **v1.1.0 (latest)**: build the whole service. Install without compiling, `fortis new` and a tutorial, `--watch` and your editor; jobs and schedules, monitoring with `fortis metrics`, an OpenAPI document and file uploads; `fortis doc`; list literals, `regex` blocks, newtype arithmetic and parameter coercions.
 
 ## Who makes Fortis
 

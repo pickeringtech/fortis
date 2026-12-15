@@ -57,14 +57,28 @@ At every block exit, including cancellation and `or fail`:
   Constructing a cold async future does not execute it (LR 12.4).
 - Cancellation points: `await` (cooperative); `await` and `checkpoint()` (parallel and blocking pools). Cancellation
   is not a failure: not catchable, recoverable or matchable.
-- Native `launchBlocking` work whose captures are owned (`copy`, `move`) and hold plain data, as does its result,
-  runs on OS threads, one checkpoint to the next at its task's turn; output and traces keep the logical order.
-  Work holding `Shared`, `Weak`, `Mutex`, `dynamic` or a function value, or capturing a failure or a value with a
-  `cleanup`, runs on the scheduler's thread. Work run
-  early while the scheduler waits on its sibling is speculative: cancelled at its turn, or never started, its
-  output, records and ending are dropped and it ends as on the interpreter; its calls, file writes and changes to
-  shared values stay done (LR 12.4, 12.5; X-1251 to X-1253, X-1321, D-1526).
-- The interpreter and the VM run blocking work one task at a time, deterministically; only native code overlaps it.
+- Native `launchBlocking` work whose captures are owned (`copy`, `move`) and hold plain data, as does its result, runs
+  on OS threads, one checkpoint to the next at its task's turn; output and traces keep the logical order. Work
+  capturing a failure or a value with a `cleanup`, returning a `cleanup` or `Abandonable` value, or reaching an
+  `@observe` function, is pooled but starts only at its turn (D-3161). Work holding a `Shared`, `Weak` or `Mutex` handle, a `dynamic` or a function value runs on
+  the scheduler's thread, and the warning `E-INT-004` of both checkers and the build names it (LR 12.5; X-1451;
+  D-1809, D-3048). Pooled work never holds a lock, so `lockBlocking` cycles fail `mutex.deadlock` as on the
+  interpreter (LR 12.7; D-3049). Work run early while the scheduler waits on its sibling is speculative: cancelled at
+  its turn, or never started, its output, records and ending are dropped and it ends as on the interpreter; its
+  calls and file writes stay done. Work runs past a checkpoint before its turn only when the build proves it unwinds
+  silently (no `defer`, failure, `cleanup` or `Abandonable` value, `dynamic`, generic or function value, or unfollowed
+  call, in it or what it calls), so a cancellation there unwinds it as on the interpreter (LR 12.4, 12.5; X-1251 to
+  X-1253, X-1321, D-1526, D-3096).
+- Native `launchParallel` work runs on the CPU worker pool when its future is a call, written at the launch, of a
+  declared `async` function whose arguments (receiver included, before a `Shared` dereference) and result hold plain
+  data (no `Shared`, `Weak` or `Mutex` handle, no host authority but a `Console`) and whose body, with the `async`
+  functions it awaits, suspends only at `checkpoint()` and those awaits; it runs as pooled blocking work does, so
+  sibling tasks run in parallel and the output and trace keep the logical order. The build pools only what it proves
+  shares nothing (D-3048). Work that holds a handle or an authority, sleeps, awaits a lock, opens a `scope`, joins or
+  awaits a future not followed runs on the scheduler's thread, and the
+  warning `E-INT-004` of both checkers (this module's awaited functions) and the build names it with the reason
+  (LR 12.5; X-1451; D-1810).
+- The interpreter and the VM run pool work one task at a time, deterministically; only native code overlaps it.
   Evidence: `examples/showcase/v1.0.0-prices` (three blocking client calls; natively each scripted supplier answers
   only once all three requests are in flight) prints the same lines on every backend (LR 12.5).
 - No linear value live across a cancellation point unless it implements `Abandonable`
@@ -77,7 +91,7 @@ At every block exit, including cancellation and `or fail`:
 | Form | Executor | Environment |
 |---|---|---|
 | `s.launch(f)` → `Task[T]` | same cooperative executor and thread | may borrow any binding declared in or before the scope |
-| `s.launchParallel(f)` → `Task[T]` | CPU worker pool | `Shareable`, no loans; cancellation at `await` and `checkpoint()` |
+| `s.launchParallel(f)` → `Task[T]` | CPU worker pool: OS threads natively, as many as the cores (`FORTIS_PARALLEL_WORKERS`), the scheduler's thread on the interpreter and the VM (LR 12.5; D-1810) | `Shareable`, no loans; cancellation at `await` and `checkpoint()` |
 | `s.launchBlocking(work)` → `Task[T]` | bounded blocking pool: OS threads natively, the scheduler's thread on the interpreter and the VM (LR 12.5; D-1526) | `work: fn once() T`, `Shareable` environment; the only place `block` is allowed in async code; cancellation at `checkpoint()` |
 | `s.detach(move task, supervisor)` | — | moves the join obligation to a `Supervisor`; removes the task from the scope, so its future holds no loan but of a capability (`E-ASY-003`, D-1123); takes the task where it is launched: `s.launch(call(…))` or `s.launchBlocking(fn once[…] …)` written there, or `move t` of an immutable `let t` one initialised on `s`, else `E-ASY-003` (X-956) |
 | `join(a, b)` → `(A, B)` | polled inside the parent | consumes both futures; loans allowed; never returns early; failures stay in the tuple |

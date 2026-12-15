@@ -41,7 +41,47 @@ These forms from other languages are the ones people meet most:
 | `cond ? a : b` | `if cond { give a } else { give b }` |
 | `x++` | `x += 1` where the range of `x` is known, otherwise `x = x + 1 or fail` |
 
-*Read more:* [Lines and statements](03-lexical.md#lines-and-statements), LR 3.2, LR 5.6. A keyword used as a name has a
+An `error` without its `code` is this mistake too, and has a message of its own. The code is the stable name that logs,
+HTTP answers and callers match on, so nothing makes one up for you. The record suggests one, from the module's name and
+the error's, and its correction writes it (LR 10.3).
+
+```fortis
+// reject: E-SYN-000
+// file: orders.ft
+error TooMany {
+  message: "too many"             // reject: E-SYN-000
+}
+```
+
+```console
+$ fortis check orders.ft
+orders.ft:4:3: error E-SYN-000 [LANG-03-02] (Syntax, violated): error `TooMany` needs a `code`, the stable name that logs, HTTP answers and callers match on: write `code: "orders.too_many"` first in its braces (10.3)
+    expected_tokens: ["'code'", "NL"]
+    found_token: "message"
+    correction: give the error a code
+      orders.ft:4:3-4:3 -> "code: \"orders.too_many\"\n  "
+```
+
+```fortis
+// accept
+// file: orders.ft
+error TooMany {
+  code: "orders.too_many"
+  message: "too many"
+}
+
+pure try func reserve(count: Int) Int {
+  if count > 10 { fail TooMany() }
+  return count
+}
+
+test "a large order is refused" {
+  expect reserve(11) fails TooMany
+}
+```
+
+*Read more:* [Lines and statements](03-lexical.md#lines-and-statements), [Declaring failures](10-outcomes.md#declaring-failures), LR
+3.2, LR 5.6, LR 10.3. A keyword used as a name has a
 code of its own, `E-SYN-002` (LR 3.4).
 
 ## E-SYN-001: there are no semicolons (LR 3.2)
@@ -301,7 +341,8 @@ func main() {
 }
 ````
 
-Import `fortis.web.ssr`. It provides `html`, the one embedded language of this version.
+Import the module that provides the tag: `fortis.web.ssr` provides `html`, and `fortis.regex` provides `regex`. The
+record's correction inserts the import.
 
 ````fortis
 // accept
@@ -344,7 +385,33 @@ test "a div may hold a paragraph" {
 
 `script` and `style` elements are not available in a block.
 
-*Read more:* [Write HTML as a checked expression](web-apps.md#write-html-as-a-checked-expression), LR 16.1.
+In a `regex` block the code means a pattern Fortis cannot match in linear time, or one it cannot read; the record's
+`construct` field names it. A backreference is the usual one:
+
+````fortis
+// reject: E-EMB-002
+import fortis.regex { Regex }
+
+pure func doubled(text: StringView) Bool => ```regex (\w)\1```.find(text) != null   // reject: E-EMB-002
+````
+
+Match the parts and compare them in code. For the plain characters, escape the one that is a metacharacter
+(`\.`, `\{`), and write a line end as `\n`.
+
+````fortis
+// accept
+import fortis.regex { Regex }
+
+pure func isCode(text: StringView) Bool => ```regex [A-Z]{3}\.\d+```.matches(text)
+
+test "a code" {
+  expect isCode("ABC.12")
+  expect !isCode("ABCx12")
+}
+````
+
+*Read more:* [Write HTML as a checked expression](web-apps.md#write-html-as-a-checked-expression), [Matching
+text](embedded-languages.md#matching-text-lr-162), LR 16.1, LR 16.2.
 
 ## E-EMB-003: a hole is in a place that cannot be made safe (LR 16.1)
 
@@ -373,8 +440,33 @@ test "a quoted value is escaped" {
 }
 ````
 
-*Read more:* [Writing HTML](embedded-languages.md#writing-html-lr-38-lr-161), LR 16.1. A hole in a good place whose value
-has the wrong type is `E-EMB-004`.
+A hole in a good place whose value has the wrong type is `E-EMB-004`.
+
+In a `regex` block a hole is matched as literal text, one atom. It cannot stand in a class or under a counted
+repetition, where its text would become pattern syntax or be multiplied:
+
+````fortis
+// reject: E-EMB-003
+import fortis.regex { Regex }
+
+pure func anyOf(text: StringView, letters: StringView) Bool => ```regex [${letters}]+```.matches(text)   // reject: E-EMB-003
+````
+
+To match one of several texts, write an alternation of holes; to repeat a value, use `?`, `*` or `+`:
+
+````fortis
+// accept
+import fortis.regex { Regex }
+
+pure func greeting(text: StringView, hello: StringView, hi: StringView) Bool => ```regex (${hello}|${hi})+!```.matches(text)
+
+test "either word, repeated" {
+  expect greeting("hihello!", "hello", "hi")
+}
+````
+
+*Read more:* [Writing HTML](embedded-languages.md#writing-html-lr-38-lr-161), [Matching
+text](embedded-languages.md#matching-text-lr-162), LR 16.1, LR 16.2.
 
 ## E-EMB-004: the value does not fit the hole (LR 16.1)
 
@@ -409,4 +501,44 @@ test "a script is no address" {
 A call that can fail gives this code too, because its result is an outcome: take its value before the block. With `or
 fail` or `await` in the hole itself, the code is `E-SYN-013` (LR 3.8).
 
-*Read more:* [Write HTML as a checked expression](web-apps.md#write-html-as-a-checked-expression), LR 16.1, LR 3.8.
+A `regex` block's groups fill its expected type's fields, so each named group needs a field, each field a group, and a
+group that can be left out of a match (under `?` or `*`, or in one side of `|`) a `String?` field:
+
+````fortis
+// reject: E-EMB-004
+import fortis.regex { Regex }
+
+class Name {
+  first: String
+  last: String
+}
+
+pure func name(text: StringView) Name? {
+  let parts: Regex[Name] = ```regex (?<first>\w+)( (?<last>\w+))?```   // reject: E-EMB-004
+  return parts.groups(text)
+}
+````
+
+The record names the field and the group. Make the field optional:
+
+````fortis
+// accept
+import fortis.regex { Regex }
+
+class Name {
+  first: String
+  last: String?
+}
+
+pure func name(text: StringView) Name? {
+  let parts: Regex[Name] = ```regex (?<first>\w+)( (?<last>\w+))?```
+  return parts.groups(text)
+}
+
+test "a first name alone" {
+  expect name("Ada") != null
+}
+````
+
+*Read more:* [Write HTML as a checked expression](web-apps.md#write-html-as-a-checked-expression), [Matching
+text](embedded-languages.md#matching-text-lr-162), LR 16.1, LR 16.2, LR 3.8.

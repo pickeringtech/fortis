@@ -8,6 +8,11 @@ Use [the complete shop](../examples/showcase/v0.4.0-shop). Its `main` loads conf
 creates the model and session tables, applies migrations, constructs one session authenticator and calls `run`.
 The head names state, caller and every route. A handler uses `self`, `who` and `request` explicitly (LR 16).
 
+`fortis new NAME --app` starts a smaller app of the same shape: pages in `src/pages.ft`, `Form[T]`, a model keyed by
+email, password sign-in with cookie sessions and CSRF, and tests that act as a browser; `.env` holds
+`APP__SESSION_KEY`, readable by its owner only. In a package that `--cli` or `--data` started,
+`fortis new --upgrade --app` adds that layer. Both write files, so ask the person to run them.
+
 ## Blocks and pages
 
 | Rule | Form and correction |
@@ -26,13 +31,25 @@ The head names state, caller and every route. A handler uses `self`, `who` and `
 | E-SYN-011 (LR 3.8) | Give each content line the exact closing margin. |
 | E-SYN-012 (LR 3.8) | Use a lowercase tag, zero or at least two dollar signs, and an inline separator. |
 | E-SYN-013 (LR 3.8) | Supply one expression; remove comments, newlines and backtick runs from the hole. Lengthen the mark for literal interpolation text. |
-| E-EMB-001 (LR 3.8, LR 16.1) | Import SSR and use html; other bindings are not installed. |
+| E-EMB-001 (LR 3.8, LR 16.1) | Import SSR (the record's correction does) and use html; other bindings are not installed. |
 | E-EMB-002 (LR 16.1) | Balance tags, remove duplicates, use the fixed inventory and obey every parent's content model. script/style are outside the inventory. |
 | E-EMB-003 (LR 16.1) | Move a hole out of tag/attribute names, comments, event attributes or partial unquoted values into text or an ordinary whole attribute value. |
 | E-EMB-004 (LR 16.1) | Supply a fitting scalar/string/fragment category, SafeUrl for a URL, Body for forms. Convert an enum to its display label explicitly. |
 
 The checked refusal/correction pairs are in [embedded languages](embedded-languages.md) and the
 [guide's URL example](../guide/web-apps.md#write-html-as-a-checked-expression).
+
+## A folder of files
+
+| Fact | Source |
+|---|---|
+| `files: "public"` in the `application` head serves the folder beside `project.yaml` (beside the file, for one file). A string literal of plain names joined by `/`: no `..`, leading `/`, leading or trailing dot, escape or interpolation, and the first name not `src`, `tests`, `config`, `build` or `target` in any case, else `E-APP-001`. | Platform 2.3 |
+| The files are part of the program: in the executable natively; the interpreter and the VM read them once before the start. No `FileSystem`, no disk read for a request. A changed file needs a new build or start. | Platform 4.2 |
+| `check` does not need the folder or judge it by these rules; loading a package refuses an entry no package can hold (a link to nothing, a pipe, an unreadable file, a name that is not UTF-8) with `E-NAM-001` at project.yaml, naming it. `build`, `run` and `test` refuse it with `E-APP-001` at `files:`, naming the path, for: no such folder; a `project.yaml`, in any letter case, in a folder on the way to the served one or anywhere inside it, since that folder is another package and its source would be published; a symbolic link (copy instead); a name starting with `.`, except `.well-known` at the top; not a regular file; a name that is not UTF-8; two names equal in NFC; more than 10,000 files or 256 MiB. | Platform 2.3, 4.2 |
+| Routes first, whatever the method. `/` and `/a/` are `index.html`; `/a` is a 308 to `/a/`, without the query; no listings. `404.html` at the top is the body of every 404. `GET` and `HEAD`, else 405 with `Allow: GET, HEAD`. | Platform 4.2 |
+| Headers: `Content-Type` by extension, `nosniff`, `Cache-Control: no-cache`, `ETag` (SHA-256) and 304 for `If-None-Match`; for `html` and `svg` also `Referrer-Policy` and a policy that forbids framing, `<base>` and forms to other sites, but not inline scripts or styles. | Platform 4.2 |
+| Public: no `auth:`, no session. The route label is `files`, never the path. `run(limits:)` counts all the files as one route. | Platform 4.2 |
+| Not in this version: ranges, compression. | Platform 4.2 |
 
 ## Forms, sessions and passwords
 
@@ -64,6 +81,18 @@ The [form field-name page](web-forms.md) retains the checked `E-FORM-001` correc
   A no-body sign-out endpoint accepts a form containing only `_csrf` (Platform 4.2, 8.2).
 - Both cookies are HttpOnly, Secure, SameSite=Lax, Path=/. Use HTTPS for a browser. Behind a TLS-terminating proxy, list its CIDR in `trustedProxies:`
   to accept its scheme for the Origin check (D-1260 fixed; [production](production.md)).
+- Sign-in through an OpenID Connect issuer (`fortis.security.openid`; X-1418; a preview in 1.1, which may change in a
+  1.x release, LR 4.8): in `main`,
+  `OpenIdProvider.create(issuer, database, clientId: c, clientSecret: secret, site: "https://shop.example") or fail` over
+  an `Issuer.create(...)` (`fortis.security.issuers`) whose client's hosts include the token endpoint's; at start,
+  `OpenIdProvider.createTable(editable db) or fail`. Two page routes: `GET /signin/x` returns
+  `self.x.begin(request, returnTo: "/signin/x/done", next: next) or fail`; `GET /signin/x/done` with
+  `failures: { SignInCancelled: 403, SignInFailed: 400 }` calls `self.x.complete(request) or fail`, maps the `SignIn`
+  (`issuer`, `subject`, `claims`, `next`, `verifiedEmail()`) to the caller and calls `request.session.start`, then
+  redirects to `signIn.next ?? "/home"`. Key accounts by `(issuer, subject)`, never by email; link a second issuer only
+  from a `POST` route with `auth:`. Sign out with `request.session.end() or fail` then `self.x.signOut(then: "/")`. A
+  refusal's reason is the request's `warn` record `sign-in refused`; tests play the browser with
+  `TestIssuer.signIn(server.client(), start: "/signin/x", user: TestClaims.of(subject: "s"))` (Platform 8.4).
 
 ## Migrations and tests
 

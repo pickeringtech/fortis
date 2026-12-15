@@ -242,7 +242,7 @@ h1 > .anchor { display: none; }
 .docs kbd { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding-inline: 6px; border: 1px solid var(--rule); border-radius: 4px; background: var(--ground); color: var(--muted); font: 500 13px/1 var(--mono); }
 .docs .bar .theme { margin-left: 0; }
 .search { width: min(720px, calc(100vw - 32px)); max-width: none; max-height: min(680px, calc(100dvh - 12vh - 16px)); margin: 12vh auto auto; padding: 0; border: 1px solid var(--rule); border-radius: 12px; overflow: hidden; background: var(--panel); color: var(--ink); box-shadow: 0 30px 80px #0b152266; }
-.search[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.search[open] { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
 .search::backdrop { background: #0b152299; }
 .search form { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0 12px 0 20px; border-bottom: 1px solid var(--rule); color: var(--muted); }
 .search input { flex: 1; min-width: 0; height: 64px; padding: 0; border: 0; background: none; color: var(--ink); font: 19px/1.4 var(--body); -webkit-appearance: none; appearance: none; }

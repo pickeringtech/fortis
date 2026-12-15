@@ -581,6 +581,8 @@ that must be handled, such as an outcome, cannot simply be ignored: that is `E-O
 
 An aspect such as `@logged("count")` wraps a function, and states what it needs from it. This application does not match:
 the aspect is unknown, an argument has the wrong type, or the function has no parameter of a type the aspect `needs`.
+An aspect written above a class, an enum, a constant or a field applies to nothing, and is refused too: apply it to the
+methods it is meant for.
 
 ```fortis
 // reject: E-TYP-150
@@ -634,7 +636,8 @@ too.
 ## E-TYP-160: the checker cannot tell which type you mean (LR 6.10)
 
 A generic type or call has a type argument that nothing settles. `List.default()` is an empty list, and an empty list
-says nothing about what it will hold.
+says nothing about what it will hold. The empty list literal `[]` is the same call, `List.of()`, and gets the same error
+where nothing expects a type of it (LR 6.2).
 
 ```fortis
 // reject: E-TYP-160
@@ -822,7 +825,8 @@ test "a digit is an Int" {
 ```
 
 *Read more:* [Conversions](06-types.md#conversions), LR 6.13. The other direction, from `Int` to `Int<0..9>`, needs an
-`as`, because it can fail, unless an `if` has already shown the range (`E-REF-001`, LR 6.3).
+`as`, because it can fail, unless an `if` has already shown the range (`E-REF-001`, LR 6.3). An `as` into a range the
+checker has shown, rather than one the value was declared with, is the warning `E-REF-004`.
 
 ## E-TYP-182: one conversion is declared twice (LR 6.13)
 
@@ -948,6 +952,140 @@ For a generic class, declare an ordinary method.
 
 *Read more:* [Conversions](06-types.md#conversions), [Newtypes](06-types.md#newtypes), LR 6.13.
 
+## E-TYP-185: this function cannot be a coercion (LR 8.5)
+
+A function marked `coercion` is one a parameter can name with `coerced by`. It takes exactly one parameter, read or
+owned, without a default, and writes its result type; it is never generic, `async` or `recovers`, never a method with
+a receiver, a lambda, or a member of an interface or a mixin. A coercion that can fail is `try`, and returns its success
+value rather than an `Outcome`.
+
+```fortis
+// reject: E-TYP-185
+coercion func within(n: Int, high: Int) Int => n   // reject: E-TYP-185
+
+func main() {
+}
+```
+
+A coercion sees one argument. A check that needs a second value stays in the body; a fixed bound goes into the
+coercion itself:
+
+```fortis
+// accept
+coercion func within(n: Int) Int<0..10> => Int.clamp(n, 0, 10)
+
+pure func shown(n: Int<0..10> coerced by within) String => "${n}"
+
+test "a value is brought within the range" {
+  expect shown(25) == "10"
+}
+```
+
+*Read more:* [Parameter coercions](08-functions.md#parameter-coercions), LR 8.5.
+
+## E-TYP-186: this parameter cannot be coerced by that name (LR 8.5)
+
+`coerced by` names a function marked `coercion`, a free function or an associated function, so that a reader can follow
+the name to the code that runs. The name of an ordinary function, a method or a constant is refused, and so is
+`coerced by` on an interface's, an aspect's or a test's parameter, on a parameter that writes `owned` or `editable`, or
+an exported function's coercion that is not exported.
+
+```fortis
+// reject: E-TYP-186
+pure func half(n: Int) Int => n / 2
+
+pure func shown(n: Int coerced by half) String => "${n}"   // reject: E-TYP-186
+
+func main() {
+}
+```
+
+Mark the function `coercion`, if it takes one argument, or call it in the body:
+
+```fortis
+// accept
+coercion func half(n: Int) Int => n / 2
+
+pure func shown(n: Int coerced by half) String => "${n}"
+
+test "the parameter is halved when the function is entered" {
+  expect shown(10) == "5"
+}
+```
+
+*Read more:* [Parameter coercions](08-functions.md#parameter-coercions), LR 8.5.
+
+## E-TYP-190: this type cannot be extended (LR 9.9)
+
+An `extend` block adds methods to a class, an enum, a newtype, a core type, a refinement of one, or a generic type
+with concrete type arguments. An interface, a `dynamic` type, an optional, `Outcome`, a tuple, a record, a function
+type, `Void` and an error are not such types.
+
+```fortis
+// reject: E-TYP-190
+interface Priced {
+  pure func pence(self) Int
+}
+
+extend Priced {  // reject: E-TYP-190
+  pure func cost(self) Int => self.pence()
+}
+```
+
+A method for everything that implements an interface is a function of a type parameter bounded by it.
+
+```fortis
+// accept
+interface Priced {
+  pure func pence(self) Int
+}
+
+pure func cost[T](item: T) Int where T implements Priced => item.pence()
+
+class Bag implements Priced {
+  export pure func pence(self) Int => 120
+}
+
+test "a bounded function reaches the interface's method" {
+  expect cost(Bag()) == 120
+}
+```
+
+*Read more:* [Adding methods to a type you did not declare](09-classes.md#adding-methods-to-a-type-you-did-not-declare), LR 9.9.
+
+## E-TYP-191: an extension adds methods only (LR 9.9)
+
+Every member of an `extend` block is a method whose first parameter is `self`, `editable self` or `owned self`. A
+field, a constant, a conversion, a `cleanup` and a function with no `self` are refused.
+
+```fortis
+// reject: E-TYP-191
+type Pence = Int<0..>
+
+extend Pence {
+  pure func zero() Pence => Pence(0)  // reject: E-TYP-191
+}
+```
+
+A function with no receiver belongs at the module's top level, and a constant is a module constant.
+
+```fortis
+// accept
+type Pence = Int<0..>
+
+pure func zero() Pence => Pence(0)
+
+extend Pence {
+  pure func isZero(self) Bool => self == zero()
+}
+
+test "zero is zero" {
+  expect zero().isZero()
+}
+```
+
+*Read more:* [Adding methods to a type you did not declare](09-classes.md#adding-methods-to-a-type-you-did-not-declare), LR 9.9.
+
 ## E-MIX-001: two sources give one method (LR 9.6)
 
 A class gets a method from two places, and neither has priority. Two mixins may both provide it, or the class derives an
@@ -996,3 +1134,29 @@ test "the class decides" {
 ```
 
 *Read more:* [Mixins](09-classes.md#mixins), LR 9.6, LR 9.5.
+
+## E-TYP-187: a program's function cannot be variadic (LR 6.2)
+
+A variadic parameter, `...items: T`, is a form of the standard library's own signatures, such as `List.of`. A program's
+function takes a list instead, and its callers write a list literal.
+
+```fortis
+// reject: E-TYP-187
+func count(...items: Int) Int => 0    // reject: E-TYP-187
+
+func main() {
+}
+```
+
+Take a `List[T]`, and call with a list literal:
+
+```fortis
+// accept
+func count(items: List[Int]) Int => items.count()
+
+test "a list literal is the argument" {
+  expect count([1, 2, 3]) == 3
+}
+```
+
+*Read more:* [List literals](06-types.md#list-literals), LR 6.2.

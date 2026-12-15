@@ -218,8 +218,8 @@ $ fortis diff before checkout
 checkout/src/orders.ft:41:17: authority added: orders.place: {} -> {Console} (breaking, exported)
 checkout/src/main.ft:4:10: effects added: main.main: {alloc, io, fail} -> {alloc, io, mutate, nondet, block, fail} (none)
 checkout/src/orders.ft:41:17: effects added: orders.place: {alloc, fail} -> {alloc, io, fail} (breaking, exported)
-checkout/src/orders.ft:16:22: failures added: orders.total: {...} -> {EmptyCart, ...} (breaking, exported)
-checkout/src/orders.ft:41:17: failures added: orders.place: {...} -> {EmptyCart, ...} (breaking, exported)
+checkout/src/orders.ft:16:22: failures added: orders.total: {NumericOverflow, ...} -> {EmptyCart, NumericOverflow, ...} (breaking, exported)
+checkout/src/orders.ft:41:17: failures added: orders.place: {NumericOverflow, ...} -> {EmptyCart, NumericOverflow, ...} (breaking, exported)
 checkout/src/orders.ft:41:17: claims removed: orders.place: {pure, try} -> {try} (breaking, exported)
 checkout/src/orders.ft:35:22: refinements widened: orders.discounted: {percent: Int<0..50>} -> {percent: Int<0..100>} (breaking, exported)
 checkout/src/orders.ft:41:17: refinements widened: orders.place: {percent: Int<0..50>} -> {percent: Int<0..100>} (breaking, exported)
@@ -239,6 +239,7 @@ groups come in this order (LR 11):
 | `failures` | the failures that can leave it (LR 10.1), ending in `...` when no `fails` bound is written, since a caller in another module then sees the set open (LR 8.4) |
 | `architecture` | a module's layer, and its ports and adapters, in a package that declares an architecture (LR 4.7) |
 | `claims` | the modifiers and contracts a head writes: `pure` and `noalloc`, `async`, `try` and `recovers` (LR 11.2) |
+| `coercions` | the coercion each parameter names (`n: Int coerced by half`; LR 8.5), written, removed or named anew: the same argument then gives the body another value, so it is breaking for an exported function; a new accepted type is a new head |
 | `refinements` | the range a parameter, result or field accepts, or a type inside one (a list's element, a tuple's, a function's parameter or result) accepts, widened or narrowed (LR 6.3) |
 | `visibility` | a declaration exported or made internal (LR 4.4) |
 | `api` | a declaration added or removed, or a new head: a parameter's default, a field's initialiser and the aspects applied to it (`@ignorable`) are part of it |
@@ -436,6 +437,18 @@ against. Routine markers, `copy`, `alias` and `move`, are dimmed; exceptional on
 are highlighted. In plain text a line with an exceptional marker starts with `!`. The text of the file is
 unchanged, byte for byte ([Ownership](07-ownership.md) explains the markers, LR 7).
 
+An argument that a coercion converts is marked too, since nothing at the call shows the code that runs on it
+(LR 8.5). The view checks the file to find those arguments, underlines each one, and names its coercion on a line
+of its own below, which starts with `~` and has no number:
+
+```console
+$ fortis view --review src/prices.ft
+     7  func caller() String => shown(500)
+~                                     ^^^ coerced by half
+```
+
+`fortis review` marks the coerced arguments of its changed lines in the same way.
+
 ## Trace features to their specs
 
 A specification and the code that implements it drift apart over time: an item nobody built, a function nobody
@@ -530,8 +543,8 @@ checkout/src/orders.ft:41:17: func orders.place  try func place(console: Console
 ## Editors: `fortis lsp`
 
 `fortis lsp` is a language server: it speaks the Language Server Protocol over standard input and output, so
-any editor with a built-in or generic LSP client can show the checker's records while you type, without a Fortis
-extension (Platform 11.4). It gives:
+any editor with a client for it can show the checker's records while you type (Platform 11.4).
+[Fortis in your editor](editors.md) sets up Visual Studio Code, Neovim, Helix and Vim. The server gives:
 
 - **diagnostics**: every record of the check, at the token it names, for the file it names;
 - **quick fixes**: each record's correction, offered as a code action, never applied without you;
@@ -539,20 +552,11 @@ extension (Platform 11.4). It gives:
   refuse;
 - **an outline**: the file's declarations, with members under their class.
 
-It does not yet offer hover or go-to-definition. It checks each file as part of its package, the directory of the
+On a coerced parameter (LR 8.5) it gives a hover, which shows the type the body sees, the coercion, what callers pass
+and how the coercion fails, and go-to-definition, which opens the coercion; elsewhere it does not yet offer either. It checks each file as part of its package, the directory of the
 nearest `project.yaml` that holds it, with the text of your unsaved buffers; a file outside every package is
 checked on its own. The answers are the batch check's: the records your editor shows are the ones
 `fortis check` prints for the same text (Platform 11.4).
-
-### Neovim
-
-Neovim 0.11 and later configure a server in Lua. Put this in your configuration, for example `init.lua`:
-
-```lua
-vim.filetype.add({ extension = { ft = "fortis" } })
-vim.lsp.config("fortis", { cmd = { "fortis", "lsp" }, filetypes = { "fortis" }, root_markers = { "project.yaml" } })
-vim.lsp.enable("fortis")
-```
 
 Open `checkout/src/orders.ft` and delete `try` from the head of `total`. Four records appear at once: two
 `E-ERR-001`, at the `fail` and the `or fail` that now sit outside a `try` function (LR 5.4); one `E-TYP-040` in
@@ -560,37 +564,6 @@ Open `checkout/src/orders.ft` and delete `try` from the head of `total`. Four re
 `expect total(List.of()) fails EmptyCart` now has no outcome to expect (LR 14). The server checks the whole package,
 so the test file shows its record although it is not open. The code action at the first offers "make the function
 `try` (E-ERR-001)", the record's own correction; apply it and all four go (LR 5.4).
-
-### Helix
-
-Helix reads servers and languages from `languages.toml`, in its configuration directory or in a project's
-`.helix/` directory:
-
-```toml
-[language-server.fortis]
-command = "fortis"
-args = ["lsp"]
-
-[[language]]
-name = "fortis"
-scope = "source.fortis"
-file-types = ["ft"]
-roots = ["project.yaml"]
-comment-token = "//"
-language-servers = ["fortis"]
-```
-
-### Visual Studio Code
-
-Visual Studio Code starts a language server only through an extension. Fortis has none of its own: install a
-generic language-client extension and give it the command `fortis` with the one argument `lsp`, for the
-language `fortis`. Tell the editor which files are Fortis in your settings:
-
-```json
-{
-  "files.associations": { "*.ft": "fortis" }
-}
-```
 
 ## Agents: `fortis mcp`
 

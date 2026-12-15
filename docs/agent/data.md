@@ -1,6 +1,6 @@
 # Data, by rule
 
-<!-- covers: LR 6.12, LR 7.1, LR 10.1, LR 11.1, LR 11.6, LR 12.4, LR 12.7, LR 16 -->
+<!-- covers: LR 6.12, LR 7.1, LR 10.1, LR 11.1, LR 11.6, LR 12.4, LR 12.7, LR 14, LR 16 -->
 *Agent mode. Human mode: [Keep a service's data](../guide/data.md). Source of truth: LR 16 and
 [Platform 5](../reference/platform.md#5-data-kit). Corrections: [codes.md](codes.md#model-corrections).*
 
@@ -8,21 +8,28 @@ The examples below check and run on all three backends. Tests take `FileSystem` 
 their isolated temporary roots (LR 14); the [showcase](../examples/showcase/v0.3.1-persistent-orders)
 also runs real HTTP requests, concurrent orders, restart persistence and readiness failure.
 
+`fortis new NAME --data` starts a service with a model, a migration, endpoints that read and write through the model,
+`readiness:` on `Database.reachable` and tests; it runs with `FORTIS_DEV_ROOT=.`, so `FileSystem` holds `migrations/`
+and `notes.db`. In a package that `--cli` started, `fortis new --upgrade --data` adds the same layer. Both write
+files, so ask the person to run them.
+
 ## Connections and effects (LR 11.6; Platform 5.1, 5.4)
 
 | Form | Result and rule |
 |---|---|
 | `import fortis.data { Connection, Database, Db, Tx, Busy, Conflict, BadRow, Unavailable }` | Import only the names used; a standard module, no added manifest dependency (LR 4.3). Importing the kit makes `model` available. |
-| `import fortis.data.sqlite { Sqlite }` | SQLite adapter; open with a `FileSystem` authority. |
+| `import fortis.data.sqlite { Sqlite }` | SQLite adapter; open with a `FileSystem` authority. `Sqlite()` is `E-NAM-004`: its handle field is private, so `Sqlite.open` makes the `Database` (LR 9.2). |
 | `Sqlite.open(files, path) or fail` | `Database`; `path: StringView`; synchronous `try`, `io`, `block`, `alloc`. |
+| `import fortis.data.postgres { Postgres }` | PostgreSQL adapter (v1.1; X-1407); open with a `Network` authority. |
+| `Postgres.open(network, url) or fail` | `Database`; `url: Secret[String]` (`postgres://user:password@host:port/database`, `?sslmode=verify-full` by default or `disable`), `poolSize: Int<1..64> = 10`, `certificates: String? = null` (PEM text trusted instead of the system's); connects once before returning; a host outside `network.allowHosts(...)` fails `network.not_allowed` first. Same `Database`, `Db`, `Tx` and generated members as SQLite. |
 | `database.connect() or fail` | `Db`; synchronous `try`, `io`, `block`, `alloc`; call through the `Database` held by state, `self.database.connect()`. |
 | `database.reachable()` | `Bool`; `io`, `block`, `alloc`, not `try`; false on connection or trivial-query failure. Name a state method that calls it in `readiness:`, and include `operations` in `routes:`; false makes `/ready` 503 (Platform 2.3). |
-| `db.transaction() or fail` | `Tx`; synchronous `try`, `io`, `block`, `alloc`; starts `BEGIN IMMEDIATE`. |
+| `db.transaction() or fail` | `Tx`; synchronous `try`, `io`, `block`, `alloc`; starts `BEGIN IMMEDIATE` on SQLite, `BEGIN ISOLATION LEVEL SERIALIZABLE` on PostgreSQL. |
 | `move tx.commit() or fail` | `Void`; consumes the handle; synchronous `try`, `io`, `block`, `alloc`. |
 | `move tx.rollback()` | `Void`; consumes the handle; `io`, `block`, `alloc`, not `try`; cleanup reports a rollback failure. |
 
 `Database` is `Shareable`; `Db` and `Tx` are not copyable or `Shareable` (LR 12.7). Each `Db` holds one
-activation's connection. The signature authority chain is `FileSystem` to `Database` to `Db` to `Tx`, including
+activation's connection. The signature authority chain is `FileSystem` or `Network` to `Database` to `Db` to `Tx`, including
 authority held by a method receiver. A generated connection loan preserves the caller's transaction obligation
 (LR 6.12, LR 11.6; X-972, X-982).
 
@@ -176,6 +183,20 @@ test "commit keeps a row and rollback discards one" (files: FileSystem) {
 | `Unavailable` | `data.unavailable`, payload `{ message: String }`; cannot open, read or write, WAL refused, or another engine failure (X-977 revised). |
 | HTTP | Map in `failures: { Busy: 503, Conflict: 409, BadRow: 500, Unavailable: 503 }`; these statuses are application choices. Unmapped failures are 500; problems never expose payload values (Platform 4.1). |
 
+## PostgreSQL (Platform 5.2, 5.3, 5.4; X-1407)
+
+> Preview in 1.1.0: `fortis.data.postgres` may change in a later 1.x release, each change a stability exception naming X-1426 (LR 4.8).
+
+| Boundary | Rule / correction |
+|---|---|
+| Engine | Fixed by the call that made the `Database`; models, members, migrations and sessions are the same code on both. Each generated member carries one statement per engine (`tests/cases/data/statements.json`). |
+| Storage | `bigint`/`integer`/`smallint` by base integer type, `double precision`, `boolean`, `text COLLATE "C"` (code-point order, as SQLite), enum check kept, generated integer key an identity column. A `String` holding U+0000 fails `BadRow` (`invalid String value for PostgreSQL`) before it is sent. A table, column or field name over 63 bytes fails `Unavailable` (`name longer than PostgreSQL's 63 bytes`) on PostgreSQL alone. |
+| Failures | By SQLSTATE: unique `Conflict` (`UNIQUE constraint failed`, also for a duplicate primary key), foreign key `Conflict`, not null and check `BadRow` with an empty column, class 22 `BadRow` (`value does not fit its column`), serialisation, deadlock, lock, cancel and too many connections `Busy` (`database is busy`), the rest `Unavailable` (`database unavailable`). No server text is passed on. |
+| Transactions | Serialisable: a conflicting transaction fails `Busy` instead of waiting; map `Busy` to 503. A failed statement inside a `Tx` leaves the transaction usable, as on SQLite. |
+| Pool and timeouts | At most `poolSize` connections; `connect()` waits 5 s for one, then `Busy` (`no free connection`); 10 s to connect, then `Unavailable`; `lock_timeout` 5 s; the request deadline cancels the running statement. |
+| Migrations | One folder: `NNNN_name.sql` for both engines, twins `NNNN_name.postgres.sql` and `NNNN_name.sqlite.sql` where the SQL differs; a plain file beside a twin, or two names for one number, is `MigrationMismatch`. A PostgreSQL file that controls the transaction (`BEGIN`, `COMMIT`, ...), changes the session (`SET`, `RESET`, `DISCARD`), runs a `DO` block, uses `COPY`, holds a `U&` escape or names a kit table (`fortis_migrations`, `fortis_sessions`, `fortis_openid_flows`) is refused `Unavailable` (`migration 0001: BEGIN is not allowed`) before any of it runs: remove the statement, or write the `DO` block's work as plain statements. On SQLite a file that changes a kit table fails `Unavailable` and rolls back. |
+| Tests | A test's `Environment` is empty unless the run passes `--env NAME` (`fortis test --env APP__DATABASE_URL`, LR 14); a test's `Network` reaches loopback alone. |
+
 ## Deferred forms (Platform 5.1 to 5.5; X-993, revising X-967)
 
 v0.4 supplies numbered SQLite migration files through `Database.migrate`; see [Web apps, by rule](web-apps.md).
@@ -184,7 +205,8 @@ v0.4 supplies numbered SQLite migration files through `Database.migrate`; see [W
 - **v1.3:** relations and `W-DATA-001`, typed descriptors,
   `filter`, `orderBy`, `offset`, `paginate`, optional-column predicates, timestamps, soft deletion and scopes,
   dirty tracking, `Decimal`/`Timestamp`/`Duration`/`Bytes` columns, savepoints, isolation, `DatabaseOnly`,
-  PostgreSQL, migration classification, old/new compatibility checks and resumable backfills.
+  migration classification, old/new compatibility checks and resumable backfills.
+- **v1.1 (shipped):** PostgreSQL through `Postgres.open` (section above).
 - **v0.5 (shipped):** database operation duration histograms; see [production](production.md).
 - **v0.9:** generated model class in `fortis explain`.
 - **v1.3:** outbox and saga helpers.

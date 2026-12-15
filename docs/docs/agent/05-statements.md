@@ -9,7 +9,7 @@
 |---|---|---|
 | LANG-05-01 | `let x = e` / `let mut x = e` declare (initialiser required); `let Pattern = move p` destructures a class, tuple or record, and a pattern that can fail to match (a variant, a literal, `null`, `present(…)`, at any depth) is `E-MAT-004`: use `match`; `x = e` assigns only to a visible `let mut` binding, or a field path rooted in a `let mut` binding, an `editable` parameter or an `editable` loan. Assignment is a statement and does not chain. | LR 5.1 |
 | LANG-05-02 | Every block exit (fall-through, `return`, `fail`, `break`, `continue`, `give`) ends the block's loans, runs its `defer`s LIFO, then drops its owned locals in reverse initialisation order. | LR 5.1 |
-| LANG-05-03 | `if` and `while` conditions are `Bool`; nothing else converts. | LR 5.2 |
+| LANG-05-03 | `if` and `while` conditions are `Bool`; nothing else converts. The one other test is an optional's, `if let present(x) = e` and `while let present(x) = e`, which mean `match e { present(x) => { … } null => { … } }` and `loop { match e { present(x) => { … } null => { break } } }`; another pattern is `E-MAT-006` (X-1414, for review). | LR 5.2, 5.3 |
 | LANG-05-04 | `for i in a..<b` (or `a..b`) gives an immutable index refined to the range; the index is never assignable. | LR 5.3 |
 | LANG-05-05 | A non-`Void` function ends every path in `return`, `fail` or a `Never` call; no implicit value. | LR 5.4 |
 | LANG-05-06 | Precedence and associativity follow the LR 5.6 table; outcome operators (`or fail`, `or recover`, `catch`), `??` and `&&`/`\|\|` do not mix without parentheses. | LR 5.6 |
@@ -27,6 +27,8 @@ Related, stated in LR 4.5: shadowing a visible binding is `E-NAM-003`.
 | E-NAM-002 | assignment to an immutable binding or a parameter | declare it `let mut`; a parameter is never reassignable, so copy it into a `let mut` local | LR 5.1 |
 | E-NAM-003 | `let` shadows a visible binding | choose a new name | LR 4.5 |
 | E-TYP-010 | non-`Bool` condition (`if n`, `if maybe`) | compare explicitly: `n != 0`, `maybe != null` | LR 5.2 |
+| E-MAT-006 | an `if let` or `while let` pattern other than `present(name)` (`if let x = e`, `present(_)`, a variant, `success(…)`, …) | `if let present(x) = e` (the record carries the edit); `e != null` for `present(_)`; a `match` for an enum, an outcome or a failure | LR 5.2 |
+| E-TYP-040 | the scrutinee of `if let present(x) = e` is not optional | test the value itself; `if let` tests an optional only | LR 5.2 |
 | E-TYP-110 | a path reaches the end of a non-`Void` function, or a block arm or `if`-expression branch does not end in `give` | add `return`/`fail` on that path, or `give` in the branch | LR 5.4 |
 | E-TYP-120 | `give` outside a match arm or `if` expression, `recover` outside `catch`, `break`/`continue` outside a loop | move the statement into the construct it ends | LR 5.4 |
 | E-ERR-001 | `fail` outside a `try` function | declare the function `try`, or handle the condition without failing | LR 5.4 |
@@ -96,6 +98,41 @@ pure func describe(n: Int) StringView from static {
 test "describe" {
   expect describe(0) == "zero"
   expect describe(3) == "non-zero"
+}
+```
+
+### E-MAT-006: an `if let` pattern that is not `present(name)` (LR 5.2)
+
+```fortis
+// reject: E-MAT-006
+pure func label(names: Map[Int, String], id: Int) String {
+  if let name = names.get(id) {         // reject: E-MAT-006
+    return copy name
+  }
+  return "unknown"
+}
+
+test "label" {
+  let mut names: Map[Int, String] = Map.default()
+  names.set(1, "ada")
+  expect label(names, 1) == "ada"
+}
+```
+
+```fortis
+// accept
+pure func label(names: Map[Int, String], id: Int) String {
+  if let present(name) = names.get(id) {
+    return copy name
+  }
+  return "unknown"
+}
+
+test "label" {
+  let mut names: Map[Int, String] = Map.default()
+  names.set(1, "ada")
+  expect label(names, 1) == "ada"
+  expect label(names, 2) == "unknown"
 }
 ```
 
@@ -307,11 +344,16 @@ test "remember" {
 - `for x in p` takes a read loan of `p` for the loop and binds read loans of the elements; `for x in move p`
   consumes `p` and binds owned elements (LR 5.3).
 - Labels: `outer: for …`, then `break outer` / `continue outer`; `break` carries no value (LR 5.3).
+- `if let present(x) = e { … } else { … }` is the `match` over the optional `e`: `x` is bound in the first block only,
+  a loan `e` holds ends with the statement, and `else if let` chains; `while let present(x) = q.pop() { … }` runs
+  until `e` is absent. A place takes the null test (`if slot != null`), which narrows it; a call's result, a loan that
+  must end, a chain and a loop take `if let` or `while let`; a value from both cases takes `match` or `??` (LR 5.2,
+  5.3; X-1414).
 - `return`/`fail` inside a lambda refer to the lambda; `give`/`recover` never cross a function or lambda
   boundary (LR 5.4).
 - `await f() or fail` is `(await f()) or fail`; `copy await f()` is a parse error: markers take places (LR 5.6).
 - Defaults are pure, non-allocating constant expressions re-evaluated at each call (LR 5.8). No user variadics:
-  take `ListView[T]` and pass `List.of(…)` (LR 5.8).
+  take `ListView[T]` and pass `[a, b]` or `List.of(…)` (LR 5.8).
 - Temporaries drop at the end of the full statement in reverse creation order (LR 5.7).
 
 ## Linear consuming loops in v0.1
